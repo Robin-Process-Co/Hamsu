@@ -1,0 +1,42 @@
+{
+  "realm": "hamsu-main",
+  "enabled": true,
+  "displayName": "Hamsu Main PWA",
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 43200,
+  "clientSessionIdleTimeout": 1800,
+  "clientSessionMaxLifespan": 43200,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "fa"],
+  "defaultLocale": "fa",
+  "clients": [
+    {
+      "clientId": "hamsu-pwa",
+      "name": "Hamsu Main PWA",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:3000/*"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": {
+        "access.token.lifespan": "900",
+        "client.session.idle.timeout": "1800",
+        "client.session.max.lifespan": "43200"
+      }
+    },
+    {
+      "clientId": "identity-service",
+      "name": "Identity Service",
+      "enabled": true,
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "secret": "change-me-identity-service-client-secret"
+    }
+  ]
+}

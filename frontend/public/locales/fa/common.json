@@ -1,0 +1,19 @@
+{
+  "appName": "همسو",
+  "language": "زبان",
+  "persian": "فارسی",
+  "english": "English",
+  "loading": "در حال بارگذاری…",
+  "close": "بستن",
+  "required": "الزامی",
+  "optional": "اختیاری",
+  "back": "بازگشت",
+  "continue": "ادامه",
+  "submit": "ارسال",
+  "cancel": "انصراف",
+  "showPassword": "نمایش رمز عبور",
+  "hidePassword": "پنهان کردن رمز عبور",
+  "serviceUnavailable": "سرویس احراز هویت هنوز متصل نشده است. این صفحه برای بررسی رابط کاربری آماده است و ورود یا ایجاد حساب واقعی انجام نمی‌شود.",
+  "integrationGapTitle": "اتصال سرویس موجود نیست",
+  "tryAgain": "تلاش دوباره"
+}

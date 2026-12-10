@@ -1,0 +1,102 @@
+_format_version: "3.0"
+_transform: true
+
+# Main-plane gateway: APIs + PWA. Admin Panel must NOT be routed here (D-054 / D-055).
+# Admin is exposed on a separate port/domain (compose service admin-panel :3100).
+
+services:
+  - name: frontend-pwa
+    url: http://frontend:3000
+    routes:
+      - name: pwa-pages
+        paths:
+          - /
+        strip_path: false
+        # Lower priority than /api/v1/* routes so APIs stay on Nest services.
+
+  - name: identity-service
+    url: http://identity-service:3001
+    routes:
+      - name: identity-api
+        paths:
+          - /api/v1/identity
+          - /api/v1/auth
+          - /api/v1/registration
+        strip_path: false
+    plugins:
+      - name: cors
+        config:
+          origins:
+            - "*"
+          methods:
+            - GET
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+            - OPTIONS
+          headers:
+            - Authorization
+            - Content-Type
+            - X-Request-Id
+            - X-Trace-Id
+          credentials: true
+          max_age: 3600
+
+  - name: opportunity-service
+    url: http://opportunity-service:3002
+    routes:
+      - name: opportunity-api
+        paths:
+          - /api/v1/opportunities
+        strip_path: false
+
+  - name: competition-service
+    url: http://competition-service:3003
+    routes:
+      - name: competition-api
+        paths:
+          - /api/v1/competitions
+          - /api/v1/offers
+          - /api/v1/invoices
+        strip_path: false
+
+  - name: contract-service
+    url: http://contract-service:3004
+    routes:
+      - name: contract-api
+        paths:
+          - /api/v1/contracts
+          - /api/v1/commitments
+          - /api/v1/payments
+        strip_path: false
+
+  - name: notification-service
+    url: http://notification-service:3005
+    routes:
+      - name: notification-api
+        paths:
+          - /api/v1/notifications
+        strip_path: false
+
+  - name: audit-service
+    url: http://audit-service:3006
+    routes:
+      - name: audit-api
+        paths:
+          - /api/v1/audit
+        strip_path: false
+
+  - name: config-service
+    url: http://config-service:3007
+    routes:
+      - name: config-api
+        paths:
+          - /api/v1/config
+        strip_path: false
+
+plugins:
+  - name: correlation-id
+    config:
+      header_name: X-Request-Id
+      echo_downstream: true

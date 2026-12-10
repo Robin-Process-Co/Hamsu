@@ -1,0 +1,39 @@
+# Production target topology notes (architecture §11.4). Bring up on standalone Linux.
+# Prefer pinned image digests from stage promotion (two-approver GitHub Actions).
+
+include:
+  - path: docker-compose.dev.yml
+
+services:
+  identity-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  opportunity-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  competition-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  contract-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  notification-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  audit-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  config-service:
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+  kong:
+    deploy:
+      replicas: 2
+    restart: unless-stopped

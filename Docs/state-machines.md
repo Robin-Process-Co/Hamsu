@@ -1,0 +1,848 @@
+# State Machines
+
+## 1. Purpose and Authority
+
+This document owns lifecycle boundaries, state-transition semantics, and cross-lifecycle guards for opportunities and their associated records.
+
+It defines how competition, allocation, commitments, invoices, fee collection, and external goods-contract tracking remain independent while exchanging authorized events.
+
+It does not introduce missing business rules through new state names, technical defaults, or assumed workflow ordering.
+
+### 1.1 Related Rule Owners
+
+The following documents remain authoritative for their respective executable rules:
+
+- [documentation-governance.md](documentation-governance.md): source precedence, rule ownership, and change governance.
+- [competition-rules.md](competition-rules.md): offer admission, amendments, withdrawal, scoring, ranking, extensions, allocation feasibility, and reserve selection.
+- [opportunity-publishing.md](opportunity-publishing.md): opportunity preparation, submission, publication requirements, and publication configuration.
+- [rbac.md](rbac.md): permissions, authorized actors, and segregation of duties.
+- [kyc-eligibility.md](kyc-eligibility.md): identity verification, representative authority, and participation restrictions.
+- [commitment-contract-tracking.md](commitment-contract-tracking.md): commitment requirements, signature-provider integration, disclosure prerequisites, and external-contract tracking.
+- [fees-invoices-payment.md](fees-invoices-payment.md): tariffs, fee obligations, invoicing, payment review, debt, refunds, and financial restrictions.
+- [fx-rate-policy.md](fx-rate-policy.md): rate fixing, rate availability, corrections, and financial-finalization holds.
+- [notifications.md](notifications.md): notification recipients, content, and delivery.
+- [audit-log.md](audit-log.md): audit records, access, integrity, and retention.
+- [architecture.md](architecture.md): persistence, transaction boundaries, event transport, integration, and idempotency.
+
+A lifecycle guard references its business-rule owner rather than creating a second definition of the rule.
+
+References to replacement drafts or planned documents do not imply that those documents have been approved.
+
+### 1.2 State-Name Conventions
+
+Backticked names identified as baseline states reproduce identifiers or labels found in `Docs v2.0.zip`.
+
+Baseline opportunity labels are presentation labels. Their appearance here does not establish a database enum, API spelling, or migration mapping.
+
+Where no complete source-backed state vocabulary exists, this document describes lifecycle facts and transitions in ordinary language. Such descriptions must not be converted into new persisted identifiers without an explicit mapping decision.
+
+Event names are not state names. A provider status, receipt-review result, or notification category must not automatically become a platform lifecycle state.
+
+## 2. Independent Lifecycles
+
+Registration, email verification, password creation, limited-dashboard access, individual KYC, company KYB, representative/signing authority, and participation eligibility remain independent of opportunity state (`user-registration-authentication.md`). Proposed KYC **display** labels in that specification §13 are not new executable opportunity states; mapping to durable verification statuses is owned with `kyc-eligibility.md` / `data-models.md` without inventing unapproved technical enums here.
+
+The following records must maintain independent lifecycle information:
+
+1. The opportunity.
+2. Each allocation and its reservation history.
+3. Each party's commitment approval and signature.
+4. Each invoice.
+5. Fee collection and payment evidence associated with an invoice.
+6. The external goods contract.
+
+Offer validity and version history, verification status, participation restrictions, and FX availability are related records or dependencies. They must not be compressed into the opportunity state.
+
+The primary source explicitly requires this separation in `Final v4.9.docx`, page 12. The corresponding PDF discussion appears on pages 12–13.
+
+### 2.1 Consequences of Separation
+
+- Competition end does not prove allocation finalization.
+- Provisional selection does not prove that both parties have signed.
+- One party's signature does not represent the other party's signature.
+- Invoice creation does not prove payment.
+- Receipt upload does not prove actual collection.
+- Payment confirmation does not prove goods-contract performance.
+- External-contract failure does not automatically invalidate independent allocations.
+- Fee non-payment after signature does not automatically cancel the goods contract or select a reserve.
+
+A combined dashboard may summarize these records, but its summary must not replace their separate states.
+
+### 2.2 Legacy Payment States
+
+The primary transition table contains a legacy sequence equivalent to allocation, fee payment, and completed closure.
+
+The same source explicitly states that fee-payment and fee-confirmation states are not primary opportunity states.
+
+Accordingly:
+
+- Fee payment and fee confirmation belong to the financial lifecycle.
+- The legacy payment-to-completion row is not an executable opportunity transition.
+- Reviewing a bank receipt is not a sufficient opportunity-completion guard.
+- No replacement successful-closure guard is inferred from that row.
+
+## 3. Transition Requirements
+
+A transition must identify its initiating event, applicable current state, target state or lifecycle result, authorized actor, and business guard.
+
+Where applicable, its evidence must also identify:
+
+- The affected record and offer version.
+- The effective rule version.
+- The decision time.
+- The responsible actor or automated process.
+- A rejection, cancellation, correction, or exception reason.
+- Calculation impact and related reservation changes.
+
+The record format is owned by `audit-log.md` and `architecture.md`.
+
+### 3.1 Actor and Guard Enforcement
+
+A transition is not authorized merely because it is available in an administrative screen or mentioned in an event payload.
+
+The initiating actor must have the permission defined in `rbac.md`, and the transition must satisfy its business guard.
+
+`System` means automated execution of an approved rule. It does not grant discretion to invent an extension, alter ranking, approve a payment, or waive a prerequisite.
+
+### 3.2 Repeated Events and Integration Results
+
+Repeated delivery of the same event must not duplicate an allocation, invoice, payment confirmation, signature result, or identity disclosure.
+
+The baseline architecture explicitly requires idempotent event consumers and payment-confirmation endpoints. The technical mechanism is owned by `architecture.md`.
+
+A delivery retry is not a new business decision. An integration failure must not be reported as successful completion of the affected prerequisite.
+
+### 3.3 History Preservation
+
+Opportunity cancellation, rejected publication, offer replacement, reservation expiry, and corrected financial decisions must preserve their relevant history.
+
+Permanent opportunity deletion must not substitute for cancellation or closure.
+
+## 4. Opportunity Lifecycle
+
+### 4.1 Source-Backed Labels
+
+The detailed baseline in `opportunity-publishing.md`, together with Decision D-006, uses:
+
+- `Draft`.
+- `Pending approval`.
+- `Published`.
+- `Active`.
+- `Extended`.
+- `Ended`.
+- `Allocating`.
+- `Closed, allocated`.
+- `Closed, no winner`.
+- `Cancelled`.
+
+`Extended` appears as an intermediate transition condition or state. The source does not establish a required persistence duration for it.
+
+`Closed, allocated` is the successful whole-opportunity terminal label approved in Decision D-006.
+
+The abbreviated PRD lifecycle uses `Pending Approval` and `Closed / Evaluating`. These are legacy summary labels, not additional states to place alongside the detailed lifecycle.
+
+Notification terms such as review, paused, and completed do not establish additional opportunity states.
+
+### 4.2 Draft to Pending Approval
+
+**Transition:** `Draft` → `Pending approval`.
+
+**Initiator:** Organizer.
+
+**Guard:** The publication requirements in `opportunity-publishing.md` are satisfied, including required fields, valid competition settings under `competition-rules.md`, and Decision D-022 minimum start lead time (`scheduled_start >= submission_time + X hours`).
+
+**Effects:** The opportunity enters the configured publication-review path. Submission does not itself approve or publish it. The submission timestamp anchors the Decision D-022 lead-time check for later approval.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 88–94; `Final v4.9.docx`, publication-transition table.
+
+### 4.3 Pending Approval to Published
+
+**Transition:** `Pending approval` → `Published`.
+
+**Initiator:** The authorized approval path, including an Approver, Admin, or approved automatic-approval process where configured.
+
+**Guard:** The configured approval path has completed successfully; the owning organizer still has remaining daily publication quota under Decision D-020; and the scheduled start satisfies Decision D-022 (not in the past at approval, and not inside the prohibited minimum lead window from the draft-submission moment).
+
+**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota.
+
+Approver count, assigned roles, sequential or parallel routing, automatic-approval criteria, the organizer daily publication limit, and the minimum start lead time `X` are configuration decisions. This state machine does not hard-code an approver count, a numeric daily limit, or the value of `X`.
+
+The administrative baseline mentions a default of one or more designated approvals for certain opportunity categories. That text must not become a universal one-approver transition guard.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 42 and 98–102; `admin-panel.md`, lines 82–84 and 140.
+
+### 4.4 Publication Rejection
+
+**Transition:** `Pending approval` → `Draft`.
+
+**Initiator:** Authorized Approver or Admin under `rbac.md`.
+
+**Guard:** A publication rejection decision has been recorded.
+
+**Effects:** The rejection reason is preserved and shown to the Organizer under Decision D-019. The organizer may correct the draft and submit it again through the applicable path.
+
+Rejection is not cancellation or permanent deletion.
+
+**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 109–113.
+
+### 4.5 Published to Active
+
+**Transition:** `Published` → `Active`.
+
+**Initiator:** System.
+
+**Guard:** The scheduled competition start has been reached and the opportunity remains eligible to start.
+
+**Effects:** Offer admission becomes available subject to the competition window and participant eligibility. Under Decisions D-014 and D-015 / `competition-rules.md` Section 4.5, the offer window is `[start_time, end_time)` at millisecond precision: submissions are accepted at and after `start_time`, and only while strictly before `end_time`.
+
+No separate scheduled-state identifier is introduced; `Published` covers the source-backed period before activation.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 117–120.
+
+### 4.6 Extension During Active Competition
+
+**Transition:** `Active` → `Extended` → `Active`.
+
+**Initiator:** System.
+
+**Decision D-025:** This transition is **not utilized**. Competition-time extensions are not part of the platform workflow. Do not execute `Active` → `Extended` → `Active` as a bidding-deadline extension.
+
+**Effects:** None for product behavior. Scheduled end → allocation → Automatic Extension remainder rules under Decisions D-008–D-010 remain authoritative for post-end remainder handling.
+
+Extension interaction conflicts with Automatic Extension do not apply because competition-time extensions are not used.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 122–131.
+
+### 4.7 Competition End
+
+**Transition:** `Active` → `Ended`.
+
+**Initiator:** System.
+
+**Guard (Decision D-025):** The scheduled competition end time has been reached. Competition-time extensions are not applied.
+
+**Effects:** Ordinary offer submission and revision end according to the competition-window rules in `competition-rules.md` Section 4.5 (Decisions D-014 and D-015): the window is `[start_time, end_time)` at millisecond precision. The effective offer set and decision inputs must remain reconstructable.
+
+This event supplies the actual competition-end reference required by the FX policy. Rate availability and financial finalization remain separate concerns.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 136–138; `Final v4.9.docx`, page 12.
+
+### 4.8 Conditional Extension After an End Event
+
+**Transition:** `Ended` → `Extended`.
+
+**Initiator:** System.
+
+**Decision D-025:** This transition is **not utilized**. Competition-time extensions are not part of the platform workflow. Do not execute `Ended` → `Extended` as a post-end bidding reopening.
+
+The primary source explicitly includes this transition. It is not authority for discretionary reopening, changing competition conditions, or extending after allocation announcement outside the approved rule.
+
+The continuation follows the applicable extension path. Any actual-end or FX consequence must follow `competition-rules.md` and `fx-rate-policy.md`; this document does not invent a rate-reset procedure.
+
+**Evidence:** `Final v4.9.docx`, page 12.
+
+### 4.9 Entry into Allocation
+
+**Transition:** `Ended` → `Allocating`.
+
+**Initiator:** System.
+
+**Guard:** Valid offers exist and an allocation can be formed under the announced, locked conditions.
+
+**Effects:** The allocation process begins. Individual selections remain provisional until their own finalization guards are satisfied.
+
+An allocation job starting does not, by itself, create a finalized winner, a collected fee, or a completed contract.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 143–147; `Final v4.9.docx`, page 12.
+
+### 4.10 End Without a Winner
+
+**Transition:** `Ended` → `Closed, no winner`.
+
+**Initiator:** System.
+
+**Guard:** No valid offer exists, or no feasible allocation meets the required minimum total under `competition-rules.md`.
+
+**Effects:** The failure reason is recorded. A failed minimum-total outcome does not create a finalized allocation or a fee for that outcome.
+
+A minimum participant count is not a substitute for the minimum aggregate quantity.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 149–158; `Final v4.9.docx`, page 12.
+
+### 4.11 Failure During Allocation Resolution
+
+**Transition:** `Allocating` → `Closed, no winner`, where the failed outcome applies to the opportunity as a whole.
+
+**Initiator:** System, with the allocation-rule result recorded.
+
+**Guard:** After resolving provisional selections and reserves, the applicable minimum conditions cannot be met.
+
+Where independent eligible allocations can continue while preserving the minimum total, the failed remainder must be represented separately. A no-winner result for that remainder must not label the entire opportunity as having no winners.
+
+Under Decision D-006, an opportunity may still reach `Closed, allocated` when every selected allocation has been finalized, even if an unallocated remainder was handled separately under Decisions D-008 and D-009 (one automatic new opportunity for remaining quantity, or remainder closure when Automatic Extension is disabled). The remainder handling must not be mislabeled as whole-opportunity `Closed, no winner` when selected allocations were successfully finalized.
+
+### 4.11A Automatic Extension Remainder Publication
+
+**Event:** After rank-order allocation on a parent opportunity, remaining quantity is not taken by subsequent eligible participants or reserves, and Automatic Extension is enabled.
+
+**Initiator:** System.
+
+**Result (Decisions D-009 and D-010):** The system creates one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This may occur at most once for that remainder chain.
+
+**Initial state (Decision D-010):** The remainder opportunity is created directly in `Published`. Human publication approval (`Pending approval`) is skipped because the Automatic Extension option and parameters were already approved when the parent opportunity was published.
+
+**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced.
+
+Thereafter the remainder opportunity is its own lifecycle record for later transitions (extension during competition, end, allocation, closure, cancellation), subject to Decision D-009’s prohibition on a further Automatic Extension publication from that remainder chain.
+
+This event does not finalize or cancel selected parent allocations and does not itself satisfy fee settlement or main-contract completion.
+
+**Evidence:** Decisions D-006, D-008, D-009, and D-010; `opportunity-publishing.md` Automatic Extension remainder publication path.
+
+### 4.12 Cancellation
+
+**Source-backed transitions (Decision D-024):**
+- `Draft` → `Cancelled` (organizer; zero penalty; does not count toward threshold `X`).
+- `Published` or `Active` → `Cancelled` (owning organizer self-cancel, or authorized admin/`opportunity:cancel` path).
+
+**Initiator:** Owning organizer under Decision D-024, or an administrative actor explicitly authorized by `rbac.md`.
+
+**Guard:** Recorded reason required. Organizer post-publication self-cancel is permitted with or without valid offers. Essential-term rewrite remains forbidden; this transition cancels rather than edits locked terms.
+
+**Effects:** The reason and decision are preserved. For organizer post-publication self-cancel: immediate notifications to all participating actors; negative penalty score for the organizer (**Decision D-050 documented default −1 point**, Admin-overridable); increment of the organizer’s cumulative post-publication self-cancel count; if count reaches threshold **`X`** (Decision D-049 documented default **`X = 3`**, Admin-overridable), the organizer account enters `Under Review` (blocks create/publish until administrator clearance). Admin cancels do not increment that organizer self-cancel count.
+
+Cancellation does not independently determine a refund, signature invalidation, debt write-off, or external-contract cancellation.
+
+The available sources do not establish cancellation from every lifecycle state. No wildcard transition from any state is introduced here.
+
+**Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 162–169 and 212–219; `admin-panel.md`, line 143.
+
+### 4.13 Successful Opportunity Closure
+
+**Transition:** `Allocating` → `Closed, allocated`.
+
+**Initiator:** System.
+
+**Decision D-006 (2026-12-03):**
+
+**Guard:** Every selected allocation for the opportunity has been finalized according to the owning allocation, commitment, and signature rules in `competition-rules.md`, `commitment-contract-tracking.md`, and this document's allocation lifecycle.
+
+**Not required for this transition:**
+
+- Platform fee collection or payment confirmation.
+- Absence of outstanding platform-fee debt.
+- Completion or performance of the external main contract.
+
+**Effects:**
+
+- The opportunity records the successful terminal status `Closed, allocated`.
+- Platform fees remain on their independent financial lifecycle under `fees-invoices-payment.md`.
+- Any unpaid platform fee is recorded as debt of the responsible actor under that financial owner.
+- Outstanding debt affects participation eligibility through `kyc-eligibility.md`; it is not an additional guard for this opportunity transition.
+- Main-contract tracking remains on its independent lifecycle under `commitment-contract-tracking.md`.
+
+This transition does not:
+
+- Equate opportunity success with payment confirmation.
+- Collapse invoice, fee-collection, commitment, or main-contract states into the opportunity state.
+- Treat the first finalized allocation alone as sufficient while other selected allocations remain unfinalized.
+- Treat `Allocating` as a permanent successful state.
+
+Legacy fee-payment-to-completion opportunity wording is not adopted as the executable guard.
+
+## 5. Offer Lifecycle and Versions
+
+### 5.1 Source Coverage
+
+The sources establish offer admission, validity, revisions, permitted withdrawal, and exceptional invalidation, but do not supply a complete canonical offer-state enum.
+
+The following are semantic lifecycle results, not newly assigned persisted identifiers.
+
+### 5.2 Admission or Rejection
+
+**Event:** A participant submits an offer.
+
+**Guards:** The opportunity accepts submissions, the participant is eligible, and the offer satisfies `competition-rules.md`.
+
+**Valid result:** The offer enters the effective valid-offer set.
+
+**Invalid result:** The submission is rejected with its reason and is excluded before scoring.
+
+An invalid offer must not be represented as a valid zero-scoring offer.
+
+### 5.3 Revision
+
+An accepted valid revision becomes the offer's effective version. It receives a new system-recorded submission time, at millisecond precision, and a new system-assigned unique sequential registration number. A rejected revision changes neither the effective version nor its tie-breaking values.
+
+For exactly equal final scores, compare the effective versions' submission times first. If those timestamps are also equal, the smaller sequential registration number takes precedence, as specified in `competition-rules.md`, Sections 5.6 and 11.
+
+Automatic revisions may change price only; they must preserve quantity and all other offer fields.
+
+### 5.4 Withdrawal and Exceptional Invalidation
+
+A permitted withdrawal removes the offer from active competition while preserving its history.
+
+Outside the permitted window, invalidation requires the documented exception route and authorized review.
+
+After provisional selection, the reserved terms are locked. The participant must not be routed through an unrestricted offer-edit or withdrawal action to bypass the allocation lifecycle.
+
+### 5.5 Ranking Updates
+
+Admission, valid revision, and exit from competition trigger the recalculation required by `competition-rules.md`.
+
+A ranking change does not itself finalize or cancel an allocation.
+
+### 5.6 Automatic-Bidding Control
+
+Automatic bidding follows `competition-rules.md`, Section 6. It changes price only and must preserve the participant's quantity and all other participant-configurable offer fields.
+
+At a scheduled check, being ranked first causes no submission and does not stop the instruction. The next periodic check remains scheduled while the instruction is enabled.
+
+When the participant is not ranked first, the system evaluates valid candidate prices under the applicable limits, valid-increment rules, opportunity rules, ranking rules, and scoring factors. It selects the lowest valid candidate price in the applicable price progression that would actually place the participant's offer first.
+
+If no valid first-rank-achieving price exists within the participant's configured limit and the applicable opportunity rules, the system stops the automatic-bidding instruction. It must not remain enabled for further periodic checks or submit a price that fails to achieve first rank. The system must immediately notify the participant of the stop. Notification channels, templates, and delivery and retry parameters remain governed by `notifications.md` and the applicable administrative configuration.
+
+When multiple automatic checks are pending, the system processes them sequentially in queue-arrival order. If checks are recorded with the same queue-arrival instant, the system processes them in ascending order of their unique sequential queue-entry numbers, smaller first. A queue-entry number is distinct from the system-assigned unique sequential registration number assigned to an accepted offer or revision version.
+
+Before accepting each check, the system re-reads the current ranking and relevant offer state after the preceding check has completed. It must not accept a check based solely on a ranking or offer state read before an earlier queued check has completed.
+
+The participant may also stop the instruction. Stopping changes future automated activity only; it does not withdraw, invalidate, or supersede the participant's effective offer and does not terminate the competition.
+
+Scheduling after enable on an already-active offer, after an interval change, and after re-enabling a stopped instruction follows `competition-rules.md` Section 6.7 (Decision D-004): the next check runs one configured interval after the triggering event; no immediate check runs at that event.
+
+
+### 5.7 Expiry Terminology
+
+The baseline PRD mentions automatic rejection of expired offers but does not establish a complete independent offer-expiry definition or timer.
+
+Competition closure must not therefore be implemented as rejection of every valid offer needed for allocation.
+
+Any independent expiry mechanism requires its approved trigger and mapping in `competition-rules.md`.
+
+## 6. Allocation, Reservation, and Reserve Lifecycle
+
+### 6.1 Independent Allocation Records
+
+Each allocation must represent its own selection result, provisional or finalized condition, quantity, reservation validity, and confirmation or expiry outcome.
+
+The source does not supply a complete English allocation-state enum. The lifecycle below defines semantic boundaries without assigning new enum names.
+
+### 6.2 Provisional Selection
+
+**Event:** The allocation process selects a feasible offer under `competition-rules.md`.
+
+**Result:** The selection is provisional, and the relevant quantity is reserved while required confirmations and signatures are resolved.
+
+Provisional selection is not unconditional allocation finalization or permission to disclose identities.
+
+A reserve participant waiting for possible invitation is distinct from the reservation of quantity for a provisionally selected participant.
+
+### 6.3 Confirmation and Signature Resolution
+
+Each required party's confirmation and signature are recorded independently.
+
+Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
+
+Under Decision D-006, allocation finalization for the opportunity transition to `Closed, allocated` depends on the owning allocation, commitment, and signature rules. Platform fee collection and payment confirmation are not prerequisites for that allocation finalization or for the whole-opportunity `Closed, allocated` transition.
+
+Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.md` and `fees-invoices-payment.md` and must not be collapsed into the opportunity-closure guard.
+
+### 6.4 Reservation Expiry and Quantity Release
+
+**Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
+
+**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied.
+
+**Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
+
+Release of a provisional reservation is not cancellation of an already established external goods contract.
+
+### 6.5 Reserve Invitation
+
+**Event:** The affected quantity becomes available for an eligible replacement after a provisional reservation is released (including Decision D-038 deadline expiry).
+
+**Decision D-039 (2026-12-04)** — supersedes Decision D-007 for MVP:
+
+**Policy:** Global platform-level automatic successive reserve invitation. Not configured per opportunity at creation. No human-approval gate and no blocked-until-configured wait for MVP.
+
+**Guards:**
+
+- A valid next eligible reserve exists under the pre-established ranking criteria.
+- The announced allocation conditions remain satisfied.
+
+**Behavior:** The system **immediately** invites the next eligible, highest-ranked backup/reserve participant without manual intervention, so allocation progression is continuous and uninterrupted.
+
+**Result when guards are satisfied:** The next valid reserve is invited for confirmation (Decision D-038 clocks apply to the new invitee).
+
+An invitation is not acceptance, signature, or finalized allocation. No role receives an unrestricted manual “replace winner” permission.
+
+### 6.6 Exhausted or Rejected Reserves
+
+When reserves are exhausted, rejected, or expired, independent eligible allocations may continue only under the minimum-total conditions in `competition-rules.md`.
+
+An affected remainder may close without a winner. This does not authorize automatic cancellation of unrelated eligible allocations.
+
+The source does not specify a general rollback rule when the minimum total is lost after allocations have already been finalized. That case must not be implemented as an automatic reversal of finalized allocations.
+
+### 6.7 Non-Payment After Signature
+
+Non-collection after signature enters the applicable financial review or debt process.
+
+It does not automatically:
+
+- Expire a provisional reservation that no longer exists.
+- Cancel the external goods contract.
+- Invite a reserve.
+- Reopen competition.
+
+**Evidence:** `Final v4.9.docx`, page 12; `Final v4.9.pdf`, page 13; `Docs v2.0.zip/commitment-contract-tracking.md`, lines 40–52.
+
+## 7. Commitment Lifecycle
+
+### 7.1 Per-Party Records
+
+The organizer and selected participant each complete and sign the platform commitment.
+
+Each party's approval and electronic signature must be represented independently. A combined display may summarize completion only after the required party-specific results are established.
+
+The platform commitment is distinct from the external goods contract.
+
+### 7.2 Signature Integration
+
+Submission to a signature provider is not a successful signature.
+
+The platform records the authoritative provider result through the approved integration and maps it to the commitment workflow under `commitment-contract-tracking.md`.
+
+The sources do not establish a complete canonical commitment-state enum or provider-status mapping. Provider rejection, expiry, cancellation, and callback outcomes must not acquire assumed platform transitions.
+
+A repeated signature callback must not complete another party's record or create duplicate downstream effects.
+
+### 7.3 Completion and Deadlines
+
+Completion requires the approvals and valid signatures specified by the commitment owner.
+
+Under Decision D-033, the normal fee-payment deadline starts at that party’s valid commitment signature, with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters.
+
+The source does not fully specify which signature event starts each party's fee clock in every case, including whether it is that party's signature or completion of both signatures. That detail belongs to `fees-invoices-payment.md` and must not be guessed here.
+
+### 7.4 Failure to Complete
+
+Failure to confirm or sign within the applicable provisional-selection period is handled through the reservation lifecycle.
+
+It must not be represented as failed bank collection unless an actual payment event has failed.
+
+**Evidence:** `Docs v2.0.zip/commitment-contract-tracking.md`, lines 19–34 and 40–48; `Final v4.9.pdf`, page 9.
+
+## 8. Invoice Lifecycle
+
+### 8.1 Invoice Independence
+
+The organizer and winner have separate fee obligations and separate invoices under `fees-invoices-payment.md`.
+
+Invoice existence, amount, due date, payment evidence, actual collection, and external-contract status are distinct facts.
+
+The sources do not provide a complete invoice-state enum. The collection statuses in Section 9 must not automatically be copied into an invoice enum.
+
+### 8.2 Allocation and Invoice Creation
+
+No finalized allocation or fee is created for an allocation outcome that fails the minimum-total requirement.
+
+The baseline PRD associates invoice issuance with successful allocation. The baseline architecture requires strong consistency for allocation and fee-invoice creation in the same database transaction.
+
+However, the available sources do not fully resolve:
+
+- Whether every reference to allocation creation means provisional selection or finalized allocation.
+- The exact invoice-creation event relative to the two parties' signatures.
+- The complete prerequisite set for the invoice record itself.
+
+The architecture's transaction requirement does not decide these business meanings.
+
+The approved invoice trigger must be defined in `fees-invoices-payment.md`; the corresponding transition and technical transaction must then use that same trigger.
+
+A provisional selection must not be treated as authority to issue a charge merely because an `allocation.created` event exists.
+
+### 8.3 Due Date Versus Creation Time
+
+The primary source explicitly places the normal fee due date and payment period after commitment signature.
+
+This does not establish that the invoice record must be created at that same moment.
+
+Invoice creation time, fee recognition, deadline start, and collection must remain distinguishable.
+
+### 8.4 Corrections, Cancellation, and Refunds
+
+The lifecycle must not infer an invoice cancellation, credit adjustment, refund entitlement, or debt write-off solely from an opportunity or allocation status change.
+
+The necessary financial rules and approval path belong to `fees-invoices-payment.md`. Their complete transition semantics are not established by the available baseline.
+
+## 9. Fee Collection and Payment Evidence
+
+### 9.1 Source-Backed Status Labels
+
+The financial baseline lists:
+
+- `Pending`.
+- `Successful`.
+- `Failed`.
+- `Under review`.
+- `Refunded`.
+- `Partial payment`.
+
+These labels apply to payment or collection records. They are not opportunity states.
+
+The source lists the statuses but does not establish every permitted edge between them. This document therefore does not invent a complete transition graph or automatic initial status.
+
+### 9.2 MVP Payment Method
+
+MVP collection uses bank transfer and reconciliation with actual receipt in the official account.
+
+The online payment gateway is inactive in the baseline. Gateway callbacks must not become an alternative confirmation route without an approved scope change.
+
+### 9.3 Receipt Submission
+
+**Event:** An authorized party submits receipt evidence and the required transaction information.
+
+**Result:** Evidence becomes available for review.
+
+Upload alone must not set `Successful`, confirm full collection, release a debt restriction, or unlock identity disclosure.
+
+Receipt evidence and the payment record must remain distinguishable.
+
+### 9.4 Review Results Versus Collection Status
+
+The administrative baseline uses `Confirmed` and `Rejected` for receipt review.
+
+Those labels must not automatically replace the financial statuses listed in Section 9.1.
+
+For example, rejecting an unreadable or unsupported receipt does not prove that the underlying bank transfer failed. The exact mapping belongs to `fees-invoices-payment.md`.
+
+### 9.5 Final Collection Confirmation
+
+**Guard:** Actual receipt in the official account has been reconciled, and the authorized final confirmation has been recorded.
+
+**Authority:** Follow Decision D-005 and `rbac.md` Section 6.8. Confirmation is permission-based: built-in holders are `super_admin` and `finance`, and the admin panel may grant the permission to custom roles. Organizers and participants cannot confirm their own payments.
+
+Financial preparation or review may support the decision without independently becoming final collection confirmation.
+
+### 9.6 Partial Payment
+
+`Partial payment` must remain distinguishable from confirmed full collection.
+
+The baseline does not fully define aggregation across transfers, tolerances, overpayment treatment, or the complete transition to a settled invoice.
+
+Those rules must come from `fees-invoices-payment.md`; no tolerance or automatic completion threshold is introduced here.
+
+### 9.7 Failure, Review, and Refund
+
+`Failed`, `Under review`, and `Refunded` represent different financial outcomes.
+
+The baseline does not provide complete retry, reversal, refund-approval, or refund-completion rules. An opportunity cancellation must not automatically set `Refunded`.
+
+### 9.8 Overdue Debt and Restrictions
+
+Failure to collect a due fee enters the documented debt and review process. It does not reuse the provisional-reservation timeout transition.
+
+The primary source describes continuing debt and participation blocking under the relevant conditions. Financial restrictions must be recorded and enforced through the financial and eligibility owners.
+
+The complete debt-clearance and restriction-release workflow is not specified in the baseline. Receipt upload is not debt settlement, and this document does not invent an automatic release event.
+
+Behavioral penalties remain separate from invoice status, debt amount, and competition score.
+
+## 10. Identity Disclosure Gate
+
+Identity disclosure is a controlled cross-lifecycle action, not an opportunity state.
+
+### 10.1 Required Evidence (Decision D-017)
+
+Disclosure is permitted only when:
+
+- The winner has a valid platform commitment signature.
+- The organizer has a valid platform commitment signature.
+- Each party's platform fee obligation for the allocation has been formally accepted and posted as outstanding platform-fee debt on that actor's account.
+
+Final fee collection is **not** required for disclosure. Receipt upload alone is insufficient.
+
+### 10.2 Sequencing (Decision D-017)
+
+Sign, post fee debt, then disclose. Final collection may follow disclosure. Outstanding debt bars new participation and organizer activity under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`.
+
+Do not require fee collection before signature. Do not treat provisional selection or a single party's signature as disclosure authority.
+
+### 10.3 Disclosure Effects
+
+When the Decision D-017 prerequisites are satisfied and disclosure is authorized, the action follows the disclosure owner and is audited.
+
+Disclosure must not independently mark an opportunity completed, an invoice paid/collected, or a goods contract fulfilled.
+
+## 11. External Goods-Contract Tracking
+
+The goods contract is external to the platform commitment and fee-collection workflows.
+
+The platform reflects external status information through the integrated provider or authorized manual notifications, as defined by `commitment-contract-tracking.md`.
+
+The baseline does not provide a canonical external-contract state enum. This document does not create one.
+
+Provider-specific statuses require an explicit interpretation and mapping where platform behavior depends on them.
+
+An external-contract update must not automatically:
+
+- Confirm fee collection.
+- Reopen competition.
+- Cancel another independent allocation.
+- Release debt.
+- Select a reserve.
+
+Conversely, fee non-payment after signature does not automatically cancel the goods contract.
+
+**Evidence:** `Docs v2.0.zip/commitment-contract-tracking.md`, lines 48–59; `Final v4.9.docx`, page 12.
+
+## 12. Eligibility and Verification Dependencies
+
+Identity verification and representative authority are independent of opportunity state.
+
+The canonical eligibility baseline supplies these operational verification identifiers:
+
+- `not_started`.
+- `submitted`.
+- `under_review`.
+- `approved`.
+- `rejected`.
+- `expired`.
+
+These identifiers do not constitute a complete source-backed transition graph. Provider mappings and verification transitions belong to `kyc-eligibility.md`.
+
+### 12.1 Submission Gate
+
+Offer submission requires the applicable approved verification and representative authority, acceptance of opportunity rules, satisfaction of participation restrictions, and absence of outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md` (Decision D-006).
+
+A published, active, or `Closed, allocated` opportunity status does not override an actor's ineligibility, and opportunity closure does not clear debt.
+
+### 12.2 Representative Change
+
+A proposed representative does not acquire submission authority before verification approval.
+
+The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process.
+
+A representative-change request must not silently replace the actor attributed to earlier offers or signatures.
+
+### 12.3 Later Verification or Restriction Changes
+
+The sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
+
+Any such effect must follow an explicit rule in the eligibility and competition owners. It must not be inferred from a verification-state transition alone.
+
+**Evidence:** `Docs v2.0.zip/kyc-eligibility.md`, lines 83–101, 172–200, and 269–282.
+
+## 13. FX Availability and Financial Finalization
+
+Rate fixing uses the actual competition end, including approved extensions, under `fx-rate-policy.md`.
+
+An applicable rate remains consistent across the opportunity, including eligible reserve replacements within the governing rules.
+
+If the required valid rate is unavailable, financial finalization pauses while offers and competition results are preserved.
+
+This is not a new opportunity-state enum and does not establish a competition suspension, cancellation, or reserve invitation.
+
+Any approved fallback must satisfy the FX owner's source, timing, and authorization rules. A rate observed when an outage is resolved must not automatically replace the required end-time rate.
+
+Resuming financial finalization requires the approved FX condition to be satisfied. It does not authorize an unrelated ranking change or a second competition-end event.
+
+**Evidence:** `Final v4.9.docx`, page 5; `Docs v2.0.zip/fx-rate-policy.md`, lines 25–27 and 43–53.
+
+## 14. Lifecycle Events and Technical Boundaries
+
+### 14.1 Existing Event Names
+
+The canonical architecture lists:
+
+- `opportunity.published`.
+- `opportunity.approved`.
+- `offer.submitted`.
+- `offer.rejected`.
+- `offer.revised`.
+- `allocation.created`.
+- `reserve.invited`.
+- `reserve.expired`.
+- `commitment.signed`.
+- `fee.invoice_issued`.
+- `payment.confirmed`.
+- `identity.revealed`.
+- `contract.status_changed`.
+
+The baseline event envelope includes `event_id`, `timestamp`, `aggregate_id`, `actor_id` or `anonymous_alias`, and `payload`.
+
+These names are preserved as baseline identifiers. This document does not introduce replacement topic names.
+
+### 14.2 Event Meaning
+
+The existence of an event does not settle an unresolved business trigger.
+
+In particular:
+
+- `allocation.created` does not establish whether the allocation is provisional or finalized.
+- `commitment.signed` must identify the relevant commitment and party; it does not inherently mean both parties have signed.
+- `fee.invoice_issued` does not establish collection.
+- `payment.confirmed` must represent the approved financial confirmation meaning, not receipt upload.
+- `identity.revealed` records an authorized disclosure result; it is not permission to bypass its guard.
+- `contract.status_changed` does not represent an opportunity or payment-state change.
+
+The architecture's list order does not define workflow order.
+
+### 14.3 Transaction and Notification Boundaries
+
+The allocation-and-invoice transaction boundary must follow the approved invoice-creation trigger, not resolve it implicitly.
+
+Notifications reflect committed lifecycle decisions through `notifications.md`. A notification category does not create a state, and notification delivery does not prove that the underlying business transition occurred.
+
+Retry and recovery behavior must preserve the independent lifecycle records and their idempotency requirements.
+
+**Evidence:** `Docs v2.0.zip/architecture.md`, lines 60–67 and 88–95; `notifications.md`, lines 45–58.
+
+## 15. Source Traceability and Verification Limits
+
+### 15.1 Primary Sources
+
+- `Final v4.9.docx`, pages 3–5: offers, amendments, withdrawal, competition end, allocation, and FX dependencies.
+- `Final v4.9.docx`, publication-transition table and page 12: opportunity transitions, independent lifecycles, provisional selection, reservation expiry, reserves, and no-winner outcomes.
+- `Final v4.9.pdf`, page 9: receipt reconciliation, financial-unit wording, signature-related payment deadlines, and debt consequences.
+- `Final v4.9.pdf`, pages 12–13: legacy payment-to-completion row, independent post-allocation states, identity prerequisites, and non-payment consequences.
+- `Final v4.9.pdf`, pages 14–15: Admin responsibilities and the specific exclusive final-confirmation statement.
+- `Final v4.9.pdf`, page 16: documented exceptions and authorized review.
+
+DOCX and PDF page references are not interchangeable. PDF references identify the corroborating copy used where DOCX tables or passages were fragmented.
+
+### 15.2 Canonical Baseline
+
+All baseline references identify official members of `Docs v2.0.zip`:
+
+- `opportunity-publishing.md`, lines 42, 88–169, and 212–233.
+- `prd-mvp.md`, allocation and invoicing requirements and the abbreviated lifecycle summary at lines 77–79.
+- `commitment-contract-tracking.md`, lines 19–59.
+- `fees-invoices-payment.md`, lines 9–69 and its explicitly incomplete financial processes.
+- `rbac.md`, receipt-confirmation permissions and segregation of duties.
+- `kyc-eligibility.md`, lines 83–101, 172–200, 229–233, and 269–282.
+- `admin-panel.md`, lines 82–84, 104–112, and 129–152.
+- `fx-rate-policy.md`, lines 19–53.
+- `architecture.md`, lines 60–67 and 88–95.
+- `notifications.md`, lines 45–58.
+- `audit-log.md`, lifecycle and financial audit events.
+
+### 15.3 Verification Limits
+
+The lifecycle evidence was reviewed across the primary business source, the corroborating PDF, and the canonical baseline members identified above. Some DOCX tables were fragmented; the cited PDF passages were used to clarify those passages.
+
+This review does not certify the embedded equations or numerical examples in `Appex1 v4.9.docx`. Their recovery is not required to identify lifecycle boundaries, but verification of the scoring specification remains a separate dependency under [competition-rules.md](competition-rules.md).
+
+The following source limitations remain attached to their relevant transitions rather than being resolved through implementation assumptions:
+
+- The precise meaning of confirmations required before identity disclosure and their relationship to the baseline fee-payment prerequisite.
+- Invoice creation relative to commitment signatures, distinct from the payment deadline that begins after signature.
+- Unspecified allocation, commitment, invoice, and external-contract status identifiers and transition details.
+- Refund authorization, partial-payment completion rules, and the operational process for confirming debt clearance and releasing restrictions.
+- The treatment of a minimum-total failure arising after allocations have already been finalized.
+
+An event name, screen label, legacy transition, or technical consistency requirement does not independently resolve a missing business guard.
+
+Implementation readiness must be assessed per lifecycle and transition. The presence of this document does not authorize enabling a transition whose required business decision remains unresolved.

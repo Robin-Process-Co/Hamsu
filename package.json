@@ -1,0 +1,19 @@
+{
+  "name": "hamsu-oil-platform",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @hamsu/shared && npm run build --workspaces --if-present",
+    "build:shared": "npm run build -w @hamsu/shared",
+    "build:services": "npm run build -w @hamsu/identity-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/contract-service -w @hamsu/notification-service -w @hamsu/audit-service -w @hamsu/config-service",
+    "start:identity": "npm run start:dev -w @hamsu/identity-service",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

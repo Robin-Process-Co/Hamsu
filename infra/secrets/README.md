@@ -1,0 +1,18 @@
+# Secrets (Docker Secrets / approved delivery)
+
+Place runtime secret **files** here for Compose `secrets:` mounts. **Never commit real values.**
+
+Expected filenames (create locally / on the Linux host):
+
+| File | Used by |
+|---|---|
+| `postgres_password` | Main-plane PostgreSQL |
+| `postgres_admin_password` | Admin DB PostgreSQL (separate plane) |
+| `redis_password` | Redis |
+| `rabbitmq_password` | RabbitMQ |
+| `minio_root_password` | MinIO |
+| `keycloak_admin_password` | Main-plane Keycloak |
+| `smtp_password` | notification-service / identity SMTP (D-122) |
+| `kong_db_password` | Optional Kong DB if used |
+
+Dev helper: `../scripts/seed-dev-secrets.sh` writes **local-only** placeholders (not for production).

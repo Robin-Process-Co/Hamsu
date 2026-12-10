@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "next-i18next";
+import {
+  LOGO_INTRO_FADE_MS,
+  LOGO_INTRO_HOLD_MS,
+  LOGO_INTRO_OUT_MS,
+  markLogoIntroShown,
+  prefersReducedMotion,
+  readLogoIntroShown,
+} from "@/lib/auth/logoIntro";
+import styles from "./LogoIntro.module.css";
+
+type LogoIntroProps = {
+  locale: string;
+  enabled: boolean;
+  onFinished: () => void;
+};
+
+export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
+  const { t } = useTranslation("auth");
+  const [phase, setPhase] = useState<"idle" | "fade" | "hold" | "out" | "done">(
+    "idle",
+  );
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      onFinished();
+      return;
+    }
+
+    if (prefersReducedMotion() || readLogoIntroShown()) {
+      markLogoIntroShown();
+      setPhase("done");
+      onFinished();
+      return;
+    }
+
+    setPhase("fade");
+    const holdTimer = window.setTimeout(() => setPhase("hold"), LOGO_INTRO_FADE_MS);
+    const outTimer = window.setTimeout(
+      () => setPhase("out"),
+      LOGO_INTRO_FADE_MS + LOGO_INTRO_HOLD_MS,
+    );
+    const doneTimer = window.setTimeout(() => {
+      markLogoIntroShown();
+      setPhase("done");
+      onFinished();
+    }, LOGO_INTRO_FADE_MS + LOGO_INTRO_HOLD_MS + LOGO_INTRO_OUT_MS);
+
+    return () => {
+      window.clearTimeout(holdTimer);
+      window.clearTimeout(outTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [enabled, onFinished]);
+
+  useEffect(() => {
+    if (logoFailed) {
+      markLogoIntroShown();
+      setPhase("done");
+      onFinished();
+    }
+  }, [logoFailed, onFinished]);
+
+  if (!enabled || phase === "done" || phase === "idle") {
+    return null;
+  }
+
+  const logoSrc =
+    locale === "fa"
+      ? "/brand/Hamsu-H-Logo-FA-8192.png"
+      : "/brand/Hamsu-H-Logo-EN-8192.png";
+
+  const overlayClass = [
+    styles.overlay,
+    phase === "out" ? styles.overlayHidden : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div className={overlayClass} aria-hidden="true">
+      {/* Decorative brand transition — not announced as app progress */}
+      <img
+        className={`${styles.logo} ${
+          phase === "fade" || phase === "hold" ? styles.logoVisible : ""
+        }`}
+        src={logoSrc}
+        alt=""
+        width={280}
+        height={96}
+        decoding="async"
+        onError={() => setLogoFailed(true)}
+        data-intro-label={t("introAria")}
+      />
+    </div>
+  );
+}

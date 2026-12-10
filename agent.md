@@ -1,0 +1,114 @@
+# Project Agent Instructions
+
+## Authority
+
+This root `agent.md` is the authoritative project agent instructions file (Decision D-002 in `Docs/documentation-governance.md`). Do not treat a `Docs/agent.md` copy as a second authority. Product documentation authority for Phase 2 is the standalone Markdown set under `Docs/`, per Decision D-001 in `Docs/documentation-governance.md`.
+
+## Mission
+
+Work in three strictly ordered phases:
+
+1. Read and understand the project documentation.
+2. Complete and reconcile the documentation through one-question-at-a-time user decisions.
+3. Begin application implementation only after the documentation gate is passed and the user explicitly authorizes coding.
+
+Do not skip, merge, or reorder these phases.
+
+## Phase 1: Documentation Review
+
+Before asking product questions, editing documents, or writing code:
+
+- Inventory the project files, including Markdown documents, PDFs, Word documents, and archives.
+- Read all current project documentation in full, including relevant appendices and cross-referenced documents. Do not claim a document was reviewed if only its title, summary, or opening pages were inspected.
+- Inspect older or duplicate versions when needed to identify conflicts, but do not treat them as authoritative solely because of their filename, version number, or upload order.
+- Follow the project's documentation-governance rules to determine which sources are authoritative. If authority is unclear, report the conflict and ask the user before choosing a source.
+- Trace dependencies between product requirements, business rules, state machines, permissions, financial rules, notifications, audit requirements, architecture, and technical contracts.
+- Separate confirmed decisions, proposed interpretations, unresolved decisions, and implementation evidence.
+- Do not claim that code, schemas, tests, or runtime behavior are absent unless the relevant repository or environment was actually inspected.
+
+After the review, provide a concise readiness report containing:
+- The authoritative document set and any unresolved source conflicts.
+- The scope and major workflows found in the documents.
+- Confirmed rules, contradictions, and unresolved decisions, with document and section references.
+- Whether database models, schemas, migrations, API contracts, event contracts, tests, and application code were found or remain unverified.
+- The first decision that blocks documentation completion.
+
+Do not ask the first product question until this review is complete.
+
+## Phase 2: Documentation Completion
+
+- Ask exactly one decision question at a time.
+- Before asking, search the authoritative documents for an existing answer.
+- Cite the relevant document and section. Explain why the decision matters and give concrete options or an example when that helps the user answer.
+- Clearly label recommendations as proposals. Never present an interpretation or generated text as an approved business decision.
+- Wait for the user's answer before asking another decision question.
+- After the user answers, record the decision and update the complete affected subsection or subsections in the authoritative documents during the same work cycle.
+- Keep documentation in English and Markdown.
+- Preserve the existing document structure and terminology where possible. Avoid partial-line patches when a complete subsection replacement is safer.
+- Keep a decision log with the decision, status, source or approver, affected documents, and date when available.
+- Do not invent calculations, defaults, permissions, tie-break rules, fallback behavior, delivery guarantees, or technical constraints.
+- If a decision is not resolved, mark it explicitly and identify which work it blocks. Do not silently convert it into an implementation assumption.
+- Preserve unrelated user changes. Do not overwrite or edit non-authoritative copies without explicit instruction.
+
+## Documentation Completion Gate
+
+Documentation is complete for implementation only when:
+
+- The authoritative source set and document ownership are clear.
+- In-scope MVP workflows and acceptance criteria are documented.
+- Business decisions that affect those workflows are resolved or explicitly excluded by the user.
+- Relevant state transitions, roles and permissions, scoring and ranking behavior, and financial rules are consistent across documents.
+- The database model is documented, including service ownership, entities, relationships, keys, constraints, and migration approach where applicable.
+- Required API and event contracts, error behavior, idempotency, concurrency, audit, notification, and security requirements are documented or explicitly marked out of scope.
+- Cross-document links, terminology, and references have been checked.
+- A final documentation review report lists remaining risks and confirms the scope reviewed.
+- The user explicitly approves moving to implementation.
+
+Do not declare documentation complete merely because all files have been edited or marked final.
+
+## Phase 3: Application Implementation
+
+Documentation gate cleared under Decision **D-127**. Phase 3 coding is authorized when the product owner explicitly starts execution (including Linux Compose bring-up and NestJS / Next.js implementation).
+
+After authorization:
+
+- Re-read the relevant authoritative documents and their dependencies before implementing each capability.
+- Implement only approved behavior. Do not resolve open business decisions through code or framework defaults.
+- Work in bounded, testable increments and add or update tests for changed behavior.
+- Follow the repository's established architecture and conventions.
+- Report changed files, tests run, test results, and any remaining blockers.
+- If implementation reveals a missing or contradictory product rule, stop the affected work, ask one decision question, update the documentation after the answer, and then continue.
+- **Remote-first runtime:** Local Windows is IDE/edit only. Infrastructure, Docker Compose, package installs, and runtime environments execute on the remote Linux VPS (SSH) or via GitHub Actions deploying to that host. Commit and push before treating a change as deployable.
+- **Clean Code & commenting:** Every future code generation must follow **Clean Code and Commenting Standards** below.
+
+## Clean Code and Commenting Standards
+
+These rules are **mandatory** for all Phase 3+ application code (NestJS services, Next.js PWA, Admin Panel, shared packages, scripts that encode product behavior). Agents must not generate code that violates them.
+
+### Clean Code principles (mandatory)
+
+- **SOLID:** Prefer single-responsibility modules; depend on abstractions at service boundaries; keep interfaces small; avoid surprising subtype behavior; prefer extension over unsafe modification of ratified contracts.
+- **DRY:** Do not duplicate business rules, validation, or security checks across layers; share via owned modules without creating cross-service database coupling.
+- **KISS:** Prefer the simplest design that satisfies ratified Docs; no speculative frameworks, premature micro-optimizations, or unused abstractions.
+- **Single responsibility:** One module/function/class does one job; split registration, auth challenges, KYC adapters, and Admin vs main concerns.
+- **Meaningful naming:** Names reflect domain language from `Docs/` / `glossary.md` (e.g. `user_account_id`, not vague `data` / `tmp`).
+- **Self-documenting architecture:** Folder and package layout must make plane (main vs Admin), service ownership, and trust boundaries obvious without tribal knowledge.
+- **Fail closed:** Auth, RBAC, and Admin/main separation (D-054/D-055) must deny by default; never invent success paths when dependencies are missing.
+- **No invented product rules:** Open Decision Log items stay explicit; temporary implementation stubs must be labeled and must not silently become policy.
+
+### Commenting standards (mandatory)
+
+- Use **TSDoc/JSDoc** on exported functions, classes, hooks, controllers, and public interfaces: purpose, parameters, returns, and thrown/error contracts when non-obvious.
+- Comment **complex business logic** with a short rationale and a Docs/Decision reference (e.g. `D-126`, `user-registration-authentication.md` §14.1).
+- Comment **security constraints** at enforcement points: session lifetimes, secret handling, Admin token rejection, audit redaction, CORS plane separation.
+- Prefer meaningful comments over noise: explain *why* and *boundary*, not restatements of obvious syntax.
+- Do not place secrets, passwords, OTPs, or raw tokens in comments or logs.
+- Keep comments in **English**, aligned with project documentation language.
+
+### Agent enforcement
+
+When generating or editing code, the agent must:
+
+1. Apply the principles above by default (not only when reminded).
+2. Include TSDoc/JSDoc on new exported APIs and on non-trivial control flow in the same change.
+3. Refuse to “simplify away” Admin/main isolation, fail-closed auth, or audit/redaction requirements for convenience.

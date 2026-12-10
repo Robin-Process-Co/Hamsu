@@ -1,0 +1,53 @@
+name: deploy-vps
+
+# Baseline CD: after CI passes, sync to the Linux VPS and rebuild frontend containers.
+# Repository secrets required: VPS_HOST, VPS_USER, and either VPS_SSH_PASSWORD or VPS_SSH_KEY.
+# Optional: VPS_PORT (default 22).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync checkout to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: "docker-compose.dev.yml,docker-compose.stage.yml,docker-compose.prod.yml,frontend/*,admin/*,services/*,packages/*,infra/*,scripts/*,.env.example,.github/*,package.json,package-lock.json,README.md,agent.md"
+          target: /opt/hamsu
+          overwrite: true
+
+      - name: Bring up PWA, Admin Panel, Kong
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            if [[ ! -f .env ]]; then cp .env.example .env; fi
+            bash infra/scripts/seed-dev-secrets.sh
+            chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true
+            docker compose -f docker-compose.dev.yml up -d --build postgres-admin frontend admin-panel kong
+            docker compose -f docker-compose.dev.yml ps frontend admin-panel kong

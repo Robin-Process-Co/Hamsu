@@ -1,0 +1,692 @@
+# Architecture Decisions (MVP)
+
+## Document status and authority
+
+- **Working authority:** This Markdown file under `Docs/`, subject to `documentation-governance.md` Decision D-001 / D-002 and Section 3 ownership boundaries.
+- **Status:** Authoritative Markdown working copy under Decision D-001. Under Decision D-089, the truncated Section 16 “Complete…” fragment is removed and treated as non-blocking; no reconstruction from binaries (D-054). New executable gaps require Decision Log entries.
+- **Historical provenance (non-authoritative):** Earlier regeneration cited `Docs v2.0.zip/architecture.md` (baseline label `FROZEN (owner approved)`), `Final v4.9.docx`, and `Appex1 v4.9.docx`. Those binary sources are not Phase 2 authority.
+- **Conflict note:** Reproduction or a frozen label does not constitute approval of a new architecture decision or resolution of the conflicts documented here.
+
+This document owns service boundaries, technical communication patterns, consistency mechanisms, infrastructure choices, security implementation requirements, and deployment and recovery targets.
+
+Business rules remain authoritative in their domain documents. An architectural component, event, administrative endpoint, or audit entry does not independently authorize a business action.
+
+## 1. Scope and architectural direction
+
+The baseline assumes an MVP population of **2,000–5,000 users**. This is a population assumption, not a concurrent-user, throughput, or latency target.
+
+The architectural choice is **microservices from day one**. The roadmap includes logistics, warehousing, and laboratory services as additional domains. Future domains receive their own service and data boundaries; the baseline keeps competition and billing within one transactional core.
+
+The platform manages the opportunity, competition, commitment, fee, and disclosure workflows. It is not the buyer or seller in the external goods contract.
+
+Business-rule ownership is assigned as follows:
+
+- `opportunity-publishing.md`: creation, approval, publication, opportunity lifecycle, parameter locking, and cancellation.
+- `kyc-eligibility.md`: verification, representative authority, eligibility, and participation restrictions.
+- `fx-rate-policy.md`: rate sources, validity, aggregation, locking, fallback, rounding, and corrections.
+- `fees-invoices-payment.md`: tariff application, invoices, reconciliation, payment confirmation, and debt handling.
+- `commitment-contract-tracking.md`: platform commitments, signature conditions, identity-disclosure prerequisites, and external-contract tracking.
+- `notifications.md`: recipient eligibility, communication categories, templates, channels, and dispatch rules.
+- `audit-log.md`: audit schema, integrity, access, retention, corrections, and exports.
+- `rbac.md`: permissions and separation of duties.
+- `admin-panel.md`: administrative configuration surfaces and explicitly documented administrative defaults.
+
+Numerical evaluation rules must follow their governing business specification. This document does not reconstruct unreadable appendix equations or introduce alternative scoring formulas.
+
+## 2. Services and data ownership
+
+### 2.1 `identity-service`
+
+Responsibilities:
+
+- Accounts and identity information.
+- Main-platform registration, authentication challenges/sessions, and recovery flows within `user-registration-authentication.md` (Admin auth remains separate IdP—D-055).
+- KYC and verification status (granular checks; Finnotech selected for applicable KYC/KYB). Iranian Visual KYC uses Hamsu PWA capture + Finnotech direct live-video API (Decision D-118); Finnotech paths are provider integrations, not Hamsu public `/api/v1` routes. Minor contractual scope enablement details are **non-blocking** for infrastructure preparation and coding setup (Decision D-127)—resolve during implementation without inventing unverified scopes as settled.
+- Corporate representative authority.
+- Roles and authorization-related identity data.
+- Keycloak synchronization (main-app IdP only; Admin Panel uses a separate IdP—D-055). Session/OIDC lifetimes for the main PWA client follow Decision D-126.
+
+Database: `PG-identity` (logical schema: `data-models.md` §2).
+
+Identity has an independent lifecycle. Other services obtain authorized identity information through its API or permitted event-derived read models rather than reading its tables directly. Password/OTP/TOTP secrets must not appear in application logs or audit payloads. Product OpenAPI for identity/auth remains a separate artifact from Finnotech provider documentation. `identity-auth-openapi-draft.md` remains **DRAFT/TBD** scaffolding (Decision D-125); incomplete OpenAPI field ratification is **non-blocking** for infrastructure preparation and coding setup (Decision D-127)—ratify fields during implementation without inventing unapproved schemas as settled product contracts. Documentation gate cleared by D-127.
+
+### 2.2 `opportunity-service`
+
+Responsibilities:
+
+- Opportunity creation, validation, approval, and publication.
+- Opportunity lifecycle.
+- Published parameters and their locking.
+
+Database: `PG-opportunity`.
+
+The publication workflow is separate from offer processing and competition evaluation.
+
+### 2.3 `competition-service`, including billing
+
+Responsibilities:
+
+- Offers, scoring, ranking, allocation, and reserves.
+- Fee calculation, invoices, and FX data used by the transactional core.
+
+Database: `PG-competition`, shared with the billing capability.
+
+Quantity, price, FX rate, allocation outcome, and the resulting fee calculation are coupled inputs. The baseline places the relevant calculations and invoice creation within one ACID boundary rather than coordinating separate competition and billing databases through a saga or two-phase commit.
+
+This is an architectural dependency statement, not a fee formula.
+
+The baseline keeps competition and billing in one transactional core and does **not** define a separate billing deployment. Any later separation of billing must preserve or formally replace this transactional boundary.
+
+**Decision D-103** adds a dedicated `config-service` / `PG-config` boundary for published runtime configuration (see Section 2.7). That addition does not authorize splitting competition from billing.
+
+### 2.4 `contract-service`
+
+Responsibilities:
+
+- Platform commitment signing (including e-sign provider webhook handling under Decisions D-045 / D-073).
+- Identity-disclosure coordination.
+- External-contract tracking.
+- Payment-receipt upload and financial confirmation interfaces.
+
+Database: `PG-contract`.
+
+This service handles the post-allocation lifecycle. It does not become the owner of the external buyer-seller contract.
+
+**Decision D-063 — Payment-confirmation system of record:** `contract-service` / `PG-contract` is the **authoritative system of record** for payment confirmation (under Decision D-005 authorization). On successful confirmation, `contract-service` emits `payment.confirmed` (and related events as defined). `competition-service` / billing consumers update invoice status **eventually consistently** from those events. `contract-service` does **not** write directly to `PG-competition`. Temporary divergence between confirmation SoR and billing views is resolved by event consumption and replay; billing views must not invent a second confirmation authority.
+
+**Decision D-110 — Linkage:** Each confirmation references opaque **`invoice_id`** (at most one successful confirmation per invoice); `payment.confirmed` carries at least that `invoice_id` so billing updates the correct per-party invoice (D-109).
+
+### 2.5 `notification-service`
+
+Responsibilities:
+
+- In-app, email, and SMS communication.
+- Transactional, security, and informational messages.
+- Asynchronous processing under the notification policy.
+
+Database: `PG-notification`.
+
+### 2.6 `audit-service`
+
+Responsibilities:
+
+- Append-only audit persistence.
+- Linked correction records.
+- Authorized audit queries and exports.
+- Audit-access logging.
+- Forwarding to Splunk for search and alerting.
+
+Database: `PG-audit`.
+
+Audit visibility and exceptional-action permissions remain subject to `audit-log.md` and `rbac.md` (Decision D-071: day-one default `super_admin`; others need explicit `audit:view` / `audit:export`). Locating audit storage in this service does not make it the owner of opportunity cancellation.
+
+### 2.7 `config-service`
+
+Responsibilities:
+
+- Authoritative **published** runtime configuration for the main plane (tariffs, FX policies, system parameters, and other Admin-managed settings) under Decisions D-057 and D-103.
+- Accepting one-way **publish** from the Admin Panel after draft approval (drafts remain in Admin DB only).
+- Serving current published configuration to other main-plane services.
+
+Database: `PG-config`.
+
+`PG-config` is the main platform configuration store. Other services must not open foreign keys or direct table access into `PG-config`. Main-application services never read configuration drafts from the Admin DB.
+
+**Decision D-104 — Consumer access:** Main-plane services consume published configuration via the `config-service` **synchronous API** and via **event-derived local read models** refreshed on publish/change events. `PG-config` remains the sole authoritative runtime SoR. Local copies are not writable SoRs and must be resyncable via the API after missed events, replay, or startup. In-process memory cache may sit above these layers but is not a third SoR.
+
+This service does not own opportunity lifecycle, scoring, fees formulas, or Admin draft-editing UX (`admin-panel.md` remains the configuration UI owner; domain documents remain authoritative for the meaning of each setting).
+
+### 2.8 Database access rules
+
+Each service owns its schema. Cross-service table access is prohibited.
+
+When one service needs another service's data:
+
+- Read through the owning service's synchronous API where a current check is required.
+- Alternatively, maintain an event-derived local read model for an appropriate use case.
+- Request downstream state changes through events handled by the owning service.
+
+The baseline uses email lookup as an example: the notification service may query the identity API or maintain an event-derived local copy. It also mentions replication of infrequently changing role data, while reserving synchronous checks for real-time authorization needs.
+
+Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement.
+
+## 3. Communication and event contracts
+
+### 3.1 Synchronous communication
+
+Use REST for real-time reads and checks, such as checking identity or role eligibility before offer acceptance.
+
+Baseline mechanisms:
+
+- Kong for gateway routing.
+- Internal DNS for service discovery.
+- A **5-second timeout** for the described service calls.
+- Circuit breakers for failure isolation.
+
+A synchronous identity check is not a distributed transaction across identity and competition databases. The baseline does not specify revocation races, retry counts, circuit-breaker thresholds, or endpoint-specific failure responses.
+
+### 3.2 Asynchronous communication
+
+Use RabbitMQ for state changes that trigger downstream work, including notifications and audit ingestion.
+
+Baseline requirements:
+
+- Durable queues.
+- At-least-once delivery.
+- Idempotent consumers.
+- Dead-letter queues.
+
+At-least-once delivery allows duplicate delivery. It does not establish exactly-once processing or a delivery-time guarantee.
+
+### 3.3 Exact baseline event identifiers
+
+The baseline lists these event identifiers:
+
+- `opportunity.published`
+- `opportunity.approved`
+- `offer.submitted`
+- `offer.rejected`
+- `offer.revised`
+- `allocation.created`
+- `reserve.invited`
+- `reserve.expired`
+- `commitment.signed`
+- `fee.invoice_issued`
+- `payment.confirmed`
+- `identity.revealed`
+- `contract.status_changed`
+
+Each event includes:
+
+- `event_id`
+- `timestamp`
+- `aggregate_id`
+- `actor_id` or `anonymous_alias`
+- `payload`
+- `schema_version` (Decision D-065)
+
+The notification read-model example also refers to `user.created`. It is an illustrative dependency, not a complete identity-event specification.
+
+**Decision D-065 — Event versioning, ordering, DLQ, and replay:**
+
+- Events carry a monotonic **`schema_version`**. Within a major compatibility line, producers may **only add optional fields**; consumers **ignore unknown fields**.
+- **Ordering** is **per `aggregate_id`**, best-effort, via single-active-consumer / partition-key convention. **No global total order** is required.
+- Each consumer queue has a **dead-letter queue**; poison messages move to DLQ after a **configured retry count**.
+- **Replay** is **admin-triggered** from the audit/outbox or broker retention and must remain **idempotent** under Decision D-062.
+- Exact per-event payload field schemas remain to be specified per event; this decision fixes compatibility and recovery policy, not every payload field. The event list does not supply missing workflow transitions.
+
+### 3.4 Reliable publication
+
+Business state is committed in the owning transactional database before its event is published.
+
+For MVP, the selected mechanism is a **transactional outbox table in the same database**, with a polling worker publishing to RabbitMQ. The baseline mentions CDC as an alternative pattern; it does not select CDC as the MVP implementation.
+
+The outbox addresses the gap between database commit and event publication. Publication retries still require duplicate-safe consumers. Under Decision D-065, replay is admin-triggered and idempotent; polling frequency and outbox cleanup remain operational configuration.
+
+## 4. Consistency, concurrency, and scheduled work
+
+### 4.1 Transactional guarantees
+
+The baseline defines:
+
+- Offer submission, scoring, and ranking within one PostgreSQL transaction in `competition-service`.
+- Allocation and fee-invoice creation within the same database and transaction.
+- Notification processing through eventually consistent events.
+- Audit ingestion through eventually consistent events.
+
+`decimal.js` is used for money and scores. Exact calculation requirements follow the numerical and financial owners; display rounding must not silently become calculation rounding.
+
+Co-located billing calculations do not merge the opportunity, allocation, commitment, invoice, collection, and external-contract lifecycles.
+
+### 4.2 Offer locking
+
+**Decision D-061 — Competition-local lock aggregate:** Offer submission uses a PostgreSQL transaction in `competition-service` / `PG-competition`. Concurrency control locks a **competition-local row (or equivalent aggregate) keyed by opportunity id** for Active competitions. Scoring and ranking for that submit remain inside the same `PG-competition` transaction. **`competition-service` does not lock or access `PG-opportunity` tables**, and cross-service table access remains prohibited.
+
+Opportunity lifecycle authority stays in `opportunity-service`. The competition-local lock row is a concurrency control for offer processing, not a second system of record for opportunity master data.
+
+The baseline does not establish the transaction isolation level, exact SQL statement, or local competition-aggregate schema DDL. Those implementation details must follow this decision and must not invent a cross-service lock protocol.
+
+### 4.3 Idempotency
+
+Idempotency keys are required for:
+
+- Event consumers.
+- Offer submission.
+- Receipt upload.
+- Payment-confirmation endpoints.
+
+**Decision D-062 — Shared Redis as authoritative idempotency store:** Platform-wide **Redis** is the **authoritative system of record** for idempotency records across those command endpoints and event consumers. Each operation uses a **configurable TTL**. Duplicate requests with the **same key and payload fingerprint** return the **cached original response**. **Mismatched fingerprints** or **concurrent executions** for the same key are **rejected as conflicts**. PostgreSQL service databases are not the authoritative idempotency store under this decision.
+
+Key naming, exact fingerprint algorithm, and per-operation TTL values are configuration/implementation details that must follow this decision and must not invent a second authoritative store.
+
+### 4.4 Persisted jobs
+
+Competition-end and reserve-expiry jobs are persisted in PostgreSQL and executed by service worker processes.
+
+**Decision D-082 — PostgreSQL row lease for job execution:** Workers **claim** jobs with a **transactional lease/lock** on the job row (`FOR UPDATE SKIP LOCKED` or equivalent lease columns such as owner and lease expiry). **Only the lease holder** runs the job. Leases **renew** while running and **expire** for crash recovery so another worker may claim. Jobs remain **idempotent** under Decision D-062 and domain rules. Numeric lease durations are operational configuration and are not invented here.
+
+## 5. Payment, commitment, and identity boundaries
+
+### 5.1 Offline payment
+
+MVP payment uses bank transfer, receipt upload, and actual financial reconciliation. Uploading a receipt is not confirmation of payment.
+
+**Decision D-005:** Final payment confirmation is authorized through RBAC, not through a single hardcoded role. Built-in roles `super_admin` and `finance` hold the confirmation permission; the admin panel may grant or revoke that permission for custom roles. Service enforcement must check the actor's current permission grant in `identity-service` / RBAC data rather than assuming one fixed role name. An organizer or participant cannot confirm their own payment. The security baseline places enforcement in `contract-service`.
+
+**Decision D-063:** The authoritative payment-confirmation record is persisted in `contract-service` / `PG-contract`. Invoice/billing rows in `PG-competition` are updated by consuming `payment.confirmed` (eventual consistency). See Section 2.4.
+
+The detailed financial lifecycle belongs to `fees-invoices-payment.md`. Permission assignment belongs to `rbac.md` and admin-panel role management. The architecture does not supply tariff values or missing deadlines. Partial payment is record-only under Decision D-030. Platform-executed refunds are out of MVP under Decision D-031. Debt waiver is out of MVP under Decision D-032. Prepayment and guarantee deposits are out of MVP under Decision D-026.
+
+Online payment remains **OFF in all environments** under the baseline feature-flag configuration.
+
+### 5.2 Independent lifecycles
+
+The primary source explicitly separates allocation, platform commitment, invoice and collection, and the external goods contract.
+
+An event received by one service is not permission to reset another workflow or apply an unspecified transition. In particular, architectural coupling of allocation and invoice creation does not establish automatic cancellation of an external contract or automatic reserve selection after every payment failure.
+
+### 5.3 Identity disclosure
+
+Public and ranking responses expose `anonymous_alias` rather than identity or contact data while disclosure conditions remain unsatisfied.
+
+Under Decision D-017, disclosure requires both parties' valid commitment signatures and posting of each party's platform fee as outstanding debt; final fee collection is not required.
+
+**Decision D-064 — `contract-service` owns the disclosure decision:**
+
+- `contract-service` **evaluates** the Decision D-017 predicate (using read checks to identity/billing dependencies as needed).
+- It **persists** disclosure-granted state in `PG-contract` and **emits** a disclosure event for consumers.
+- Subsequent unmasked identity reads are authorized against that **persisted disclosure decision**.
+- There is **no multi-service distributed write transaction** for disclosure. Temporary dependency-read staleness must be handled by re-check/retry before granting; once granted, the `PG-contract` decision is authoritative for that allocation’s disclosure.
+
+**Decision D-112 — Grant row shape:** Persisted as `disclosure_grant` with surrogate `disclosure_grant_id` and unique `allocation_id`; insert-once / immutable after grant.
+- This does not establish disclosure to every participant or unrestricted support-staff access; RBAC and counterparty scope still apply.
+
+## 6. Technology baseline
+
+The canonical baseline selects:
+
+- **Gateway:** Kong, including JWT validation, routing, rate limits, CORS, request identifiers, and IP restrictions.
+- **Backend:** TypeScript and NestJS.
+- **Exact decimal arithmetic:** `decimal.js`.
+- **Databases:** PostgreSQL per service boundary, with competition and billing sharing the transactional core.
+- **Messaging:** RabbitMQ.
+- **Cache and auxiliary locks:** Shared Redis cluster or instance.
+- **Scheduler:** PostgreSQL-persisted jobs executed by service workers.
+- **Files:** **MinIO** (S3 API) for private encrypted buckets (Decision D-086). External AWS S3 may be a later deployment option without changing the S3 API contract.
+- **Identity provider:** Keycloak using OIDC (main plane; Admin Panel uses a separate IdP—D-055). Main-PWA client session/OIDC lifetimes follow Decision D-126.
+- **Frontend:** Next.js PWA.
+- **Ranking updates:** Server-Sent Events.
+- **Logs, metrics, alerts, and SIEM:** Splunk.
+- **API specifications:** OpenAPI 3 and Swagger UI.
+- **Containers and orchestration:** Docker and Docker Compose.
+
+Distributed tracing and a service mesh are deferred until after MVP. Recording `trace-id` and `span-id` in logs is required during MVP; it is not evidence that a distributed tracing platform is deployed.
+
+Product versions and a complete compatibility matrix are not specified.
+
+## 7. Audit, business records, and operational logs
+
+### 7.1 Audit persistence
+
+PostgreSQL in `audit-service` is the audit source of truth.
+
+The architectural enforcement mechanism is an INSERT-only table, database roles without UPDATE or DELETE privileges, and trigger enforcement.
+
+Use the schema, access restrictions, correction rules, retention, and PDF/Excel export requirements owned by `audit-log.md`. Architecture does not define a competing audit schema or expand viewing rights.
+
+The baseline includes administrative access, document decisions, payment confirmation, FX correction, behavioral penalties, and locked-parameter changes among logged subjects. Inclusion of a subject in audit coverage does not authorize the underlying action.
+
+### 7.2 Historical-reference integrity (Decision D-070)
+
+**Decision D-070:** Each audit row stores an **immutable contextual snapshot** of historically material referenced values / configuration version ids at write time. Live joins may enrich display but must not replace that frozen context. Append-only corrections remain new rows linked to originals. Baseline “dynamic current-parent reference without copies” wording is superseded for historically material facts; see `audit-log.md` Section 4.
+
+### 7.3 Audit authority conflict
+
+The architecture uses wording equivalent to exclusive `super_admin` cancellation. Related documents distinguish ordinary cancellation permissions from exceptional cancellation and high-risk overrides.
+
+The cancellation policy must be reconciled by the workflow and RBAC owners. This wording cannot authorize deletion, alteration, or cancellation of immutable audit records.
+
+Under Decision D-071, unmasked audit identity is available only to holders of the applicable audit permissions (`audit:view` / `audit:export`), not to every administrative panel user by role title alone.
+
+### 7.4 Splunk and application logs
+
+Audit records are forwarded to Splunk for search and alerting. Splunk is not substituted for the PostgreSQL audit source of truth.
+
+**Decision D-083:** Covered **mutating** operations (Decision D-072) fail closed if the audit record cannot be **durably accepted** or **reliably outboxed** to `audit-service`; the mutation must not complete without that capture. Non-sensitive read-only paths may proceed; ops alert on audit unavailability. A plain async send without durable accept/outbox does not satisfy D-083.
+
+**Decision D-117 — Sensitive reads/exports:** After authorization, durable accept or reliable outbox of the required D-072 audit event must succeed **before** releasing any sensitive response content (including the first byte of a stream/download). If all approved durable-capture paths fail, return a controlled temporary failure without sensitive content and alert ops. Central `audit-service` unavailability alone does not block when reliable outbox capture remains possible. Pre-release audit events must not falsely claim successful content delivery. See `audit-log.md` failure matrix.
+
+Application logs are structured JSON and include errors, requests, response times, and exceptions. Request counts, latency, and queue depth are sent to Splunk metrics. Each log line carries `trace-id` and `span-id`.
+
+The baseline states licensed Splunk with **one-year retention**. Sensitive-payload redaction, forwarding protocol, buffering capacity, tamper verification, and outage handling are not fully specified.
+
+## 8. Security implementation baseline
+
+### 8.1 Transport and authorization
+
+TLS is required externally and between internal components.
+
+Kong performs JWT verification, rate limiting, and request-size checks. Each service independently enforces RBAC and data-access restrictions; gateway authorization is not the sole enforcement layer.
+
+Administrative and financial roles require MFA. Access tokens have a **15-minute lifetime**, and refresh tokens rotate.
+
+**Decision D-126 — Main-app Keycloak OIDC session mapping** (main plane only; Admin IdP remains separate under D-055):
+
+| Setting | Value | Product / architecture alignment |
+|---|---|---|
+| Access Token Lifespan | **15m** | Architecture access-token lifetime |
+| Client Session Idle | **30m** | Product idle timeout; automatic background pings do **not** extend idle |
+| Client Session Max / Absolute Lifespan | **12h** | Product absolute session lifetime |
+| Refresh Token Rotation | **Enabled**; maximum refresh lifespan aligned to **12h** | Architecture refresh rotation + absolute session bound |
+| Security reauthentication | Short-lived credential/OTP challenge ≤ **5m**, bound to the target sensitive operation | `user-registration-authentication.md` §14.1 |
+| Admin acceptance of main tokens | **Forbidden** | D-055 strict Realm/IdP separation |
+
+The source does not provide numerical rate limits or a complete token-revocation policy beyond the mapping above and the auth specification’s revoke-on-security-event rules.
+
+### 8.2 Data protection
+
+The baseline requires:
+
+- Encryption at rest for databases, backups, and files.
+- Field-level encryption for national ID.
+- Least-privilege database roles per service.
+- Private object storage.
+- Upload type and size limits, antivirus scanning, and expiring signed URLs rather than direct public URLs.
+
+Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the documented database-password rule, and signed-URL lifetimes are not specified.
+
+### 8.3 Application controls
+
+Validate input at every endpoint and use parameterized queries.
+
+OWASP ASVS Level 2 is the stated target, not a claim of completed verification or certification.
+
+Automated leakage tests fail when public or ranking responses expose prohibited identity fields. This does not replace the disclosure conditions and role checks owned by the business policies.
+
+### 8.4 Secrets
+
+Use Docker secrets or Vault. Do not commit secrets or environment files containing secrets to the repository.
+
+The deployment baseline also allows an external `.env` file injected through deployment tooling or an external volume. Choosing among Docker Secrets, Vault, or approved external `.env` injection is an **environment bring-up** choice under Decision **D-127** (non-blocking for the documentation gate). Prefer Docker Secrets for Compose-managed secrets where practical; do not commit secret values to the repository.
+
+**Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
+
+Database passwords rotate **quarterly**.
+
+### 8.5 Admin Panel isolation (Decision D-054)
+
+**Decision D-054 — Admin Panel separation:**
+
+- The **Admin Panel** is a **separate application** from the main (participant/organizer) application.
+- It must be served on a **separate domain** (hostname) from the main application.
+- It must use a **separate database** from the main application’s databases / data plane used by participant and organizer runtime traffic. Main-application services must not share that Admin Panel database for ordinary read/write access paths.
+- Users and services operating through the **main application** must have **no access path** to the Admin Panel (no shared session that grants Admin Panel entry, no main-app API that proxies Admin Panel privileged operations to end users, and no network/route exposure that lets main-app principals reach Admin Panel administrative surfaces).
+- Admin Panel authentication, authorization, and deployment boundaries must enforce this isolation.
+
+**Decision D-055 — Separate Admin Panel IdP:** The Admin Panel uses a **separate identity provider / authentication service entirely**, distinct from the main application’s Keycloak (OIDC) deployment. Main-application IdP tokens, sessions, and clients must **not** be accepted by the Admin Panel. The Admin Panel IdP issues credentials only for administrative operators on the Admin Panel domain. This must not weaken Decision D-054’s separate-domain / separate-database / no main-app access-path rules.
+
+**Decision D-056 — Forbidden dual trading/admin identity:** A natural person who holds an **active main-application trading identity** (organizer or participant) must **not** receive credentials or an account in the Admin Panel IdP, and vice versa. MVP requires **strict identity separation and segregation of duties** so administrative access cannot create a conflict of interest or bypass trading controls. Provisioning processes for both IdPs must enforce this mutual exclusion.
+
+**Decision D-057 — Admin DB contents and one-way config publish:**
+
+- The **Admin DB** stores **only**: Admin Panel authentication/IdP-related state as required for that separate IdP, **panel-specific audit logs**, and **configuration drafts/approvals**.
+- **Main-application services never query or connect to the Admin DB.**
+- When configuration (tariffs, FX policies, system parameters, and other Admin-managed settings) is **approved and published** via the Admin Panel, it is **pushed/synchronized one-way** to the **main platform configuration store**, which **runtime services consume directly**.
+- Publish is not bidirectional: main-app runtime must not write configuration back into the Admin DB.
+
+**Decision D-103 — Store location:** The main platform configuration store is **`config-service` / `PG-config`**. Publish lands there via `config-service`; other main-plane services must not treat Admin drafts as live settings and must not make each consumer DB a second configuration SoR.
+
+**Decision D-104 — Consumption:** Consumers use the `config-service` API **and** event-derived local read models; `PG-config` stays authoritative; local copies are resyncable and non-authoritative for writes.
+
+**Decision D-058 — One-way Admin → main database access:**
+
+- The **Admin Panel** has **direct, controlled access** to the **main platform’s databases** for the administrative plane’s operational needs under the one-way boundary below.
+- The **main application** has **strictly zero access or network path** to the **Admin Panel’s database**.
+- The access boundary is **one-way only**: administrative plane → operational plane. There must be **no reverse access or exposure** from the main platform into the Admin DB.
+- This does not weaken Decisions D-054–D-057 (separate domain, separate Admin DB contents, separate Admin IdP, mutual exclusion, one-way config publish).
+
+**Decision D-059 — Service-mediated Admin writes:**
+
+- Under D-058, the Admin backend may use **direct main-DB connections for reads** needed for operational supervision UIs.
+- All operational **writes** (approvals, KYC outcomes, receipt confirmation, interventions, and similar workflows) must go through main-platform **admin command APIs / domain services** that enforce **state machines**, **RBAC**, and **audit**.
+- Admin code must **not** perform raw business-table mutations against main platform databases.
+- Configuration drafts remain in Admin DB and publish one-way to the main config store under Decision D-057; that publish path is not a license for arbitrary main-table writes.
+
+**Decision D-060 — Admin command API authentication:**
+
+- The Admin backend calls main-platform admin command APIs with the **acting operator’s Admin IdP access token** (or equivalent operator claim), together with the Admin service client as required by the Admin IdP / API design.
+- Main-platform admin APIs **validate Admin IdP tokens only**, resolve permissions from **Admin RBAC**, and **audit the operator id**.
+- **Main-application Keycloak tokens** and main-app user sessions are **rejected** for these APIs.
+- This must not weaken Decisions D-054–D-059 (separate Admin IdP, mutual exclusion, one-way boundary, service-mediated writes).
+
+`admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
+
+## 9. Environments and delivery pipeline
+
+Use three environments: **dev → stage → prod**.
+
+The CI/CD platform is **GitHub Actions**.
+
+### 9.1 Pull-request checks
+
+The baseline pipeline includes:
+
+1. Lint, unit tests, and integration tests using PostgreSQL, Redis, and RabbitMQ test containers.
+2. Software composition analysis, secret scanning, SAST, and Dockerfile linting.
+3. Docker image build tagged with the commit SHA.
+4. Container-image scanning using **Trivy** as the required PR CI gate (Decision D-088). Snyk may remain available for other security scanning mentioned in the testing strategy but is not the mandatory image-scan gate.
+5. OpenAPI specification validation.
+
+**Decision D-066 — MVP contract testing:** CI does **not** require Pact (or equivalent consumer-driven contract tooling) in MVP. MVP contract evidence is **documented manual / OpenAPI-based API contract checks**. Automated Pact (or equivalent) is **deferred until after MVP**. Baseline pipeline language that implied Pact on API change is superseded by this decision for MVP gates.
+
+### 9.2 Promotion and deployment
+
+- **dev:** Automatic deployment after merge to main, for all services or the changed service.
+- **stage:** Promote the same image; run cross-service E2E tests, DAST, smoke tests, and database-migration dry runs.
+- **prod:** Manual approval by **two approvers**; deploy the same image digest used in stage.
+
+Build once and promote the image. Production database changes must be backward-compatible, with a rollback plan per service.
+
+The two release approvers are a deployment control. They do not redefine the configurable opportunity-approval count in `admin-panel.md`.
+
+### 9.3 Runtime checks
+
+Each service provides `/health` and `/ready`. Docker Compose health checks monitor the services.
+
+**Decision D-067 — HTTPS health/readiness probes:** `/health` and `/ready` are served over **TLS** on the service’s normal TLS listener, like other endpoints. Orchestration and Compose probes must use **HTTPS** (with the internal CA as required). The baseline `curl http://localhost:3000/health` example is **non-normative and discarded**; it does not authorize plain HTTP on deployment networks.
+
+## 10. API documentation
+
+Each service exposes an OpenAPI 3 specification at `/docs`, protected by administrative authentication in production.
+
+The baseline allows an optional aggregated documentation gateway through a Kong plugin or a separate specification-merging service.
+
+Each endpoint documents:
+
+- Summary and description.
+- Authentication scheme and role requirements.
+- Request and response schemas.
+- Error codes.
+- Examples.
+
+CI fails when required documentation fields are missing.
+
+Money fields are **decimal strings**, never floating-point JSON numbers. The API namespace is versioned as `/api/v1`.
+
+The specification does not establish complete error semantics or event-schema versioning merely by defining an API version.
+
+## 11. Deployment topology
+
+### 11.1 Hosting and environment stacks
+
+Hosting is in **Iran**.
+
+**Decision D-092 — Target deployment and VCS:** The MVP implementation target is a **standalone Linux server** environment. Source repositories are hosted on **GitHub**. Operational and deployment documentation must reflect this target (Docker / Docker Compose on Linux; CI/CD via **GitHub Actions** as already selected). Phase 3 application business-logic coding remains **not authorized** until the documentation gate is cleared for remaining required non-duplicate specs (see Decision Log D-092).
+
+**Decision D-098:** Operational execution procedures for this target live in [`operations-runbooks.md`](operations-runbooks.md) (host bring-up, backup/restore, critical incidents, release promotion). That artifact is a Phase 2 documentation-gate dependency and must not duplicate domain rule owners.
+
+**Decision D-102:** Logical-first durable models live in [`data-models.md`](data-models.md); end-to-end interaction scenarios live in [`user-journeys.md`](user-journeys.md). Both are Phase 2 documentation-gate dependencies. Flyway migrations (D-084) must implement only ratified logical models. Cross-service table access remains prohibited; Admin DB isolation (D-054–D-060) is reflected in those models.
+
+Use these environment stack files:
+
+- `docker-compose.dev.yml`
+- `docker-compose.stage.yml`
+- `docker-compose.prod.yml`
+
+The baseline stack includes the main-plane application services (identity, opportunity, competition, contract, notification, audit, and **config** under Decision D-103), PostgreSQL per service boundary, shared Redis, RabbitMQ, **MinIO** (Decision D-086), Keycloak, and a Splunk Forwarder. Kong and the Next.js frontend are also part of the described deployment topology. The Admin Panel stack and Admin DB remain separate (D-054–D-060).
+
+### 11.2 Networks
+
+The baseline names:
+
+- `backend-net`: Services and databases.
+- `frontend-net`: Kong and the Next.js container.
+- `monitoring-net`: Splunk.
+
+The complete network attachments, gateway-to-backend connectivity, and access-control rules are not supplied. These network names alone are not a verified isolation design.
+
+### 11.3 Persistent volumes
+
+The named data volumes are:
+
+- `pg-identity-data`
+- `pg-opportunity-data`
+- `pg-competition-data`
+- `pg-contract-data`
+- `pg-notification-data`
+- `pg-audit-data`
+- `redis-data`
+- `rabbitmq-data`
+- `minio-data`
+- `keycloak-data`
+
+Volume names do not establish backup completeness or recovery behavior.
+
+### 11.4 Production availability targets
+
+The baseline specifies:
+
+- Two replicas per NestJS service using `deploy.replicas: 2`.
+- Two Kong replicas behind nginx or HAProxy.
+- A PostgreSQL primary and one streaming standby.
+- Manual PostgreSQL failover in MVP; Patroni-based automatic failover after MVP.
+- A three-node RabbitMQ cluster with mirrored queues.
+- Production restart policy `unless-stopped`.
+
+The source does not provide a complete multi-host layout, scheduling design, load-balancer configuration, or failover runbook. It also does not specify whether the service databases share a PostgreSQL cluster or use separate primary/standby pairs.
+
+RabbitMQ version and queue compatibility are unspecified. The stated topology is a baseline design target, not evidence of validated high availability.
+
+### 11.5 TLS deployment
+
+Kong terminates external TLS. The baseline permits Let's Encrypt certificates managed through a certbot sidecar or manual renewal.
+
+Internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak are required to listen on TLS only. Internal-CA certificates are mounted as Docker secrets and rotated before expiry. Plain HTTP is prohibited on the deployment networks.
+
+The baseline describes this as mTLS-ready; it does not establish mandatory mutual authentication for every connection.
+
+Under Decision D-067, health and readiness endpoints follow the same TLS-only rule; plain-HTTP probe examples are not authoritative.
+
+## 12. Backups and recovery
+
+The baseline recovery targets are:
+
+- **RPO: Daily, explicitly described as 24 hours.**
+- **RTO: Four hours**, including restore, container redeployment, and smoke testing.
+
+PostgreSQL databases receive daily `pg_dump` backups. Backups are encrypted with GPG and stored off-host, either on a separate host or S3-compatible storage.
+
+Perform a **monthly restore drill** to validate backup integrity and the recovery process.
+
+RabbitMQ queue definitions are kept in the repository and recreated at startup. Queue-definition recovery does not establish recovery of queued message contents.
+
+The source does not define equivalent backup and restore procedures for every Redis, RabbitMQ, object-storage, Keycloak, certificate, and secret dependency. Their inclusion in persistent volumes is not a recovery specification.
+
+The targets are not evidence that a four-hour recovery has been demonstrated. No fifteen-minute RPO, quarterly DR schedule, or numerical availability SLO is established by the corrected canonical baseline.
+
+## 13. Frontend and real-time presentation
+
+The frontend uses Next.js with:
+
+- SSR and bilingual support through `next-i18next`.
+- Persian and English presentation.
+- RTL and LTR layouts using CSS logical properties.
+- Responsive, touch-friendly presentation with a 320-pixel minimum width.
+- A PWA manifest, service worker, and offline fallback page.
+- SSE for ranking updates.
+- Best-effort Web Push during MVP.
+
+The PWA does not provide a full offline operating mode. Its fallback page does not establish offline offer submission, payment confirmation, or queued financial actions.
+
+API requests use HTTPS through Kong, with JWT credentials in the Authorization header.
+
+**Decision D-068 — Next.js standalone SSR for MVP:** Production MVP deploys the **Next.js Node server (standalone output)** so **SSR** and **`next-i18next`** run at request time. Kong/nginx may reverse-proxy to that server. **Static export is not the MVP production mode** and must not be treated as satisfying SSR requirements.
+
+Best-effort browser push does not change the notification owner's channel policy or establish guaranteed transactional delivery.
+
+**Decision D-074 — SSE ranking auth and resync:** Clients open the ranking SSE stream with a valid **main-application JWT** (query or header as Kong allows; Admin Panel ranking supervision, if any, uses Admin IdP tokens under D-060 and does not accept main-app tokens on Admin surfaces). On **connect and reconnect**, the server sends a **current ranking snapshot** for the authorized opportunity, then **incremental** events. MVP does **not** require a long event replay buffer; clients **resync via snapshot**. Stream event ordering follows per-`aggregate_id` rules under Decision D-065.
+
+**Decision D-106 — Ranking durability:** The current ranking snapshot is read from the materialized **`ranking_entry`** table in `PG-competition` (upserted in the same scoring transaction as D-061). Redis/memory may assist fan-out but is not the ranking SoR.
+
+## 14. Time, FX, and configuration history
+
+### 14.1 Time and ordering
+
+Use server time. Store time in UTC and display it as `Asia/Tehran` in the user interface.
+
+The baseline tie-break order is the earliest valid submission timestamp, with microsecond precision, followed by the unique identifier. The business owner determines what constitutes a valid submission.
+
+The source does not establish a unique-ID type or a PostgreSQL transaction-log ordering contract.
+
+### 14.2 FX boundary
+
+The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions.
+
+Validity, aggregation, fallback, rounding, and correction rules remain owned by `fx-rate-policy.md`. An absent valid rate does not authorize silently substituting a later rate or bypassing the financial-finalization hold.
+
+### 14.3 Configuration locking and historical binding
+
+**Decision D-069 — Lock at opportunity start (Active):** Mutable published opportunity parameters **lock when the opportunity transitions to `Active`** (competition start). At that transition, the platform **binds the then-effective configuration version** (and domain-owned FX/tariff snapshots as specified by their owners) to the opportunity. **Later global configuration changes—including publishing a new `PG-config` version—do not, by themselves, alter that opportunity’s locked values.**
+
+Decision D-016 currency-at-publication locks remain in force for opportunity transaction currency and related published unit/display settings. D-069 is the general lock trigger for other mutable competition/opportunity parameters that were still editable between `Published` and `Active`. **Historical (superseded):** first-valid-offer as that general lock trigger.
+
+This architecture does not create a post-lock ordinary override path. Exceptional Admin interventions remain subject to RBAC, domain owners, and audit — not silent global config rewrite of locked opportunities.
+
+## 15. Testing, migrations, and rollback
+
+### 15.1 Testing strategy
+
+The baseline includes:
+
+- **Unit:** Service logic, scoring, and decimal precision, using Jest.
+- **Integration:** Services with PostgreSQL, RabbitMQ, and Redis, using Testcontainers.
+- **Contract:** Manual API testing in MVP; Pact (or equivalent) after MVP (Decision D-066).
+- **E2E:** Cross-service publication, offer, allocation, and fee flow against stage, using **Playwright** (Decision D-085). Cypress is not the MVP E2E tool.
+- **Load:** Concurrent offers and ranking updates, using **k6** (Decision D-087). Gatling is not the MVP load-test tool.
+- **Security:** SAST, DAST, and dependency/image scanning, with tools including Snyk, OWASP ZAP, and Trivy. **Decision D-088:** Trivy is the required container-image scan gate in PR CI.
+
+No numerical throughput, ranking-latency, or load-test acceptance threshold is supplied by the population estimate.
+
+### 15.2 Database migrations
+
+**Decision D-084 — Flyway:** All services use **Flyway** versioned migrations. Liquibase is not the MVP migration tool.
+
+The baseline calls for backward-compatible evolution: additive changes first, with breaking changes introduced later. A complete supported-version window and migration coordination protocol are not specified beyond this tool selection.
+
+### 15.3 Rollback and deployment continuity
+
+Service rollback redeploys the previous image.
+
+If a migration is not backward-compatible, keep the required manual rollback script in the repository. The source does not establish universally automatic or lossless database rollback.
+
+The baseline describes per-service rolling restarts through Docker Compose, at least two production replicas, and health checks gating traffic. The actual traffic-switching and restart mechanism must be completed before claiming uninterrupted deployment.
+
+## 16. Unresolved architecture decisions
+
+**Decision D-089 — Truncated Section 16 fragment removed; non-blocking:**
+
+- The incomplete truncated trailing text ending at “Complete…” that previously appeared in this section is **stripped and removed**. No speculative reconstruction or synthetic continuation is permitted (Decision D-054).
+- That truncation is **non-blocking** for the documentation gate. Architecture readiness for MVP proceeds on authoritative decisions already recorded (including Decisions D-061 through D-088 and related closures in earlier sections). **Decision D-091** generalizes this truncation remediation across the baseline Markdown suite.
+- If a concrete executable architectural requirement later proves to have been part of the excised fragment, it must **not** be assumed; it must be escalated as a **new Decision Log** entry.
+
+Open architecture items that remain intentionally unresolved (non-invented) include operational details such as numeric lease/TTL defaults, full per-event payload schemas, and migration coordination windows—tracked in their owning sections rather than as reconstructed Section 16 bullets.

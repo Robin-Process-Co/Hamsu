@@ -1,0 +1,181 @@
+# Operations Runbooks (MVP)
+
+## Source, scope, and ownership
+
+- **Authority:** This Markdown file under `Docs/`, authorized by Decision D-098 and listed under Decision D-002 official filenames (as amended by D-098).
+- **Target environment:** Standalone **Linux** server; source control on **GitHub**; CI/CD via **GitHub Actions** (Decision D-092).
+- **Non-duplication:** This document owns **operational execution steps** only. Domain business rules remain with their canonical owners (`architecture.md`, `fx-rate-policy.md`, `notifications.md`, `audit-log.md`, `rbac.md`, etc.). Do not restate scoring, tariffs, or state-machine logic here.
+
+The documentation gate is **cleared** (Decision **D-127**). This runbook set satisfied its D-098 gate dependency. Use §1 onward for **Linux infrastructure preparation**. Repository helper: `scripts/linux-bootstrap.sh` — execute **only on the remote Linux VPS over SSH** (or via GitHub Actions deploy to that host). Local Windows is IDE/edit only; do not install Docker or bring up Compose on the developer workstation. Minor provider scopes and unselected channel mappings (for example outbound SMS) are **non-blocking** for host/Compose bring-up (D-127); resolve them during implementation when the related capability is built.
+
+---
+
+## 1. Host bootstrap and Compose bring-up
+
+### 1.1 Prerequisites (Linux host)
+
+1. Provision a Linux host sized for the Compose stack (application services, PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak, Kong, Next.js, Splunk Forwarder as per `architecture.md`).
+2. Install Docker Engine and Docker Compose plugin.
+3. Ensure host clock sync (NTP); platform time rules remain server UTC / `Asia/Tehran` display (`architecture.md` §14.1).
+4. Place environment stack files on the host:
+   - `docker-compose.dev.yml`
+   - `docker-compose.stage.yml`
+   - `docker-compose.prod.yml`
+
+### 1.2 Secrets and TLS
+
+1. Inject secrets via the selected deployment mechanism (Docker secrets and/or approved external `.env` injection per `architecture.md`). Never commit secrets to GitHub.
+2. Mount **internal-CA** certificates as Docker secrets; rotate before expiry.
+3. Confirm **TLS-only** listeners for internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak. Plain HTTP is prohibited on deployment networks.
+4. Kong terminates external TLS (Let’s Encrypt / certbot or manual renewal as configured).
+
+### 1.3 Service ordering and health
+
+1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
+2. Run **Flyway** migrations per service before marking the service ready (Decision D-084).
+3. Validate `/health` and `/ready` over **HTTPS** on each service’s TLS listener (Decision D-067). Do not use plain-HTTP probe examples.
+4. Bring up the **Next.js standalone SSR** server (Decision D-068); Kong/nginx may reverse-proxy. Static export is not production mode.
+5. Smoke-check: Kong routes, Keycloak (main-app) reachability, Admin Panel separate domain/IdP path (Decisions D-054–D-060) without main-app access to Admin DB.
+
+### 1.4 Admin vs main planes
+
+1. Confirm Admin Panel is on a **separate domain**, **separate Admin DB**, **separate Admin IdP** (D-054–D-055).
+2. Confirm one-way Admin → main operational access and **service-mediated writes** (D-058–D-060); main has **zero** path to Admin DB.
+3. Confirm day-one permission defaults via Admin RBAC catalog (`rbac.md` Section 15).
+
+---
+
+## 2. Backup and restore
+
+### 2.1 Targets (from `architecture.md` §12)
+
+- **RPO:** 24 hours (daily).
+- **RTO:** 4 hours (restore + container redeploy + smoke test).
+- **PostgreSQL:** Daily `pg_dump`, **GPG-encrypted**, stored **off-host** (separate host or S3-compatible storage such as MinIO / off-host target).
+- **Drill:** Monthly restore drill to validate integrity and process.
+
+> Note: The ratified architecture baseline specifies **daily `pg_dump`**, not a separate WAL PITR product. This runbook’s authoritative DB restore path is **encrypted dump restore**. Any future PITR requirement needs a Decision Log entry before it becomes operational policy.
+
+### 2.2 Backup procedure (operators)
+
+1. Schedule daily `pg_dump` for each service database (`PG-opportunity`, `PG-competition`, `PG-contract`, `PG-notification`, `PG-audit`, identity/related DBs as deployed).
+2. Encrypt dumps with GPG; copy off-host; verify checksum/size.
+3. Back up MinIO bucket contents (receipts, KYC, signature evidence) per object-storage ops schedule; treat encrypted private buckets as in-scope recovery data (Decision D-086).
+4. Persist Compose/stack config, secrets references (not secret values in git), and RabbitMQ **queue definitions** (repo-backed; recreated at startup).
+5. Record backup completion in ops monitoring; alert on failure.
+6. After the one-year audit retention clock (Decision D-100), move eligible rows to **encrypted cold archive** with **no hard-delete** (Decision D-101); keep Splunk retention aligned to the same minimum.
+
+### 2.3 Restore procedure (meet RTO)
+
+1. Declare incident; estimate data-loss window against RPO.
+2. Provision/repair Linux host; restore secrets/certs.
+3. Restore PostgreSQL from latest valid encrypted dump(s); verify migration version tables match expected Flyway state.
+4. Restore MinIO object data as required for the incident scope.
+5. Recreate RabbitMQ topology from repository definitions; accept that **in-flight message contents** may not be recoverable from definitions alone.
+6. `docker compose` up for the target environment file; wait for HTTPS health/ready.
+7. Smoke test: login paths (main + Admin), one read path, one non-destructive admin read, notification/audit pipeline health.
+8. Complete within **4 hours** RTO target; document outcomes. Redis idempotency keys (Decision D-062) may be cold after restore—expect first-request behavior, not historical Redis replay.
+
+---
+
+## 3. Critical incident response
+
+### 3.1 Audit durable-capture fail-closed (Decisions D-083 / D-117)
+
+**Symptoms:**
+
+- **Mutations (D-083):** Covered mutating operations fail when neither durable accept nor reliable outbox can complete.
+- **Sensitive reads/exports (D-117):** Authorized sensitive views or exports return controlled temporary failures **without** sensitive content when durable capture cannot be established before release.
+- Ops alerts fire for audit unavailability or loss of durable-capture paths.
+
+**Distinguish:**
+
+1. **Central `audit-service` / `PG-audit` outage with reliable outbox still writable:** Mutations and sensitive reads/exports may continue **only if** the required audit event is durably persisted to the approved reliable outbox for later delivery. Do not treat “service down” alone as automatic hard-stop when outbox capture succeeds.
+2. **Loss of all approved durable-capture paths** (cannot durable-accept **and** cannot reliable-outbox): **Block** covered mutations (D-083) and **block release** of sensitive read/export content (D-117). Non-sensitive reads may continue (D-083).
+
+**Steps:**
+
+1. Confirm alert scope: `audit-service` down, `PG-audit` unavailable, outbox storage unavailable, or outbox→audit delivery broken.
+2. **Do not** bypass fail-closed for covered mutations (D-083) or for sensitive content release (D-117). Do not invent fail-open for sensitive paths.
+3. If outbox path is healthy: verify outbox growth/drain; keep idempotent consumers (D-062); restore `audit-service` / `PG-audit` and replay as needed (D-065).
+4. If outbox path is also down: treat as total durable-capture loss; expect blocked mutations and blocked sensitive reads/exports until at least one approved capture path returns.
+5. Check `audit-service` logs, PostgreSQL `PG-audit`, outbox publishers, RabbitMQ DLQs for audit consumers.
+6. After restore: verify a controlled test mutation and a controlled sensitive read/export each produce durable capture **before** business effect / content release; confirm D-070 snapshot fields where applicable.
+7. Communicate all-clear; review backlog of blocked operator actions and failed sensitive access attempts.
+
+### 3.2 FX rate fixation hold (Decisions D-078 / D-093)
+
+**Symptom:** Financial finalization paused; ops alert to `super_admin` / `finance`; rates invalid for age (**default 15 minutes**) or relative discrepancy (**default 1.0%**) or feeds down.
+
+**Steps:**
+
+1. Confirm competition results/bids are preserved (no cancel/reset from hold alone).
+2. Inspect feed health, aggregation (default Average, D-037), age vs Admin config (D-093), and discrepancy using `(max − min) / mid` among age-valid sources (Decision D-099).
+3. If fallback auto-update / pin state is wrong, adjust `lock_rate` / `is_pinned` and baseline fallback (**day-one 3,000,000 IRR**) per D-078—without rewriting already-invoiced fees (D-034).
+4. If hold remains: `super_admin` with **`fx:resolve_hold`** enters/selects rate; stamp as **competition-end valuation**; **never rewrite** competition-end timestamp.
+5. Confirm fee FX path resumes; audit all interventions.
+6. If neither valid aggregate nor fallback applies, keep hold until D-078 resolution—do not invent an unconfigured rate.
+
+### 3.2A Identity provider / outbound SMS / Finnotech dependency (registration-auth)
+
+**Symptom:** Iranian ownership match, Visual KYC direct-API submission (D-118), outbound OTP/SMS, or KYB company lookup fails; users blocked in RA journeys.
+
+**Steps:**
+
+1. Distinguish **provider outage / missing project access / documented nightly Visual KYC unavailability (~23:00–07:00)** from **definitive identity rejection**—do not record technical failure as final reject (`user-registration-authentication.md` §8.4 / §11.4; **D-120**).
+2. Confirm Finnotech contractual enablement and outbound SMS mapping separately from any incoming-SMS webhook. KYC/KYB selection does not by itself select the SMS provider.
+3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review).
+4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
+5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.
+
+### 3.3 Notification provider outage (Decisions D-077 / D-094 / D-095)
+
+**Symptom:** Provider errors; deliveries marked failed after retries; DLQ growth; critical notices delayed.
+
+**Steps:**
+
+1. Identify channel (email/SMS/in-app pipeline) and provider errors.
+2. Confirm retry policy: exponential backoff, max **5** attempts, **24h** TTL, then **failed** without changing business state (D-077 / D-094).
+3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097).
+4. Inspect notification-service queues/DLQs (D-065); replay only via **admin-triggered idempotent** replay where applicable (D-062).
+5. Restore provider credentials/connectivity; flush poison messages via DLQ runbook.
+6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
+
+---
+
+## 4. Release and promotion (GitHub Actions)
+
+### 4.1 Pipeline expectations
+
+1. PR checks: lint, unit/integration (Testcontainers), SCA/secrets/SAST/Dockerfile lint, image build (SHA tag), **Trivy** image scan gate (D-088), OpenAPI validation.
+2. **No Pact** in MVP CI (D-066); manual/OpenAPI contract checks as documented.
+3. Merge to main → **dev** auto-deploy (changed or all services per pipeline design).
+
+### 4.2 Stage → prod promotion
+
+1. Promote the **same image digest** used on stage (build once).
+2. On stage: cross-service **Playwright** E2E (D-085), DAST, smoke, **Flyway** migration dry-run (D-084).
+3. Prod deploy requires **two manual approvers**.
+4. Apply backward-compatible DB migrations; keep rollback scripts for non-compatible cases in-repo.
+5. Rolling restart via Compose (≥2 production replicas where required); gate traffic on HTTPS health/ready (D-067).
+6. Post-deploy smoke: main app, Admin Panel domain, ranking SSE auth path (D-074), one financial read-only check.
+
+### 4.3 Rollback
+
+1. Redeploy previous image digest.
+2. If migration is not backward-compatible, execute the documented manual rollback script; do not assume automatic lossless DB rollback.
+3. Re-run smoke tests; declare incident if RTO-impacting.
+
+---
+
+## 5. Open operational details (non-invented)
+
+The following remain configuration or later Decision Log items and are **not** invented here:
+
+- Exact host sizing and multi-host layout.
+- Numeric job lease TTLs (D-082).
+- Exact notification backoff interval schedule inside the 5 / 24h bounds.
+- Full per-event notification template bodies.
+- WAL/PITR product selection beyond daily `pg_dump`.
+
+Escalate executable gaps via the Decision Log (D-091 / D-092).

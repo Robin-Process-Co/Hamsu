@@ -1,0 +1,1745 @@
+# Documentation Governance
+
+## 1. Purpose and Scope
+
+This document defines how the product documentation is maintained, revised, cross-referenced, and checked for consistency so that the documentation set can be used reliably for product decisions, implementation planning, and code generation in Cursor.
+
+The objectives are to:
+
+- Assign one authoritative owner to every executable business rule.
+- Prevent valid requirements from being lost during summarization, restructuring, or document regeneration.
+- Remove duplicated and conflicting definitions.
+- Preserve the source and change history of business rules.
+- Prevent business ambiguity from being filled by author assumptions or implementation defaults.
+- Ensure that references point to the current official filenames and existing sections.
+- Keep documentation completeness separate from implementation readiness.
+- Distinguish confirmed rules, examples, configuration options, proposals, and unresolved decisions.
+
+This document does not create business rules for competition, allocation, payment, access control, foreign exchange, penalties, or contract processing. Those rules belong to their respective authoritative documents.
+
+## 2. Authoritative Sources
+
+### 2.1. Source Documents
+
+**Approved working authority (Decision D-001, 2026-12-03):** For Phase 2 documentation completion and subsequent implementation planning in this repository, the authoritative working sources are the standalone Markdown files currently present under `Docs/`, together with explicit product-owner decisions recorded in this document's Decision Log.
+
+Under Decision D-001:
+
+- Do not wait for DOCX, PDF, or ZIP files.
+- Do not use DOCX, PDF, or ZIP files as authority for decisions or documentation edits.
+- Incomplete or truncated Markdown sections may be completed only from product decisions already explicitly confirmed by the user or from rules already documented in the authoritative Markdown files.
+- Do not invent missing business rules, calculations, defaults, permissions, tie-breaks, fallback behavior, or delivery guarantees.
+- If a section cannot be completed from those confirmed decisions, leave it unresolved and obtain a product-owner decision (one question at a time).
+- If duplicate or versioned Markdown files exist and the current file is unclear, use this document's ownership and reference rules to identify the canonical file. If that still does not resolve the ambiguity, report it and ask before editing.
+
+Historical provenance files previously cited during regeneration (`Final v4.9.docx`, `Final v4.9.pdf`, `Appex1 v4.9.docx`, and `Docs v2.0.zip`) are **not** authoritative for Phase 2. Mentions of those filenames inside Markdown documents remain provenance notes only; they do not restore binary-source authority.
+
+Explicit product-owner decisions:
+
+- Approved decisions may clarify, amend, or replace a rule in the Markdown set.
+- Each decision must identify the affected rule, its scope, its effect on dependent documents, its status, its approver, and its date when available.
+- Approved decisions are recorded in Section 12 (Decision Log).
+
+Independent older files, unrelated archives, upload-collision filenames, and non-`Docs/` copies must not be mixed into the authoritative document set unless their version and authority have been explicitly established.
+
+### 2.2. Source Precedence
+
+Source precedence must be determined by authority and explicit approval, not by filename order, upload order, or file size.
+
+The following principles apply:
+
+- An explicit product-owner decision may amend a Markdown rule. The relationship between the original rule and the amended rule must remain traceable in the Decision Log and the affected domain document.
+- Without an approved amendment, executable rules must be taken from the authoritative Markdown owner identified in Section 3.
+- A conflict between authoritative Markdown documents must not be resolved silently by selecting one interpretation.
+- A newer date or higher version number does not, by itself, prove that a document has precedence.
+- A suggestion, implementation interpretation, tool report, or generated text is not an approved business decision.
+- Mandatory requirements, numerical examples, pilot proposals, and configurable values must be identified separately.
+- Truncation or incompleteness of a Markdown file does not authorize reconstruction from non-authoritative binary sources under Decision D-001.
+
+When the Markdown material is contradictory or insufficient, the affected rule must be recorded in its authoritative domain document with:
+
+- The exact conflicting or incomplete statements.
+- The affected business behavior.
+- The implementation impact.
+- The specific decision required.
+- The current rule status.
+
+Dependent behavior must not be presented as final until the decision has been resolved, unless the document explicitly describes the behavior as conditional or blocked.
+
+## 3. Document Ownership
+
+Ownership in this section means authoritative ownership of a documented business or technical rule. It does not create a system role, permission, approval authority, or organizational responsibility.
+
+### `prd-mvp.md`
+
+Owns:
+
+- Product purpose and scope.
+- MVP boundaries.
+- Product-level capabilities.
+- Product-level requirements.
+- Product-level acceptance criteria.
+
+It refers to detailed domain rules in the specialized documents. It must not redefine formulas, detailed state machines, role permissions, or allocation behavior.
+
+### `glossary.md`
+
+Owns:
+
+- Shared terminology.
+- Definitions of common entities.
+- Shared identifiers and symbols.
+- Consistent meanings for terms used across the document set.
+
+It must not become an independent source for executable formulas, permissions, or state transitions.
+
+### `rbac.md`
+
+Owns:
+
+- Role identifiers.
+- Atomic permissions.
+- Permission scope.
+- Separation-of-duties constraints.
+- Role-to-permission relationships.
+- Access restrictions and approval boundaries.
+- The authoritative **Permission Catalog** (Section 15) under Decision D-081.
+
+Other documents must refer to `rbac.md` when they require a permission or role. They must not redefine role ownership or create parallel role names.
+
+### `competition-rules.md`
+
+Owns:
+
+- Manual and automatic bidding behavior.
+- Bid validation.
+- Bid amendment and withdrawal behavior.
+- Bid price and quantity rules.
+- Scoring and ranking.
+- Tie-breaking.
+- Allocation and multi-winner behavior.
+- Minimum acceptable allocation quantity.
+- Winner caps and allocation constraints.
+- Competition-specific penalty or restriction behavior, where approved.
+
+It must distinguish confirmed rules from examples and unresolved decisions. It must not silently introduce participant-count quorums, default weights, default penalty levels, or automatic fallback behavior without an authoritative source or approved decision.
+
+### `state-machines.md`
+
+Owns:
+
+- Entity states.
+- State-transition names.
+- Transition triggers.
+- Preconditions.
+- Transition results.
+- Failure and rejection paths.
+- Independent lifecycle boundaries between opportunities, allocations, commitments, invoices, fee collection, and main contracts.
+
+It refers to domain documents for calculations, eligibility, financial behavior, and permissions.
+
+### `opportunity-publishing.md`
+
+Owns:
+
+- Opportunity creation and completion.
+- Publication prerequisites.
+- Publication approval.
+- Publication timing.
+- Competition start and end parameters.
+- Parameter lock points.
+- Organizer-selected options that are permitted by system administration.
+
+It refers to `fx-rate-policy.md` for foreign-exchange policy and to `competition-rules.md` for competition behavior.
+
+### `user-registration-authentication.md`
+
+Owns (within its stated scope):
+
+- Main-platform registration, email verification, password creation, ordinary sign-in, authentication-method management, access recovery, and KYC **initiation** sequencing for Iranian individuals, non-Iranian individuals, and legal entities.
+- Uniqueness/duplicate rules, session/OTP baseline controls retained in that document, and support-operation boundaries it specifies.
+
+Does **not** own Admin Panel registration/authentication (separate IdP), final Permission Catalog keys (remain `rbac.md` until recorded), opportunity/competition/fee/state-machine executables, or Phase 3 / documentation-gate clearance. Related owners reconcile rather than duplicate its confirmed product rules.
+
+### `kyc-eligibility.md`
+
+Owns:
+
+- Identity-verification requirements.
+- Representative authority.
+- General eligibility.
+- Opportunity-specific eligibility.
+- Participation restrictions.
+- Eligibility review, suspension, restoration, and appeal behavior where approved.
+
+It consumes financial debt status from `fees-invoices-payment.md` and must not redefine debt calculation or settlement.
+
+### `fx-rate-policy.md`
+
+Owns:
+
+- Permitted foreign-exchange policies.
+- Rate sources.
+- Rate validation.
+- Policy selection and locking.
+- Rate fixing and effective time.
+- Behavior when a valid rate is unavailable.
+- Separation between platform accounting, opportunity pricing, and main-contract settlement.
+
+System administrators define the permitted policies and options. The organizer may select an allowed policy for an opportunity before publication, but may not alter its source, formula, or reference-rate definition unless an approved rule explicitly permits that action.
+
+### `fees-invoices-payment.md`
+
+Owns:
+
+- Platform fees.
+- Financial calculations assigned to the platform.
+- Invoice generation.
+- Payment recording and payment confirmation.
+- Debt creation and release.
+- Partial-payment behavior.
+- Refund behavior.
+- Financial restrictions caused by unpaid amounts.
+
+It refers to `fx-rate-policy.md` for applicable platform currency rules and to `state-machines.md` for lifecycle transitions.
+
+### `commitment-contract-tracking.md`
+
+Owns:
+
+- Commitment-letter processing.
+- Commitment tracking.
+- Main-contract tracking.
+- Identity-disclosure conditions related to commitments or contracts.
+- Contract-related follow-up and status recording.
+
+It must not merge commitment or contract states into the opportunity lifecycle unless `state-machines.md` explicitly defines a shared transition for a justified reason.
+
+### `notifications.md`
+
+Owns:
+
+- Notification channels.
+- Notification templates.
+- Recipients.
+- Delivery attempts.
+- Retry behavior.
+- Notification event mapping.
+- Timing rules for approved notifications.
+
+Notifications consume valid domain events. Sending or receiving a notification must not create a business decision that is absent from the authoritative domain document.
+
+### `audit-log.md`
+
+Owns:
+
+- Audit-record structure.
+- Event recording.
+- Actor and reference information.
+- Change history.
+- Decision history.
+- Access to audit records.
+- Retention requirements where approved.
+- Recording of calculation impact.
+
+Recording an event is separate from assigning a penalty, restricting a participant, approving a cancellation, or making a financial decision.
+
+### `admin-panel.md`
+
+Owns:
+
+- Configuration management mechanics.
+- Configuration data types.
+- Valid ranges and enumerations.
+- Requiredness.
+- Effective time.
+- Scope.
+- Versioning.
+- Lock points.
+- Validation and invalid-value behavior.
+- Administrative permissions required for configuration changes.
+
+It must not use the phrase “configurable in the admin panel” as a substitute for defining business behavior. The domain document remains authoritative for the meaning and effect of each setting.
+
+### `operations-runbooks.md`
+
+Owns (Decision D-098):
+
+- MVP operational runbooks for the standalone Linux + GitHub target.
+- Host bootstrap / Compose bring-up steps.
+- Backup and restore execution procedures meeting architecture RPO/RTO targets.
+- Critical incident response procedures (audit fail-closed, FX hold, notification outage).
+- GitHub Actions stage→prod promotion and rollback execution steps.
+
+Does **not** own domain business rules; those remain with their canonical owners. Must not duplicate executable product rules from other Docs files.
+
+### `data-models.md`
+
+Owns (Decision D-102):
+
+- Authoritative **logical** entity models per main-plane PostgreSQL database and the Admin DB.
+- Entity lists, primary keys, foreign keys **within** a service boundary, uniqueness/idempotency-related durable keys stored in PG, relationships, and cross-service isolation invariants (no cross-service FKs).
+- Explicit mapping of ratified Decision Log constraints into durable model shape (e.g. competition-local lock aggregate, payment SoR location, disclosure grant storage, outbox/job tables).
+
+Does **not** own business formulas, permissions, or state-transition rules. Physical DDL micro-details (indexes beyond invariants, storage parameters, exact numeric precision where not already ratified) may be deferred to Flyway in Phase 3 **only** where the logical model is already ratified. Must not invent entities or fields to fill gaps—escalate via the Decision Log.
+
+### `user-journeys.md`
+
+Owns (Decision D-102):
+
+- End-to-end MVP user and operator interaction scenarios (organizer, participant, authorized admin/finance actors).
+- Step sequences from actor action through APIs/services, state-machine transitions, events/notifications, audit/RBAC checks, and documented failure/edge paths.
+
+Does **not** invent transitions, permissions, or financial outcomes. Journeys must cite canonical owners (`state-machines.md`, domain Docs, Decision Log). Missing edge cases escalate via the Decision Log.
+
+### `architecture.md`
+
+Owns:
+
+- Technical boundaries.
+- Components and services.
+- Data ownership.
+- Transaction boundaries.
+- Integration behavior.
+- Concurrency controls.
+- Idempotency.
+- Technical enforcement of approved business rules.
+
+It must not resolve an unspecified business rule through an undocumented technical default.
+
+### `documentation-governance.md`
+
+Owns:
+
+- Documentation authority and precedence.
+- Rule ownership.
+- Cross-reference conventions.
+- Change control.
+- Source traceability.
+- Documentation-quality controls.
+- Distinction between documentation status and implementation readiness.
+
+### `implementation-readiness.md`
+
+Owns:
+
+- Readiness criteria.
+- Evidence of implementation readiness.
+- Dependency status.
+- Blockers and unresolved decisions affecting implementation.
+- Verification status for each capability.
+
+It reports readiness and does not become a second source for business rules.
+
+## 4. Rule Record Requirements
+
+Every executable rule must contain enough information for a reader and implementation team to understand and apply it without guessing.
+
+A rule record should include:
+
+- A stable and unique rule identifier.
+- A clear title.
+- The normative rule statement.
+- The affected entity and process.
+- Preconditions.
+- Inputs and required data.
+- Valid ranges, units, and boundary conditions where applicable.
+- Expected result.
+- Exception and rejection behavior.
+- Source document and source location.
+- Approval or decision reference, if the rule was amended.
+- Rule status.
+- Dependencies on permissions, states, configurations, or other rules.
+- Acceptance criteria or an approved example, where available.
+
+A rule identifier must not be reused for a different meaning after the original rule is removed or replaced.
+
+The following statuses may be used:
+
+- **Extracted**
+  - The text and source have been retrieved, but complete reconciliation or validation has not been completed.
+
+- **Confirmed**
+  - The source is clear and no unresolved conflict affecting execution remains.
+
+- **Decision required**
+  - The source is insufficient or conflicting, and an approved business decision is required.
+
+- **Proposed**
+  - A possible solution has been described but has not been approved as a business rule.
+
+- **Superseded**
+  - The rule has been replaced by an identified successor rule, while traceability to the original is retained.
+
+## 5. Writing and Cross-Reference Rules
+
+All documents in this documentation set must be written in English and stored as Markdown files with the `.md` extension.
+
+The following rules apply:
+
+- Do not use Markdown tables.
+- Use headings, paragraphs, lists, and clearly separated blocks for structured information.
+- Use the current official filenames without numeric prefixes.
+- Preserve the exact spelling of filenames, identifiers, symbols, formulas, URLs, and technical names.
+- Use relative Markdown links for references to documents in the same documentation set.
+- Reference an existing section when a section-level reference is useful.
+- Update dependent links when a heading or filename changes.
+- Do not reference upload-collision names such as `rbac-(2).md`.
+- Do not reference absent, obsolete, or independently generated filenames as if they were authoritative.
+- Identify planned documents as planned until they have been created and reviewed.
+- Include page numbers or source locations only when they are reliable and available.
+
+A document may briefly summarize a rule owned by another document, but the summary must not introduce an independent executable meaning. The summary must link to the authoritative rule.
+
+The following must not be independently redefined in multiple documents:
+
+- An executable formula.
+- A role or permission assignment.
+- A state-transition condition.
+- A fee or debt rule.
+- An allocation-priority rule.
+- A foreign-exchange rate-selection rule.
+
+## 6. Preventing Loss and Unsupported Additions
+
+During regeneration, each relevant source requirement must be handled in one of the following ways:
+
+- Preserved in the authoritative document.
+- Moved to the correct authoritative document without changing its meaning.
+- Replaced by a reference because it duplicated an authoritative definition.
+- Changed through an explicit approved decision.
+- Marked as requiring a decision because the source is ambiguous or conflicting.
+
+A shorter regenerated document is not automatically complete or incomplete. Completeness is determined by traceability of valid requirements and consistency with the authoritative sources.
+
+The following must not be added without a source or approved decision:
+
+- Business defaults.
+- Deadlines.
+- Tariffs, thresholds, or penalty levels.
+- Participant-count quorums.
+- New roles or permissions.
+- Foreign-exchange sources or fallback formulas.
+- Allocation priorities.
+- Winner-replacement behavior.
+- Withdrawal restrictions.
+- Identity-disclosure conditions.
+- Automatic-bidding behavior.
+- Currency-settlement obligations.
+
+An implementation need that is not answered by the sources must be expressed as a precise decision requirement. It must not be inserted as a confirmed rule.
+
+## 7. Formulas, Scoring, and Examples
+
+Executable formulas must be defined only in the authoritative domain document.
+
+For every confirmed formula, the documentation must identify, where applicable:
+
+- Input symbols and their meanings.
+- Units.
+- Valid input ranges.
+- Output range and unit.
+- Boundary behavior.
+- Rounding and display precision.
+- Calculation precision.
+- Handling of invalid or missing inputs.
+- Relationship to the competition or financial lifecycle.
+
+Examples must remain distinguishable from defaults. A numerical value shown in an example must not become a system default unless an approved rule explicitly makes it a default.
+
+Invalid bids must remain distinguishable from valid bids that receive a numerical score of zero.
+
+The computational appendix contains scoring and ranking rules, including price normalization, quantity scoring, equal-price handling, ranking, tie-breaking, and multi-winner selection. However, if a formula object or numerical table cannot be reliably extracted, the documentation must not claim that the exact formula or all example values have been fully verified.
+
+The following controls apply to the computational appendix:
+
+- Confirmed textual behavior may be documented as confirmed when the source is clear.
+- An inferred formula must be marked as inferred until the mathematical expression is directly verified.
+- Missing or unreadable formula objects must be recorded as a verification limitation.
+- Example weights and quantity-cap values must not be treated as implementation defaults when they cannot be reliably verified.
+- A statement that a quantity score saturates at the opportunity cap must not be converted into an unapproved change to the bid-validity cap.
+- Exact ranking must be distinguished from rounded display values.
+
+The appendix must not be represented as fully validated when its embedded mathematical objects or relevant numerical examples have not been directly read and checked.
+
+## 8. Configuration and Decision Handling
+
+The statement “configurable in the admin panel” is not an executable specification.
+
+Every configurable setting must identify:
+
+- The authoritative domain rule.
+- The purpose of the setting.
+- Data type.
+- Unit, if applicable.
+- Valid range or allowed values.
+- Required or optional status.
+- Default value, only when supported by an authoritative source.
+- Scope.
+- Effective time.
+- Lock point.
+- Version relationship.
+- Permission required to change it.
+- Behavior when it is missing.
+- Behavior when it is invalid.
+- Behavior for existing records after the setting changes.
+
+The domain document defines what the setting means. `admin-panel.md` defines how the setting is entered, validated, versioned, scoped, and locked.
+
+An unresolved decision must be recorded in the affected domain section when it affects implementation. The record should state:
+
+- The precise question.
+- The source or conflicting statements.
+- The affected behavior.
+- The implementation dependency.
+- The decision required.
+
+Removing an uncertainty from the document or moving it to the configuration panel does not resolve it.
+
+## 9. Change Control and Versioning
+
+For every change that may affect system behavior:
+
+1. Identify the rule and its authoritative document.
+2. Record the source and reason for the change.
+3. Determine whether the change is editorial or semantic.
+4. Review the effect on dependent rules, settings, data, and workflows.
+5. Obtain and record a product decision when required.
+6. Update the authoritative document.
+7. Update dependent references and summaries.
+8. Review acceptance criteria, numerical examples, and technical contracts.
+9. Define whether the change applies to new, published, active, completed, or historical records.
+10. Update implementation-readiness status for affected capabilities.
+
+Documentation version, executable-rule version, and software version are separate concepts. Their relationships must be traceable where a change affects behavior.
+
+Changing a Markdown file does not automatically change deployed software, stored data, existing opportunities, or historical financial records. Any such effect requires a separate implementation and migration decision.
+
+No semantic change may be applied retroactively to existing records without an explicit decision about its historical effect.
+
+## 10. Use with Cursor and Code Generation
+
+Before implementing a capability, the implementation team must identify the authoritative document and read its relevant dependencies.
+
+Generated implementation must:
+
+- Distinguish confirmed rules, proposals, examples, and unresolved decisions.
+- Obtain role and permission names from `rbac.md`.
+- Obtain competition, scoring, ranking, and allocation rules from `competition-rules.md`.
+- Obtain states and transitions from `state-machines.md`.
+- Obtain financial behavior from `fees-invoices-payment.md`.
+- Obtain foreign-exchange behavior from `fx-rate-policy.md`.
+- Avoid creating duplicate business definitions in code or documentation.
+- Avoid inventing missing defaults or fallback behavior.
+- Identify implementation blockers caused by unresolved rules.
+- Keep independent, approved work separate from blocked work.
+
+A framework default, database default, library behavior, or implementation convenience is not a business rule.
+
+This document provides governance guidance for using Cursor. It must not claim that Cursor automatically enforces these rules unless the relevant project instructions, validation mechanisms, and source documents have actually been configured and verified.
+
+## 11. Quality Review and Readiness Reporting
+
+Every documentation review must state its actual coverage, including:
+
+- Files and versions reviewed.
+- Sections, pages, or lines reviewed when reliable locations are available.
+- Content that could not be read or extracted.
+- Conflicts resolved.
+- Conflicts remaining.
+- Decisions and evidence used.
+- Formulas, tables, images, or embedded objects that were not directly verified.
+
+The terms “fully reviewed,” “final,” “frozen,” and “ready for implementation” must not be used without evidence appropriate to the term.
+
+Before the regenerated documentation set is considered internally consistent, the following checks are required:
+
+- Every valid requirement is traceable to an authoritative document.
+- No executable rule is defined inconsistently in multiple documents.
+- Every executable cross-reference points to an existing official file and section.
+- Role names, permission names, states, symbols, and identifiers are consistent.
+- Formulas and numerical examples have been checked against the source material that was actually readable.
+- Examples and proposed values are not presented as defaults.
+- Unresolved decisions that affect implementation are explicitly identified in the affected domain section.
+- Configuration behavior is defined sufficiently for implementation.
+- Lifecycle boundaries remain consistent across opportunity, allocation, commitment, invoice, fee collection, and main-contract processing.
+- Implementation readiness is reported separately in `implementation-readiness.md`.
+
+Completion of a document, consistency of the entire documentation set, and implementation readiness are separate statuses. One status must not be claimed as evidence of another.
+
+## 12. Decision Log
+
+This section records explicit product-owner decisions that amend documentation authority or executable rules. Entries are evidence of approval only when the affected authoritative Markdown documents have been updated to match.
+
+### D-001 — Markdown-only working authority for Phase 2
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision)
+- **Decision:** Treat the current standalone Markdown files in `Docs/` as the authoritative working sources for Phase 2 decisions and documentation edits. Do not wait for, or use as authority, DOCX, PDF, or ZIP files. Incomplete or truncated sections may be completed only from product decisions already explicitly confirmed by the user or from rules already documented in the authoritative Markdown files. Do not invent missing business rules. If a section cannot be completed from those confirmed decisions, leave it unresolved and ask one question at a time. If duplicate or versioned Markdown files leave the current file unclear, use this document's ownership and reference rules; if that still does not resolve the ambiguity, report it and ask before editing.
+- **Affected documents:** `documentation-governance.md` (this section and Section 2); `implementation-readiness.md` Section 1 and Section 2.1; document-status blocks in `prd-mvp.md`, `architecture.md`, and `fees-invoices-payment.md`.
+- **Effect:** Supersedes prior working reliance on `Final v4.9.docx`, `Final v4.9.pdf`, `Appex1 v4.9.docx`, and `Docs v2.0.zip` as authority for Phase 2. Those filenames may remain as historical provenance notes only.
+
+### D-002 — Official Markdown filenames and agent instructions location
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Use the governance official filenames for the four titled documents by renaming them to `competition-rules.md`, `state-machines.md`, `documentation-governance.md`, and `implementation-readiness.md`. The authoritative project agent instructions file is root `agent.md`. A `Docs/agent.md` copy is not authoritative; it was already absent at the time of this update and must not be reintroduced as a second authority.
+- **Affected documents:** Renamed files listed above; cross-references in `state-machines.md`, `notifications.md`, `prd-mvp.md`, `architecture.md`, `fees-invoices-payment.md`, `implementation-readiness.md`, and this Decision Log; root `agent.md` authority note.
+- **Effect:** Relative links that already targeted the hyphenated official names now resolve to the on-disk authoritative files. Spaced or title-case filenames for those four documents are no longer canonical.
+
+**Amendment (Decision D-098):** Official Docs filenames also include `operations-runbooks.md` as the controlled MVP operations-runbook artifact.
+
+**Amendment (Decision D-102):** Official Docs filenames also include `data-models.md` (logical-first per-service / Admin DB models) and `user-journeys.md` (end-to-end interaction scenarios). Both are Phase 2→Phase 3 gate dependencies.
+
+**Amendment (documentation delivery):** Official Docs filenames also include `user-registration-authentication.md` as the maintained functional specification for main-platform registration, authentication, recovery, and KYC initiation within its scope. Presence of this file alone did not clear the gate; gate clearance is recorded by Decision **D-127**.
+
+**Amendment (Decision D-118):** Official Docs filenames also include `identity-auth-openapi-draft.md` as a **DRAFT / TBD** scaffolding artifact for the main-plane Hamsu identity/authentication product OpenAPI outline. It is not a ratified contract and not Finnotech provider documentation. Incomplete OpenAPI ratification is non-blocking under Decision **D-127**.
+
+**Amendment (Decision D-127):** Documentation gate requirements are finalized and the documentation gate is **cleared**. Minor provider scopes and open channel mappings (including unselected outbound SMS) are non-blocking for infrastructure preparation and coding setup and are resolved dynamically during implementation when needed.
+
+### D-003 — Sole ownership of executable scoring and ranking rules
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** `competition-rules.md` is the sole owner of all executable scoring equations, ranking logic, equal-price handling, precision rules, and tie-breaks, specifically including Section 10 equations approved for implementation. `prd-mvp.md` retains high-level product acceptance coverage and links to `competition-rules.md`, but does not own a second duplicate or conflicting executable definition of the scoring formulas.
+- **Affected documents:** `competition-rules.md` Section 1; `prd-mvp.md` Sections 2, 7, 12, 13, and 14; `implementation-readiness.md` Sections 2.2, 3.3, IR-03, and IR-04; this Decision Log.
+- **Effect:** Conflicting PRD ownership claims for score equations are withdrawn. Implementation and acceptance of scoring behavior must follow `competition-rules.md`.
+
+### D-004 — Automatic-bidding scheduling after enable, interval change, and re-enable
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The next automatic-bidding check runs one configured checking interval after the triggering event. This applies when automatic bidding is enabled for an already-active offer, when the checking interval is changed, and when a stopped instruction is re-enabled. No immediate check runs at the triggering event. Any previously scheduled next check for that instruction that has not yet entered processing is cancelled and replaced by the new schedule. An interval change uses the newly configured interval for that next check and later cycles.
+- **Affected documents:** `competition-rules.md` Sections 6.2 and 6.7; `state-machines.md` Section 5.6; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
+- **Effect:** Closes the former Section 6.7 scheduling open item. Does not reopen other approved automatic-bidding rules or authorize a non-overtaking fallback.
+
+### D-005 — Configurable payment-evidence confirmation permission
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 4)
+- **Decision:** Final confirmation of payment evidence is not hardcoded to a single static role. Built-in roles `super_admin` and `finance` may perform the action. The admin panel may define custom roles and grant or revoke this permission dynamically through RBAC. Organizers and participants cannot confirm their own payments. Confirmation remains distinct from receipt upload and from reconciliation findings.
+- **Affected documents:** `rbac.md` Sections 3.4, 4.1, 4.2, 5.2, 6.8, and 7; `fees-invoices-payment.md` Sections 1 and 7; `architecture.md` Section 5.1; `admin-panel.md` finance and custom-role sections; `state-machines.md` Section 9.5; `commitment-contract-tracking.md` Section 10; this Decision Log.
+- **Effect:** Supersedes earlier exclusive-`admin`, exclusive-finance, or unresolved-conflict statements for executable confirmation authority. Does not invent refund, debt-clearance, or dual-control rules.
+
+### D-006 — Successful opportunity closure as `Closed, allocated`
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** An opportunity may transition from `Allocating` to `Closed, allocated` when every selected allocation for that opportunity has been finalized according to the owning allocation, commitment, and signature rules. Fee collection and main-contract completion are not required. Unpaid platform fees remain debt on the financial lifecycle. An actor with outstanding debt is ineligible to participate in any opportunity until the debt is paid or cleared under the financial owner. Absence of outstanding debt is a participation eligibility condition, not an additional guard for `Closed, allocated`. Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate lifecycle concerns.
+- **Affected documents:** `state-machines.md` Sections 4.1, 4.11, 4.13, 6.3, and 12.1; `opportunity-publishing.md` state transitions; `fees-invoices-payment.md` Sections 10 and 11; `kyc-eligibility.md` Sections 8, 9, and 12; `prd-mvp.md` Sections 11 and 13; `glossary.md` lifecycle terminology; this Decision Log.
+- **Effect:** Supplies the previously missing successful whole-opportunity closure guard and label. Does not invent debt-clearance authority, invoice schemas, or main-contract completion rules.
+
+### D-007 — Configurable reserve invitation mode
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed (**superseded for MVP invitation behavior by Decision D-039**)
+- **Approver:** Product owner (explicit chat decision: Option 3)
+- **Decision:** Reserve invitation after provisional reservation release is configurable per opportunity or category in the admin panel as either `automatic` or `human-approval-required`. In human-approval mode, an explicitly authorized role must approve before invitation; that permission is assignable dynamically via the admin panel, consistent with Decision D-005. Until the parameter is explicitly configured for the opportunity or its category, reserve invitation is blocked by default.
+- **Affected documents:** `commitment-contract-tracking.md` Section 7; `state-machines.md` Section 6.5; `competition-rules.md` Sections 14.2–14.3; `rbac.md` Section 11.2; `admin-panel.md` competition-parameter configuration; `notifications.md` reserve notice rules; this Decision Log.
+- **Effect:** Originally resolved automatic-versus-approval without hardcoding one mode. **MVP supersession:** Decision D-039 establishes global automatic successive reserve invitation and removes per-opportunity mode selection / blocked-until-configured for MVP.
+
+### D-008 — Rank-order allocation and Automatic Extension for remaining quantity
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 4)
+- **Decision:** Divisible/sequential allocation does not use multi-combination ranking tie-breaks. The first-ranked participant always receives their permitted share first; remaining allocations proceed deterministically by descending rank. If quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity, the system checks whether the organizer enabled Automatic Extension (`تمدید خودکار`) when creating the opportunity. If enabled, the system automatically extends the opportunity for the remaining quantity. If not enabled, the remaining quantity closes under standard remainder rules.
+- **Affected documents:** `competition-rules.md` Sections 13.2–13.5; `opportunity-publishing.md` partial-allocation rules; `prd-mvp.md` Section 8; `glossary.md`; `state-machines.md` Section 4.11; `admin-panel.md` competition parameters; `implementation-readiness.md` IR-04; this Decision Log.
+- **Effect:** Rejects combination-search reordering. Defines the Automatic Extension option and remainder trigger. Operational publication shape is completed by Decision D-009.
+
+### D-009 — Automatic Extension publishes one new remainder opportunity
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
+- **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
+- **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
+
+### D-010 — Automatic Extension remainder opportunity skips human publication approval
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** When the system automatically publishes the Automatic Extension remainder opportunity, it skips human publication approval and creates that opportunity directly in `Published`. Activation to `Active` follows the ordinary scheduled-start rule when a start time is configured or already reached. This is justified because the organizer/admin already approved the Automatic Extension option and parameters when the parent opportunity was published. The ordinary Draft → Pending approval → Published path remains required for manually created opportunities.
+- **Affected documents:** `opportunity-publishing.md` Automatic Extension remainder publication path; `state-machines.md` Section 4.11A; `competition-rules.md` Section 13.5; `glossary.md`; `admin-panel.md`; `prd-mvp.md` Section 8; this Decision Log.
+- **Effect:** Defines the automated publication path for D-009 remainder opportunities only. Does not authorize approval bypass for unrelated opportunities or a second Automatic Extension in the same remainder chain.
+
+### D-011 — Absolute price-step grid from base price
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Price step validation uses an absolute grid from the base price. Valid offer prices are `base + n × step` for auctions and `base − n × step` for tenders (`n ≥ 1` integer). In addition, any price revision must improve on the actor's previous valid price by at least the configured minimum step where step-range rules apply; auction maximum upward step limits a single revision where configured. No tender maximum-decrement symmetry rule is invented.
+- **Affected documents:** `competition-rules.md` Sections 5.1, 5.2, 5.5, 6.1, and 6.5; `glossary.md` Price Step; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
+- **Effect:** Makes price-step offer validation executable. Does not invent a numeric default `step` or a quantity absolute grid.
+
+### D-012 — Absolute quantity-step grid from minimum offer quantity
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity. Valid quantities are `Qmin + n × quantity_step` for integers `n ≥ 0`, and must satisfy `0 < Q ≤ Qcap` and `Q ≥ Qmin`. `Qmin` itself is valid (`n = 0`).
+- **Affected documents:** `competition-rules.md` Sections 4.3, 5.3, and 5.5A; `glossary.md` Quantity Step and Minimum Offer Quantity; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
+- **Effect:** Makes quantity-step offer validation executable. Does not invent numeric defaults for `Qmin` or `quantity_step`.
+- **Note:** An earlier approving message ended at the word “Initial.” Decision D-013 confirms the uniform step policy for both dimensions and closes that incomplete fragment without adding further initial-quantity rules beyond D-012.
+
+### D-013 — Uniform absolute step-grid policy for price and quantity
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Uniform Step Policy)
+- **Decision:** Price and quantity validations must follow consistent absolute step-grid rules. Price uses the absolute grid from the base price (Decision D-011). Quantity uses the absolute grid anchored at `Qmin` plus multiples of `quantity_step` (Decision D-012). Both dimensions must adhere to their grids for initial offers and permitted amendments.
+- **Affected documents:** `competition-rules.md` Sections 5.3, 5.5, and 5.5A; `glossary.md` Price Step and Quantity Step; this Decision Log.
+- **Effect:** States the unified step-adherence policy explicitly. Does not change the D-011 or D-012 formulas.
+
+### D-014 — Exclusive competition closing boundary
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** Submissions and revisions are accepted only while `submission_time < end_time`, compared at millisecond precision. At or after the exact end timestamp, the window is closed and no further submissions are accepted.
+- **Affected documents:** `competition-rules.md` Sections 4.5 and 6.2; `state-machines.md` Section 4.7; this Decision Log.
+- **Effect:** Makes the closing-boundary comparison executable. Does not change permitted competition-time extension rules that update `end_time` before the exclusive boundary applies.
+
+### D-015 — Inclusive competition start boundary
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The competition opening boundary is inclusive. Together with Decision D-014, the offer window is the half-open interval `[start_time, end_time)` at millisecond precision: accept while `start_time ≤ submission_time < end_time`.
+- **Affected documents:** `competition-rules.md` Sections 4.5 and 6.2; `state-machines.md` Sections 4.5 and 4.7; this Decision Log.
+- **Effect:** Completes the offer-window boundary policy. Does not invent start-time or end-time values.
+
+### D-016 — Opportunity transaction currency vs IRR platform-fee settlement
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Custom FX and Fee Settlement Policy)
+- **Decision:** Organizers may configure opportunities in a preferred transaction currency (within admin-permitted options). Participants bid, compete, and settle principal transactions in that currency. Platform fee calculation and settlement must be converted to and settled in Rial (`IRR`). FX rates used for fee conversion follow system-wide admin governance in `fx-rate-policy.md`. Organizers do not edit FX sources, formulas, aggregation, fallback, or rounding.
+- **Affected documents:** `fx-rate-policy.md` Sections 1, 2, 3, 8, and 10; `opportunity-publishing.md` organizer responsibilities and publication locks; `fees-invoices-payment.md` Sections 2 and 3; `rbac.md` Sections 9.1–9.3; `glossary.md` currency terms; this Decision Log.
+- **Effect:** Resolves the organizer-versus-system-wide FX governance conflict for fee conversion. Does not invent the full permitted-currency list, tariff values, or numeric FX provider settings.
+
+### D-017 — Sign-then-disclose with fee debt posting (collection not required for disclosure)
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 with fee debt enforcement)
+- **Decision:** Counterparty identity disclosure is permitted once both parties have valid commitment signatures and each party's platform fee obligation has been formally accepted and posted as outstanding platform-fee debt. Final fee collection is not a disclosure prerequisite. Until outstanding fee debt is fully settled, the actor is barred from participating in any new opportunity and from acting as an organizer.
+- **Affected documents:** `commitment-contract-tracking.md` Sections 5–6; `fees-invoices-payment.md` Sections 8 and 10; `kyc-eligibility.md` Sections 8–9; `state-machines.md` Section 10; `glossary.md` Identity Disclosure; `prd-mvp.md` Section 9.4; `architecture.md` Section 5.3; `rbac.md` Section 10.5; this Decision Log.
+- **Effect:** Establishes sign-then-disclose sequencing with debt-based eligibility enforcement. Does not invent debt-waiver authority or partial-settlement arithmetic.
+
+### D-018 — Organizer may not self-approve publication
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** An organizer may not approve publication of their own opportunity under any role on the same account. Additional approver, admin, or custom roles on that account do not create a self-approval exception.
+- **Affected documents:** `opportunity-publishing.md` Sections 3–4; `rbac.md`; `admin-panel.md`; `prd-mvp.md`; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Closes the self-approval conflict between publication open questions and RBAC/admin-panel prohibitions. Does not settle approver deadlines, resubmission limits, or rejection-reason visibility.
+
+### D-019 — Rejection reasons always shown to Organizer
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** When publication is rejected, the recorded rejection reason is always shown to the Organizer in the product UI and in the rejection notification.
+- **Affected documents:** `opportunity-publishing.md` Sections 3–4; `state-machines.md` Section 4.3; `notifications.md`; this Decision Log.
+- **Effect:** Settles rejection-reason visibility for organizers. Does not settle resubmission limits or internal-only annotation fields.
+
+### D-020 — Organizer daily publication limit (no hard-coded resubmission cap)
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed (numeric default supplied by Decision D-051)
+- **Approver:** Product owner (explicit chat decision: Organizer Daily Publication Limit)
+- **Decision:** There is no hard-coded limit on resubmissions after publication rejection. The Admin Panel configures a daily limit on how many opportunities an individual organizer may publish per platform calendar day. Each successful organizer-attributed transition into `Published` counts once toward that day’s quota. When the limit is reached, further `Published` transitions for that organizer are barred until the next calendar day. System-created Automatic Extension remainder opportunities (Decision D-010) do not consume the quota. The documented numeric default is supplied by Decision D-051.
+- **Affected documents:** `opportunity-publishing.md` Sections 1, 3, and 4; `admin-panel.md` publication oversight; `state-machines.md` Sections 4.3–4.4; `rbac.md` Section 3.2; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Replaces a per-rejection resubmission-count question with daily publication-quota governance. Does not invent the numeric daily limit, platform timezone value, or behavior when the limit parameter is unset in a given deployment.
+
+### D-021 — Approver review reminder only (no hard deadline)
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Publication approval has no hard approver response deadline. The Admin Panel one-hour timeout reminder for approvers and `super_admin` remains in force as a reminder only. Elapsed review time does not auto-approve, auto-reject, escalate by state change, or otherwise alter the opportunity; it stays in `Pending approval` until an authorized actor or independent configured auto-approve path acts.
+- **Affected documents:** `opportunity-publishing.md` Sections 3–4; `admin-panel.md` Approver reminders; `notifications.md`; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Preserves the documented one-hour reminder without inventing timeout outcomes. Does not settle reminder clock-start, repetition cadence, or reassignment mechanics.
+
+### D-022 — Minimum start lead time and past-start prevention
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed (numeric default supplied by Decision D-052)
+- **Approver:** Product owner (explicit chat decision: Minimum Start Lead Time and Past-Start Prevention; Option 2 with configurable lead)
+- **Decision:** The scheduled competition start must maintain a minimum lead time of `X` hours from the moment the draft is submitted (`Draft` → `Pending approval`). `X` is configurable globally or per category in the Admin Panel. At publication approval, if the scheduled start is in the past or within the prohibited lead window relative to that submission anchor, `Pending approval` → `Published` is blocked; the organizer must correct the start time before approval can proceed. System-created Automatic Extension remainder opportunities remain under Decision D-010 and are not subject to this organizer draft-submission lead-time rule. The documented numeric default for `X` is supplied by Decision D-052.
+- **Affected documents:** `opportunity-publishing.md` Sections 2–4; `admin-panel.md` publication oversight and competition parameters; `state-machines.md` Sections 4.2–4.3; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Prevents past-start and insufficient-lead publication on the ordinary organizer path.
+
+### D-023 — Competition-time extensions disabled by default (no hardcoded defaults)
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed (enablement path **superseded by D-025**)
+- **Approver:** Product owner (explicit chat decision: Competition-Time Extension Defaults)
+- **Decision:** Documentation prescribes no hardcoded default numeric values or rules for competition-time extensions. Competition-time extensions remain completely disabled by default. Organizers and the platform cannot use competition-time extensions unless the Admin Panel explicitly configures and enables the extension parameters (trigger window, increment amount, maximum counts, and caps) per category or opportunity. This does not disable Automatic Extension for remaining quantity under Decisions D-008, D-009, and D-010.
+- **Affected documents:** `competition-rules.md` Sections 7.2–7.3; `opportunity-publishing.md` Sections 2–4; `admin-panel.md` competition parameters; `state-machines.md` Sections 4.6 and 4.8; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Originally made competition-time extension enablement an explicit Admin Panel act. **Superseded in part by D-025:** the platform does not utilize competition-time extensions at all; the Admin Panel enablement path must not be offered.
+
+### D-024 — Organizer cancellation rights, penalties, and account lockout
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Organizer Cancellation Rights, Penalties, and Account Lockout)
+- **Decision:** (1) In `Draft`, organizers may freely edit or cancel with zero negative penalty. (2) In `Published` / `Active`, organizers hold direct self-cancellation authority before or after valid offers; each such cancel requires a recorded reason, incurs a negative penalty score, and immediately notifies all participating actors. (3) When an organizer’s direct post-publication cancellations reach Admin Panel threshold `X`, the account automatically enters `Under Review`, blocking creation and publishing of new opportunities until an administrator clears it. Admin cancels do not increment the organizer self-cancel count. Numeric default for `X` is supplied by Decision D-049; penalty-score magnitude remains separately open.
+- **Affected documents:** `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `audit-log.md`; `rbac.md` Sections 3.2 and 8; `kyc-eligibility.md`; `state-machines.md` Section 4.12; `glossary.md`; `implementation-readiness.md` IR-02; this Decision Log.
+- **Effect:** Replaces the prior open “organizer cancel before first offer” question and supersedes organizer-side admin-exception gating for self-cancel after valid offers. Does not invent refund consequences, penalty score magnitudes, or the numeric value of `X`.
+
+### D-025 — Competition-time extensions not utilized; no extension-interaction conflict
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Extension Interaction Clarification)
+- **Decision:** The platform does not utilize competition-time extensions. Extension interaction conflicts with Automatic Extension therefore do not apply. Workflow is: standard completion at the scheduled end time → allocation processing → subsequent Automatic Extension remainder publication for remaining unallocated quantity when enabled, or other no-winner / remainder outcomes, as defined in Decisions D-008 through D-010. Decision D-023’s Admin Panel enablement path for competition-time extensions is superseded.
+- **Affected documents:** `competition-rules.md` Section 7 and remaining-dependencies; `opportunity-publishing.md` Active/Ended transitions and admin configuration list; `admin-panel.md` competition parameters; `state-machines.md` Sections 4.6–4.8; this Decision Log.
+- **Effect:** Closes competition-time vs Automatic Extension interaction. Does not change Automatic Extension remainder rules in D-008–D-010.
+
+### D-026 — Prepayment out of MVP
+
+- **Date:** 2026-12-03
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Prepayment Scope for MVP)
+- **Decision:** Prepayment mechanisms are strictly out of scope for the MVP. The platform does not implement deposits or advance prepayments. Only the standard post-signature fee invoice, debt registration, and collection path is active and supported in MVP.
+- **Affected documents:** `fees-invoices-payment.md` Section 5; `admin-panel.md`; `notifications.md`; `commitment-contract-tracking.md`; `implementation-readiness.md`; `prd-mvp.md`; `architecture.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Removes prepayment/deposit from MVP delivery scope. Does not invent tariff values, refund rules, or partial-settlement arithmetic for the post-signature path.
+
+### D-027 — Global Fixed vs Tiered fee models (volume-window tiers)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 with global policy and rolling-volume tier rules)
+- **Decision:** MVP supports both Fixed and Tiered fee models. The active model is selected globally in the Admin Panel and applies uniformly platform-wide. When Tiered is active, a party’s tier is determined by cumulative trading/transaction volume over a rolling/sliding window `X`; Admin configures `X`, volume tier boundaries, and each tier’s fee percentage/multiplier. Numeric values for `X`, boundaries, and rates are not invented in these documents.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Effect:** Settles MVP tariff shape and global selection. Does not invent numeric rates, the precise volume-ledger event set, boundary inclusivity, or Fixed-model numeric parameters.
+
+### D-028 — Tier volume inclusion: Closed allocated + own fee settled; per-party; IRR
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 4 dual condition)
+- **Decision:** An allocation amount (`accepted quantity × submitted unit price`) counts toward a party’s cumulative transaction volume only when (1) the parent opportunity has reached `Closed, allocated` (or its final closed-allocated state) and (2) that party’s platform fee invoice for that allocation is fully paid and settled under authorized confirmation. Organizer and winning participant volumes are independent. Volume thresholds are tracked in `IRR` using the opportunity’s official fee FX rate.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Defines the volume ledger event set for Decision D-027 Tiered placement. Does not invent numeric window `X`, tier boundaries, or whether the current invoice’s fee uses volume before that allocation’s later inclusion.
+
+### D-029 — Tier for new allocation uses prior settled volume only; dashboard visibility
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Under the Tiered model, a party’s fee tier for a new allocation is determined by cumulative settled volume recorded before that allocation. The current allocation is excluded from its own tier calculation and contributes to volume only after Decision D-028 conditions are met. The party can view their current fee tier in their dashboard.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md`; `rbac.md` Sections 3.1–3.2; `prd-mvp.md`; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Closes the fee-tier / volume circular dependency. Does not invent dashboard layout or numeric tier labels.
+
+### D-030 — Partial payment record only (no partial debt clearance)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Finance may record a partial payment on the invoice record for reconciliation and tracking, but the entire remaining balance remains outstanding debt. Under Decisions D-017 and D-028, eligibility restrictions remain fully in place and no cumulative volume credit is granted until the invoice is completely settled (zero remaining balance) under authorized confirmation.
+- **Affected documents:** `fees-invoices-payment.md` Sections 10–11; `admin-panel.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Effect:** Prevents installment-style eligibility or volume unlocking. Does not invent overpayment/refund workflows or debt-waiver authority.
+
+### D-031 — Platform refunds out of MVP (offline Finance only)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** No automated or platform-executed refund mechanism is implemented in MVP. Erroneous or excess manual bank-transfer payments are resolved offline in the corporate accounting system and do not interact directly with the platform fee/debt engine. Overpayments or reversals are handled offline by Finance, with optional manual audit notes only. The `Refunded` status/label has no automated clearance effects in MVP.
+- **Affected documents:** `fees-invoices-payment.md` Sections 10–11; `admin-panel.md`; `implementation-readiness.md`; `prd-mvp.md`; `architecture.md`; `glossary.md` Refund; `audit-log.md`; this Decision Log.
+- **Effect:** Removes refund execution from MVP platform scope. Does not invent debt-waiver authority or offline accounting procedures.
+
+### D-032 — No platform-fee debt waiver in MVP
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** In MVP, outstanding platform-fee debt clears only via full settlement confirmation (Decision D-005). There is no write-off or discretionary waiver path that clears debt without full settlement. Obvious invoice calculation errors may be corrected before confirmation with recorded reason and audit; that is not a post-confirmation waiver. Offline accounting (including D-031) does not by itself clear platform debt.
+- **Affected documents:** `fees-invoices-payment.md` Section 10; `admin-panel.md`; `implementation-readiness.md`; `prd-mvp.md`; `architecture.md`; `rbac.md` Sections 6.8 and 11.3; this Decision Log.
+- **Effect:** Keeps D-017 eligibility and D-028 volume gates tied to full settlement only. Does not invent the operational checklist for “obvious calculation error.”
+
+### D-033 — Fee payment deadline default 3 calendar days (configurable)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 with 3 calendar days / 72 hours)
+- **Decision:** The platform-fee payment deadline clock starts upon each party’s valid commitment signing (independent per party). Documented default is 3 calendar days (72 hours), fully configurable in the Admin Panel globally or per category, and must be confirmed/configured before go-live. The deadline drives reminders, overdue status display, and operational follow-ups; it does not waive debt or restore eligibility by elapsed time alone.
+- **Affected documents:** `fees-invoices-payment.md` Section 4; `admin-panel.md`; `notifications.md`; `state-machines.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Effect:** Supplies the missing numeric payment-deadline default while preserving Admin override. Does not invent reminder cadence schedules beyond using this deadline.
+
+### D-034 — FX corrections not retroactive on existing fees/invoices
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The fee FX rate used for an allocation is locked at fee calculation/invoice generation from the active fee FX rate at that moment. Subsequent FX updates or official corrections have no retroactive effect on existing invoices (issued, outstanding, or settled). The new/corrected rate applies only where fee FX has not yet been determined/fixed. An audit entry records the correction without altering historical financial records or volume ledgers.
+- **Affected documents:** `fx-rate-policy.md` Section 6 and Section 10; `fees-invoices-payment.md` Section 3; `audit-log.md`; `admin-panel.md` FX configuration; this Decision Log.
+- **Effect:** Closes FX-correction remediation for MVP without creating credit-note or refund mechanics. Does not change the Section 3 competition-end fixing rule for when an opportunity’s fee rate is first determined.
+
+### D-035 — Fee rounding: half-up to whole IRR at final invoice line only
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Keep full precision during intermediate FX conversion and fee calculations; do not round intermediate values. Apply round-half-up once to the final fee amount for each party’s allocation invoice line, producing a whole-IRR amount.
+- **Affected documents:** `fx-rate-policy.md` Section 7 and Section 10; `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md` Platform Fee Currency; this Decision Log.
+- **Effect:** Settles MVP fee settlement minor-unit rule. Does not change ranking rounding rules or invent bank-residual reconciliation arithmetic beyond D-005 confirmation.
+
+### D-036 — Currency allowlist + FX API feeds, aggregation, and fallback/floor
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 with automated FX feed integration)
+- **Decision:** Organizers may select opportunity transaction currencies only from an Admin Panel allowlist that must always include at least `IRR`. The Admin Panel must provide (1) API integration to external FX rate sources/providers, (2) configurable aggregation of reporting sources as Average, Minimum, or Maximum, and (3) a configurable per-currency fallback/floor rate for use when external sources are unavailable or disconnected. Numeric provider settings and the choice among Average/Min/Max are not invented as defaults here.
+- **Affected documents:** `fx-rate-policy.md` Sections 1, 4, 5, and 10; `admin-panel.md` FX configuration; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
+- **Effect:** Settles allowlist governance and the MVP FX feed/aggregation/fallback family. Does not invent provider names, numeric thresholds, or a default among Average/Min/Max.
+
+### D-037 — FX aggregation default is Average (arithmetic mean)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The documented MVP default multi-source FX aggregation method is Average (arithmetic mean across all available and responsive external feeds). An authorized administrator may explicitly switch the aggregation strategy to Minimum or Maximum in the Admin Panel at any time.
+- **Affected documents:** `fx-rate-policy.md` Sections 4 and 10; `admin-panel.md` FX configuration; this Decision Log.
+- **Effect:** Supplies the missing aggregation default while preserving Admin override under Decision D-036.
+
+### D-038 — Response and signature deadline defaults (24h / 24h)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Deadlines and Timeframes specification)
+- **Decision:** Initial selected-party response deadline defaults to 24 hours from selection/invitation notification and is Admin-configurable globally or per category. Signature completion deadline defaults to 24 hours after the selected party’s acceptance/confirmation and is likewise Admin-configurable. The response clock starts on issuing the selection notification. Failure to confirm or sign within the applicable configured deadlines causes automatic reservation expiry, allocation release, and invitation of the next eligible backup under Decision D-039.
+- **Affected documents:** `commitment-contract-tracking.md` Sections 4 and 7; `admin-panel.md`; `state-machines.md` Section 6.4; `notifications.md`; `implementation-readiness.md` IR-08; this Decision Log.
+- **Effect:** Supplies numeric commitment deadline defaults with Admin override. Does not invent provider-outage extensions of these clocks or a separate organizer signature-duration default beyond independent organizer signing under D-017.
+
+### D-039 — Global automatic successive reserve invitation
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Reserve Invitation and Escalation Policy)
+- **Decision:** Reserve invitation is a system-wide platform governance policy, not a per-opportunity creation setting. On expiration of the response or signature deadline (Decision D-038) without fulfillment by the provisionally selected participant, the reserved allocation is automatically released and the platform immediately invites the next eligible highest-ranked backup/reserve according to pre-established ranking, without manual intervention and without blocking the workflow. Decision D-007’s per-opportunity/category `automatic` vs `human-approval-required` modes and blocked-until-configured default are superseded for MVP.
+- **Affected documents:** `commitment-contract-tracking.md` Section 7.1; `state-machines.md` Section 6.5; `competition-rules.md` reserve invitation; `admin-panel.md`; `rbac.md` Section 11.2; `notifications.md`; `fees-invoices-payment.md`; `implementation-readiness.md` IR-08; D-007 and D-038 log notes; this Decision Log.
+- **Effect:** Ensures continuous allocation progression after D-038 expiry. Does not authorize manual winner replacement or change ranking/feasibility ownership.
+
+### D-040 — Same Fixed fee parameters for organizer and participant
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Same Fixed parameters for both sides)
+- **Decision:** Under the global Fixed fee model (Decision D-027), organizer and winning-participant fee invoices use the same Fixed fee parameters. There is no separate Fixed schedule per side. Per-party invoices, debt, settlement, and volume ledgers remain independent.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; this Decision Log.
+- **Effect:** Closes Fixed-model side-symmetry. Does not invent numeric Fixed rates or settle whether Tiered tables may differ by side.
+
+### D-041 — Same Tiered fee schedule for organizer and participant
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Under the global Tiered fee model, organizer and winning participant share one rolling window `X`, one volume-tier boundary table, and one fee percentage/multiplier set. Each party’s tier is determined from that party’s own volume ledger (Decisions D-028 / D-029). There is no separate Tiered schedule per side.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; this Decision Log.
+- **Effect:** Closes Tiered-model side-symmetry. Does not invent numeric `X`, boundaries, or multipliers.
+
+### D-042 — Fixed fee model is a single percentage of allocation basis
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Under the global Fixed fee model, each party’s allocation invoice line is calculated as an Admin-configured percentage of that allocation’s fee basis (converted to `IRR` when required under Decision D-016). The same percentage applies to both sides (Decision D-040). MVP Fixed does not use a flat IRR-amount formula.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; this Decision Log.
+- **Effect:** Settles Fixed calculation shape. Does not invent the numeric percentage.
+
+### D-043 — Tier boundaries: lower-exclusive, upper-inclusive
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 4)
+- **Decision:** Ordinary tier `i` covers `(min_i, max_i]` (volume > min_i and volume ≤ max_i). The base tier starts at `[0, max_1]`. The final uncapped tier covers `(min_n, ∞)`.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; `glossary.md` Tariff; this Decision Log.
+- **Effect:** Removes boundary ambiguity for Tiered placement. Does not invent numeric boundary values.
+
+### D-044 — No MVP min/max, discounts, exemptions, taxes, or late charges
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP platform-fee calculation is only the active Fixed or Tiered percentage/multiplier applied to the allocation fee basis, then Decision D-035 whole-IRR rounding. Minimum/maximum fee caps, discounts, exemptions, tax lines, and late charges are out of MVP for the platform fee engine.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md` Tariffs and fee configuration; this Decision Log.
+- **Effect:** Keeps the fee engine to the decided percentage models. Does not invent post-MVP add-on formulas.
+
+### D-045 — MVP electronic signature via Admin-configured real provider
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP integrates a real electronic-signature provider configured in the Admin Panel (API/webhooks). Provider brand is not hard-coded in docs. A commitment is validly signed only when the provider reports completed/signed (or equivalent success) and the platform stores the provider evidence identifier for audit. Request dispatch alone is not completion. Manual admin attestation without provider success is not an MVP path.
+- **Affected documents:** `commitment-contract-tracking.md` Section 3; `admin-panel.md`; `implementation-readiness.md` IR-08; `notifications.md`; this Decision Log.
+- **Effect:** Establishes MVP provider-integration scope and a minimal validity test. Does not invent vendor name, full status enums, or callback-security details.
+
+### D-046 — Documented MVP tariff defaults (Fixed 1%, X=30d, IRR brackets)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed (completed for rates by Decision D-047)
+- **Approver:** Product owner (explicit chat decision: Option 2 with specified package)
+- **Decision:** Documentation defaults, Admin-overridable before or after go-live: Fixed fee **1.0%** of allocation basis (IRR-converted when applicable), symmetric for both sides; Tiered window **`X` = 30 calendar days**; volume brackets Tier1 **`[0, 5e9]`**, Tier2 **`(5e9, 15e9]`**, Tier3 **`(15e9, 50e9]`**, Tier4 **`(50e9, ∞)`** IRR, consistent with Decision D-043.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Effect:** Supplies commercial default Fixed rate, window, and brackets without freezing Admin override. Per-tier rates completed in Decision D-047.
+
+### D-047 — Documented default Tiered fee percentages
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 with Tier1 1%, Tier2 0.8%, Tier3 0.6%, Tier4 0.4%)
+- **Decision:** Documented Admin-overridable default Tiered fee percentages of allocation basis: Tier1 **1.0%**, Tier2 **0.8%**, Tier3 **0.6%**, Tier4 **0.4%**, aligned to the Decision D-046 volume brackets. For MVP, tier “multiplier” means this percentage rate.
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md`; `implementation-readiness.md`; `prd-mvp.md`; D-046 status note; this Decision Log.
+- **Effect:** Completes the documented Tiered default package with D-046.
+
+### D-048 — Go-live default fee model is Fixed
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The documented MVP go-live default for the global fee model (Decision D-027) is **Fixed** at the Decision D-046 default **1.0%**. An authorized administrator may switch the platform to **Tiered** at any time (using Decisions D-046 / D-047 defaults unless overridden).
+- **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md`; `prd-mvp.md`; this Decision Log.
+- **Effect:** Selects the initial active model without removing Tiered configuration or Admin override.
+
+### D-049 — Organizer self-cancel threshold default X = 3
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 with X = 3)
+- **Decision:** Documented default for Decision D-024 threshold `X` is **3**: when an organizer’s cumulative direct post-publication self-cancellations reach 3, the account automatically transitions to `Under Review` and cannot create or publish new opportunities until an authorized administrator reviews and clears it. `X` is Admin-overridable in the Admin Panel.
+- **Affected documents:** `opportunity-publishing.md` Section 1; `admin-panel.md` Cancellation; `kyc-eligibility.md`; `glossary.md` Under Review; `state-machines.md` Section 4.12; D-024 log note; this Decision Log.
+- **Effect:** Activates the automatic `Under Review` lockout default. Does not invent penalty-score magnitudes or a rolling-window alternative to cumulative counting.
+
+### D-050 — Post-publication self-cancel penalty default −1 point
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 with −1 point)
+- **Decision:** Each organizer post-publication self-cancellation records a documented default of **−1 point** in the user’s penalty/audit ledger. The delta is fully configurable/overridable in the Admin Panel. Comprehensive multi-tier behavioral score rewards/consequences and automated restriction-tier activation from cumulative score remain deferred until the broader scoring system is designed.
+- **Affected documents:** `opportunity-publishing.md`; `kyc-eligibility.md`; `admin-panel.md`; `glossary.md`; `state-machines.md` Section 4.12; this Decision Log.
+- **Effect:** Supplies the D-024 per-cancel score delta without activating a full behavioral-tier engine. Decision D-049 `Under Review` count remains independent of this point total.
+
+### D-051 — Organizer daily publication limit default = 5
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: default 5 opportunities per platform calendar day)
+- **Decision:** The documented default for Decision D-020 is **5** organizer-attributed opportunities transitioning to `Published` per platform calendar day. The limit is configurable in the Admin Panel.
+- **Affected documents:** `opportunity-publishing.md` Sections 1 and 4; `admin-panel.md`; `rbac.md` Section 3.2; D-020 log note; this Decision Log.
+- **Effect:** Supplies the missing daily quota default without removing Admin override.
+
+### D-052 — Minimum start lead time default = 4 hours
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: default 4 hours)
+- **Decision:** The documented default for Decision D-022 minimum start lead time `X` is **4 hours**. The Admin Panel may override this value globally or per category.
+- **Affected documents:** `opportunity-publishing.md` Sections 2–4; `admin-panel.md`; D-022 log note; this Decision Log.
+- **Effect:** Supplies the missing lead-time default without removing Admin override.
+
+### D-053 — MVP behavioral restriction boundary
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: MVP Behavioral Restriction Boundary)
+- **Decision:** MVP in-scope restrictions are (1) unpaid-debt participation/organizer bar (D-017), (2) organizer `Under Review` after default 3 post-publication self-cancels (D-049), (3) −1 point cancellation penalty record only (D-050; no score-engine activation), and (4) manual admin account management/restriction under existing permissions. Out of MVP: comprehensive scoring system, automated score-band restriction tiers, and customer club/loyalty program.
+- **Affected documents:** `kyc-eligibility.md` Sections 7–8 and 13; `admin-panel.md`; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Closes MVP sanction-engine scope. Does not invent manual-restriction UI workflows beyond existing RBAC/admin capabilities.
+
+### D-054 — Documentation gate + Admin Panel isolation
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 54 documentation gate + Admin Panel separation)
+- **Decision:** (1) Documentation completion is a prerequisite for starting implementation. Truncated, incomplete, or ambiguous requirements that affect implementation must be resolved before the documentation gate is complete, via focused one-at-a-time questions prioritizing MVP-necessary requirements. Do not reconstruct missing text from binary files or invent requirements. (2) The Admin Panel must be separate from the main application, use a separate domain, and use a separate database. Users and services operating through the main application must have no access path to the Admin Panel. Document the required separation and access boundaries in architecture/security documentation.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; `implementation-readiness.md` Section 2.1; this Decision Log.
+- **Effect:** Raises the documentation gate bar for implementation-blocking gaps and establishes Admin Panel isolation as an MVP architecture/security constraint. Does not invent IdP realm topology, network ACL catalogs, or recovery of truncated evidence appendices from binaries.
+
+### D-055 — Separate IdP/auth service for Admin Panel
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** The Admin Panel uses a separate identity provider / authentication service entirely, not the main application’s Keycloak deployment. Main-application IdP tokens, sessions, and clients are not accepted by the Admin Panel.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
+- **Effect:** Completes auth isolation for Decision D-054. Does not invent the Admin Panel IdP vendor/product beyond “separate from main-app Keycloak.” Dual-account policy settled by Decision D-056.
+
+### D-056 — Forbidden dual main-app trading and Admin Panel identities
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** A natural person holding an active main-application trading identity (organizer or participant) must not receive credentials or an account in the Admin Panel IdP, and vice versa. MVP requires strict identity separation and segregation of duties to prevent conflicts of interest and bypass of controls.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
+- **Effect:** Closes dual-identity loopholes across D-054/D-055. Does not invent the operational KYC/HR process for proving natural-person uniqueness beyond requiring provisioning mutual exclusion.
+
+### D-057 — Admin DB = auth/audit/drafts; one-way publish to main config store
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The Admin DB stores admin authentication/IdP state, panel-specific audit logs, and configuration drafts/approvals only. Main-application services never query or connect to the Admin DB. When configuration (tariffs, FX policies, system parameters) is approved and published via the Admin Panel, it is pushed/synchronized one-way to the main platform configuration store, which runtime services consume directly.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; this Decision Log.
+- **Effect:** Defines Admin vs main data-plane split for D-054. Does not invent the exact config-store schema or publish transport. Operational supervision data-path settled by Decision D-058. Physical home of the main platform configuration store settled by Decision D-103 (`config-service` / `PG-config`).
+
+### D-058 — One-way Admin → main DB access for operational supervision
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 58 custom Option — Admin direct controlled main-DB access; main has zero Admin DB path)
+- **Decision:** The Admin Panel has direct, controlled access to the main platform’s databases (read/write as needed for operational supervision, approvals, and workflows). The main application has strictly zero access or network path to the Admin Panel’s database. This enforces a strict one-way access boundary from the administrative plane into the operational plane, with no reverse access or exposure from the main platform into the Admin DB.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
+- **Effect:** Settles the D-057 open question on operational data access. Write mediation settled by Decision D-059. Does not invent connection-pool topology, which Admin backend components hold main-DB credentials, or the network ACL catalog beyond the one-way boundary.
+
+### D-059 — Admin operational writes are service-mediated
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Under Decision D-058’s one-way Admin → main DB boundary, the Admin backend may connect to main-platform databases for **reads** as needed for operational supervision. All operational **writes** (approvals, KYC outcomes, receipt confirmation, interventions, and similar workflows) must call main-platform **admin command APIs / domain services** that enforce state machines, RBAC, and audit. Admin code must not perform raw business-table mutations on the main platform databases.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
+- **Effect:** Prevents Admin direct-DB access from bypassing executable domain invariants. Command authentication settled by Decision D-060. Does not invent the admin API catalog or which Admin components hold read-only vs command credentials.
+
+### D-060 — Admin command APIs authenticate via Admin IdP operator tokens
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The Admin backend authenticates to main-platform admin command APIs using the acting operator’s Admin IdP access token (or equivalent operator claim), presented together with the Admin service client as required by the Admin IdP / API design. Main-platform admin APIs validate **Admin IdP tokens only**, map permissions from Admin RBAC, and audit the operator id. Main-application Keycloak tokens and main-app user sessions are rejected for these APIs.
+- **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
+- **Effect:** Closes D-059’s command authentication gap while preserving D-055/D-056 isolation. Does not invent Admin IdP vendor product, exact OAuth client topology, token audience/scope names, or the full admin API route catalog.
+
+### D-061 — Competition-local lock aggregate for offer submission
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Offer submission concurrency is enforced inside `competition-service` / `PG-competition` by locking a competition-local row (or equivalent aggregate) keyed by opportunity id for Active competitions. Scoring and ranking remain in the same `PG-competition` transaction. No lock or table access against `PG-opportunity`. Cross-service table access remains prohibited.
+- **Affected documents:** `architecture.md` Sections 4.2 and 16; this Decision Log.
+- **Effect:** Closes the offer-locking target gap without violating service database boundaries. Does not invent isolation level, exact SQL, or competition-local schema DDL.
+
+### D-062 — Shared Redis authoritative idempotency store
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 with Redis TTL / fingerprint / conflict rules)
+- **Decision:** Platform-wide Redis is the authoritative system of record for idempotency records across offer submission, receipt upload, payment confirmation, and event consumers, with configurable TTL per operation. Same key + same payload fingerprint returns the cached original response; fingerprint mismatches or concurrent executions for the same key are rejected as conflicts.
+- **Affected documents:** `architecture.md` Sections 4.3 and 16; `implementation-readiness.md` IR-10; this Decision Log.
+- **Effect:** Closes the idempotency store/behavior gap for MVP concurrency contracts. Does not invent key-name conventions, fingerprint algorithm details, or concrete per-operation TTL defaults.
+
+### D-063 — `contract-service` is payment-confirmation SoR
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** `contract-service` / `PG-contract` is the authoritative system of record for payment confirmation. On confirmation it emits `payment.confirmed`; `competition-service` / billing consumers update invoice status eventually consistently. `contract-service` does not write directly to `PG-competition`.
+- **Affected documents:** `architecture.md` Sections 2.4, 5.1, and 16; `fees-invoices-payment.md`; this Decision Log.
+- **Effect:** Closes the cross-service payment-confirmation persistence gap. Does not invent the full `payment.confirmed` payload schema, consumer retry policy beyond existing idempotency (D-062), or reconciliation UI ownership details already covered by Admin/finance workflows.
+
+### D-064 — `contract-service` owns identity-disclosure decision
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** `contract-service` evaluates the Decision D-017 disclosure predicate (via read checks as needed), persists disclosure-granted state in `PG-contract`, and emits a disclosure event. Subsequent unmasked identity reads authorize against that persisted decision. No multi-service distributed write transaction for disclosure.
+- **Affected documents:** `architecture.md` Sections 5.3 and 16; `commitment-contract-tracking.md` Section 5; this Decision Log.
+- **Effect:** Closes the disclosure authorization/persistence gap. Does not invent the disclosure event name/payload beyond existing architecture event conventions, nor expand who may see disclosed identity beyond RBAC/counterparty rules.
+
+### D-065 — Additive event schema versioning, per-aggregate order, DLQ, admin replay
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Domain events carry monotonic `schema_version`; producers may only add optional fields within a major compatibility line; consumers ignore unknown fields. Ordering is per `aggregate_id` best-effort (no global total order). Each consumer queue has a DLQ after configured retries. Replay is admin-triggered from audit/outbox or broker retention and must be idempotent under D-062.
+- **Affected documents:** `architecture.md` Sections 3.3, 3.4, and 16; `implementation-readiness.md` IR-10; this Decision Log.
+- **Effect:** Closes the event versioning/ordering/DLQ/replay policy gap. Does not invent concrete per-event JSON schemas or numeric retry/TTL defaults.
+
+### D-066 — Manual API contract tests in MVP; Pact deferred
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** CI does not require Pact (or equivalent consumer-driven contract tooling) in MVP. MVP contract evidence is documented manual / OpenAPI-based API contract checks. Automated Pact (or equivalent) is deferred until after MVP.
+- **Affected documents:** `architecture.md` Sections 9.1, 15.1, and 16; `implementation-readiness.md` IR-11; this Decision Log.
+- **Effect:** Resolves the pipeline vs testing-strategy conflict for MVP. Does not invent the manual contract-test checklist contents or post-MVP Pact adoption timeline beyond “after MVP.”
+
+### D-067 — HTTPS health and readiness probes
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** `/health` and `/ready` are served over TLS on the service’s normal TLS listener. Probes use HTTPS (internal CA as required). The baseline plain-HTTP curl health example is non-normative and discarded; plain HTTP is not authorized on deployment networks for probes.
+- **Affected documents:** `architecture.md` Sections 9.3, 11.5, and 16; `implementation-readiness.md` IR-11; this Decision Log.
+- **Effect:** Resolves the TLS-only vs health-check example conflict. Does not invent certificate distribution mechanics beyond the existing internal-CA / Docker-secrets baseline.
+
+### D-068 — Next.js standalone SSR (not static export) for MVP
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP production frontend is the Next.js Node server (standalone output) with request-time SSR and `next-i18next`. Kong/nginx may reverse-proxy. Static export is not the MVP production mode.
+- **Affected documents:** `architecture.md` Sections 13 and 16; `implementation-readiness.md` IR-11; this Decision Log.
+- **Effect:** Resolves the SSR vs static-export hosting conflict. Does not invent which individual routes must be dynamic beyond requiring a server runtime capable of SSR, nor SSE auth/reconnect contracts still open in Section 13.
+
+### D-069 — Parameter lock at opportunity start (`Active`) with config-version binding
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** Mutable published opportunity parameters lock when the opportunity transitions to `Active`. At that transition, bind the then-effective configuration version (and domain-owned FX/tariff snapshots as specified by their owners) to the opportunity. Later global configuration changes do not alter that opportunity’s locked values. Decision D-016 currency-at-publication locks remain in force.
+- **Affected documents:** `architecture.md` Sections 14.3 and 16; `opportunity-publishing.md` Section 3; `glossary.md`; this Decision Log.
+- **Effect:** Resolves first-valid-offer vs opportunity-start lock conflicts in favor of Active-start locking. Does not invent the immutable snapshot schema DDL or a post-lock Admin override catalog.
+
+### D-070 — Audit immutable contextual snapshot on write
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Each audit row stores material reconstruction facts and a frozen summary/snapshot of historically material referenced values / configuration version ids as of the action. Live joins may enrich display but must not replace frozen context. Append-only corrections remain new linked rows. Dynamic current-state-only reference propagation is superseded for historically material facts.
+- **Affected documents:** `audit-log.md` Sections 4 and 10; `architecture.md` Sections 7.2 and 16; `implementation-readiness.md` IR-09; this Decision Log.
+- **Effect:** Closes the historical-integrity conflict. Does not invent the full snapshot field catalog per event type. Audit-viewing roles settled by Decision D-071.
+
+### D-071 — Audit Log access: day-one `super_admin`; explicit `audit:view` / `audit:export`
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 71 custom access model)
+- **Decision:** At initial deployment, only built-in `super_admin` has default Audit Log view/search/export. `super_admin` manages custom admin roles and permissions in the Admin Panel RBAC workspace. Built-in role templates remain available, but non-`super_admin` audit access requires explicit need-to-know grants of `audit:view` (read/search) and/or `audit:export` (export, including CSV/JSON as named here). All such visibility/export rights are configured and revocable in the Admin Panel; role-to-permission changes and permission assignments are themselves audited.
+- **Affected documents:** `audit-log.md` Sections 6, 9, and 10; `rbac.md` Sections 3.4, 4.1, 5.3, and 6.12; `architecture.md` Sections 2.6, 7.3, and 16; `implementation-readiness.md` IR-09; this Decision Log.
+- **Effect:** Reconciles conflicting audit-viewer matrices for MVP. Does not invent field-level redaction catalogs. Coverage scope settled by Decision D-072.
+
+### D-072 — MVP audit coverage = critical actions + sensitive reads
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP Audit Log coverage follows `audit-log.md` critical actions and sensitive reads (business-critical writes, admin interventions, security events, and explicitly identified sensitive reads). The PRD “all read and write operations” requirement is not an MVP instrumentation requirement.
+- **Affected documents:** `audit-log.md` Sections 2 and 10; `prd-mvp.md`; `implementation-readiness.md` IR-09; this Decision Log.
+- **Effect:** Closes the MVP audit coverage-scope conflict. Does not invent the exhaustive operation-to-event coverage map for every critical action still to be completed as implementation evidence.
+
+### D-073 — E-sign callback shared secret + Redis idempotency
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** E-sign provider callbacks require a configured shared secret (HMAC or header token). Each callback’s provider event id (or equivalent) is idempotent under Decision D-062. Transient outages use provider retry and/or operator/admin replay; no second mark-signed path beyond Decision D-045.
+- **Affected documents:** `commitment-contract-tracking.md` Section 3; `implementation-readiness.md` IR-08; this Decision Log.
+- **Effect:** Closes callback auth/idempotency for MVP e-sign. Does not invent provider-specific status enums, HMAC algorithm choice beyond “shared secret as supported by the provider,” or numeric retry schedules.
+
+### D-074 — SSE ranking: JWT auth + snapshot resync
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Ranking SSE connections require a valid main-application JWT (query or header as Kong allows). On connect/reconnect the server sends a current ranking snapshot for the authorized opportunity, then incremental events. No long MVP replay buffer; clients resync via snapshot. Ordering follows Decision D-065 per-aggregate rules.
+- **Affected documents:** `architecture.md` Section 13; this Decision Log.
+- **Effect:** Closes SSE auth/resync for MVP ranking. Does not invent snapshot payload schema fields or Kong-specific JWT-in-query mechanics beyond allowing query or header.
+
+### D-075 — Admin `opportunity:cancel`: day-one `super_admin`; grantable
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Day-one default holder of administrative opportunity cancel/suspend is `super_admin` via `opportunity:cancel` (and suspend-equivalent if modeled separately). Built-in `admin` and custom roles receive it only through explicit Admin Panel RBAC grant. Organizer self-cancel remains Decision D-024 and does not require this permission.
+- **Affected documents:** `rbac.md` Sections 3.4, 4.1, 6.6, 8.1, and 14.3; `opportunity-publishing.md` as needed; `implementation-readiness.md` IR-01; this Decision Log.
+- **Effect:** Closes non-organizer cancellation default-authority gap. Does not invent a separate suspend permission name if the implementation models suspend under the same grant.
+
+### D-076 — Final KYC decide: day-one `super_admin`; grantable `kyc:decide`
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Day-one default holder of final KYC/eligibility approve or reject is `super_admin` via `kyc:decide`. Built-in `admin` and custom roles receive it only through explicit Admin Panel RBAC grant. Actors without `kyc:decide` may prepare/queue but not finalize. Publication `approver` is not automatically a KYC approver.
+- **Affected documents:** `rbac.md` Sections 4.1, 10.3, and 14.3; `kyc-eligibility.md` Sections 2 and 11; `implementation-readiness.md` IR-06; this Decision Log.
+- **Effect:** Closes final-KYC-approval assignment for MVP. Does not invent the full KYC document checklist or provider brand selection.
+
+### D-077 — Notification bounded retries then mark failed
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Failed notification provider sends retry with exponential backoff up to a configured max attempts and overall TTL. After exhaustion, mark delivery failed, record for ops/admin, and do not change business state. Deduplicate by stable notification/event id (D-062 where applicable). No automatic channel failover in MVP unless a separate configured send. Delayed/failed delivery does not change business deadlines.
+- **Affected documents:** `notifications.md` Sections 7 and 10; `implementation-readiness.md` IR-12; this Decision Log.
+- **Effect:** Closes MVP retry/failure/dedupe policy. Does not invent numeric retry/TTL defaults or the full notification schema.
+
+### D-078 — FX hold resolution, 3,000,000 IRR fallback baseline, pin/auto-update
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 78 custom FX hold/fallback rules)
+- **Decision:** FX financial hold (no valid aggregated source rate and no active fallback at competition-end fixation) is resolved by `super_admin` with `fx:resolve_hold`. Entered/selected rate is stamped as the competition-end valuation rate; competition-end valuation timestamp is never rewritten. Day-one baseline fallback is **3,000,000 IRR**. When external sources are connected, fallback auto-updates to the arithmetic mean of connected sources unless Admin Panel `lock_rate` / `is_pinned` is checked (pinned manual/`super_admin`-confirmed value). Unhold/fallback changes apply only to pending fixation (D-034). All interventions are audited.
+- **Affected documents:** `fx-rate-policy.md` Section 5; `rbac.md` Sections 4.1 and 9.3; `admin-panel.md` FX configuration; `implementation-readiness.md` IR-07; this Decision Log.
+- **Effect:** Closes FX hold recovery and fallback baseline/pinning for MVP. Does not invent max discrepancy/age numeric defaults still open under Section 4, nor expand `fx:resolve_hold` beyond `super_admin` as stated.
+
+### D-079 — `Under Review` clearance: day-one `super_admin`; `organizer:clear_under_review`
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 79 custom clearance model)
+- **Decision:** Day-one clearance of organizer `Under Review` (D-049 / X=3) is held by `super_admin`. Legacy generic “admin clears” means `super_admin` by default. Grantable permission `organizer:clear_under_review` may be given to built-in `admin` or custom roles only by explicit `super_admin` grant; decoupled from `kyc:decide`. Clearance requires mandatory Admin Panel justification and Audit Log entry (`actor_id`, `target_organizer_id`, timestamp, justification). Clearance restores active status but does not automatically reset the cumulative self-cancel counter unless a separate explicit administrative reset is performed.
+- **Affected documents:** `rbac.md` Sections 4.1 and 8.1; `opportunity-publishing.md`; `kyc-eligibility.md`; `admin-panel.md`; `notifications.md` as needed; this Decision Log.
+- **Effect:** Closes Under Review clearance authority. Counter-reset settled separately by Decision D-081.
+
+### D-080 — Critical notifications bypass quiet hours
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Quiet hours apply only to non-critical notifications. Critical transactional notices (including post-publication cancel, reserve invite, fee/debt, disclosure-ready, and security/auth) send immediately regardless of quiet hours. Critical vs non-critical is Admin-configurable with those named classes defaulting to critical.
+- **Affected documents:** `notifications.md` Sections 7 and 10; this Decision Log.
+- **Effect:** Closes critical vs quiet-hours interaction for MVP. Does not invent quiet-hour window defaults or timezone beyond Admin configuration.
+
+### D-081 — Self-cancel counter reset + authoritative Permission Catalog
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 81 custom counter-reset + catalog standard)
+- **Decision:** (1) Day-one exclusive authority to reset an organizer’s cumulative post-publication self-cancel counter is `super_admin` via distinct permission `organizer:reset_self_cancel_count`, decoupled from `organizer:clear_under_review` (neither implies the other; reset does not clear `Under Review`). Reset requires mandatory Admin Panel justification and audit event `organizer.counter_reset` (actor, target organizer, previous count, new count 0, justification, timestamp). (2) Maintain an authoritative Permission Catalog in `rbac.md` Section 15 (not a new official filename under D-002) listing each granular permission’s key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types; update the catalog whenever a new granular permission is confirmed.
+- **Affected documents:** `rbac.md` Sections 4.1, 8.1, and 15; `opportunity-publishing.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Closes counter-reset authority and establishes the catalog maintenance standard. Catalog initially includes `audit:view`, `audit:export`, `opportunity:cancel`, `payment:confirm`, `kyc:decide`, `fx:resolve_hold`, `organizer:clear_under_review`, and `organizer:reset_self_cancel_count`.
+
+### D-082 — PostgreSQL row lease for persisted jobs
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Persisted jobs (competition-end, reserve-expiry) are claimed via a transactional PostgreSQL row lease/lock (`FOR UPDATE SKIP LOCKED` or equivalent lease owner/expiry columns). Only the lease holder executes the job; leases renew while running and expire for recovery. Jobs remain idempotent under D-062 and domain rules.
+- **Affected documents:** `architecture.md` Section 4.4; this Decision Log.
+- **Effect:** Closes worker duplicate-execution coordination for MVP scheduled jobs. Does not invent numeric lease TTL defaults or the full job-schema DDL.
+
+### D-083 — Audit fail-closed for covered mutations
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Mutating operations that require an Audit Log entry under Decision D-072 must not complete if the audit record cannot be durably accepted (or reliably outboxed to audit-service). Non-sensitive read-only paths may proceed. Ops must be alerted on audit unavailability.
+- **Affected documents:** `audit-log.md` Sections 8 and 10; `architecture.md` as needed; `implementation-readiness.md` IR-09; this Decision Log.
+- **Effect:** Closes audit availability failure policy for MVP **covered mutations**. Does not invent the exact outbox/ack protocol beyond durable accept or reliable outbox, nor expand D-072 coverage. Sensitive-read/export fail-closed and capture-before-release settled separately by Decision D-117 (D-083 text for mutations is preserved).
+
+### D-084 — Flyway for all service database migrations
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** All MVP services use Flyway versioned migrations. Liquibase is not the MVP migration tool.
+- **Affected documents:** `architecture.md` Section 15.2; `implementation-readiness.md` IR-11 as needed; this Decision Log.
+- **Effect:** Selects the migration toolchain for scaffolding and CI. Does not invent the supported-version window or cross-service migration coordination protocol.
+
+### D-085 — Playwright for stage E2E
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP stage E2E tests use Playwright. Cypress is not the MVP E2E tool.
+- **Affected documents:** `architecture.md` Section 15.1; this Decision Log.
+- **Effect:** Selects the browser E2E toolchain. Does not invent the E2E scenario catalog or whether API-only non-browser tests are also required beyond existing integration/E2E descriptions.
+
+### D-086 — MinIO as MVP object store (S3 API)
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP deploys MinIO as the S3-compatible object store for private encrypted buckets in the documented environments. External AWS S3 may be a later deployment option without changing the S3 API contract.
+- **Affected documents:** `architecture.md` Section 6 (technology baseline) and topology references; this Decision Log.
+- **Effect:** Selects the object-storage product for MVP. Does not invent bucket naming, lifecycle/retention for KYC vs receipts, or encryption key management beyond the existing encrypted private-bucket requirement.
+
+### D-087 — k6 for MVP load tests
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** MVP load tests (concurrent offers / ranking) use k6. Gatling is not the MVP load-test tool.
+- **Affected documents:** `architecture.md` Section 15.1; this Decision Log.
+- **Effect:** Selects the load-test toolchain. Does not invent numerical throughput/latency acceptance thresholds (still absent from the population estimate).
+
+### D-088 — Trivy as required container-image scan gate
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** PR CI container-image scanning uses Trivy as the required gate. Snyk may still appear for other security scanning named in the testing strategy but is not the mandatory image-scan gate.
+- **Affected documents:** `architecture.md` Sections 9.1 and 15.1; this Decision Log.
+- **Effect:** Selects the blocking image-scan tool. Does not invent severity fail thresholds or Snyk license assumptions.
+
+### D-089 — Strip truncated architecture §16 fragment; non-blocking gate
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 89 custom truncation remediation)
+- **Decision:** Remove the truncated “Complete…” trailing fragment from `architecture.md` Section 16 with no speculative reconstruction (D-054). Classify that truncation as non-blocking for the documentation gate so MVP may proceed on decisions already codified (including D-061–D-088). Any later-discovered executable gap that may have been in the excised fragment must be escalated as a new Decision Log entry—not assumed.
+- **Affected documents:** `architecture.md` status and Section 16; `implementation-readiness.md` IR-11 as needed; this Decision Log.
+- **Effect:** Clears the Section 16 truncation as a documentation-gate blocker without inventing missing text.
+
+### D-090 — `financial_admin` is legacy synonym for `finance`
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** `finance` is the canonical RBAC financial-operations role. `financial_admin` is a legacy synonym/display-migration label mapping to `finance` capabilities. Mapping does not invent extra `payment:confirm` grants beyond Decision D-005 (built-in `finance` and `super_admin` hold it; custom roles need explicit grant).
+- **Affected documents:** `rbac.md` Section 5.2; `prd-mvp.md` as needed; `implementation-readiness.md` IR-01; this Decision Log.
+- **Effect:** Closes the PRD vs RBAC financial role-label conflict without silent confirmation expansion.
+
+### D-091 — Global truncation remediation; non-blocking documentation gate
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 91 global truncation policy)
+- **Decision:** Extending Decision D-089, any truncated/incomplete trailing sentence or dangling fragment across canonical baseline Markdown documents—including `notifications.md` Section 10 / IR-12 and similar occurrences (e.g. `prd-mvp.md`, `fees-invoices-payment.md` evidence tails)—must be explicitly excised/removed. No synthetic reconstruction or binary extraction (D-054). Such truncations are **non-blocking**; the documentation completion gate is cleared with respect to these truncations so MVP engineering may proceed on ratified Markdown and Decision Log entries (including D-061–D-090 as applicable). If an executable rule was omitted because truncated content was removed, it must not be guessed during coding; escalate via a new Decision Log entry before proceeding.
+- **Affected documents:** `documentation-governance.md` (this entry); `notifications.md`; `prd-mvp.md`; `fees-invoices-payment.md`; `architecture.md` (cross-ref D-089); `implementation-readiness.md` IR-11/IR-12; `admin-panel.md` / `audit-log.md` notes as needed; this Decision Log.
+- **Effect:** Globalizes truncation remediation and clears truncation as a documentation-gate blocker. Does not by itself invent remaining Admin-config defaults, full event/API payload schemas, or waive the need for Decision Log escalation of newly discovered executable gaps. Phase 3 coding authorization settled separately by Decision D-092 (not authorized yet).
+
+### D-092 — Stay in Phase 2; Linux + GitHub target; no Phase 3 coding yet
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 92 Phase 2 continuation)
+- **Decision:** Phase 3 application business-logic coding is **not authorized**. Work remains in **Phase 2** until remaining necessary, non-duplicate documentation artifacts are generated/consolidated and the documentation gate is cleared. Focus on genuinely required missing technical specifications and open items (e.g. notification matrices, FX threshold policies, operational runbooks) without duplicating canonical baselines. Implementation target: **standalone Linux server**; VCS: **GitHub**. Continue resolving open documentation gaps **one at a time** before gating Phase 3 coding.
+- **Affected documents:** `architecture.md` Section 11.1; `implementation-readiness.md` Section 2.1 / gate notes; this Decision Log.
+- **Effect:** Keeps Phase 2 active after D-091 truncation clearance. Operational runbook artifact authorized separately by Decision D-098.
+
+### D-093 — FX max age 15 minutes; max relative discrepancy 1.0%
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 93 FX threshold defaults)
+- **Decision:** Documented MVP defaults for fee FX validity at competition-end fixation: maximum valid rate age **15 minutes**; maximum relative discrepancy among active reporting sources **1.0%**. Both Admin-overridable in the Admin Panel without redeployment. Rates older than the configured age or sets exceeding the discrepancy threshold are invalid for automated fee fixation and trigger hold/fallback/alert workflows.
+- **Affected documents:** `fx-rate-policy.md` Section 4; `admin-panel.md` FX configuration; `implementation-readiness.md` IR-07; this Decision Log.
+- **Effect:** Closes the numeric age/discrepancy default gap for IR-07. Discrepancy formula settled by Decision D-099. Does not invent provider brands or collection-interval defaults.
+
+### D-094 — Notification retry defaults: 5 attempts / 24h TTL
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Under Decision D-077, documented MVP defaults are maximum **5** provider send attempts and overall delivery TTL **24 hours**, both Admin-overridable. After exhaustion, mark failed without changing business state.
+- **Affected documents:** `notifications.md` Sections 7 and 10; `admin-panel.md` as needed; `implementation-readiness.md` IR-12; this Decision Log.
+- **Effect:** Closes numeric retry/TTL defaults. Does not invent the exponential backoff interval schedule or full notification record schema.
+
+### D-095 — Critical notifications default to in-app + email; SMS optional
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Critical transactional notification classes (D-080) default to in-app and email. SMS is Admin-configurable per template/class and off by default (Admin may enable, including for security/auth). Eligibility/masking rules still apply. Web Push is not a default critical channel.
+- **Affected documents:** `notifications.md` Sections 3 and 10; `admin-panel.md` as needed; `implementation-readiness.md` IR-12; this Decision Log.
+- **Effect:** Closes default channel set for critical classes. Does not invent full per-event recipient/template text matrices.
+
+### D-096 — No opt-out for critical notifications
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Recipients cannot opt out of critical transactional notification classes (D-080). In-app critical notices always deliver to eligible accounts. Non-critical email/SMS may honor Admin-enabled preference/opt-out where offered.
+- **Affected documents:** `notifications.md` Sections 3 and 10; this Decision Log.
+- **Effect:** Closes critical vs non-critical opt-out policy. Does not invent the full preference UI or non-critical preference taxonomy.
+
+### D-097 — Persian-only notifications in MVP
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2)
+- **Decision:** All MVP notifications are sent in Persian. English/other notification templates and recipient language preference for notifications are deferred post-MVP.
+- **Affected documents:** `notifications.md` Sections 3 and 10; this Decision Log.
+- **Effect:** Closes localization fallback for MVP notifications. Does not change UI bilingual presentation owned by architecture/frontend (D-068 / next-i18next) outside notification message bodies.
+
+### D-098 — `operations-runbooks.md` required for Phase 2 gate
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 98 Option 1 new file)
+- **Decision:** Authorize `Docs/operations-runbooks.md` as a controlled D-002 artifact. Scope is the minimum MVP runbook set for standalone Linux + GitHub: (1) host bootstrap & Compose bring-up (TLS health D-067, Next.js SSR D-068); (2) backup & restore meeting architecture RPO/RTO; (3) incident runbooks for audit fail-closed (D-083), FX hold (D-078/D-093), notification outage (D-077/D-095); (4) GitHub Actions stage→prod promotion with Flyway (D-084). No duplication of domain business rules. Completion of this artifact is required before Phase 2→Phase 3 coding authorization.
+- **Affected documents:** `operations-runbooks.md` (created); `documentation-governance.md` ownership + D-002 amendment; `architecture.md`; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Adds the runbook gate artifact and initial bounded content. Does not authorize Phase 3 coding by itself (D-092).
+
+### D-099 — FX discrepancy = (max − min) / mid among age-valid sources
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** Relative FX source discrepancy among age-valid rates at fixation is `(max − min) / ((max + min) / 2)`. Exceeding the configured threshold (D-093 default 1.0%) invalidates automated fee fixation. Fewer than two age-valid sources uses outage/fallback policy, not a fabricated single-source discrepancy pass.
+- **Affected documents:** `fx-rate-policy.md` Section 4; `operations-runbooks.md` FX incident notes as needed; `implementation-readiness.md` IR-07; this Decision Log.
+- **Effect:** Closes the D-093 formula gap. Does not change aggregation selection (D-037) or hold resolution (D-078).
+
+### D-100 — Audit retention clock starts at event `timestamp`
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1)
+- **Decision:** The one-year Audit Log retention clock starts at each record’s `timestamp` (action time). Correction rows are new records with their own clocks and do not reset the original row’s clock. Automatic deletion at expiry is still not established.
+- **Affected documents:** `audit-log.md` Section 5; this Decision Log.
+- **Effect:** Closes retention clock-start. Archival policy settled by Decision D-101.
+
+### D-101 — Audit cold archive after one year; no hard-delete in MVP
+
+- **Date:** 2026-12-04
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 101 Option 1 cold archive)
+- **Decision:** After the one-year retention clock (D-100), audit records move to an immutable encrypted cold/archive tier. No hard-delete in MVP. Archive access limited to `audit:view` / `audit:export` via Admin retrieval workflows. Splunk and secondary sinks must uphold the same minimum retention baseline.
+- **Affected documents:** `audit-log.md` Section 5; `operations-runbooks.md` as needed; this Decision Log.
+- **Effect:** Closes MVP audit end-of-life policy. Does not invent investigation-hold extensions, export-file retention, or the exact archive product SKU.
+
+### D-102 — Data models and user journeys required (logical-first schemas)
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 102 Option 2)
+- **Decision:** Authoritative **data models** and **end-to-end user journeys** are mandatory Phase 2 documentation-gate artifacts before any Phase 3 application coding. Authorize `Docs/data-models.md` and `Docs/user-journeys.md` as controlled D-002 filenames. Schemas are **logical-first**: entities, field lists, PK/FK within service boundaries, uniqueness/invariants, and isolation rules (including Admin DB vs main-plane DBs under D-054–D-060) must be ratified in `data-models.md`; physical DDL nuances may be deferred to Flyway (D-084) in Phase 3 only where the logical model is already ratified. Journeys in `user-journeys.md` must cover primary organizer/participant/admin paths plus critical edge paths, tracing only from ratified owners—no invented transitions. Neither artifact invents unsettled business rules; gaps escalate via the Decision Log. List A product decisions may proceed in parallel while these artifacts are completed. Completion of both artifacts is required before Phase 2→Phase 3 coding authorization, together with prior gate dependencies (including D-098). This decision does **not** by itself authorize Phase 3 coding (D-092 remains in force).
+- **Affected documents:** `data-models.md` (created); `user-journeys.md` (created); `documentation-governance.md` ownership + D-002 amendment; `architecture.md`; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Raises the documentation gate to require logical data models and deterministic journeys before coding. Does not invent entity columns, API payloads, or journey steps beyond ratified Docs/Decision Log content.
+
+### D-103 — Dedicated `config-service` / `PG-config` as main platform configuration store
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 103 Option 1)
+- **Decision:** The main platform configuration store under Decision D-057 is a **dedicated main-plane database `PG-config`**, owned by a thin **`config-service`**. After Admin approval, configuration publish is **one-way** into `PG-config` via `config-service` (not into Admin DB as live runtime, and not by inventing per-consumer replicated SoRs). `PG-config` is the **authoritative runtime SoR** for published tariffs, FX policies, system parameters, and other Admin-managed settings consumed by main-plane services. Main-application services **never** connect to the Admin DB and **must not** take cross-service foreign keys into `PG-config`; they obtain published configuration through `config-service` (synchronous API and/or event-derived local read models—consumer access pattern may be refined by a follow-on decision without moving the SoR). Admin Panel must not treat drafts as live runtime settings. This adds a seventh main-plane service/database boundary alongside identity, opportunity, competition (with billing), contract, notification, and audit; it does **not** separate competition from billing or weaken D-054–D-060.
+- **Affected documents:** `architecture.md` Section 2; `data-models.md`; `admin-panel.md`; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Closes the physical home of the main platform configuration store. Does not invent the full configuration key catalog, draft/approval field schemas, or the mandatory consumer caching/TTL policy. Consumer access pattern settled by Decision D-104.
+
+### D-104 — Config consumption: API + event-derived local read models
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 104 Option 2)
+- **Decision:** Other main-plane services consume published configuration using **both** (1) the `config-service` **synchronous API** (authoritative on-demand read / resync) and (2) **event-derived local read models** refreshed when `config-service` emits publish/change events (outbox → RabbitMQ). `PG-config` remains the sole authoritative runtime SoR. Local read-model copies are **not** writable configuration SoRs, must not accept Admin or peer writes as configuration authority, and must be correctable by API resync after missed events, replay, or startup. Cross-service foreign keys into `PG-config` remain prohibited. In-process memory cache is allowed as a performance layer subordinate to API/read-model rules; it does not create a third SoR. Exact cache TTL and mandatory resync intervals are Admin-configurable or implementation defaults only where not yet decided—do not invent a binding TTL here.
+- **Affected documents:** `architecture.md` Section 2.7 / 2.8; `data-models.md` Section 6; this Decision Log.
+- **Effect:** Closes the D-103 consumer access-pattern gap. Does not invent the full `config.published` payload schema or per-service which keys each consumer materializes.
+
+### D-105 — Offer durable model: head row + immutable version rows
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 105 Option 1)
+- **Decision:** In `PG-competition`, durable offers use an **`offer` head** plus **`offer_version` history**. `offer` has PK `offer_id` and enforces **at most one active offer per `(opportunity_id, participant_party_id)`** (opaque party id; no FK to `PG-identity`). `offer_version` has PK `offer_version_id`, FK to `offer_id`, monotonic `version_no` per offer, and stores immutable historical versions (price, quantity, and other version-scoped attributes required by `competition-rules.md`). A permitted amendment inserts a new `offer_version` and updates the head’s active-version pointer (or equivalent “current competing version” reference); earlier versions remain history and are not independently competing offers. Withdrawal/invalidation updates head/version status per competition rules without deleting history. Ranking/scoring operate on the **current active version** of each active offer. This maps glossary/competition one-active-offer and revision rules; it does not change validation, step grids, or scoring equations.
+- **Affected documents:** `data-models.md` Section 4; `competition-rules.md` (cross-reference only); `user-journeys.md` J2 as needed; this Decision Log.
+- **Effect:** Closes the offer-version identity gap for logical models. Does not invent ranking snapshot table DDL, anonymous alias storage details, or full offer status enum beyond what competition-rules already require. Ranking materialization settled by Decision D-106.
+
+### D-106 — Materialized `ranking_entry` in `PG-competition`
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 106 Option 2)
+- **Decision:** Ranking/score results for an opportunity are durably held in a materialized **`ranking_entry`** table in `PG-competition`. Rows are **upserted in the same PostgreSQL transaction** as offer scoring/ranking (D-061), keyed for the opportunity’s current ranking set (including rank position, score / score components as required by `competition-rules.md`, anonymous public alias for pre-disclosure presentation, and references to `offer_id` / current `offer_version_id`). `ranking_entry` is the durable SoR for the **last computed ranking** used by SSE snapshots (D-074) and by allocation reads inside this service. It is not a second scoring formula authority—equations remain in `competition-rules.md`. Withdrawal/invalidation must update or remove the affected entry in the same transactional rules as re-ranking. Append-only full ranking history snapshots are **not** required for MVP. Redis/memory may buffer SSE fan-out but must not replace `ranking_entry` as the durable ranking SoR.
+- **Affected documents:** `data-models.md` Section 4; `architecture.md` as needed for D-061/D-074 alignment; `user-journeys.md` J2; this Decision Log.
+- **Effect:** Closes ranking materialization shape for logical models. Does not invent alias-generation algorithm details, exact score-component column list, or incremental SSE event payload fields beyond D-074.
+
+### D-107 — Audit record minimal linkage fields
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 107 Option 1)
+- **Decision:** Every `PG-audit` `audit_record` includes the baseline eight attributes (`timestamp`, `actor_id`, `role`, `action`, `target_resource_id`, `ip_address`, `status`, `justification`) plus this **minimal linkage set**: `audit_id` (PK); `correction_of_audit_id` (nullable reference to the prior audit row when this row is a correction under D-070); `config_version_id` (nullable; published config version from `PG-config` when material to the action); `correlation_event_id` (nullable; related domain `event_id` when known). Material change context and historically required facts live in the D-070 **frozen snapshot** payload—**no** mandatory structured `before`/`after` column pair. `aggregate_id` and a distinct `ingestion_timestamp` are **not** mandatory first-class columns under this decision (may appear inside the snapshot or be added later by decision). Automated actors and missing IP representation remain as documented open validation rules where still unspecified—do not invent sentinel values here beyond allowing null/`ip_address` absence when unavailable if already permitted by owners.
+- **Affected documents:** `audit-log.md` Section 3; `data-models.md` Section 8; this Decision Log.
+- **Effect:** Closes audit identity/correction/config/event linkage for logical models. Does not invent snapshot JSON schema, action enum catalog, or payload size limits.
+
+### D-108 — Allocation rows: per selected offer/share with optional sequence
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 108 Option 1)
+- **Decision:** In `PG-competition`, each selected allocation share is a durable **`allocation`** row with PK `allocation_id`. Uniqueness is **`(opportunity_id, offer_id)`** when one share per offer suffices; when divisible/sequential rules assign **multiple shares** to the same offer over time, uniqueness is **`(opportunity_id, offer_id, allocation_seq)`** with monotonic `allocation_seq` per offer within the opportunity. Each row stores accepted quantity, unit price (or equivalent amount inputs required by fees/volume rules), opaque participant party id, rank-at-selection (as needed), and lifecycle status for provisional/final/released paths under commitment-contract and reserve progression (D-039). Opaque correlation only—**no** FKs to `PG-opportunity`, `PG-identity`, or `PG-contract`. Invoice creation for a share occurs in the **same** `PG-competition` transaction as the allocation row (`architecture.md`). Reserve replacement creates/releases allocation rows per business rules without deleting offer/`offer_version` history (D-105). Platform commitments in `PG-contract` correlate by `allocation_id` (opaque), not by cross-DB FK.
+- **Affected documents:** `data-models.md` Section 4 and Section 5; `user-journeys.md` J3/J6 as needed; this Decision Log.
+- **Effect:** Closes allocation durable identity/multiplicity. Does not invent the full allocation status enum or fee-line column list beyond owners. Invoice cardinality settled by Decision D-109.
+
+### D-109 — Invoice cardinality: one invoice per allocation × liable party
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 109 Option 1)
+- **Decision:** MVP platform-fee invoices in `PG-competition` are **strictly 1:1 per liable party on an allocation**—uniqueness **`(allocation_id, liable_party_id)`** (exactly one invoice row per pair). This applies Option 1’s “no open-ended 1:N invoices” together with the already ratified rule that organizer and winning participant each have a **separate** invoice for an allocation (`fees-invoices-payment.md` §2). Each such invoice is created in the **same** PostgreSQL transaction as its `allocation` row. Payment-confirmation SoR remains in `PG-contract` (D-063); invoice paid/confirmed status updates eventually from `payment.confirmed` (and related) events. Extra invoices for the same `(allocation_id, liable_party_id)` (penalties/adjustments/etc.) are **not** MVP without a new Decision Log amendment—do not silently widen to 1:N.
+- **Affected documents:** `data-models.md` Section 4.5; `fees-invoices-payment.md` Section 2; `user-journeys.md` J3/J5; this Decision Log.
+- **Effect:** Closes invoice multiplicity for MVP without contradicting per-side fee liability. Does not invent full invoice status enum, line-item schema, or FX stamp column layout beyond existing FX decisions. Payment-confirmation linkage settled by Decision D-110.
+
+### D-110 — Payment confirmation links by opaque `invoice_id`
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 110 Option 1)
+- **Decision:** In `PG-contract`, each authoritative **`payment_confirmation`** row (D-063 SoR, D-005 authorization) references the fee invoice being confirmed by opaque **`invoice_id`** (no FK into `PG-competition`). The row may denormalize `allocation_id` and `liable_party_id` for audit/reconstruction. At most **one successful confirmation** per `invoice_id`. On success, `contract-service` emits `payment.confirmed` including at least `invoice_id` (and the denormalized allocation/party ids when present) so `competition-service` can update that invoice’s billing status eventually consistently. Confirming one party’s invoice does not confirm the counterparty’s invoice (fees §2 / D-109). Organizer/participant cannot confirm their own payment (D-005).
+- **Affected documents:** `data-models.md` Sections 4.5 and 5.4; `architecture.md` D-063 notes; `fees-invoices-payment.md` as needed; `user-journeys.md` J5; this Decision Log.
+- **Effect:** Closes confirmation↔invoice linkage. Does not invent receipt-upload schema, full confirmation status enum, or `payment.confirmed` optional field catalog beyond the minimum ids above. Commitment cardinality settled by Decision D-111.
+
+### D-111 — One platform commitment aggregate per `allocation_id`
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 111 Option 1)
+- **Decision:** In `PG-contract`, there is **exactly one** platform **`commitment`** aggregate per opaque **`allocation_id`** (`allocation_id` unique on commitment). Party-specific signature obligations and evidence are stored as **child rows or structured fields under that commitment** (not separate commitment heads per signing party). Disclosure grant (D-064 / D-017) remains per allocation and attaches to this commitment/allocation. Reserve replacement releasing an allocation ends or supersedes that commitment path per commitment-contract-tracking rules without requiring a second concurrent active commitment for the same `allocation_id`. No cross-DB FK to `PG-competition`.
+- **Affected documents:** `data-models.md` Section 5; `commitment-contract-tracking.md` as needed; `user-journeys.md` J4/J6; this Decision Log.
+- **Effect:** Closes commitment↔allocation cardinality. Does not invent full commitment status enum or signature-evidence column list beyond D-045/D-073. Disclosure-grant key shape settled by Decision D-112.
+
+### D-112 — `disclosure_grant`: surrogate PK + unique `allocation_id`
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 112 Option 2)
+- **Decision:** In `PG-contract`, `disclosure_grant` uses surrogate PK **`disclosure_grant_id`** and **unique** opaque **`allocation_id`** (at most one grant per allocation). May store `commitment_id` FK within `PG-contract` for convenience. Grant is **insert-once / immutable** after successful D-017 evaluation (D-064); corrections or exceptional revocation require an explicit later Decision—do not silently mutate a granted row into “ungranted.” Events/audit may correlate using `disclosure_grant_id` and/or `allocation_id`.
+- **Affected documents:** `data-models.md` Section 5.3; `commitment-contract-tracking.md` / architecture D-064 notes as needed; `user-journeys.md` J4; this Decision Log.
+- **Effect:** Closes disclosure-grant key shape. Does not invent full grant payload fields or notification text on disclose. Anonymous-alias scope settled by Decision D-113.
+
+### D-113 — `anonymous_alias` stable per opportunity × participant
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 113 Option 1)
+- **Decision:** Pre-disclosure public ranking presentation uses **`anonymous_alias`** that is **stable per `(opportunity_id, participant_party_id)`**. The alias is assigned on first valid offer (or first `ranking_entry` materialization for that party in the opportunity, whichever first persists it) and **reused** for all offer versions and ranking updates for that party in that opportunity until disclosure rules permit identity reveal. It must **not** be the internal account id. It is **not** reused as a global alias across opportunities (no cross-opportunity linkability by design). Regenerating an alias mid-opportunity requires an explicit later Decision. Exact display format/entropy algorithm may be implementation-defined provided it is non-identifying and collision-resistant within an opportunity; escalate only if a branded/fixed format is required.
+- **Affected documents:** `data-models.md` Section 4.3; `competition-rules.md` visibility notes; `glossary.md` `anonymous_alias`; `user-journeys.md` J2; this Decision Log.
+- **Effect:** Closes alias scope/stability for ranking. Does not invent a mandatory string format template. Identity party split settled by Decision D-114.
+
+### D-114 — `PG-identity` party split: account, organization, membership, representative
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 114 Option 1)
+- **Decision:** Durable MVP identity entities in `PG-identity` are: **`user_account`** (authentication / login principal, synced with main-app Keycloak as architecture requires); **`organization`** (legal-entity trading party); **`organization_membership`** (links `user_account` to `organization`); **`representative_authority`** (authorized representative verification and change-request state for a legal entity—**one active verified representative per company in v1** per `kyc-eligibility.md`). **Natural-person trading party** = the `user_account` acting as party. **Legal-entity trading party** = the `organization` (opaque `organization_id` used as `participant_party_id` / organizer party id in other services). Downstream services continue to store **opaque party ids only** (no FK to `PG-identity`). KYC/verification records attach to the appropriate party. Does not weaken D-056 mutual exclusion with Admin IdP. Exact natural-person party id exposure settled by Decision D-115 (`user_account_id`).
+- **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
+- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116.
+
+### D-115 — Natural-person party id is `user_account_id`
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 115 Option 1, affirmed in batch authorization for data-model completion)
+- **Decision:** For natural-person trading parties, downstream opaque `participant_party_id` / organizer party id values **are the `user_account_id`**. No separate person-party table is required in MVP. Legal-entity parties continue to use `organization_id` (D-114). Other services store opaque UUIDs only—no FK to `PG-identity`.
+- **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
+- **Effect:** Closes the D-114 physical party-id choice for natural persons.
+
+### D-116 — Adopt Cursor proposals for remaining `data-models.md` durable-shape gaps
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit authorization to adopt Cursor proposals for remaining data-model gaps, subject to D-054–D-060, D-103–D-115, and no cross-DB FKs)
+- **Decision:** The following Cursor proposals are ratified for MVP durable shape in `data-models.md` (Flyway implements them; domain Docs remain authoritative for business meaning):
+  1. **Config cache:** Consumer in-process cache TTL default **60 seconds**, Admin-overridable via published config; mandatory `config-service` API resync on service startup and on `config.published` (D-104); local PG read-model copies remain non-authoritative.
+  2. **`ranking_entry` scores:** Persist `score_total`, `score_price`, `score_quantity` as exact decimals plus optional `score_components_json` for additive detail; equations remain `competition-rules.md` §10. Alias display string is implementation-defined non-identifying token, unique per opportunity (D-113).
+  3. **`opportunity_participant_alias`:** Required helper table unique on `(opportunity_id, participant_party_id)` storing the stable alias.
+  4. **Audit snapshot:** `frozen_snapshot` JSONB; automated actors use a dedicated system actor sentinel UUID documented in identity/config; `ip_address` NULL when unavailable; `action` is a stable string code (catalog evolves in app/`audit-log.md`, not a DB enum migration per action).
+  5. **Allocation status:** `provisional` | `finalized` | `released` | `superseded` (reserve/expiry paths use `released` / `superseded` per commitment-contract rules).
+  6. **Invoice status:** `issued` | `debt_posted` | `partially_paid` | `settled` | `voided` (partial label does not clear debt—fees §10; settlement only via D-005/D-110).
+  7. **`published_config_entry.value`:** JSONB document per setting key; Admin setting-key catalog remains owned by `admin-panel.md` / domain Docs (not hard-coded as columns here).
+  8. **Admin IdP state:** Prefer **IdP-native** storage; Admin DB does not host a parallel password/user SoR beyond IdP-required artifacts; panel audit + config drafts/approvals remain as D-057.
+  9. **KYC documents:** `verification_case` + `verification_document` metadata (MinIO object keys); checklist item codes come from published config—not one DB column per checklist item. No separate foreign-user subtype tables in MVP—use attributes/flags on account/organization + verification_case.
+  10. **Notification preferences:** `notification_preference` only for **non-critical** channel opt-out/enablement when Admin enables preferences (D-096); critical classes ignore preferences.
+  11. **Shared patterns:** Standard `outbox_message` and `scheduled_job` column sets as specified in `data-models.md` §0 (including D-082 lease columns on jobs).
+  12. **Fee FX:** Persist fixation fields on each `invoice` row (rate, source/fallback marker, fixation timestamp) per D-034/D-078/D-093—not a separate cross-allocation FX table required for MVP.
+- **Affected documents:** `data-models.md` (complete authoritative rewrite); cross-refs in domain Docs as needed; `implementation-readiness.md`; this Decision Log.
+- **Effect:** Clears remaining inventable durable-shape blockers for the D-102 data-models gate artifact. Does not authorize Phase 3 coding (D-092). Does not invent full Admin setting-key lists, notification template bodies, or per-event OpenAPI payloads.
+
+### D-117 — Sensitive reads/exports fail-closed; durable audit before release
+
+- **Date:** 2026-12-05
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Decision 117 Option 1)
+- **Decision:** Explicitly extends fail-closed durable-audit policy to **sensitive reads** and **sensitive exports** that require auditing under Decision D-072. After authorization succeeds, the required audit event must be **durably accepted** (by `audit-service` / `PG-audit`) **or** persisted via the architecture’s **reliable outbox** **before** any sensitive response content is released to the requester—including the first byte of a streamed/download response. In-memory queues, attempted sends, or unacknowledged async publication are insufficient. If durable capture cannot be established, do **not** release the sensitive content; return a controlled temporary-failure response without that content; alert ops and follow approved recovery procedures (`operations-runbooks.md`). Central `audit-service` unavailability alone does **not** require blocking when a reliable outbox can still durably capture the event for later delivery. Ordinary **non-sensitive** reads retain D-083’s proceed-when-unavailable policy. This decision does not change authorization requirements or grant additional access. A pre-release audit event must not falsely assert successful delivery of content; event semantics must match the actual processing stage and documented outcome model. Decision D-083’s historical mutation-scoped text is preserved; this decision resolves the previously unspecified sensitive-read/export failure and ordering behavior.
+- **Rationale / availability trade-off:** Favors confidentiality (no sensitive content without durable audit capture) over availability of sensitive supervision/export paths during total loss of durable-capture paths; temporary Audit outages that still allow reliable outbox do not block.
+- **Affected documents:** `audit-log.md` Section 8; `architecture.md` Section 7.4; `operations-runbooks.md` Section 3.1; `implementation-readiness.md` IR-09; `user-journeys.md` as needed; this Decision Log.
+- **Effect:** Closes sensitive-read/export proceed-vs-block and capture-before-release ordering. Does not authorize Phase 3 coding (D-092) or invent export-file retention / redaction catalogs.
+
+### D-118 — Iranian Visual KYC uses Finnotech direct API (PWA capture); product OpenAPI draft filename
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat instruction: Documentation Blocker-Resolution Task — Visual KYC direct API journey)
+- **Decision:** (1) For Iranian individual Visual KYC, the product journey is the Finnotech-documented **direct API** pattern: capture live verification video in the **Hamsu main-platform PWA/client**, submit via Hamsu backend to Finnotech `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` with scope `kyc:compare-live-video-with-national-card-image:post` and grant type `client_credentials`, using form-data video with the documented **5 MB** maximum. Do **not** describe this as a Finnotech-hosted redirect unless Finnotech documentation or written project evidence later confirms that capability for this project. This supersedes prior documentation that treated hosted redirect as the required Visual KYC step. (2) Finnotech provider APIs remain provider integrations and are **not** Hamsu public identity/authentication API paths. (3) Numeric KYC score thresholds and automatic accept/reject rules are **not** invented by this decision; they remain OPEN until verified from Finnotech technical Elements and recorded as Hamsu policy. (4) Finnotech KYC/KYB selection does **not** select Finnotech as the outbound SMS provider; inbound SMS webhook remains distinct from outbound OTP. (5) Authorize `Docs/identity-auth-openapi-draft.md` as a controlled D-002 **DRAFT** filename for product OpenAPI scaffolding with explicit TBD fields—ratification and Phase 3 coding remain separate (D-092).
+- **Affected documents:** `user-registration-authentication.md` §8 / §15 / §17; `user-journeys.md` RA9; `kyc-eligibility.md`; `data-models.md` §2.11; `architecture.md` §2.1; `operations-runbooks.md` §3.2A; `design-system.md` §12; `notifications.md`; `implementation-readiness.md`; `identity-auth-openapi-draft.md` (created); this Decision Log / D-002 amendment.
+- **Effect:** Closes the Visual KYC **journey-shape** documentation blocker (redirect vs direct API). Does **not** close Finnotech contractual enablement, scopes, numeric thresholds, SMS/email provider mapping, RBAC key cataloging, Keycloak session mapping detail, documentation-gate clearance, or Phase 3 coding authorization (D-092).
+
+### D-119 — Temporary Visual KYC policy: no score-only auto-approve/auto-reject
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed (temporary until superseded)
+- **Approver:** Product owner (explicit chat decision: Option 1 — manual review until verified thresholds)
+- **Decision:** Until verified Finnotech technical Elements or contractual evidence provides numeric Visual KYC thresholds that are then recorded as Hamsu product policy, the platform shall **not** automatically approve or reject an application based solely on Visual KYC scores. After provider results are received as check evidence, route the Visual KYC outcome to **authorized human review** under the existing RBAC policy. Numeric thresholds must not be invented. Decision D-118 (direct API / PWA capture journey) is unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092). When verified threshold evidence is available, a later Decision Log entry may replace this temporary policy with an explicit numeric accept/reject/review mapping.
+- **Affected documents:** `user-registration-authentication.md` §8.3 / §17.1.2; `user-journeys.md` RA9; `kyc-eligibility.md`; `data-models.md` §2.11; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Closes the interim **score-handling policy** gap without closing the numeric-threshold evidence gap. Does not invent thresholds, change D-118, enable Finnotech scopes, or authorize Phase 3 coding.
+
+### D-120 — Visual KYC unavailability UX: temporary message + later retry (no auto-queue)
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 — temporarily unavailable; try again later)
+- **Decision:** During Finnotech’s documented Visual KYC unavailability window (approximately 23:00–07:00 per Finnotech business documentation) and for equivalent unavailability of that operation, the Hamsu main-platform PWA shall display a clear message that the service is **temporarily unavailable** and that the user should **try again later**, and shall allow a later retry. Provider unavailability shall **not** be treated as an identity rejection. The product shall **not** add automatic queuing or automatic resume when the window ends. Decisions D-118 and D-119 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092). Exact provider timezone interpretation remains an operational confirmation and must not be invented beyond the documented window.
+- **Affected documents:** `user-registration-authentication.md` §8.3; `user-journeys.md` RA9; `kyc-eligibility.md`; `operations-runbooks.md` §3.2A; `design-system.md` §12; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Closes the overnight/unavailability **user-facing policy** gap for Visual KYC. Does not change D-118/D-119, invent thresholds, enable Finnotech scopes, or authorize Phase 3 coding.
+
+### D-121 — Outbound SMS provider mapping remains OPEN (Finnotext OTP unverified candidate only)
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 3 — keep outbound SMS mapping OPEN)
+- **Decision:** Keep the outbound SMS **provider mapping OPEN** for authentication and account-recovery use cases. Finnotext OTP may be listed as an **unverified candidate** only; do **not** treat Finnotech as the selected outbound SMS provider until required capabilities, contractual enablement, and operational readiness are verified. Document required SMS use cases and a provider-agnostic integration boundary without inventing provider-specific API details. Finnotech KYC/KYB selection does not select Finnotech as SMS provider. Incoming SMS webhook remains distinct from outbound OTP. Decisions D-118, D-119, and D-120 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092).
+- **Affected documents:** `user-registration-authentication.md` §17.1.2 / §17.1.3 / §17.1.6; `notifications.md`; `data-models.md` §2.11; `user-journeys.md` RA9; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Explicitly records that SMS provider selection is deferred while clarifying Hamsu SMS purposes and boundaries. Does not select a provider, invent API schemas, change D-118–D-120, or authorize Phase 3 coding.
+
+### D-122 — Authentication/recovery email via SMTP; secrets via approved delivery path
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: SMTP-based email; credentials via secure secret delivery)
+- **Decision:** Record email integration for authentication and account-recovery as **SMTP-based**, not OPEN as a provider-selection documentation blocker. The product owner provisions an SMTP server and provides credentials through the approved secure secret-delivery path. Actual hostname, username, password, and related secret values must stay out of chat and source control and must be consumed only from the approved external secret/configuration mechanism (e.g. Docker Secrets, Vault, or the approved environment-secret store under `architecture.md` §8.4). Document the provider-agnostic SMTP boundary and required email use cases. Do not invent SMTP connection values. Do not block documentation readiness solely because credentials are not yet supplied in-repo, provided the SMTP contract and secret-delivery requirements are documented. Decisions D-118–D-121 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092). Selecting among Docker Secrets / Vault / approved env-secret store as the single environment design remains subject to `architecture.md` §8.4 unless separately decided.
+- **Affected documents:** `user-registration-authentication.md` §17.1.3 / §17.1.7 / §17.2; `notifications.md`; `architecture.md` §8.4; `implementation-readiness.md` §2.1; `user-journeys.md` OPEN notes; this Decision Log.
+- **Effect:** Closes email **transport selection** as an OPEN Docs blocker (SMTP). Does not place secrets in Docs, invent host/credential values, change D-118–D-121, clear the documentation gate, or authorize Phase 3 coding.
+
+### D-123 — MVP legal-entity fields limited to §2.4 minimum; detailed jurisdiction checklist OPEN
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 — MVP minimum fields only; detailed checklist OPEN)
+- **Decision:** For MVP, legal-entity registration shall require **only** the minimum company and CEO identity fields explicitly specified in `user-registration-authentication.md` §2.4: legal name, country of incorporation, company registration information, CEO identity information, and email. The detailed jurisdiction-specific corporate/CEO checklist remains **OPEN** until an approved source is provided and recorded. Do not infer or add fields, documents, or validation rules beyond that stated minimum. (Note: those minimum fields live in the registration/authentication specification §2.4; `prd-mvp.md` does not define a parallel §2.4 field list and continues to defer account registration detail to that owner.) Decisions D-118–D-122 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092).
+- **Affected documents:** `user-registration-authentication.md` §2.4 / §11.2 / §17; `data-models.md`; `user-journeys.md` RA3; `kyc-eligibility.md`; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Closes MVP **initial field-scope** ambiguity for legal entities without inventing a jurisdiction checklist. Leaves the detailed checklist OPEN pending an approved source.
+
+### D-124 — Email-replace / §10 deactivation: capability boundaries only; exact RBAC keys OPEN
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 2 — retain §15 capability boundaries; exact keys OPEN)
+- **Decision:** For account email change and incomplete-registration deactivation, retain **only** the capability boundaries already documented in `rbac.md` §15 (and the matching authorization boundaries in `user-registration-authentication.md` §12). Exact Permission Catalog **keys** remain **OPEN** pending a separate Decision Log entry. Do **not** invent permission-key names and do **not** infer implementation authorization from this decision. Decisions D-118–D-123 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092).
+- **Affected documents:** `rbac.md` §15; `user-registration-authentication.md` §12 / §17.2; `data-models.md` §2.11; `user-journeys.md` OPEN notes; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Confirms that capability boundaries are the current authority while deferring exact key strings. Does not invent keys, change D-118–D-123, clear the documentation gate, or authorize Phase 3 coding.
+
+### D-125 — Identity/auth OpenAPI draft remains DRAFT/TBD (not an approved contract)
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: Option 1 — keep OpenAPI draft DRAFT/TBD)
+- **Decision:** Keep `Docs/identity-auth-openapi-draft.md` explicitly marked **DRAFT/TBD** until the remaining request/response fields and error contract are decided. Do **not** treat the draft or any operation list in it as an approved API contract. Record outstanding ratification items clearly in that file. Do **not** invent schemas or error definitions. Decisions D-118–D-124 are unchanged. The documentation gate remains uncleared, and Phase 3 coding remains unauthorized (D-092). No code or infrastructure changes are authorized by this decision.
+- **Affected documents:** `identity-auth-openapi-draft.md`; `architecture.md` §2.1; `data-models.md` §2.11; `implementation-readiness.md` §2.1; this Decision Log.
+- **Effect:** Prevents premature treatment of scaffolding as a ratified OpenAPI contract. Does not invent schemas, clear the documentation gate, or authorize Phase 3 coding.
+
+### D-126 — Main-app Keycloak OIDC session mapping
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: concrete Keycloak OIDC session mapping)
+- **Decision:** Record the main-platform Keycloak/OIDC client session mapping explicitly: **Access Token Lifespan = 15m** (architecture); **Client Session Idle = 30m** matching product inactivity rules (automatic background pings do not extend idle); **Client Session Max / Absolute Lifespan = 12h** matching the absolute product session limit; **Refresh Token Rotation enabled**, with maximum refresh lifespan aligned to the absolute session limit (**12h**); **security reauthentication** via short-lived credential/OTP challenge valid for at most **5m**, bound strictly to the target sensitive operation; **Admin vs main separation (D-055)** enforced as strict Realm/IdP separation—main PWA Keycloak tokens are never accepted by the Admin Panel. Update architecture and auth Docs with this mapping. Decisions D-118–D-125 remain recorded and unchanged. The documentation gate remains uncleared, and Phase 3 coding remains unauthorized (D-092). No code or infrastructure changes are authorized. Realm/client names and secret values are not invented here and must use approved secret delivery.
+- **Affected documents:** `architecture.md` §2.1 / §8.1; `user-registration-authentication.md` §14.1.1 / §17.2; `data-models.md` §2.1 / §2.11; `implementation-readiness.md` §2.1; `identity-auth-openapi-draft.md` outstanding-items note; this Decision Log.
+- **Effect:** Closes the Keycloak/OIDC **lifetime mapping** documentation gap for the main plane. Does not deploy Keycloak, invent secrets, clear the documentation gate, or authorize Phase 3 coding.
+
+### D-127 — Documentation gate finalized and cleared; provider mapping non-blocking; readiness steps
+
+- **Date:** 2026-12-10
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit chat decision: finalize documentation gate requirements; clear gate; do not treat minor provider scopes / open mappings as infra or coding-setup blockers; resolve unselected providers such as SMS dynamically during implementation; prepare readiness steps for Linux and Phase implementation; D-118–D-126 remain; no code or infrastructure changes in this Docs update)
+- **Decision:**
+  1. **Finalize documentation-gate requirements.** The Phase 2→implementation documentation gate is satisfied when all of the following are present and ratified in `Docs/` / Decision Log: (a) canonical owning specifications for MVP product and technical rules (`prd-mvp.md`, domain owners listed in `implementation-readiness.md` §2.2, `architecture.md`); (b) `operations-runbooks.md` (D-098); (c) `data-models.md` and `user-journeys.md` (D-102); (d) main-platform registration/authentication functional ownership in `user-registration-authentication.md` with Decisions **D-118–D-126** recorded; (e) Admin Panel isolation decisions (D-054–D-060); (f) truncation remediation non-blocking (D-091). These requirements are **met**.
+  2. **Clear the documentation gate.** The documentation gate under D-054 / D-092 is **cleared**. Remaining gaps listed below are **not** documentation-gate blockers and must **not** block Linux-server infrastructure preparation or coding/setup scaffolding.
+  3. **Non-blocking / implementation-deferred items** (still must not be invented as fake settled facts; resolve when needed during implementation and record Decisions if product policy changes): minor Finnotech/provider **scope enablement** details beyond journey-level selection already recorded; Visual KYC **numeric thresholds** (D-119 temporary human-review policy remains until verified thresholds are recorded); overnight window **timezone** operational confirmation (D-120 UX stands); **outbound SMS provider mapping** (D-121 remains unselected—integrate and resolve **dynamically during implementation** when SMS delivery is needed; Finnotext OTP stays an unverified candidate only until selected); detailed jurisdiction corporate/CEO checklists beyond §2.4 MVP minimum (D-123); exact Permission Catalog **key strings** where capability boundaries already exist (D-124); full identity/auth OpenAPI field ratification beyond DRAFT scaffolding (D-125); Keycloak realm/client **secret values** and client ids (D-126 lifetimes stand); choice among approved **secret-delivery** mechanisms in `architecture.md` §8.4 during environment bring-up; notification template **body** completion and similar content ops.
+  4. **Unselected providers.** Absence of a selected outbound SMS (or similar) provider is **not** a gate, infrastructure-prep, or coding-setup blocker. Provider selection, enablement, and mapping for such channels shall be completed **dynamically in the implementation phase** when the corresponding capability is built, then recorded in Docs/Decision Log without inventing APIs beforehand.
+  5. **Readiness steps (prepare only).** Record post-gate readiness steps in `implementation-readiness.md` and align runbook/architecture notes: Linux host bootstrap and Compose bring-up per `operations-runbooks.md`; GitHub / GitHub Actions promotion path; frontend and backend implementation against approved User Stories / `user-journeys.md`, owning specifications, and `architecture.md`. **This Decision clears the documentation gate and authorizes that progression path.** It does **not** by itself apply repository code, Compose manifests, server provisioning, or CI changes in the same Docs update—those begin under a subsequent explicit execution order after readiness steps are recorded.
+  6. Decisions **D-118–D-126** remain recorded and unchanged in substance. D-092’s “gate uncleared / Phase 3 coding not authorized” hold is **superseded** insofar as the documentation gate is now cleared and infrastructure preparation plus phased frontend/backend implementation are permitted to proceed when explicitly started; do not invent business rules still listed as OPEN.
+- **Affected documents:** `implementation-readiness.md` §1 / §2.1 / readiness-steps section; `operations-runbooks.md` gate note; `architecture.md` §2.1 / §8.4 note; `user-registration-authentication.md` §17; `data-models.md` §2.11; `identity-auth-openapi-draft.md`; this Decision Log.
+- **Effect:** Officially clears the documentation gate with a finalized requirement checklist; reclassifies minor provider scopes and open channel mappings as non-blocking implementation work; prepares Linux and Phase readiness steps without performing code or infrastructure changes in this update.

@@ -1,0 +1,530 @@
+import { FormEvent, useMemo, useState } from "react";
+import { useTranslation } from "next-i18next";
+import {
+  completeRegistrationPassword,
+  isAuthIntegrationError,
+  startRegistration,
+  type AccountCategory,
+  type IndividualOrigin,
+  type RegistrationDraft,
+  verifyRegistrationEmailOtp,
+} from "@/lib/auth/api";
+import {
+  OTP_RESEND_INTERVAL_SECONDS,
+  isOtpFormatValid,
+  validatePassword,
+} from "@/lib/auth/password";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { OtpField } from "@/components/ui/OtpField";
+import { PasswordField } from "@/components/ui/PasswordField";
+import {
+  CheckboxField,
+  TextAreaField,
+  TextField,
+} from "@/components/ui/TextField";
+import fieldStyles from "@/components/ui/Field.module.css";
+
+type Step =
+  | "category"
+  | "origin"
+  | "details"
+  | "emailOtp"
+  | "password"
+  | "complete";
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+export function RegisterWizard() {
+  const { t } = useTranslation(["auth", "common"]);
+  const [step, setStep] = useState<Step>("category");
+  const [category, setCategory] = useState<AccountCategory | null>(null);
+  const [origin, setOrigin] = useState<IndividualOrigin | null>(null);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [nationalId, setNationalId] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [nationality, setNationality] = useState("");
+  const [legalName, setLegalName] = useState("");
+  const [countryOfIncorporation, setCountryOfIncorporation] = useState("");
+  const [companyRegistrationInfo, setCompanyRegistrationInfo] = useState("");
+  const [ceoFullName, setCeoFullName] = useState("");
+  const [ceoIdentityInfo, setCeoIdentityInfo] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [registrationRequestId, setRegistrationRequestId] = useState<
+    string | null
+  >(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [duplicateConflict, setDuplicateConflict] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const requiredLabel = t("common:required");
+
+  const draft: RegistrationDraft | null = useMemo(() => {
+    if (!category || !email) return null;
+    return {
+      category,
+      individualOrigin: category === "individual" ? origin ?? undefined : undefined,
+      firstName: firstName || undefined,
+      lastName: lastName || undefined,
+      nationalId: nationalId || undefined,
+      mobile: mobile || undefined,
+      email: email.trim(),
+      nationality: nationality || undefined,
+      legalName: legalName || undefined,
+      countryOfIncorporation: countryOfIncorporation || undefined,
+      companyRegistrationInfo: companyRegistrationInfo || undefined,
+      ceoFullName: ceoFullName || undefined,
+      ceoIdentityInfo: ceoIdentityInfo || undefined,
+      termsAccepted,
+    };
+  }, [
+    category,
+    origin,
+    firstName,
+    lastName,
+    nationalId,
+    mobile,
+    email,
+    nationality,
+    legalName,
+    countryOfIncorporation,
+    companyRegistrationInfo,
+    ceoFullName,
+    ceoIdentityInfo,
+    termsAccepted,
+  ]);
+
+  function clearErrors() {
+    setFieldErrors({});
+    setFormError(null);
+    setDuplicateConflict(false);
+  }
+
+  function validateDetails(): boolean {
+    const next: Record<string, string> = {};
+    if (!isValidEmail(email)) next.email = t("auth:emailInvalid");
+    if (!termsAccepted) next.terms = t("auth:termsRequired");
+
+    if (category === "individual" && origin === "iranian") {
+      if (!firstName.trim()) next.firstName = t("auth:fieldRequired");
+      if (!lastName.trim()) next.lastName = t("auth:fieldRequired");
+      if (!nationalId.trim()) next.nationalId = t("auth:fieldRequired");
+      if (!mobile.trim()) next.mobile = t("auth:fieldRequired");
+    }
+    if (category === "individual" && origin === "non_iranian") {
+      if (!nationality.trim()) next.nationality = t("auth:fieldRequired");
+    }
+    if (category === "legal_entity") {
+      if (!legalName.trim()) next.legalName = t("auth:fieldRequired");
+      if (!countryOfIncorporation.trim()) {
+        next.countryOfIncorporation = t("auth:fieldRequired");
+      }
+      if (!companyRegistrationInfo.trim()) {
+        next.companyRegistrationInfo = t("auth:fieldRequired");
+      }
+      if (!ceoFullName.trim()) next.ceoFullName = t("auth:fieldRequired");
+      if (!ceoIdentityInfo.trim()) next.ceoIdentityInfo = t("auth:fieldRequired");
+    }
+
+    setFieldErrors(next);
+    return Object.keys(next).length === 0;
+  }
+
+  async function onSubmitDetails(event: FormEvent) {
+    event.preventDefault();
+    clearErrors();
+    if (!draft || !validateDetails()) return;
+
+    setSubmitting(true);
+    try {
+      const result = await startRegistration(draft);
+      setRegistrationRequestId(result.registrationRequestId);
+      setStep("emailOtp");
+    } catch (error) {
+      if (isAuthIntegrationError(error) && error.code === "DUPLICATE_IDENTIFIER") {
+        setDuplicateConflict(true);
+      } else {
+        setFormError(t("common:serviceUnavailable"));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function onSubmitOtp(event: FormEvent) {
+    event.preventDefault();
+    clearErrors();
+    if (!registrationRequestId) {
+      setFormError(t("common:serviceUnavailable"));
+      return;
+    }
+    if (!isOtpFormatValid(otp)) {
+      setFieldErrors({ otp: t("auth:otpInvalid") });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await verifyRegistrationEmailOtp({
+        registrationRequestId,
+        code: otp,
+      });
+      setStep("password");
+    } catch {
+      setFormError(t("common:serviceUnavailable"));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function onSubmitPassword(event: FormEvent) {
+    event.preventDefault();
+    clearErrors();
+    const passwordCheck = validatePassword(password);
+    const next: Record<string, string> = {};
+    if (!passwordCheck.valid) next.password = t("auth:passwordInvalid");
+    if (password !== confirmPassword) {
+      next.confirmPassword = t("auth:passwordMismatch");
+    }
+    if (Object.keys(next).length) {
+      setFieldErrors(next);
+      return;
+    }
+    if (!registrationRequestId) {
+      setFormError(t("common:serviceUnavailable"));
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await completeRegistrationPassword({
+        registrationRequestId,
+        password,
+      });
+      setStep("complete");
+    } catch {
+      setFormError(t("common:serviceUnavailable"));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <>
+      {formError ? (
+        <Alert tone="error" title={t("common:integrationGapTitle")}>
+          {formError}
+        </Alert>
+      ) : null}
+      {duplicateConflict ? (
+        <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
+          {t("auth:duplicateConflictBody")}
+        </Alert>
+      ) : null}
+
+      {step === "category" ? (
+        <div style={{ display: "grid", gap: "1rem" }}>
+          <p className={fieldStyles.help} style={{ margin: 0 }}>
+            {t("auth:categoryTitle")}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            block
+            onClick={() => {
+              setCategory("individual");
+              setStep("origin");
+            }}
+          >
+            {t("auth:categoryIndividual")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            block
+            onClick={() => {
+              setCategory("legal_entity");
+              setOrigin(null);
+              setStep("details");
+            }}
+          >
+            {t("auth:categoryLegal")}
+          </Button>
+        </div>
+      ) : null}
+
+      {step === "origin" ? (
+        <div style={{ display: "grid", gap: "1rem" }}>
+          <p className={fieldStyles.help} style={{ margin: 0 }}>
+            {t("auth:individualOriginTitle")}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            block
+            onClick={() => {
+              setOrigin("iranian");
+              setStep("details");
+            }}
+          >
+            {t("auth:iranianIndividual")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            block
+            onClick={() => {
+              setOrigin("non_iranian");
+              setStep("details");
+            }}
+          >
+            {t("auth:nonIranianIndividual")}
+          </Button>
+          <Button type="button" variant="tertiary" onClick={() => setStep("category")}>
+            {t("common:back")}
+          </Button>
+        </div>
+      ) : null}
+
+      {step === "details" ? (
+        <form onSubmit={onSubmitDetails} noValidate>
+          <div style={{ display: "grid", gap: "1rem" }}>
+            {category === "individual" && origin === "iranian" ? (
+              <>
+                <TextField
+                  id="reg-first-name"
+                  label={t("auth:firstName")}
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.firstName}
+                  autoComplete="given-name"
+                />
+                <TextField
+                  id="reg-last-name"
+                  label={t("auth:lastName")}
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.lastName}
+                  autoComplete="family-name"
+                />
+                <TextField
+                  id="reg-national-id"
+                  label={t("auth:nationalId")}
+                  value={nationalId}
+                  onChange={(e) => setNationalId(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.nationalId}
+                  isolateLtr
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+                <TextField
+                  id="reg-mobile"
+                  label={t("auth:mobile")}
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  helpText={t("auth:mobileHelp")}
+                  error={fieldErrors.mobile}
+                  isolateLtr
+                  inputMode="tel"
+                  autoComplete="tel"
+                />
+              </>
+            ) : null}
+
+            {category === "individual" && origin === "non_iranian" ? (
+              <TextField
+                id="reg-nationality"
+                label={t("auth:nationality")}
+                value={nationality}
+                onChange={(e) => setNationality(e.target.value)}
+                required
+                requiredLabel={requiredLabel}
+                error={fieldErrors.nationality}
+                autoComplete="country-name"
+              />
+            ) : null}
+
+            {category === "legal_entity" ? (
+              <>
+                <TextField
+                  id="reg-legal-name"
+                  label={t("auth:legalName")}
+                  value={legalName}
+                  onChange={(e) => setLegalName(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.legalName}
+                  autoComplete="organization"
+                />
+                <TextField
+                  id="reg-country"
+                  label={t("auth:countryOfIncorporation")}
+                  value={countryOfIncorporation}
+                  onChange={(e) => setCountryOfIncorporation(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.countryOfIncorporation}
+                  autoComplete="country-name"
+                />
+                <TextAreaField
+                  id="reg-company-info"
+                  label={t("auth:companyRegistrationInfo")}
+                  value={companyRegistrationInfo}
+                  onChange={(e) => setCompanyRegistrationInfo(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  helpText={t("auth:companyRegistrationHelp")}
+                  error={fieldErrors.companyRegistrationInfo}
+                />
+                <TextField
+                  id="reg-ceo-name"
+                  label={t("auth:ceoFullName")}
+                  value={ceoFullName}
+                  onChange={(e) => setCeoFullName(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  error={fieldErrors.ceoFullName}
+                  autoComplete="name"
+                />
+                <TextAreaField
+                  id="reg-ceo-identity"
+                  label={t("auth:ceoIdentityInfo")}
+                  value={ceoIdentityInfo}
+                  onChange={(e) => setCeoIdentityInfo(e.target.value)}
+                  required
+                  requiredLabel={requiredLabel}
+                  helpText={t("auth:ceoIdentityHelp")}
+                  error={fieldErrors.ceoIdentityInfo}
+                />
+              </>
+            ) : null}
+
+            <TextField
+              id="reg-email"
+              label={t("auth:email")}
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              requiredLabel={requiredLabel}
+              error={fieldErrors.email}
+              isolateLtr
+            />
+
+            <CheckboxField
+              id="reg-terms"
+              label={t("auth:termsLabel")}
+              checked={termsAccepted}
+              onChange={setTermsAccepted}
+              required
+              error={fieldErrors.terms}
+            />
+
+            <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
+
+            <Button type="submit" block loading={submitting}>
+              {submitting ? t("auth:submitting") : t("auth:sendVerification")}
+            </Button>
+            <Button
+              type="button"
+              variant="tertiary"
+              onClick={() =>
+                setStep(category === "individual" ? "origin" : "category")
+              }
+            >
+              {t("common:back")}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {step === "emailOtp" ? (
+        <form onSubmit={onSubmitOtp} noValidate>
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <Alert tone="info" title={t("auth:emailOtpTitle")}>
+              {t("auth:emailOtpSubtitle")}
+            </Alert>
+            <OtpField
+              id="reg-otp"
+              label={t("auth:otp")}
+              value={otp}
+              onChange={setOtp}
+              required
+              requiredLabel={requiredLabel}
+              helpText={`${t("auth:otpHelp")} ${t("auth:otpPasteHint")}`}
+              error={fieldErrors.otp}
+            />
+            <Button type="submit" block loading={submitting}>
+              {submitting ? t("auth:verifying") : t("auth:verifyCode")}
+            </Button>
+            <p className={fieldStyles.help} style={{ margin: 0 }}>
+              {t("auth:resendAvailableIn", {
+                seconds: OTP_RESEND_INTERVAL_SECONDS,
+              })}
+            </p>
+            <Button type="button" variant="tertiary" onClick={() => setStep("details")}>
+              {t("common:back")}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {step === "password" ? (
+        <form onSubmit={onSubmitPassword} noValidate>
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <Alert tone="info" title={t("auth:createPasswordTitle")}>
+              {t("auth:createPasswordSubtitle")}
+            </Alert>
+            <PasswordField
+              id="reg-password"
+              label={t("auth:password")}
+              value={password}
+              onChange={setPassword}
+              required
+              requiredLabel={requiredLabel}
+              helpText={t("auth:passwordRules")}
+              error={fieldErrors.password}
+              autoComplete="new-password"
+            />
+            <PasswordField
+              id="reg-password-confirm"
+              label={t("auth:confirmPassword")}
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              required
+              requiredLabel={requiredLabel}
+              error={fieldErrors.confirmPassword}
+              autoComplete="new-password"
+            />
+            <Button type="submit" block loading={submitting}>
+              {submitting ? t("auth:submitting") : t("auth:createAccount")}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {step === "complete" ? (
+        <Alert tone="success" title={t("auth:registrationCompleteTitle")}>
+          {t("auth:registrationCompleteBody")}
+        </Alert>
+      ) : null}
+    </>
+  );
+}

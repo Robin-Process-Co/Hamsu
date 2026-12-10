@@ -1,0 +1,935 @@
+# Competition Rules
+
+# 1. Purpose and Authority
+
+This document is the authoritative owner of competition behavior for auctions and tenders, including offer validation, revisions, scoring, ranking, allocation, withdrawal, extensions, and reserve processing.
+
+Under Decision D-003 (`documentation-governance.md` Section 12), this file is the sole owner of all executable scoring equations, ranking logic, equal-price handling, precision rules, and tie-breaks, including the Section 10 equations approved for implementation. `prd-mvp.md` may state product-level acceptance coverage and link here; it must not retain a second executable scoring definition.
+
+It distinguishes confirmed business requirements, approved implementation equations, and unresolved implementation dependencies. The scoring equations in Section 10 are approved for implementation as written. That approval does not certify that they are verified transcriptions of embedded mathematical objects previously cited from binary appendices, which are not Phase 2 authority under Decision D-001.
+
+This document is not a certification that all scoring, allocation, or related competition behavior is ready for implementation. The unresolved dependencies identified within the relevant sections must be resolved before the affected behavior can be treated as implementation-ready.
+
+### 1.1 Sources
+
+The governing sources are:
+
+- `Final v4.9.docx`: primary business requirements.
+- `Final v4.9.pdf`: supporting inspection where DOCX extraction is incomplete.
+- `Appex1 v4.9.docx`: computational appendix.
+- `Docs v2.0.zip`: existing documentation baseline.
+
+Loose Markdown uploads and `Downloads.zip` are not the regeneration baseline.
+
+Source authority and change governance are defined in [documentation-governance.md](documentation-governance.md).
+
+### 1.2 Related Owners
+
+This document owns competition rules. Related documents own the following concerns:
+
+- [glossary.md](glossary.md): terminology and symbols.
+- [rbac.md](rbac.md): roles, permissions, and segregation of duties.
+- [kyc-eligibility.md](kyc-eligibility.md): verification, representative authority, and participation eligibility.
+- [opportunity-publishing.md](opportunity-publishing.md): preparation, publication approval, and publication mechanics.
+- [state-machines.md](state-machines.md): lifecycle states and transitions.
+- [fx-rate-policy.md](fx-rate-policy.md): currency conversion, rate fixing, availability, and correction.
+- [fees-invoices-payment.md](fees-invoices-payment.md): tariffs, invoices, collection, debt, and refunds.
+- [commitment-contract-tracking.md](commitment-contract-tracking.md): commitments, identity-disclosure prerequisites, and main-contract tracking.
+- [admin-panel.md](admin-panel.md): configuration interfaces and administration mechanics.
+- [notifications.md](notifications.md): notification delivery.
+- [audit-log.md](audit-log.md): audit structure, integrity, access, and retention.
+- [architecture.md](architecture.md): technical enforcement and processing design.
+- [implementation-readiness.md](implementation-readiness.md): readiness evidence and unresolved implementation dependencies.
+
+References to planned documents identify ownership, not completed approval.
+
+This document does not grant administrative permissions or independently redefine financial and contractual lifecycles.
+
+## 2. Opportunity Structure and Competition Direction
+
+### 2.1 Auction
+
+An auction is a sale opportunity:
+
+- The organizer is the seller.
+- Participants are prospective buyers.
+- Competitive price movement is upward.
+- A higher valid price receives a higher price-component score, subject to the scoring specification.
+
+### 2.2 Tender
+
+A tender is a purchase opportunity:
+
+- The organizer is the buyer or purchasing requester.
+- Participants are prospective suppliers or sellers.
+- Competitive price movement is downward.
+- A lower valid price receives a higher price-component score, subject to the scoring specification.
+
+### 2.3 Indivisible Opportunity
+
+An indivisible opportunity is offered as a whole.
+
+An offer must cover the entire opportunity quantity. Its quantity is locked when submitted.
+
+The opportunity is not converted into a divisible opportunity merely because a participant is unable to accept the whole quantity.
+
+### 2.4 Divisible Opportunity
+
+A divisible opportunity may be allocated across multiple participants under the announced allocation constraints.
+
+Divisibility does not authorize arbitrary partial allocations, unrestricted winner counts, or allocation below the minimum acceptable total.
+
+### 2.5 Organizer and Participant Separation
+
+An actor may not act as both organizer and participant in the same opportunity.
+
+Account identity, verified representative authority, and eligibility are evaluated under [kyc-eligibility.md](kyc-eligibility.md). Role assignments do not bypass this restriction.
+
+## 3. Published Rules and Parameter Locks
+
+### 3.1 Information Available Before Submission
+
+Participants must be able to inspect the applicable competition conditions before submitting an offer, including:
+
+- Opportunity type and quantity structure.
+- Base price.
+- Pricing currency and price unit.
+- Opportunity quantity and quantity unit.
+- Evaluation criteria and weights.
+- Applicable price and quantity steps.
+- Competition schedule.
+- Permitted withdrawal window.
+- Divisible-allocation conditions, where applicable.
+- Any applicable extension rules and their limits.
+
+Participants must not be evaluated using a subsequently invented competition rule.
+
+### 3.2 Publication Locks
+
+The following opportunity settings become locked after publication:
+
+- Pricing currency and price unit.
+- Main-contract settlement basis.
+- Applicable FX policy for foreign-currency pricing.
+
+Selecting an approved FX policy for an opportunity is distinct from modifying that policy's sources, calculation method, or governance.
+
+### 3.3 Divisible-allocation condition locks (Decision D-069)
+
+For a divisible opportunity, the following announced allocation conditions are mutable published opportunity parameters and **lock when the opportunity enters `Active`** (competition start), under Decision D-069:
+
+- Minimum offer or allocation quantity.
+- Minimum acceptable total allocation.
+- Maximum winner count.
+- Full-quantity completion condition.
+- Related announced allocation conditions.
+
+At that `Active` transition the then-effective configuration version (and domain-owned snapshots as specified by their owners) is bound to the opportunity. Later global configuration publication does **not**, by itself, modify those locked values.
+
+These conditions must already be available to participants before their offers are submitted. The lock does not create a period in which undisclosed conditions may be applied retroactively.
+
+**Historical (superseded):** Earlier baseline text locked these conditions “after the first valid offer.” Decision D-069 resolves that conflict in favor of **`Active`-start locking**. Offers occur only while `Active`, so the superseded first-valid-offer trigger is not a current requirement.
+
+### 3.4 Other Competition Settings
+
+The computational appendix requires evaluation settings and the rule version to remain unchanged after the competition begins. Under Decision D-069, those mutable published evaluation/competition settings lock at the `Published` → `Active` transition with configuration-version binding, unless a narrower owner rule locks them earlier (for example Decision D-016 currency/unit settings at publication).
+
+Current lock boundaries that must not be collapsed into one undifferentiated event:
+
+- **Publication (D-016):** opportunity transaction currency and related published unit/display settings.
+- **`Active` / competition start (D-069):** other mutable published opportunity/competition parameters, including §3.3 divisible-allocation conditions, with bound configuration version.
+
+**Historical (superseded as the general mutable-parameter trigger):** “first valid offer” locking for those general parameters. Do not treat a first-valid-offer trigger as current requirements for D-069-scoped parameters.
+
+Changing a locked condition is not ordinary opportunity editing. Any exceptional action must follow its authorized process, preserve history, and record its calculation impact. Rollback of global configuration, concurrent publish races, and post-lock exceptional amendment catalogs are **not** settled solely by D-069 and remain with their governing owners where still open.
+
+Administrative access does not itself authorize changing weights, selecting a preferred winner, or bypassing a lock.
+
+## 4. Offers and Admission to Evaluation
+
+### 4.1 One Active Offer
+
+Each actor may have only one active offer in an opportunity.
+
+A permitted amendment creates a new version of that offer. Earlier versions remain part of the history; they are not additional independently competing offers.
+
+**Decision D-105 — Durable mapping:** In `PG-competition`, this is stored as an `offer` head (unique active offer per opportunity + participant party) plus immutable `offer_version` rows; the head points at the current competing version. Logical model ownership is `data-models.md`; this section remains authoritative for the business constraint.
+
+### 4.2 Admission Conditions
+
+An offer may enter evaluation only when it satisfies the applicable requirements, including:
+
+- Submission within the permitted competition window.
+- Valid offer status.
+- General and opportunity-specific eligibility.
+- Required technical specifications and documents.
+- Acceptable goods or service characteristics.
+- Valid numeric price and quantity.
+- Positive price and quantity.
+- The opportunity quantity cap.
+- Applicable price-direction and step rules.
+- Applicable quantity and acceptance conditions.
+
+An ineligible or nonconforming offer is rejected before scoring. It is not represented as a valid offer with a final score of zero.
+
+A valid offer may receive a zero component score without becoming invalid.
+
+### 4.3 Quantity Cap
+
+`Qcap` identifies the opportunity's total quantity and the offer-quantity cap used in the source terminology.
+
+Every offered quantity must satisfy:
+
+`0 < Q ≤ Qcap`
+
+and, under Decision D-012, must also lie on the absolute quantity grid in Section 5.5A when that grid applies.
+
+A score-saturation description for quantities at or above a cap does not override this admission condition.
+
+No separate scoring cap is introduced by this document.
+
+### 4.4 No Unsupported Admission Requirements
+
+This specification does not introduce a mandatory security deposit, financial guarantee, or new qualification threshold merely because such a condition could exist in another procurement model.
+
+Any opportunity-specific prerequisite must have an approved source and be disclosed through its owning workflow.
+
+### 4.5 Competition-Window Boundaries
+
+The configured schedule determines when submissions and revisions are permitted.
+
+**Decisions D-014 and D-015 (2026-12-03):** The offer window is the half-open interval **`[start_time, end_time)`** at millisecond precision.
+
+- **Inclusive start (D-015):** A submission or revision may be accepted at and after the exact `start_time`, i.e. while `submission_time ≥ start_time`.
+- **Exclusive end (D-014):** A submission or revision is accepted only while `submission_time < end_time`.
+- Combined acceptance condition: `start_time ≤ submission_time < end_time`.
+- Timestamps are compared at millisecond precision, consistent with the system-recorded submission time used elsewhere in this document.
+- Before `start_time`, and at or after `end_time`, the offer window does not accept manual or automatic submissions or revisions.
+- `end_time` is the scheduled competition end. Under Decision D-025, competition-time extensions are not utilized, so `end_time` is not extended by bidding-window extension rules.
+
+Automatic-bidding scheduled checks outside `[start_time, end_time)` must submit nothing for that closed or not-yet-open window. Stopping automatic bidding because the window has closed does not withdraw the participant's current active offer.
+
+## 5. Price and Quantity Revisions
+
+### 5.1 Auction Price Movement
+
+A new auction offer must be above the base price and must lie on the absolute price grid defined in Section 5.5.
+
+For an actor with an existing valid offer, its new price must also be above that actor's latest valid price, remain on that absolute grid, and satisfy the minimum and maximum upward step-range rules in Section 5.5.
+
+The comparison for revision direction is with the actor's own latest valid offer. This must not be replaced by an unsupported requirement that every offer exceed the current leading participant's price.
+
+### 5.2 Tender Price Movement
+
+A new tender offer must be below the base price and must lie on the absolute price grid defined in Section 5.5.
+
+For an actor with an existing valid offer, its new price must also be below that actor's latest valid price, remain on that absolute grid, and satisfy the minimum downward step-range rule in Section 5.5.
+
+This document does not invent a tender maximum-decrement rule by assuming symmetry with the auction maximum upward step.
+
+### 5.3 Quantity Revisions
+
+**Uniform step policy (Decision D-013):** Quantity validation follows the same absolute step-grid adherence policy as price validation. Price uses the absolute grid from base price (Section 5.5 / Decision D-011). Quantity uses the absolute grid from `Qmin` (Section 5.5A / Decision D-012). Both dimensions must remain on their respective grids for every initial offer and every permitted amendment.
+
+Initial offered quantity and quantity amendments must satisfy Section 5.5A.
+
+After submission:
+
+- Quantity reduction is not permitted through ordinary amendment.
+- Quantity increases must remain on the absolute quantity grid in Section 5.5A and must increase relative to the actor's current valid quantity.
+- Other conditions affecting rank may not be changed through ordinary amendment.
+- An indivisible offer's quantity remains locked after submission.
+
+The permitted price and quantity amendments must be distinguished from withdrawal, exceptional invalidation, and changes after provisional selection.
+
+### 5.4 Participant Confirmation
+
+Before submission, the system must display the final proposed price and quantity for participant confirmation.
+
+An amendment must remain attributable to the participant or its authorized automated-bidding instruction.
+
+### 5.5 Price Step Validation — Absolute Grid from Base Price
+
+**Decision D-011 (2026-12-03):** Price step validation uses an absolute grid anchored at the opportunity base price.
+
+**Uniform step policy (Decision D-013):** Offer validation must apply consistent absolute step-grid rules on both dimensions:
+
+- **Price:** absolute grid from the base price (this section / Decision D-011).
+- **Quantity:** absolute grid from the minimum offer quantity `Qmin` plus multiples of `quantity_step` (Section 5.5A / Decision D-012).
+
+An offer or revision is invalid if either dimension leaves its grid. Manual and automatic submissions are subject to the same unified policy. Automatic bidding may change price only and must keep quantity unchanged on the quantity grid.
+
+#### Grid membership
+
+Let `base` be the opportunity base price and `step` be the configured price-step grid unit for the opportunity. Where the opportunity configuration provides a minimum price step and does not define a separate grid unit, that minimum price step is `step`.
+
+- **Auction:** A valid offer price `P` must satisfy `P = base + n × step` for an integer `n ≥ 1`, and therefore `P > base`.
+- **Tender:** A valid offer price `P` must satisfy `P = base − n × step` for an integer `n ≥ 1`, and therefore `P < base`.
+
+Prices that are not on this grid are rejected before scoring. Automatic-bidding candidate prices must also lie on this grid.
+
+No default numeric value for `step` is invented here. The opportunity must have an applicable configured `step` before price validation that depends on the grid can succeed.
+
+#### Revision improvement and step-range controls
+
+In addition to grid membership and Sections 5.1–5.2 direction rules:
+
+- Any price revision must improve on the actor's previous valid price by **at least** the configured minimum required step in the applicable direction (upward for auctions, downward for tenders).
+- Where a maximum upward price-step control is configured for an auction, a single revision must not increase price by more than that maximum relative to the actor's previous valid price.
+- No tender maximum-decrement symmetry rule is introduced.
+
+A price that is on the absolute grid but violates direction, minimum improvement, or an applicable maximum step-range rule is rejected.
+
+#### Relationship to quantity steps
+
+Quantity grid validation is defined in Section 5.5A under Decision D-012 and is part of the unified step-adherence policy in Decision D-013.
+
+### 5.5A Quantity Step Validation — Absolute Grid from Minimum Offer Quantity
+
+**Decision D-012 (2026-12-03):** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity.
+
+**Uniform step policy (Decision D-013):** This quantity grid is the quantity half of the same absolute step-grid policy that Section 5.5 applies to price. Both must be enforced together on every offer and permitted quantity or price amendment.
+
+Let `Qmin` be the configured minimum offer quantity for the opportunity and `quantity_step` be the configured quantity-step grid unit. Let `Qcap` be the opportunity quantity cap.
+
+A valid offered quantity `Q` must satisfy all of:
+
+- `0 < Q ≤ Qcap`
+- `Q ≥ Qmin`
+- `Q = Qmin + n × quantity_step` for an integer `n ≥ 0`
+
+Therefore `Qmin` itself is a valid grid point (`n = 0`), and larger valid quantities are exact positive multiples of `quantity_step` above `Qmin`, never exceeding `Qcap`.
+
+Quantities that are not on this grid, or that violate `0 < Q ≤ Qcap` or `Q ≥ Qmin`, are rejected before scoring. Automatic bidding must not change quantity; any quantity present on an automatically revised offer must remain the participant's unchanged valid quantity and therefore must already satisfy this grid.
+
+No default numeric values for `Qmin` or `quantity_step` are invented here. Where quantity-grid validation applies, the opportunity must have applicable configured `Qmin` and `quantity_step` before that validation can succeed.
+
+Where the opportunity structure is indivisible and requires offering the entire `Qcap`, `Qcap` must itself be a valid grid point under this rule or the opportunity configuration is invalid for submission.
+
+### 5.6 Revision Time and Ranking Time
+
+Revision history must retain each accepted version's system-recorded submission time, at millisecond precision, and its system-assigned unique sequential registration number.
+
+For tie-breaking, use the submission time and sequential registration number of the offer's effective valid version, as specified in Section 11.
+
+An accepted valid amendment becomes the effective version and receives a new submission time and a new unique sequential registration number. This applies to both manual and automatic amendments.
+
+A rejected amendment does not replace the effective valid version or change its submission time or sequential registration number.
+
+## 6. Automatic Bidding
+
+### 6.1 Participant Configuration
+
+Automatic bidding is configured separately for each participant and opportunity.
+
+Automatic bidding changes price only. It must not change the participant's offered quantity or any other participant-configurable offer field. Quantity remains unchanged during every automatic revision.
+
+The participant specifies:
+
+- A maximum purchase price (buy ceiling) for an auction, or a minimum sale price (sell floor) for a tender.
+- A periodic checking interval. The default interval is 2 minutes; the participant may select a different interval, such as 5 minutes.
+
+Every automatically submitted offer or revision must comply with the opportunity's currency, price-direction rules, the absolute price-grid and step-range rules in Section 5.5, and all other admission and amendment requirements.
+
+### 6.2 Independent Periodic Checks
+
+Each participant's automatic-bidding instruction has its own periodic checking schedule. There is no shared opportunity-wide timer for these checks.
+
+For the confirmed activation sequence, the participant enables automatic bidding, configures its limits and checking interval, and submits the initial offer. The first check occurs one configured interval after that initial offer is accepted. Subsequent checks occur at the configured interval while the instruction remains enabled. The same one-interval-after-trigger scheduling rule applies when automatic bidding is enabled for an already-active offer, when the checking interval changes, or when a stopped instruction is re-enabled, as specified in Section 6.7.
+
+At each scheduled check, the system evaluates the participant's current valid offer against the current ranking:
+
+1. If the participant is ranked first, submit nothing and keep the instruction enabled for the next scheduled check.
+2. Otherwise, determine whether a valid overtaking price exists under Section 6.3, within the participant's configured limit and the opportunity's applicable rules.
+3. If such a price exists, submit at most one automatic offer or revision, subject to normal validation.
+4. If no such price exists, stop the automatic-bidding instruction under Section 6.6.
+
+Offers submitted by other participants do not reset, postpone, or trigger this participant's periodic checks. An automatic submission made during a scheduled check does not create an additional immediate checking cycle.
+
+Automatic submissions are permitted only while offer submission or amendment remains allowed for the opportunity under Section 4.5 (Decisions D-014 and D-015): `start_time ≤ submission_time < end_time` at millisecond precision.
+
+### 6.3 Next-Price Selection
+
+When a scheduled check finds that the participant is not ranked first, the system must evaluate valid candidate prices under the applicable price limits, valid-increment rules, opportunity rules, and the participant's current offer state.
+
+For each candidate price, the system must evaluate the resulting offer under the applicable ranking and scoring rules, including all relevant scoring factors and any tie-breaking rules that determine rank. The system must select the lowest valid candidate price in the applicable price progression that would actually place the participant's offer first.
+
+The calculation must not treat merely overtaking the first-ranked offer's price as sufficient where quantity or other scoring factors could prevent the participant from achieving first rank. The participant's quantity and all other participant-configurable offer fields must remain unchanged.
+
+Where ranking is determined by price alone, this rule reduces to selecting the next valid permissible price that overtakes the first-ranked offer's price, as illustrated by the confirmed example in Section 6.4.
+
+If no valid candidate price within the participant's configured limit and the applicable opportunity rules would place the participant's offer first, the system must submit nothing and stop the instruction under Section 6.6. No lower-ranked fallback price is authorized.
+
+### 6.4 Confirmed Auction Example
+
+Assume equal non-price ranking factors and applicable step rules that permit the following revision:
+
+| Parameter | Value |
+|---|---:|
+| Participant's current price | 100,000 toman |
+| First-ranked offer's price | 120,000 toman |
+| Minimum upward price step | 5,000 toman |
+| Maximum upward price step | 30,000 toman |
+| Buy ceiling | 150,000 toman |
+| Checking interval | 5 minutes |
+
+If the participant is not first at the scheduled check, submit 125,000 toman, subject to validation. Do not submit 105,000 toman.
+
+Five minutes later, check again: submit nothing if first; otherwise, evaluate the next eligible improvement.
+
+### 6.5 Price Limits and Validation
+
+Automatic bidding must never exceed the participant's buy ceiling or go below the participant's sell floor.
+
+A price limit does not override the absolute price-grid or step-range rules in Section 5.5 or any other admission requirement. The system must not submit an invalid price merely to reach the configured ceiling or floor or to overtake the leading offer.
+
+Every accepted automatic revision becomes a new version of the participant's existing offer. It does not create a second competing active offer for the same participant. The participant's offered quantity and other participant-configurable offer fields remain unchanged.
+
+An accepted valid revision receives a new system-recorded submission time, at millisecond precision, and a new system-assigned unique sequential registration number, in accordance with Section 5.6.
+
+A rejected revision does not replace the effective valid version or change its submission time or sequential registration number.
+
+### 6.6 Stopping Automatic Bidding
+
+The participant may stop automatic bidding. The system must also stop the instruction when a scheduled check finds that the participant is not ranked first and no valid candidate price within the participant's configured limit and the applicable opportunity rules would place the participant's offer first under the applicable ranking and scoring rules.
+
+In that case, the automatic-bidding instruction has completed its mission. It must stop rather than remain enabled for further periodic checks. It must not submit a price that fails to achieve first rank or change quantity or another offer field as a fallback.
+
+When the system stops the instruction because no valid first-rank-achieving price is available, it must immediately notify the participant. Notification channels, message templates, and delivery and retry parameters are governed by `notifications.md` and the applicable administrative configuration.
+
+Being ranked first does not complete the instruction's mission or cause it to stop. The system submits nothing at that check and retains the periodic schedule under Section 6.2.
+
+Stopping automatic bidding prevents future automated submissions. It does not withdraw or invalidate the participant's current active offer and does not terminate the competition.
+
+The current offer remains subject to the ordinary competition, amendment, withdrawal, and ranking rules.
+
+### 6.7 Scheduling After Enable, Interval Change, and Re-Enable
+
+The independent periodic checks, next-price strategy, price-only revision scope, automatic stopping rule, sequential processing of automatic checks, and immediate notification to the participant when the system stops an automatic-bidding instruction because no valid overtaking price is available are approved business decisions.
+
+**Decision D-004 (2026-12-03):** The next scheduled check runs one configured checking interval after the triggering event. This is the same pattern as the first check after an initial accepted offer in Section 6.2. The system must not run an immediate check at the triggering event itself.
+
+This interval-from-trigger rule applies to each of the following events for a participant's automatic-bidding instruction on an opportunity:
+
+1. Enabling automatic bidding when the participant already has an active offer.
+2. Changing the checking interval while the instruction is enabled.
+3. Re-enabling a previously stopped automatic-bidding instruction.
+
+At each such event:
+
+- Cancel any previously scheduled next check for that instruction that has not yet entered processing.
+- Schedule the next check for the trigger time plus the then-configured checking interval.
+- Use the newly configured interval when the triggering event is an interval change.
+- Continue later checks at the configured interval while the instruction remains enabled, subject to Sections 6.2 and 6.6.
+
+When multiple automatic checks are pending, the system must process them sequentially in queue-arrival order. If multiple checks enter the processing queue at the same time and have no distinct arrival order, the system must process them in ascending order of their unique system-assigned queue-entry numbers. The smaller queue-entry number takes precedence. A queue-entry number is distinct from the system-assigned unique sequential registration number assigned to an accepted offer or revision version.
+
+Before accepting each check, the system must re-read the current ranking and relevant offer state after the preceding check has completed. A check must not be accepted based solely on a ranking or offer state read before an earlier queued check has completed.
+
+No non-overtaking fallback is authorized. Section 6.7 does not reopen the approved independent periodic timer, confirmed next-price example, price-only scope, automatic stopping rule, sequential processing rule, or immediate automatic-bidding stop notification.
+
+
+## 7. Competition Timing and Extensions
+
+### 7.1 Duration
+
+The organizer selects the opportunity duration within the approved ranges managed through the administrative configuration.
+
+Publication and competition start are separate events.
+
+**Decision D-025:** The platform does **not** utilize competition-time extensions. The actual competition end is the **scheduled end time**. There is no bidding-window extension of that deadline. After standard completion at that end time, the workflow proceeds to allocation processing and then, where applicable, Automatic Extension remainder publication under Decisions D-008, D-009, and D-010.
+
+### 7.2 Competition-time extensions not used (Decisions D-023 / D-025)
+
+The primary source historically listed possible competition-time extension situations (no offers, qualifying offer near deadline, insufficient quantity). **Decision D-025** establishes that those competition-time mechanisms are **not utilized** on this platform. Decision D-023’s “disabled by default / enable via Admin Panel” path is **superseded**: organizers and the platform must not configure, enable, or execute competition-time extensions.
+
+**Not affected:** Automatic Extension for remaining quantity (`تمدید خودکار`) under Decisions D-008, D-009, and D-010 remains a separate post-allocation remainder-publication option and is the supported extension-related workflow.
+
+### 7.3 No competition-time extension parameters
+
+Because competition-time extensions are not utilized (Decision D-025), this document supplies no trigger window, increment, count, or cap for bidding-deadline extensions, and the Admin Panel must not offer an enablement path that reintroduces them.
+
+### 7.4 No Ad Hoc Reopening
+
+Competition must not be reopened or extended outside the pre-announced scheduled end and the Automatic Extension remainder rules in Decisions D-008–D-010 merely to obtain a preferred outcome.
+
+Discretionary post-end reopening of the same bidding window is not authorized.
+
+## 8. Visibility and Confidentiality
+
+The primary source permits competitive visibility of registered prices, quantities, scores, and ranking information while protecting participant identity.
+
+The exact audience and response fields remain subject to [rbac.md](rbac.md) and the applicable presentation rules.
+
+The implementation must distinguish:
+
+- Competitive information visible through an authorized view.
+- A participant's own offer details.
+- Identity and contact information.
+- Identity-verification documents.
+- Internal operational and financial records.
+
+Encrypted storage does not, by itself, establish a sealed-bid competition model.
+
+Identity must remain masked during competition and provisional selection until the applicable disclosure prerequisites are satisfied.
+
+**Decision D-113:** Public ranking uses a stable `anonymous_alias` per `(opportunity_id, participant_party_id)` for that opportunity until disclosure; not the account id; not reused across opportunities.
+
+Competition closure alone does not authorize identity disclosure.
+
+## 9. Evaluation Inputs and Recalculation
+
+### 9.1 Evaluation Set
+
+Scoring and ranking use the effective valid offers for the applicable evaluation event.
+
+Superseded versions, withdrawn offers, and invalidated offers must not be counted as additional active competitors.
+
+`Pmin` and `Pmax` are the lowest and highest prices among the effective valid offers included in that evaluation. They are not fixed organizer-declared price limits.
+
+Source: `Appex1 v4.9-(2).docx`, page 1, symbol definitions; page 2, auction and tender price-normalization explanations.
+
+### 9.2 Recalculation Events
+
+Recalculate scoring and ranking when:
+
+- A valid offer is submitted.
+- A valid offer is amended.
+- An offer exits competition.
+
+Determine `Pmin` and `Pmax` from the resulting effective valid-offer set. Preserve previous calculation records for historical traceability.
+
+Apply the approved implementation equations in Section 10 and the tie-breaking rules in Sections 5.6 and 11. The effective valid version's submission timestamp must be compared with millisecond precision.
+
+Approval of the implementation equations does not certify that they are exact transcriptions of the embedded mathematical objects in the source attachments.
+
+### 9.3 End-of-Competition Record
+
+The decision record must identify the effective:
+
+- Offers and their versions.
+- Prices and quantities.
+- Weights.
+- Quantity cap.
+- Rule version.
+- Validity decisions.
+- Ranking inputs and results.
+
+An authorized later correction must preserve the prior record and identify the resulting calculation impact.
+
+## 10. Scoring Model and Approved Equations
+
+### 10.1 Components and Weights
+
+The evaluation components are price and quantity.
+
+- `Wp` is the price weight.
+- `Wq` is the quantity weight.
+- Weights are expressed as percentages.
+
+The readable primary parameter-table passage and the baseline glossary specify that both weights are positive and their total is 100.
+
+Accordingly, the configured weights must satisfy:
+
+`Wp > 0`
+
+`Wq > 0`
+
+`Wp + Wq = 100`
+
+This requirement is supported by the readable parameter description. It is not a claim that the embedded appendix weight-condition object was successfully read.
+
+Illustrative example weights are not defaults.
+
+### 10.2 Confirmed Scoring Direction
+
+The readable appendix prose establishes:
+
+- Price and quantity components are described on a scale from 0 to 100.
+- Higher auction prices receive higher price scores.
+- Lower tender prices receive higher price scores.
+- In a non-degenerate price set, the preferred price endpoint receives 100 and the opposite endpoint receives zero.
+- Quantity scoring is described relative to the announced quantity cap.
+- Quantity above the scoring cap does not produce additional quantity score.
+
+Offer admission remains a separate check. The quantity-score description does not permit `Q > Qcap`.
+
+### 10.3 Approved Implementation Equations
+
+The following equations are approved as the final scoring formulas for implementation, as explicitly decided in the requirements review dated 2026-12-03. This approval applies to the equations as written below.
+
+Auction price score, for unequal price endpoints:
+
+`PriceScore = (P − Pmin) / (Pmax − Pmin) × 100`
+
+Tender price score, for unequal price endpoints:
+
+`PriceScore = (Pmax − P) / (Pmax − Pmin) × 100`
+
+Quantity score:
+
+`QuantityScore = min(Q / Qcap, 1) × 100`
+
+Combined score:
+
+`FinalScore = (Wp × PriceScore + Wq × QuantityScore) / 100`
+
+The approval establishes these equations as the implementation authority. It does not certify them as verified transcriptions of the embedded mathematical objects in `Appex1 v4.9.docx`.
+
+### 10.4 Equal-Price and Single-Offer Case
+
+The approved equal-price rule is:
+
+`If Pmax = Pmin, PriceScore = 100 for every valid offer.`
+
+This includes the single-valid-offer case.
+
+The surrounding appendix prose describes an equal-price or single-offer condition and an assigned value of 100 to avoid division by zero, but the affected mathematical symbol is not readable in the extracted clause. The rule above is nevertheless explicitly approved for implementation and is no longer an unresolved formula-verification dependency.
+
+A single valid offer does not independently establish an opportunity failure. Allocation still depends on the applicable quantity and contractual conditions.
+
+### 10.5 Precision
+
+Ranking must use exact computational values rather than display-rounded scores.
+
+The source does not authorize an epsilon-based tie rule or a rounded-score comparison.
+
+Display precision and any monetary rounding are separate concerns. No decimal-place default is introduced here.
+
+### 10.6 Implementation Conformance
+
+The scoring implementation must conform to the approved equations and equal-price rule in Sections 10.3 and 10.4.
+
+Implementation verification must establish that the system applies the exact auction normalization, tender normalization, quantity-scoring expression and cap interpretation, combined-score expression, and equal-price handling stated in those sections.
+
+Such verification assesses whether the implementation conforms to the approved rules. It does not reopen the approval or certify that the equations are verified transcriptions of the embedded mathematical objects in the primary appendix.
+
+## 11. Ranking and Tie-Breaking
+
+Apply the following tie-breaking sequence:
+
+1. Compare the exact final scores under Section 10.
+2. If the scores are exactly equal, the offer whose effective valid version has the earlier system-recorded submission time, at millisecond precision, takes precedence.
+3. If those timestamps are also equal, the offer whose effective valid version has the smaller system-assigned unique sequential registration number takes precedence.
+
+For example, with exactly equal scores and identical millisecond timestamps, registration number 1023 takes precedence over 1024.
+
+Accepted and rejected amendments affect these tie-breaking values as specified in Section 5.6. The remaining ranking and allocation rules are unchanged.
+
+## 12. Allocation Constraints
+
+### 12.1 Distinct Quantity Conditions
+
+The following conditions must remain separate:
+
+- Organizer-defined minimum quantity for an offer or allocation.
+- Participant-defined minimum acceptable partial allocation.
+- Participant all-or-nothing acceptance.
+- Minimum acceptable total allocation for the opportunity.
+- Maximum number of winners.
+- Full-quantity completion condition.
+
+They must not be collapsed into one “minimum participation” field.
+
+Where the source uses “minimum offer or allocation quantity,” the configured rule must specify which object is constrained. This document does not assume that one value necessarily governs both.
+
+### 12.2 Participant Acceptance
+
+In a divisible opportunity, the participant specifies either its minimum acceptable allocated quantity or an all-or-nothing condition for its proposed quantity.
+
+An allocation must respect that acceptance condition.
+
+Participant all-or-nothing acceptance is distinct from an indivisible opportunity.
+
+### 12.3 Feasibility
+
+An allocation combination must respect the applicable:
+
+- Opportunity quantity limit.
+- Valid offered quantities.
+- Minimum offer or allocation quantities.
+- Participant acceptance conditions.
+- Winner cap.
+- Minimum acceptable total.
+- Full-completion requirement.
+- Other announced and locked allocation conditions.
+
+A participant must not receive more quantity than its effective valid offer permits.
+
+The same opportunity quantity must not be committed simultaneously to incompatible allocations or reservations.
+
+### 12.4 No Participant-Count Quorum
+
+The primary source establishes a minimum aggregate quantity, not a minimum number of participants.
+
+The baseline PRD's “minimum participant quorum” is not adopted as an executable rule.
+
+Neither the winner cap nor the aggregate quantity minimum creates a participant-count threshold.
+
+## 13. Allocation Procedure and Outcomes
+
+### 13.1 Entry into Allocation
+
+Competition end and allocation start are separate events.
+
+Allocation begins conditionally after competition ends, subject to valid offers and the possibility of forming an allocation under the announced rules.
+
+Closing the competition does not automatically finalize every selected offer.
+
+### 13.2 Ranked Allocation and Unallocated Remainder
+
+**Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants.
+
+If a remainder cannot be allocated under a given offer's acceptance conditions, that remainder does not prevent the higher-ranked participant from keeping the quantity already allocated to them.
+
+Divisible or sequential allocation does not use multi-combination search or arbitrary combination-ranking tie-breaks among alternative feasible sets.
+
+### 13.3 No Multi-Combination Reordering
+
+The system must not replace rank-order allocation with an optimization over alternative feasible combinations (for example maximizing total quantity, total score, revenue, expenditure, or winner count by skipping or reordering higher-ranked offers).
+
+If sequential rank-order allocation leaves remaining quantity that subsequent eligible participants or reserves do not take, handle that remainder under Section 13.5. Do not invent a combination-selection priority to reassign earlier ranked shares.
+
+### 13.4 Minimum Total Not Met
+
+If the quantity allocated under the rank-order procedure does not meet the minimum acceptable total:
+
+- No finalized allocation is created for the affected outcome.
+- No fee is created for that failed allocation outcome.
+- The opportunity or affected quantity closes without a winner under the announced rules.
+- The reason is recorded, including failure to meet the minimum quantity where applicable.
+
+### 13.5 Remaining Quantity and Automatic Extension
+
+If the minimum acceptable total is met and full completion is not required, the allocated quantity may proceed.
+
+**Decision D-008 — Automatic Extension option (`تمدید خودکار`):**
+
+When creating the opportunity, the organizer may enable or disable the Automatic Extension option for remaining quantity.
+
+**Decision D-009 (2026-12-03) — operational effect when Automatic Extension runs:**
+
+After rank-order allocation, if quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity:
+
+- **If Automatic Extension is enabled:** the system automatically publishes **one new opportunity** exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies as the parent opportunity, within approved product policy. Under Decision D-010, that remainder opportunity is created directly in `Published` (then `Active` under the ordinary scheduled-start rule); human publication approval is skipped because Automatic Extension was already approved on the parent publication. This automatic extension may occur **at most once** for that remainder chain: the newly published remainder opportunity must not itself trigger a further Automatic Extension publication for a later remainder.
+- **If Automatic Extension is not enabled:** the remaining quantity closes according to the standard no-further-allocation rules for that remainder, without inventing a lower-rank notification path or manual quantity reduction of an already allocated share.
+
+Selected allocations on the parent opportunity remain independent of the remainder opportunity. Parent success may still reach `Closed, allocated` under Decision D-006 when every selected parent allocation is finalized, even if a remainder opportunity was published.
+
+The remainder is not offered to a lower-ranked participant through a separate ad hoc notification outside the rank-order and reserve rules, and no administrator or operator manually reduces an existing participant's allocated quantity for this purpose. Multi-combination reordering remains prohibited under Decision D-008.
+
+
+### 13.6 Allocation Value
+
+Each winner transacts at its own submitted unit price.
+
+The allocation's transaction value is:
+
+`Accepted quantity × that offer's unit price`
+
+This readable business rule is separate from the approved scoring equations in Section 10 and does not modify them.
+
+No uniform-price, clearing-price, or pooled-price allocation model is introduced.
+
+FX conversion and platform fee calculation remain owned by their respective documents.
+
+## 14. Provisional Selection, Reservations, and Reserves
+
+### 14.1 Conditional Selection
+
+Initial selection is provisional.
+
+The selected quantity is reserved while the required confirmation and valid commitment process is completed.
+
+Provisional selection must not be presented as unconditional contract completion or confirmed fee collection.
+
+### 14.2 Reservation Expiry
+
+If the provisionally selected participant does not provide the required confirmation or signature within the applicable period:
+
+- Its reservation expires under the applicable workflow.
+- The reserved quantity is released.
+- The next valid reserve, if available, is invited automatically under Decision D-039 / `commitment-contract-tracking.md` Section 7.1 and `state-machines.md` Section 6.5.
+
+No default confirmation deadline is established here.
+
+### 14.3 Reserve Replacement
+
+Reserve status does not guarantee allocation.
+
+Replacement must preserve the announced competition conditions, participant acceptance requirements, and applicable fixed-rate treatment.
+
+A reserve invitation is distinct from reserve acceptance and finalized allocation.
+
+**Decision D-039:** Reserve invitation is a **global** automatic successive policy. After provisional reservation release/expiry, the system immediately invites the next eligible highest-ranked backup without manual intervention. Decision D-007’s per-opportunity mode selection and blocked-until-configured default are superseded for MVP.
+
+### 14.4 Exhausted Reserves
+
+If reserves are rejected, invalid, or expired, independent eligible allocations may continue only where the applicable minimum total remains satisfied.
+
+Otherwise, the affected free quantity closes without a winner according to the announced allocation rules.
+
+This does not authorize cancellation of unrelated eligible allocations without evaluating their applicable conditions.
+
+### 14.5 Separate Financial and Contractual Outcomes
+
+Non-collection of a fee after signature does not, by itself:
+
+- Cancel the main goods contract.
+- Select a reserve automatically.
+- Reopen competition.
+
+Debt and any participation restriction must follow their separate financial and eligibility processes.
+
+## 15. Withdrawal, Exceptions, and Conduct
+
+### 15.1 Permitted Withdrawal
+
+A participant may withdraw without penalty within the permitted window announced before competition starts.
+
+That window ends before initial selection.
+
+Withdrawal must preserve the relevant history and trigger the applicable evaluation update.
+
+The baseline's broad reference to withdrawal before opportunity closure does not override the more specific primary-source window.
+
+### 15.2 Exceptional Invalidation
+
+Outside the permitted window, invalidation requires documented exceptional circumstances, such as a substantiated error, system disruption, or circumstances outside the participant's control.
+
+Review authority is defined in [rbac.md](rbac.md).
+
+A reason and calculation impact must be recorded. An exception is not an ordinary amendment.
+
+### 15.3 After Provisional Selection
+
+The reserved conditions remain locked while the selected allocation is resolved.
+
+Unilateral changes or unjustified withdrawal are handled through the approved post-selection process. They do not automatically determine a numerical penalty or reserve outcome.
+
+### 15.4 Behavioral Review
+
+The primary source distinguishes documented conduct from financial debt and competition score.
+
+The following do not receive a negative behavioral score merely because they occurred:
+
+- Timely permitted withdrawal.
+- Approved justified withdrawal.
+- System disruption.
+- A corrected error within the approved process.
+
+A negative behavioral entry requires a documented responsible event, notice, and an opportunity to object.
+
+### 15.5 Conditional Pilot Restriction Model
+
+The primary source refers to a pilot model involving restriction levels 1–3 and a rolling 90-day window, activated only after final approval.
+
+This reference does not establish approved score thresholds, penalty amounts, restriction durations, or automatic activation rules.
+
+Those values are not supplied by this document. The model must not be represented as active solely because its outline appears in the source.
+
+Financial restrictions and their release remain governed by [fees-invoices-payment.md](fees-invoices-payment.md) and [kyc-eligibility.md](kyc-eligibility.md).
+
+## 16. Currency and Lifecycle Boundaries
+
+All offers in an opportunity use the same announced pricing currency and price unit.
+
+The opportunity's rate fixing occurs at the actual competition end under [fx-rate-policy.md](fx-rate-policy.md).
+
+Within the applicable validity of the opportunity, reserve replacement uses the established rate rather than independently fixing a new rate.
+
+If the required valid rate is unavailable, financial finalization pauses under the FX policy. A later rate must not automatically replace the missing end-time rate.
+
+An FX availability problem is not, by itself, permission to discard offers, change rank, or select another winner.
+
+The following remain separate lifecycles:
+
+- Opportunity.
+- Allocation.
+- Commitment.
+- Invoice.
+- Fee collection.
+- Main contract.
+
+Under Decision D-006, whole-opportunity success uses `Closed, allocated` when every selected allocation is finalized under allocation, commitment, and signature rules. Fee collection and main-contract completion are not required for that opportunity transition. Outstanding fee debt is a participation eligibility condition owned with `fees-invoices-payment.md` and `kyc-eligibility.md`, not an opportunity-closure guard.
+
+A screen or event that combines their presentation must not merge their states or invent cross-lifecycle cancellation behavior.
+
+## 17. Decision Records and Audit Evidence
+
+Competition records must support reconstruction of the decision using the applicable rule version.
+
+The final evaluation evidence must identify the relevant:
+
+- Valid and rejected offers.
+- Rejection reasons.
+- Effective offer versions.
+- Prices and quantities.
+- `Pmin`, `Pmax`, and `Qcap`.
+- `Wp` and `Wq`.
+- Component scores and final scores.
+- Exact ranking values and display values where different.
+- Relevant submission times and tie resolution.
+- Allocation constraints and selected quantities.
+- Reservation and reserve outcomes.
+- Rule version.
+
+Corrections, withdrawals, invalidations, and exclusions must record their reason, time, responsible actor or automated source, and calculation impact.
+
+Remainder handling after rank-order allocation must be traceable to Decision D-008 and Section 13.5 rather than an unexplained combination search.
+
+Audit access and retention are defined in [audit-log.md](audit-log.md); permissions are defined in [rbac.md](rbac.md).
+
+## 18. Source Traceability and Verification Scope
+
+### 18.1 Primary Business Source
+
+- `Final v4.9.docx`, page 2: terminology and parameter descriptions, including the percentage-weight constraint reported in the readable parameter table.
+- `Final v4.9.docx`, page 3: auction and tender direction, one active offer, price movement, quantity increases, and auction automatic bidding.
+- `Final v4.9.docx`, page 4: indivisible and divisible conditions, participant acceptance, revisions, confirmation, and withdrawal.
+- `Final v4.9.docx`, page 5: recalculation, exact-score ties, allocation consideration, alternative combinations, minimum totals, extensions, own-price transaction value, and FX boundaries.
+- `Final v4.9.docx`, pages 6–7: conduct review, conditional pilot restrictions, reserve processing, and administrative competition parameters.
+- `Final v4.9.docx`, page 12: conditional entry into allocation, reservations, reserve expiry, minimum totals, independent allocations, and separate post-allocation lifecycles.
+- `Final v4.9.docx`, pages 13–15: automated processing responsibilities, confidentiality, and documented exceptions.
+- `Final v4.9.pdf`, pages 5–6: auction buy ceiling, tender sell floor, and the distinction between stopping automatic bidding and withdrawing an active offer.
+
+DOCX and PDF page numbering differs. References identify the specific source rather than treating their page numbers as interchangeable.
+
+### 18.2 Computational Appendix
+
+`Appex1 v4.9.docx` contains readable prose concerning admission, symbols, component-score direction, ranking, ties, and audit evidence.
+
+Its embedded mathematical objects were not reliably recovered. Numerical-example extraction also produced inconsistent or incomplete values across reads.
+
+Accordingly:
+
+- No numerical example is certified by this document.
+- No example weight becomes a default.
+- No candidate result is used to prove an unreadable formula.
+- The equations in Section 10 are approved implementation rules. Their approval does not certify that they are verified transcriptions of the embedded mathematical objects in the primary appendix.
+
+### 18.3 Baseline Documentation
+
+The following references identify official members of `Docs v2.0.zip`:
+
+- `prd-mvp.md`, lines 49–65: source of the original baseline scoring equations, equal-price handling, ranking, allocation, and conflicting participant-quorum terminology. The approved implementation equations are recorded in Section 10 of this document.
+- `glossary.md`, lines 47–71 and 78–92: offer symbols, quantity cap, weights, score, rank, allocation, reserves, and rule version.
+- `opportunity-publishing.md`, lines 25–30, 94, 122–158, and 177–233: configuration, weights, extensions, conditional allocation, locks, and minimum-total outcomes.
+
+Baseline terminology that equates minimum aggregate quantity with participant-count quorum is not adopted.
+
+Baseline descriptions of automatic allocation at closure, unconditional reserve replacement, or unrestricted withdrawal are constrained by the more specific primary-source requirements in this document.
+
+### 18.4 Verification Limits
+
+The review does not establish complete recovery of embedded equations, all numerical tables, or every fragmented lifecycle-table row. The scoring equations are approved for implementation as stated in Section 10; the extraction limitation remains relevant to source-transcription provenance.
+
+The effective-version timestamp rule, millisecond precision, and final sequential-registration-number tie-break are approved in Sections 5.6 and 11. They are not unresolved business decisions.
+
+The automatic-bidding configuration and price-only scope are specified in Section 6.1. Independent periodic checks and next-price selection are specified in Sections 6.2 and 6.3. Automatic stopping when no valid overtaking price exists is specified in Section 6.6.
+
+Remaining dependencies include conditional conduct configuration. Competition-time versus Automatic Extension interaction is closed by Decision D-025 (competition-time extensions not utilized; remainder flow follows Decisions D-008–D-010). Automatic-bidding enable, interval-change, and re-enable scheduling is resolved in Section 6.7 under Decision D-004. Multi-combination allocation reordering is rejected under Decision D-008. The operational form of Automatic Extension remainder publication is resolved under Decision D-009. Price-step and quantity-step absolute-grid validation, and their unified step-adherence policy, are resolved under Decisions D-011, D-012, and D-013.
+
+No missing value or unresolved rule is resolved through an undocumented default.
+
+

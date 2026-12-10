@@ -1,0 +1,367 @@
+# Admin Panel and System Configuration
+
+## Source, scope, and ownership
+
+- **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.
+- **Canonical baseline:** `Docs v2.0.zip/admin-panel.md`, the archive-derived 128-line representation.
+- **Supporting sources:** Canonical module documents identified in the evidence section.
+
+The Admin Panel provides the management interfaces for platform configuration, administrative review, operational supervision, and authorized interventions.
+
+**Decision D-054 — Deployment and access separation:** The Admin Panel is **separate from the main application**, uses a **separate domain**, and uses a **separate database**. Users and services operating through the main application have **no access path** to the Admin Panel. Architecture and security enforcement details are owned by `architecture.md` Section 8.5; this document owns the administrative capabilities on that isolated surface.
+
+**Decision D-055 — Separate Admin Panel IdP:** Admin Panel login uses a **separate identity provider / authentication service**, not the main application’s Keycloak deployment. Main-app tokens/sessions are not valid for Admin Panel access.
+
+**Decision D-056 — Forbidden dual trading/admin identity:** Do not provision Admin Panel IdP accounts for natural persons who hold an active main-app organizer or participant identity, and do not provision main-app trading identities for persons who hold Admin Panel IdP accounts. Enforce mutual exclusion in administrative user provisioning.
+
+**Decision D-057 — Config drafts vs runtime publish:** The Admin DB holds admin auth/IdP state, panel-specific audit logs, and configuration **drafts/approvals** only. Main-app services never connect to the Admin DB. Approved configuration (tariffs, FX policies, system parameters, etc.) is **published one-way** into the main platform configuration store for runtime consumption. The panel must support explicit approve/publish of configuration versions rather than treating drafts as live runtime settings.
+
+**Decision D-103 — Runtime store:** The main platform configuration store is **`config-service` / `PG-config`**. Publish calls that service; other main-plane services must not treat Admin drafts as live settings or create a second configuration SoR in each consumer database.
+
+**Decision D-104 — Runtime consumption:** Main-plane services read published configuration via `config-service` API and event-derived local read models; `PG-config` remains authoritative.
+
+**Decision D-058 / D-059 / D-060 — One-way Admin → main access, service-mediated writes, Admin IdP command auth:** The Admin Panel may use **direct, controlled read access** to main platform databases for operational supervision. The main application has **no access or network path** to the Admin DB (one-way administrative → operational plane). All operational **writes** must go through main-platform **admin command APIs / domain services** (state machines, RBAC, audit) — **no raw business-table mutations**. Those APIs authenticate the **operator’s Admin IdP token** (plus Admin service client as designed); main-app Keycloak tokens are rejected. Architecture owns the boundary; this document owns the supervision capabilities exercised across it.
+
+This document owns administrative capabilities, configuration interfaces, and the administrative defaults explicitly identified below. It does not redefine the business rules exposed through those interfaces.
+
+Related documents retain authority over their executable rules:
+
+- `rbac.md`: permissions, access grants, and separation of duties.
+- `opportunity-publishing.md`: publication, approval, editing, and cancellation workflows.
+- `kyc-eligibility.md`: verification requirements, representative authority, eligibility, and behavioral restrictions.
+- `fx-rate-policy.md`: rate collection, selection, validity, rounding, fallback, and corrections.
+- `fees-invoices-payment.md`: tariffs, invoices, receipt verification, payment confirmation, and debt.
+- `commitment-contract-tracking.md`: commitments, signatures, disclosure prerequisites, and external contract tracking.
+- `notifications.md`: communication policy, recipient eligibility, templates, channels, and dispatch behavior.
+- `audit-log.md`: audit content, integrity, retention, visibility, and exports.
+- `architecture.md`: service boundaries, persistence, transport, and infrastructure controls.
+
+An available screen, configuration field, or administrative role label does not independently authorize an action.
+
+## 1. Configuration principles and boundaries
+
+Platform operational parameters, thresholds, durations, and approval rules are managed through versioned configuration rather than embedded as application constants.
+
+The panel exposes parameters permitted by the governing business policy. Configurability does not make every rule optional, permit changes to locked opportunity conditions, or allow an administrator to redefine authorization and audit guarantees through ordinary settings.
+
+Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.
+
+Pilot values and appendix examples are configuration inputs only where adopted by the relevant rule owner. They do not become production defaults merely because they appear in an example.
+
+The baseline requires versioned parameters and version-controlled fee rules. Draft vs publish into `config-service` / `PG-config` follows Decisions D-057 / D-103 / D-104. **Decision D-069:** when an opportunity enters `Active`, mutable published opportunity parameters lock and the then-effective configuration version is bound; publishing a new global configuration version does **not**, by itself, rewrite an active opportunity’s locked parameters. Complete draft-activation UX, effective-dating edge cases, **rollback**, and **concurrent publish** procedures are not fully specified by D-069 and remain open where not settled elsewhere.
+
+## 2. Roles and administrative workspaces
+
+The panel presents capabilities according to explicit RBAC permissions. Unspecified permissions are denied.
+
+### `super_admin`
+
+The baseline assigns broad platform governance, global configuration, administrative account management, custom-role creation, and authorized emergency interventions to `super_admin`.
+
+This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions.
+
+### `approver`
+
+Provide an assigned publication-review workspace for approval or rejection under the configured approval path.
+
+The panel baseline also mentions assigned verification queues. The exact authority to decide identity-verification cases must follow the eligibility workflow and explicit permissions; publication approval alone does not establish KYC approval authority.
+
+The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity.
+
+Organizers cannot approve their own opportunities (Decision D-018). Holding an additional approver or admin role on the same account does not create a self-approval exception. Approval routing and any automatic approval follow the publication workflow owner.
+
+### `finance`
+
+Provide authorized workspaces for receipt reconciliation, payment confirmation or rejection, tariff management, financial records, and applicable FX administration.
+
+Under Decision D-005, `finance` holds the final payment-evidence confirmation permission. Confirmation actions in this workspace remain subject to `rbac.md` Section 6.8 and must not allow organizers or participants to confirm their own payments.
+
+The baseline and RBAC evidence also place electronic-signature integration configuration within the finance capability description. This is integration administration, not authority to sign for a counterparty.
+
+Financial verification remains separate from publication approval and general platform management. Finance access does not include unrestricted personal identity-document access.
+
+### `executive_bi`
+
+Provide read-only access to approved aggregate reports, platform performance indicators, and analytical dashboards.
+
+This role does not receive personal identity-document access or audit-log access merely because a dashboard is available.
+
+### `operator`
+
+Provide operational verification queues, missing-document requests, initial eligibility checks, support communications, and authorized workflow updates.
+
+Final approval authority is not implied by queue access. It requires a separate explicit grant under the relevant workflow.
+
+### `chat_support` / `ticket_system`
+
+Provide user inquiries, support tickets, and authorized operational messaging.
+
+The baseline excludes unrestricted personal identity-document access, pre-closing bid amounts, and administrative override tools from this workspace.
+
+These names appear as support-role or component labels in the sources. They do not establish a complete permission model or a separate ticketing product specification.
+
+### `custom_role_creation`
+
+Provide the custom-role management component operated by `super_admin`, using granular permissions and default deny.
+
+Under Decision D-005, this component must be able to grant or revoke the final payment-evidence confirmation permission on custom roles. Built-in holders of that permission are `super_admin` and `finance`. Screen access alone does not grant confirmation without the permission.
+
+The sources do not provide a complete atomic permission catalog beyond the Decision D-005 confirmation permission semantics owned by `rbac.md`. Do not invent additional unrelated permission identifiers for other screens described in this document.
+
+## 3. Users, KYC, and representative management
+
+Provide management of users, companies, authorized representatives, verification submissions, and permitted account restrictions or reactivation.
+
+Align with `user-registration-authentication.md` for main-platform support operations:
+
+- Foreign (non-Iranian) identity and mobile review queues with **separate** decisions; no blanket video/Iranian-mobile requirement.
+- Authorized **email replacement** on the same account after identity re-verification, security review, uniqueness, and new-email verification.
+- **Incomplete-registration deactivation** only when identity incomplete and no obligations/contracts/financial history; invalidate sessions/tokens/codes; retain audit; identifier-conflict checks.
+- Finnotech selected for applicable KYC/KYB; panel must not imply every Finnotech catalog operation is enabled.
+
+The administrative interface supports:
+
+- Document checklists for natural persons, legal entities, and foreign users.
+- Verification and authority-review queues.
+- Approval, rejection, and requests for missing information where authorized.
+- Authorized representative-change review.
+- Verification SLA monitoring and escalation tracking.
+- Access to decision history and required reasons.
+
+The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
+
+The primary source includes special foreign-document pathways for the pilot. The inspected evidence does not establish a complete provider-selection, official-source lookup, manual-review fallback, or escalation protocol for those pathways.
+
+SLA monitoring is a required capability; a numeric SLA, clock-start event, pause rule, or escalation recipient is not established by that capability alone.
+
+The panel must not treat KYC as an unrestricted enable/disable switch. No general authority to waive mandatory verification requirements is established by the verified baseline.
+
+**Decision D-053:** Do not activate an automated score-band restriction-tier engine, comprehensive scoring system, or customer club/loyalty program in MVP. MVP account controls are unpaid-debt bars (D-017), organizer `Under Review` (D-049), −1 cancel ledger records (D-050), and manual admin account management/restriction under existing permissions. Do not expose live MVP configuration that turns on deferred score-band tiers.
+
+## 4. Product catalog, opportunity forms, and publication
+
+### Catalog and form administration
+
+Provide management of product categories, technical characteristics, measurement units, opportunity templates, mandatory fields, validation rules, and supported attribute schemas.
+
+These interfaces configure the product model within approved policy. They do not authorize changing an active opportunity's competitive conditions through a catalog or template update.
+
+The sources do not define complete schema-validation rules or propagation behavior for changes to templates already used by opportunities.
+
+### Publication and approval oversight
+
+Provide opportunity supervision, draft validation, assigned review queues, approval-path configuration, and visibility into applicable opportunity statuses.
+
+Approver count, assigned roles, routing, and any automatic-approval conditions are configurable. The publication owner determines valid transitions and whether a configured automatic path may execute.
+
+The configurable one-approver default does not supply missing automatic-approval criteria.
+
+**Organizer daily publication limit (Decisions D-020 / D-051):** The panel exposes a versioned configuration for how many opportunities an individual organizer may publish per platform calendar day. There is no hard-coded per-opportunity resubmission cap after rejection; throughput is governed by this daily limit. **Documented default: 5 opportunities per platform calendar day** (Admin-overridable). System-created Automatic Extension remainder publications (Decision D-010) do not consume an organizer’s daily quota.
+
+**Minimum start lead time (Decisions D-022 / D-052):** The panel exposes a versioned configuration for the minimum lead time `X` hours between draft submission (`Draft` → `Pending approval`) and the scheduled competition start. `X` may be set globally or per category. **Documented default: `X = 4` hours** (Admin-overridable). At publication approval, if the scheduled start is in the past or within the prohibited lead window relative to that submission anchor, the publish/approval transition is blocked until the organizer corrects the start. System-created Automatic Extension remainder opportunities remain under Decision D-010 and are not governed by this organizer lead-time rule.
+
+### Approver reminders
+
+The baseline specifies a **one-hour timeout reminder for approvers and `super_admin`**. The panel exposes its timer configuration through the communication framework.
+
+**Decision D-021:** This is a reminder only. Elapsed review time does not impose a hard approver response deadline and does not auto-approve, auto-reject, escalate by state change, or otherwise alter the opportunity. The opportunity remains in `Pending approval` until an authorized human (or configured auto-approve path independent of this timer) acts.
+
+The starting event for that hour, repetition policy for further reminders, and handling of reassignment remain operational configuration details. They must not be used to invent a deadline outcome.
+
+This administrative reminder is not a payment deadline, signature deadline, delivery SLA, or general retry interval.
+
+### Cancellation
+
+Provide cancellation workflows that require a recorded reason and notify affected participants under the publication and communication rules.
+
+**Decision D-024:**
+- Support organizer free cancel/edit in `Draft` with zero penalty.
+- Support organizer **direct self-cancellation** in `Published` / `Active` (with or without valid offers), applying a negative penalty score (**Decision D-050 documented default −1 point** per cancel, Admin-overridable), immediate notices to all participating actors, and increment of the organizer’s post-publication self-cancel count.
+- Expose a versioned configuration for threshold `X` (cumulative count of organizer direct post-publication self-cancellations). When the count reaches `X`, automatically place the organizer account in **`Under Review`**, blocking creation and publishing of new opportunities until cleared under Decision D-079. **Decision D-049 documented default: `X = 3`** (Admin-overridable).
+- Provide a clearance workspace for `Under Review` organizer accounts requiring `organizer:clear_under_review` (day-one default: `super_admin`), mandatory justification, and Audit Log recording. Clearance does not auto-reset the cumulative self-cancel counter.
+- Provide a separate counter-reset action requiring `organizer:reset_self_cancel_count` (Decision D-081; day-one exclusive: `super_admin`), mandatory justification, and audit event `organizer.counter_reset`. Reset does not clear `Under Review`.
+- Admin/`opportunity:cancel` paths remain available for authorized roles; those admin cancellations do not increment the organizer’s D-024 self-cancel count.
+
+The baseline identifies `opportunity:cancel` as a cancellation permission for designated authorized roles, alongside `super_admin`.
+
+A cancel button must invoke the authorized business transition; it must not hard-delete the opportunity or independently reset payment, commitment, allocation, or contract records.
+
+## 5. Competition parameters and parameter locking
+
+Provide configuration interfaces for the competition parameters supported by the governing product policy, including:
+
+- Competition duration and bidding windows.
+- **Minimum start lead time `X` hours (Decisions D-022 / D-052):** global or per-category; documented default **4 hours**; blocks approval when start is past or inside the prohibited lead window from draft submission.
+- Price steps and applicable competition conditions.
+- **Competition-time extensions (Decisions D-023 / D-025):** **not utilized.** Decision D-025 supersedes Admin Panel enablement of bidding-deadline extensions. The panel must not offer a path that enables competition-time extensions. Automatic Extension for remaining quantity (Decisions D-008–D-010) remains the supported post-allocation remainder option and is configured separately.
+- Minimum participation and allocation conditions.
+- Applicable winner limits.
+- Permitted withdrawal deadlines.
+- **Reserve invitation (Decision D-039):** global platform policy of **automatic successive** next-ranked invitation after provisional reservation release/expiry. Not a per-opportunity creation setting. Do not expose per-opportunity blocked or human-approval invitation modes for MVP (D-007 superseded).
+- **Automatic Extension for remaining quantity (Decisions D-008 / D-009 / D-010 / `تمدید خودکار`):** organizer-enabled option when creating an opportunity. When enabled, remaining quantity not taken by subsequent eligible participants or reserves causes the system to publish one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies, at most once for that remainder chain. That remainder opportunity is created directly in `Published` without a separate human approval cycle (Decision D-010), because Automatic Extension was already approved on the parent publication. When disabled, that remainder closes under the standard remainder rules.
+
+The sources do not establish one universal value for these fields. Under Decisions D-023 / D-025, competition-time extensions are not utilized and must not be re-enabled through panel defaults (including any two-minute example). Reserve invitation follows Decision D-039 global automatic successive policy. No default Automatic Extension value is invented beyond the organizer's explicit enable/disable choice at creation.
+
+**Decision D-069 (current):** Core mutable competition/opportunity parameters lock when the opportunity enters `Active` (competition start). The publication and competition owners still determine the exact field lists, but the **lock trigger** is `Active`, not the first valid bid.
+
+**Historical (superseded):** Baseline language that locked core parameters “upon the first valid bid” is superseded by D-069.
+
+Global configuration changes must not be treated as permission to rewrite an existing opportunity's locked terms. Publishing a new global configuration version does not, by itself, modify an `Active` opportunity’s bound parameters (D-069).
+
+Post-lock exceptional amendment: a source discrepancy remains between “permanent locking” language and primary text mentioning an official, reasoned process for changing fundamental conditions. The permitted exceptions and their effects are **not** settled by D-069 alone. This document does not create a post-lock editing workflow from that wording.
+
+## 6. FX and financial administration
+
+### FX configuration
+
+Expose the configuration owned by `fx-rate-policy.md`, including:
+
+- **Decision D-036 — Transaction-currency allowlist:** maintain the active allowlist of organizer-selectable opportunity transaction currencies; the allowlist **must always include at least `IRR`**.
+- **Decision D-036 — External FX API integration:** configure API integration to external FX rate sources/providers for fetching conversion rates used in fee FX governance.
+- **Decision D-036 / D-037 — Aggregation:** select the operational aggregation rule across reporting sources — **Average**, **Minimum**, or **Maximum**. Documented MVP default is **Average** (arithmetic mean across available and responsive feeds); authorized administrators may switch to Minimum or Maximum at any time.
+- **Decision D-036 / D-078 — Fallback / floor rate:** configure per-currency (pair) fallback/floor rates. **Documented day-one baseline:** **3,000,000 IRR**. When feeds are connected, fallback auto-updates to the arithmetic mean of active sources unless **`lock_rate` / `is_pinned`** is checked (pinned value suspends auto-update until unpinned). Hold resolution uses `fx:resolve_hold` (`super_admin` under D-078) without rewriting competition-end timestamps.
+- **Decision D-093 — Validity thresholds:** expose Admin-overridable **maximum valid rate age** (documented default **15 minutes**) and **maximum relative source discrepancy** (documented default **1.0%**). Violations invalidate automated fee fixation and trigger hold/fallback/alert workflows.
+- Collection frequency, maximum valid rate age, and inter-source discrepancy thresholds where applicable (numeric values not invented here).
+- **Decision D-035:** Platform-fee invoice lines settle as **whole IRR** using **round half up** once on the final fee amount per party per allocation; intermediate FX/fee math stays full precision. The panel must not offer an MVP override that reintroduces intermediate rounding or fractional-Rial fee invoice lines.
+- Authorized correction workflows (Decision D-034: non-retroactive).
+
+The FX owner determines when each method or fallback applies. The presence of multiple options does not establish a default selection for items still open under `fx-rate-policy.md` Section 10.
+
+Under Decisions D-016 and D-036, FX rate governance used for platform-fee conversion to `IRR` is centrally administered. Organizers may select the opportunity transaction currency only from the active Admin allowlist (always including `IRR`) but cannot alter FX source APIs, aggregation (Average/Min/Max), fallback/floor rates, or Decision D-035 fee rounding.
+
+The panel exposes the authorized correction process rather than unrestricted editing of a locked historical rate. Original records, approvals, reasons, and audit entries follow the FX and audit owners. **Decision D-034:** Corrections must not rewrite existing fee invoices or volume ledgers; they apply only where fee FX has not yet been fixed for calculation/invoice generation.
+
+### Tariffs and fee configuration
+
+Provide version-controlled fee-rule administration under **Decision D-027**:
+
+- **Global model switch:** select the active platform-wide model — `Fixed` or `Tiered`. The selection applies uniformly across the entire platform once defined; it is not per-opportunity. **Decision D-048 documented go-live default: `Fixed`.** Admin may switch to `Tiered` at any time.
+- **Fixed model (Decision D-042):** configure the single global **Fixed percentage** of allocation fee basis (IRR-converted when required). **Decision D-040:** that same percentage applies to both organizer and participant sides. **Decision D-046 documented default: 1.0%** (Admin-overridable).
+- **Decision D-044:** Do not expose MVP fee-engine controls for min/max caps, discounts, exemptions, tax lines, or late charges.
+- **Tiered model:** configure rolling evaluation window `X` and volume tier boundaries with fee percentage/multiplier per tier. **Decision D-041:** one shared Tiered schedule for both sides. **Decision D-043:** ordinary bands `(min, max]`; base `[0, max_1]`; final `(min_n, ∞)`. **Decision D-046 / D-047 documented defaults:** `X` = **30 calendar days**; brackets **`[0, 5B]`**, **`(5B, 15B]`**, **`(15B, 50B]`**, **`(50B, ∞)`** IRR (B = 1,000,000,000); tier rates **1.0% / 0.8% / 0.6% / 0.4%**. All are Admin-overridable before or after go-live.
+- **Volume ledger (Decision D-028):** volume is tracked per party in `IRR` (FX-normalized). An allocation amount is included only after the parent opportunity is `Closed, allocated` **and** that party’s fee for that allocation is fully settled. Organizer and participant ledgers are independent. The panel may expose authorized volume/tier inspection views without inventing numeric thresholds.
+- **Tier snapshot (Decision D-029):** invoicing under Tiered uses prior settled volume only; the allocation being invoiced does not affect its own tier. Party-facing dashboards must show the party’s current fee tier.
+
+The fee owner (`fees-invoices-payment.md`) defines calculation semantics, liable parties, and financial timing. This panel exposes and versions the Decision D-027 / D-028 parameters; it does not invent defaults for `X`, boundaries, or rates.
+
+No fee percentage, invoice deadline, or numeric formula default is introduced here.
+
+### Receipt verification and financial records
+
+Provide review and decision queues for bank-transfer receipts, reconciliation information, and independent payment statuses.
+
+Online payment gateways are disabled in MVP under the canonical baseline. Receipt upload alone does not confirm payment; confirmation requires an actor who holds the Decision D-005 confirmation permission under `rbac.md` Section 6.8. Participants and organizers cannot confirm their own payments.
+
+The panel may display related invoices, fee records, and settlement statuses without collapsing their independent lifecycles.
+
+**Decision D-026:** Prepayment, deposits, and guarantee-deposit collection are **out of MVP**. The panel must not expose live configuration that collects advance prepayments or participation deposits in MVP. Historical baseline mentions of guarantee-deposit reconciliation do not authorize an MVP deposit workflow.
+
+**Decision D-031:** Do not expose a platform-executed refund workflow in MVP. Offline Finance handling of excess/erroneous bank transfers may be reflected only as optional manual audit notes; the `Refunded` label must not drive automated debt or eligibility clearance.
+
+Partial-payment recording follows Decision D-030. **Decision D-032:** No debt-waiver / write-off path in MVP. Debt clears only via full settlement confirmation (Decision D-005). Pre-confirmation correction of obvious invoice calculation errors is allowed with recorded reason and audit; it is not a post-confirmation waiver.
+
+**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt.
+
+## 7. Signatures, contracts, and exception handling
+
+Provide authorized administration of electronic-signature providers, commitment templates, applicable wording, provider parameters, and commitment deadlines under the commitment owner.
+
+**Decision D-045:** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
+
+**Decision D-038:** Expose separately:
+- **Initial selected-party response deadline** — documented default **24 hours** from selection notification; configurable globally or per category.
+- **Signature completion deadline** — documented default **24 hours** after the selected party’s acceptance/confirmation; configurable globally or per category.
+
+On expiry of either applicable window, reservation release and next-reserve invitation follow `commitment-contract-tracking.md` and Decision D-039.
+
+The primary source mentions fixed or rotational provider arrangements. Provider-selection mechanics, outage handling, callbacks, retry rules, and a complete integration contract remain unspecified.
+
+The platform commitment and the external buyer-seller contract are distinct records. Administrative tracking of an external contract does not establish platform authority over its performance or disputes.
+
+Provide exception and dispute-handling workspaces only for the actions defined by the governing workflows. The baseline's reference to dispute resolution does not establish an arbitration procedure, adjudication power, response deadline, or authority to reverse financial and contractual outcomes.
+
+Critical interventions require the applicable authorization, justification, and audit evidence. The baseline refers to dual control or authorized administrative sign-off, but it does not define a universal two-person approval process. Workflow-specific approval requirements remain authoritative.
+
+## 8. Communications, reporting, and audit interfaces
+
+### Communications
+
+Provide authorized configuration and monitoring interfaces for SMS, email, and in-app messaging, gateway credentials, templates, and dispatch triggers.
+
+Expose additional configuration required by `notifications.md`, including channel mappings, retries, delivery monitoring, quiet hours, template versions, variables, and languages. **Decision D-094:** documented defaults for retries are max **5** attempts and overall TTL **24 hours** (Admin-overridable), under Decision D-077 behavior. **Decision D-095:** critical classes default to **in-app + email**; SMS off by default and Admin-enableable per template/class.
+
+Recipient eligibility, subscription independence of essential messages, and identity masking remain with the notification policy. Administrative configurability does not authorize bypassing those rules.
+
+User preferences, unsubscribe behavior, mandatory channel failover, and additional gateway guarantees are not established by these interfaces.
+
+Under Decision D-091, truncated notification baseline fragments are excised and non-blocking; they supply no additional administrative powers.
+
+### BI and operational reports
+
+Provide access-controlled analytical dashboards and operational reporting. The baseline supports aggregate reporting for `executive_bi`; it does not provide a complete KPI catalog, refresh schedule, or drill-down model.
+
+Paid-package management is not defined by the inspected administrative baseline. Primary references to free basic access do not establish a subscription administration module.
+
+### Audit interfaces
+
+Administrative actions, configuration changes, verification decisions, rate events, and exception overrides are captured under `audit-log.md`.
+
+Provide audit search and report interfaces only to roles authorized by the reconciled RBAC model. The audit owner specifies PDF and Excel exports; those capabilities do not grant export access to every panel user.
+
+Audit role scope remains inconsistent across the sources. Analytical access, finance access, and support access must not be treated as audit access by implication.
+
+Configuration audit records also do not resolve the historical-reference integrity issue identified in the audit document. A versioned-settings label alone does not establish reconstructable historical configuration.
+
+## 9. Common data and lifecycle rules
+
+The baseline prohibits hard deletion of users, opportunities, bids, transactions, and audit logs. Administrative interfaces must follow the applicable retention and record-lifecycle rules.
+
+Generic soft-deletion language does not establish a soft-delete mechanism for immutable audit entries. Each record type requires its own authorized lifecycle.
+
+Opportunity, allocation, signature, invoice, fee-ledger, and external-contract states remain independent and auditable. A panel action must not silently synchronize them into one shared status.
+
+Public competition and ranking views use `anonymous_alias` while disclosure prerequisites remain unsatisfied. The commitment and privacy owners determine the disclosure gate. Support or administrative messaging must not become an alternate disclosure path.
+
+## 10. Open decisions and source conflicts
+
+The baseline's statements that all items are resolved and reminders are fully operational are not evidence of implemented or verified software behavior.
+
+The following remain open or require reconciliation:
+
+- The complete permission catalog and mapping of generic `admin` to named administrative roles (granular Permission Catalog exists in `rbac.md` §15 under D-081; full UI mapping may still expand).
+- ~~Verification-decision authority…~~ **Settled by Decision D-076** (`kyc:decide`).
+- ~~Administrative cancellation paths versus Decision D-024…~~ **Settled by Decisions D-024 / D-075 / D-079 / D-081** (self-cancel vs `opportunity:cancel` vs Under Review clearance vs counter reset).
+- ~~First-valid-offer versus opportunity-start lock trigger.~~ **Settled by Decision D-069** (`Active` + config-version binding). **Still open:** post-lock exceptional correction/amendment authority and procedure catalog (not resolved by D-069 alone).
+- Configuration **rollback** and **concurrent publish** procedures (draft→publish and Active binding settled by D-057 / D-103 / D-104 / D-069; rollback/concurrency not fully specified).
+- The one-hour reminder's start event, repetition, and reassignment behavior (Decision D-021: no hard deadline or auto state change from this timer).
+- Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
+- Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys).
+- Numeric tariff values (model shape settled by Decision D-027; volume rules by D-028/D-029; partial payment = record only under D-030; platform refunds out of MVP under D-031; no debt waiver in MVP under D-032; prepayment/deposits out of MVP under Decision D-026).
+- Signature-provider integration contracts and rotational selection behavior.
+- Dispute-handling authority and procedures.
+- ~~Audit viewing and export permissions.~~ **Settled by Decision D-071**.
+- Complete BI metrics and report access boundaries.
+
+No unsupported numeric deadline, permission identifier, state transition, or financial behavior is supplied to close these gaps.
+
+## 11. Evidence and verification limits
+
+All Markdown source references below refer to members of `Docs v2.0.zip`.
+
+- `admin-panel.md`, lines 1–128: complete archive-derived representation used for the reproduction. Important anchors include the configuration principle at line 15, roles at lines 20–51, functional modules at lines 55–101, common rules at lines 105–110, and defaults and cancellation permission at lines 118–120.
+- `Final v4.9.docx`, retrieved passages on pages 5, 7, 12, and 13: administrative capabilities, configurable competition terms, parameter locking, fee and receipt administration, provider management, pilot values, and independent financial and contractual lifecycles.
+- `opportunity-publishing.md`, relevant inspected passages: configured approval paths, approver count, automatic-approval criteria, editing, and cancellation requirements.
+- `kyc-eligibility.md`, targeted passages: verification, representative authority, document access, configuration, and eligibility decisions. Full-file verification is not claimed.
+- `fees-invoices-payment.md`, lines 1–82: offline payment, reconciliation, independent obligations, financial audit subjects, and unresolved financial rules.
+- `fx-rate-policy.md`, lines 1–66: configurable FX parameters, authorized roles, historical-rate protection, and correction governance.
+- `commitment-contract-tracking.md`, lines 1–70: separate commitment and external-contract records, configurable signing parameters, disclosure conditions, and audit subjects.
+- `notifications.md`, relevant passages within lines 30–66: communication configuration, eligibility, confidentiality, and audit. Line 66 is incomplete in the source.
+- `audit-log.md`, relevant passages within lines 17–71: integrity, retention, schema, access, exceptional interventions, exports, and the unsupported closure claim.
+- `rbac.md`, retrieved role, matrix, and additional-rule passages: permission boundaries and separation of duties. Retrievals produced inconsistent representations; a complete, unambiguous RBAC reconciliation is not claimed.
+- `Appex1 v4.9.docx`: extracted text and tables were inspected. Some embedded equations were not recoverable. No missing formula or numerical administrative default is reconstructed from them.
+
+The primary document was searched and selected passages were retrieved; no page-by-page verification of all 15 pages is claimed.
+
+Archive extraction encountered basename collisions. The administrative baseline was obtained through an extraction-provenance representation; an independent byte-level read of the archive member was not completed. Earlier conflicting retrieval summaries were not treated as additional requirements.
+
+`Final v4.9.pdf` was not independently inspected for this reproduction. `Downloads.zip`, loose numbered aliases, and previous replacement drafts were not used as canonical sources.

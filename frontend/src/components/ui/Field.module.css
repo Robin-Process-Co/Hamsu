@@ -1,0 +1,111 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.labelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.required {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+  font-size: 0.8125rem;
+}
+
+.controlWrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-3);
+  padding-block: var(--space-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+}
+
+.textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}
+
+.invalid {
+  border-color: var(--color-error-fg);
+}
+
+.help,
+.error {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.help {
+  color: var(--color-text-secondary);
+}
+
+.error {
+  color: var(--color-error-fg);
+}
+
+.trailing {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  inset-block: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+
+.iconButton:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-subtle);
+}
+
+.withTrailing {
+  padding-inline-end: calc(var(--touch-min) + var(--space-2));
+}
+
+.ltr {
+  direction: ltr;
+  text-align: start;
+  unicode-bidi: isolate;
+}

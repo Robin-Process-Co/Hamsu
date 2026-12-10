@@ -1,0 +1,318 @@
+# KYC and Eligibility (MVP)
+
+## Source and policy
+
+- **Source:** `Final v4.9.docx`
+- **Referenced sections:**
+  - §2: Identity dimensions, validation, and foreign users
+  - §3: Pilot and membership
+  - §4 and §5: Offer-submission conditions
+  - §6: Eligibility and foreign users
+  - §8: Document-status display
+  - §11: Access control
+- **Related files:**
+  - `glossary.md`
+  - `rbac.md`
+  - `admin-panel.md`
+  - `user-registration-authentication.md` (registration, authentication, recovery, KYC **initiation** and sequencing within its scope)
+  - `data-models.md` / `user-journeys.md` (RA journeys)
+- **Rule:** No eligibility rule is added beyond the source and the explicitly integrated implementation rules in this document.
+- **Default:** A user cannot submit an offer until all required identity, authority, compliance, and opportunity-specific checks are complete.
+- **Privacy:** Identity and registration documents are confidential and are never shown in public competition tables.
+- **Separation:** Account creation, email verification, limited-dashboard access, individual KYC, company KYB, representative/signing authority, and participation eligibility are independent (`user-registration-authentication.md` §1).
+
+## 1. Identity types
+
+### Natural person
+
+**Source label:** حقیقی
+
+A natural person has an individual account and follows the individual identity-verification process.
+
+### Legal entity
+
+**Source label:** حقوقی
+
+A legal entity has a company account and follows the company identity-verification process.
+
+- Each company has one authorized representative in v1.
+- The representative is normally the CEO or a signatory nominated by the company.
+- The representative’s authority must be verified before the company can submit an offer.
+- A company account and its authorized representative are treated as one verified actor for the applicable transaction.
+
+**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). Natural-person opaque party id is **`user_account_id`**; legal-entity party id is **`organization_id`**. Authoritative schema: `data-models.md`.
+
+### Actor
+
+Each account is one `actor` in a transaction.
+
+- See `glossary.md` for the canonical definition of `actor`.
+
+## 2. Identity verification
+
+- Identity verification is required for both natural persons and legal entities.
+- Verification is performed through verification providers approved and configured in the admin panel.
+- **Selected provider (product-owner confirmed):** Finnotech for applicable individual KYC and corporate KYB services described in `user-registration-authentication.md` §8 and §11. **Visual KYC journey (D-118):** Hamsu PWA/client live-video capture + Finnotech direct `compareLiveVideoWithNationalCard` API (not a Finnotech-hosted redirect). **Score handling (D-119, temporary):** until verified numeric thresholds exist, do not auto-approve/auto-reject on Visual KYC scores alone—route to authorized human review under existing RBAC. **Unavailability (D-120):** during the documented ~23:00–07:00 window (or equivalent provider outage), show temporarily unavailable / try later; no identity rejection; no auto-queue or auto-resume. Contractual enablement/scopes, numeric thresholds (to supersede D-119), and outbound SMS mapping remain **OPEN** (§17)—public docs ≠ project activation. Finnotech provider APIs are not Hamsu product auth APIs.
+- Verification must be complete before an offer can be submitted. **Iranian individuals:** ownership match, SMS access verification, and Visual KYC occur **after** registration and limited-dashboard access—not as blockers to initial account creation. **Legal entities:** limited dashboard after email+password; CEO KYC, KYB, and authority remain participation blockers.
+- For legal entities, verification of the authorized representative’s / signing authority is also required before offer submission; company-info lookup alone does not establish CEO identity or signing authority.
+- Identity, registration, and authority documents are not published in public competition tables.
+- Document access is restricted to users and administrative roles authorized by RBAC.
+- The admin panel manages verification status. **Final** approve/reject of submitted verification/eligibility cases requires Decision D-076 permission `kyc:decide` (day-one default: `super_admin`; others need explicit grant). Support review of non-Iranian identity/mobile requires **explicit** scoped permissions reconciled in `rbac.md`—queue access alone is insufficient.
+- Every approval, rejection, status change, and administrative decision is recorded in the Audit Log.
+- The platform must not activate offer-submission rights when a required verification check is incomplete, expired, rejected, or under review.
+- Granular checks (ownership match, SMS access, visual KYC, KYB, authority) must remain distinguishable in the data model (`data-models.md` `verification_check`).
+
+## 3. Verification configuration
+
+The following values are configured in the admin panel. They are not hard-coded in the application:
+
+### Approved verification providers
+
+- The platform uses only providers approved in the admin panel.
+- Provider integrations, credentials, availability, and activation status are managed as versioned configuration.
+- If no approved provider is active for a required verification type, that verification type cannot be completed and offer submission remains disabled.
+- Finnotech is the confirmed selected provider for the applicable KYC/KYB operations in `user-registration-authentication.md`. Other/default providers must not be assumed. Service enablement/scopes remain dependencies. Visual KYC uses the D-118 direct-API journey. Finnotech companyInfo / authorizedSignatories (when enabled) supply evidence only; they do not by themselves establish CEO identity, CEO/company relationship, signing authority, eligibility, or jurisdiction checklist completion. **MVP legal-entity registration fields (D-123):** only the minimum named in `user-registration-authentication.md` §2.4; detailed jurisdiction checklists remain OPEN until an approved source is provided—do not invent extra requirements.
+
+### Required documents
+
+- Required documents are configured separately for:
+  - Natural persons
+  - Domestic legal entities
+  - Authorized representatives
+  - Foreign users and foreign legal entities
+- The source does not define the document list.
+- The system must not accept an incomplete checklist as a completed verification.
+- A document type can be added, disabled, or versioned through the authorized admin workflow.
+- Changing the required-document configuration must create an Audit Log entry.
+
+### Verification statuses
+
+The system must support, at minimum, the following operational states:
+
+- `not_started`
+- `submitted`
+- `under_review`
+- `approved`
+- `rejected`
+- `expired`
+
+The exact provider-specific statuses may be mapped to these platform statuses through configuration.
+
+Rules:
+
+- `approved` is required for identity verification.
+- Legal entities also require approved authority verification for the authorized representative.
+- `rejected`, `expired`, or `under_review` status does not permit offer submission.
+- Status changes must record the actor, timestamp, reason where applicable, and source of the decision.
+
+### Verification SLA
+
+- Review targets and escalation times are configured in the admin panel.
+- The source does not provide SLA values.
+- No SLA duration is assumed as a default.
+- If an SLA is configured, overdue cases must be visible to the authorized operator and administrative roles.
+- SLA configuration changes must be versioned and audited.
+
+## 4. Eligibility to compete
+
+### Verified domestic natural person
+
+A domestic natural person may:
+
+- View permitted opportunities after registration.
+- Submit an offer after identity verification is approved.
+- Submit an offer only while no active eligibility restriction applies.
+- Submit an offer only after accepting the rules of the relevant opportunity.
+
+### Verified domestic legal entity
+
+A domestic legal entity may:
+
+- View permitted opportunities after registration.
+- Submit an offer after company identity verification is approved.
+- Submit an offer only after the authorized representative’s authority verification is approved.
+- Submit an offer only while no active eligibility restriction applies.
+- Submit an offer only after accepting the rules of the relevant opportunity.
+
+### Foreign user with incomplete verification
+
+A foreign user with incomplete verification may:
+
+- Register by email through the foreign-user path.
+- View permitted opportunities when the opportunity is available to registered users.
+- View the status of the verification review.
+- Wait in the review queue.
+
+A foreign user with incomplete verification may not:
+
+- Submit an offer.
+- Compete or trade.
+- Receive offer-submission rights through manual intervention without completing the required review.
+
+### Foreign user with complete verification
+
+A foreign user may submit an offer only after all of the following are complete:
+
+- Identity review.
+- Legal-document review where applicable.
+- Authority verification where the user acts for a legal entity.
+- Applicable compliance controls.
+- Approval through the configured foreign-user verification workflow.
+- Acceptance of the opportunity rules.
+- Confirmation that no active restriction prevents participation.
+
+## 5. Foreign-user verification path
+
+- Foreign users are not excluded from the MVP.
+- Foreign (non-Iranian) individuals follow the registration and support-review path in `user-registration-authentication.md` §§2.3 and 9 (journeys RA2 / RA11).
+- Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions.
+- No general recorded-video, video-call, or Iranian-mobile-number requirement is approved for all non-Iranian applicants.
+- Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
+- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
+- Passport uniqueness uses `country_of_issuance` + `passport_number`; renewal preserves stable `user_account_id` after continuity review.
+- The admin panel manages the foreign-document workflow.
+- The workflow must identify the current review status and the next required action.
+- Foreign users remain view-only for trading until the full verification path is approved.
+- Final approve/reject of foreign verification cases requires `kyc:decide` under Decision D-076 (day-one `super_admin`; others need explicit grant), reconciled with explicit support scopes in `rbac.md`. Queue review without finalize may use assigned operational roles that lack final-decide.
+- A foreign verification case cannot be approved if a required document, authority check, or compliance check is incomplete.
+- The final decision and its reason are recorded in the Audit Log.
+
+## 6. Authorized representative changes
+
+- A company may submit a representative-change request through the account-management workflow.
+- The request must include the documents configured for the company and the proposed representative.
+- The existing representative remains the active representative until the replacement is approved.
+- The proposed representative cannot submit offers on behalf of the company before authority verification is approved.
+- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing.
+- Approval or rejection of a representative change is performed by a holder of `kyc:decide` under Decision D-076 / RBAC.
+- The decision, reason, documents, previous representative, proposed representative, and effective time are recorded in the Audit Log.
+- The source does not define a separate automatic approval path for representative changes. No automatic approval is enabled by default.
+
+## 7. Eligibility restrictions
+
+### Decision D-053 — MVP behavioral restriction boundary
+
+**In scope for MVP:**
+
+- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled.
+- **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
+- **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine.
+- **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
+
+**Out of scope for MVP:**
+
+- Comprehensive scoring system automation.
+- Automated score-band restriction tiers (including historical “tiers 1–3”).
+- Customer club / loyalty program.
+
+An active MVP restriction (debt bar, `Under Review`, or manual admin restriction) must be visible to the affected user and to authorized administrative roles. A user with an active restriction cannot submit an offer when that restriction prohibits participation. Restriction decisions and changes must be recorded in the Audit Log.
+
+## 8. Financial checks
+
+- Financial credit assessment is not required in MVP.
+- Financial verification is separate from identity verification.
+- A financial-strength-based capacity limit is not required in MVP.
+- No credit score, financial threshold, or capacity limit may be introduced unless it is added through an approved product decision and configuration.
+- Finance-related document or receipt review does not replace identity or authority verification.
+- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017).
+- **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** When an organizer’s cumulative direct post-publication self-cancellations reach threshold **`X`** (**documented default `X = 3`**, Admin-overridable), the organizer account automatically enters `Under Review`. While `Under Review`, the organizer is blocked from creating or publishing new opportunities until cleared by a holder of `organizer:clear_under_review` (day-one default: `super_admin`; grantable; mandatory justification + audit; counter not auto-reset). Draft cancellations do not count toward `X`.
+- **Organizer self-cancel penalty score (Decision D-050):** Each post-publication organizer self-cancel records a documented default of **−1 point** in the user’s penalty/audit ledger (Admin-overridable). Under Decision D-053 this is ledger/record-only in MVP and does not activate score-band restriction automation.
+
+## 9. Membership and access
+
+- Basic membership is free in MVP.
+- Access to documents, matching, and competition does not depend on a paid subscription.
+- Pilot membership is invitation-based.
+- Viewing permitted opportunities is available to registered users according to the opportunity’s access rules.
+- A user may view an opportunity without being eligible to submit an offer.
+- Offer submission requires:
+  - Completed identity verification
+  - Completed authority verification where applicable
+  - Completed foreign-user review where applicable
+  - No active eligibility restriction
+  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017)
+  - Acceptance of the opportunity rules
+  - Compliance with the opportunity-specific conditions
+- Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).
+
+## 10. User-facing status and privacy
+
+Verified users can view a personal list containing:
+
+- Permitted opportunities
+- Submitted offers
+- Document-verification status
+- Invoice and fee status
+- Commitment status
+- Contract status
+- Eligibility restrictions that affect their access
+
+Privacy rules:
+
+- Identity and contact details remain hidden until the applicable fee and commitment conditions are complete.
+- Public competition views do not expose identity or registration documents.
+- APIs and ranking views expose only `anonymous_alias`.
+- Administrative access to confidential documents follows RBAC and least-privilege rules.
+- Access to confidential documents and every administrative decision is recorded in the Audit Log.
+
+## 11. Administrative responsibilities
+
+The following responsibilities must be assigned through the canonical RBAC specification:
+
+- `super_admin`:
+  - Manage verification-provider configuration.
+  - Manage identity and eligibility configuration.
+  - Assign authorized administrative roles.
+  - Manage custom roles and permissions where custom-role creation is enabled.
+  - **Decision D-076:** Day-one default holder of final KYC/eligibility `kyc:decide` (approve/reject).
+- `operator`:
+  - Review operational verification queues when assigned.
+  - Request missing documents.
+  - Update workflow status without finalizing cases unless separately granted `kyc:decide`.
+- Final KYC decide (not publication `approver`):
+  - Requires explicit `kyc:decide` under Decision D-076; publication `approver` is not a KYC approver by title.
+  - Holders record rejection reasons on reject.
+- `finance`:
+  - Access financial verification and receipt workflows according to its assigned permissions.
+  - It does not automatically receive access to identity documents.
+- `executive_bi`:
+  - Access approved aggregate reports and eligibility metrics according to its assigned permissions.
+  - It does not automatically receive personal identity documents.
+- `chat/ticket system`:
+  - May receive support requests and workflow notifications.
+  - Does not receive unrestricted access to identity documents or verification decisions.
+  - Access must be limited to the permissions assigned in RBAC.
+- `system`:
+  - Applies configured eligibility gates.
+  - Does not approve identity or authority documents unless an explicitly configured automated provider decision is accepted by the approved workflow.
+
+Unspecified access is denied.
+
+## 12. Implementation gates
+
+The following gates apply before offer submission is enabled:
+
+1. The user account is registered.
+2. The applicable identity checklist is complete.
+3. Identity verification status is `approved`.
+4. A legal entity has an approved authorized representative.
+5. A foreign user has completed the configured foreign verification path.
+6. Required compliance checks are complete.
+7. No active eligibility restriction blocks participation.
+8. No outstanding platform-fee debt blocks participation under `fees-invoices-payment.md` Section 10.
+9. The user has accepted the opportunity rules.
+10. The opportunity-specific eligibility conditions are satisfied.
+11. The gate decision is recorded with the applicable verification and configuration versions.
+
+## 13. Resolved and integrated decisions
+
+The previous open items are handled as follows:
+
+- **Verification providers:** Managed through an approved-provider configuration. No provider is assumed until configured.
+- **Document types:** Managed through identity-type-specific document checklists. Offer submission is blocked until the configured checklist is complete.
+- **Verification SLA and statuses:** Statuses are standardized in this document; SLA durations remain deployment configuration values.
+- **Foreign verification path:** Implemented as a manual or semi-automated workflow with configurable reviewers and approval roles. Incomplete cases remain view-only.
+- **Restriction thresholds / score-band tiers:** **Out of MVP** under Decision D-053. MVP uses debt bars, organizer `Under Review`, −1 cancel ledger points, and manual admin restrictions only.
+- **Representative changes:** Implemented as an auditable review workflow. The new representative cannot act until authority verification is approved.
+
+These configuration points are implementation gates, not unresolved behavior. The values must be supplied through the admin panel before the related capability is activated.

@@ -1,0 +1,28 @@
+# Stage stack — same topology as prod with reduced replicas. Promote via GitHub Actions (runbooks).
+# Extends patterns from docker-compose.dev.yml; override image digests in CI.
+
+include:
+  - path: docker-compose.dev.yml
+
+services:
+  identity-service:
+    deploy:
+      replicas: 1
+  opportunity-service:
+    deploy:
+      replicas: 1
+  competition-service:
+    deploy:
+      replicas: 1
+  contract-service:
+    deploy:
+      replicas: 1
+  notification-service:
+    deploy:
+      replicas: 1
+  audit-service:
+    deploy:
+      replicas: 1
+  config-service:
+    deploy:
+      replicas: 1

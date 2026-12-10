@@ -1,0 +1,52 @@
+:root {
+  /* Proposed design-system tokens — provisional visual baseline */
+  --color-brand-navy: #0d3547;
+  --color-brand-teal: #00857d;
+  --color-action-primary: #006b64;
+  --color-action-primary-hover: #005b55;
+  --color-action-primary-pressed: #004d48;
+  --color-surface-selected: #e8f5f2;
+  --color-surface-page: #f5f7f9;
+  --color-surface-default: #ffffff;
+  --color-surface-subtle: #eef2f5;
+  --color-text-primary: #172b36;
+  --color-text-secondary: #526570;
+  --color-text-inverse: #ffffff;
+  --color-border-subtle: #dce5e9;
+  --color-border-control: #7a8d97;
+  --color-focus-ring: #006b64;
+
+  --color-success-fg: #166534;
+  --color-success-bg: #f0fdf4;
+  --color-warning-fg: #92400e;
+  --color-warning-bg: #fffbeb;
+  --color-error-fg: #b91c1c;
+  --color-error-bg: #fef2f2;
+  --color-info-fg: #1e40af;
+  --color-info-bg: #eff6ff;
+  --color-neutral-fg: #526570;
+  --color-neutral-bg: #eef2f5;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-dialog: 16px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+  --space-8: 48px;
+
+  --font-family-base: "Vazirmatn", "Segoe UI", Tahoma, Arial, sans-serif;
+  --shadow-card: 0 1px 2px rgb(23 43 54 / 6%), 0 8px 24px rgb(13 53 71 / 6%);
+  --focus-outline: 2px solid var(--color-focus-ring);
+  --focus-offset: 2px;
+  --touch-min: 44px;
+  --motion-fast: 160ms;
+  --intro-fade: 400ms;
+  --intro-hold: 150ms;
+  --intro-out: 200ms;
+}

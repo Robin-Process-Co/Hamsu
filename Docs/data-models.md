@@ -1,0 +1,957 @@
+# Data Models (Authoritative, MVP)
+
+## Source, scope, and ownership
+
+- **Authority:** This Markdown file under `Docs/`, authorized by Decisions D-102, D-115, and D-116, and listed under Decision D-002 official filenames (as amended by D-102).
+- **Style:** Authoritative **logical schema** for Flyway baselines (D-084). Column types below are logical PostgreSQL types. Storage parameters and extra non-invariant indexes may be added in Flyway without a new Decision when they do not change keys, nullability, or business meaning.
+- **Non-duplication:** Formulas, permissions, and state-transition **guards** remain with domain owners. This document owns durable shape, keys, and isolation invariants.
+- **Conventions:**
+  - Primary keys are UUID unless noted.
+  - Cross-service references are **opaque UUIDs only**—**no cross-database foreign keys**.
+  - Money/quantity/score exact values: `NUMERIC` (no float). API edge remains decimal strings per architecture.
+  - Timestamps: `TIMESTAMPTZ` stored UTC; display `Asia/Tehran`.
+  - Enumerations listed as constrained `TEXT` (or PostgreSQL `CHECK`) unless a later Decision mandates native ENUM types.
+  - Append-only where stated (audit, offer versions, corrections).
+
+Documentation gate cleared (D-127). This artifact remains a satisfied gate dependency (D-102). Physical Flyway migrations implement only ratified logical models.
+
+---
+
+## 0. Cross-cutting invariants and shared tables
+
+### 0.1 Invariants
+
+1. One schema owner per database; cross-service table access prohibited.
+2. Admin DB vs main plane: D-054–D-060; config publish → `PG-config` (D-103/D-104).
+3. Redis is the idempotency SoR (D-062); not modeled as SQL.
+4. Event envelope minimum: `event_id`, `timestamp`, `aggregate_id`, `actor_id` or `anonymous_alias`, `payload`, `schema_version` (D-065).
+5. Natural-person party id = `user_account_id`; legal-entity party id = `organization_id` (D-114/D-115).
+
+### 0.2 Shared pattern: `outbox_message` (per publishing service DB)
+
+Present in each main-plane DB that publishes domain events.
+
+- `outbox_id` UUID PK
+- `event_id` UUID NOT NULL UNIQUE (envelope id)
+- `aggregate_id` UUID NOT NULL
+- `event_type` TEXT NOT NULL
+- `schema_version` INT NOT NULL
+- `payload` JSONB NOT NULL
+- `headers` JSONB NULL (optional trace ids, etc.)
+- `status` TEXT NOT NULL CHECK (`pending` | `published` | `failed`)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `published_at` TIMESTAMPTZ NULL
+- `attempt_count` INT NOT NULL DEFAULT 0
+- `last_error` TEXT NULL
+
+Indexes: `(status, created_at)` for poller; `(aggregate_id)`.
+
+### 0.3 Shared pattern: `scheduled_job` (per scheduling service DB)
+
+Lease semantics per Decision D-082.
+
+- `job_id` UUID PK
+- `job_type` TEXT NOT NULL
+- `aggregate_id` UUID NULL
+- `payload` JSONB NULL
+- `run_at` TIMESTAMPTZ NOT NULL
+- `status` TEXT NOT NULL CHECK (`pending` | `leased` | `succeeded` | `failed` | `cancelled`)
+- `attempt_count` INT NOT NULL DEFAULT 0
+- `lease_owner` TEXT NULL
+- `lease_expires_at` TIMESTAMPTZ NULL
+- `last_error` TEXT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(status, run_at)` for claimers; `(job_type, aggregate_id)`.
+
+### 0.4 Shared pattern: `config_local_read_model` (optional per consumer DB)
+
+Non-authoritative copy under D-104/D-116. Must support full API resync.
+
+- `setting_key` TEXT NOT NULL
+- `config_version_id` UUID NOT NULL
+- `value` JSONB NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+- PRIMARY KEY (`setting_key`) or (`setting_key`, `config_version_id`) as implemented consistently with “current only” vs versioned cache—MVP default: PK `setting_key` holding latest applied published values plus `config_version_id` column.
+
+In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
+
+---
+
+## 1. Admin DB (`Admin DB`)
+
+**Plane:** Administrative only (D-057). Main-app services never connect here.
+
+### 1.1 `admin_config_draft`
+
+- `draft_id` UUID PK
+- `setting_key` TEXT NOT NULL
+- `draft_payload` JSONB NOT NULL
+- `status` TEXT NOT NULL CHECK (`draft` | `pending_approval` | `approved` | `rejected` | `published` | `superseded`)
+- `created_by_admin_actor_id` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+- `published_config_version_id` UUID NULL (opaque id assigned after successful publish into `PG-config`)
+
+Indexes: `(setting_key, status)`; `(updated_at)`.
+
+### 1.2 `admin_config_approval`
+
+- `approval_id` UUID PK
+- `draft_id` UUID NOT NULL FK → `admin_config_draft.draft_id`
+- `approver_admin_actor_id` TEXT NOT NULL
+- `decision` TEXT NOT NULL CHECK (`approved` | `rejected`)
+- `justification` TEXT NULL
+- `decided_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(draft_id)`.
+
+### 1.3 `admin_panel_audit`
+
+- `panel_audit_id` UUID PK
+- `timestamp` TIMESTAMPTZ NOT NULL
+- `admin_actor_id` TEXT NOT NULL
+- `action` TEXT NOT NULL
+- `target_resource_id` TEXT NULL
+- `ip_address` TEXT NULL
+- `status` TEXT NOT NULL
+- `detail` JSONB NULL
+
+Indexes: `(timestamp)`; `(admin_actor_id, timestamp)`.
+
+### 1.4 Admin IdP–related state
+
+Prefer **IdP-native** storage (D-116). This database must not become a second password SoR. If the chosen Admin IdP requires collocated artifacts, store only those product-required rows—do not invent a parallel trading-user directory.
+
+---
+
+## 2. `PG-identity` (`identity-service`)
+
+Governing functional specification for registration, authentication, recovery, and KYC initiation: [`user-registration-authentication.md`](user-registration-authentication.md). Admin-plane registration/auth remain out of that document’s scope (D-054–D-060).
+
+**Separation invariant:** Account creation, email verification, mobile recording, mobile ownership match, mobile access verification, individual KYC, company KYB, representative/signing authority, and participation eligibility are **independent** durable facts. Success in one must not be collapsed into another.
+
+### 2.1 `user_account`
+
+Natural-person party id for other services = this PK (D-115). Stable internal account identifier independent of passport/national-ID document numbers.
+
+- `user_account_id` UUID PK
+- `keycloak_subject` TEXT NULL UNIQUE (main-app Keycloak subject; assigned when the main-plane IdP user is provisioned/linked under Decision D-126 session/OIDC mapping—Admin IdP subjects must not be stored here)
+- `account_category` TEXT NOT NULL CHECK (`iranian_individual` | `non_iranian_individual` | `legal_entity_operator`)
+- `email` TEXT NOT NULL
+- `email_verified_at` TIMESTAMPTZ NULL
+- `password_set_at` TIMESTAMPTZ NULL (null until password created after email verification)
+- `first_name` TEXT NULL
+- `last_name` TEXT NULL
+- `nationality_country_code` TEXT NULL (required path for non-Iranian individuals)
+- `registration_lifecycle` TEXT NOT NULL CHECK (`pending_email` | `pending_password` | `active_restricted` | `active` | `deactivated_incomplete`)
+- `status` TEXT NOT NULL CHECK (`active` | `disabled` | `pending`)
+- `is_foreign` BOOLEAN NOT NULL DEFAULT FALSE
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+- `deactivated_at` TIMESTAMPTZ NULL
+- `deactivation_reason` TEXT NULL
+
+UNIQUE (`email`) among rows where `registration_lifecycle` ≠ `deactivated_incomplete` (exact partial-unique form is physical; business rule: active/pending registrations cannot reuse email of another active account).
+Indexes: `(registration_lifecycle, status)`; `(email)`.
+
+**Notes:** Password hashes live in IdP/credential store—not in audit logs. Initial dashboard session requires `email_verified_at` and `password_set_at` in the same valid registration flow. KYC approval does not set participation eligibility by itself.
+
+### 2.1A `iranian_national_identity`
+
+- `user_account_id` UUID PK FK → `user_account.user_account_id`
+- `national_id_number` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration).
+
+### 2.1B `passport_document`
+
+Non-Iranian (and renewal) passport evidence; stable person remains `user_account_id`.
+
+- `passport_document_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `country_of_issuance` TEXT NOT NULL (not inferred from nationality alone)
+- `passport_number` TEXT NOT NULL
+- `is_current` BOOLEAN NOT NULL DEFAULT TRUE
+- `object_key` TEXT NULL (MinIO image/scan)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `superseded_at` TIMESTAMPTZ NULL
+
+UNIQUE (`country_of_issuance`, `passport_number`) among current/active associations (duplicate composite → recover existing account). Renewal updates same `user_account_id` after continuity review.
+
+### 2.1C `mobile_contact`
+
+Distinguishes **recorded** vs **verified** vs **SMS-usable** (spec §§2, 6.5, 9).
+
+- `mobile_contact_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `e164_number` TEXT NOT NULL
+- `country_code` TEXT NOT NULL
+- `is_primary` BOOLEAN NOT NULL DEFAULT TRUE
+- `recorded_at` TIMESTAMPTZ NOT NULL
+- `ownership_match_status` TEXT NOT NULL DEFAULT `not_checked` CHECK (`not_checked` | `matched` | `mismatched` | `indeterminate` | `technical_failure`)
+- `access_verified_at` TIMESTAMPTZ NULL (SMS proof-of-access succeeded)
+- `manually_verified_at` TIMESTAMPTZ NULL (authorized support mobile verification—non-Iranian)
+- `sms_delivery_supported` BOOLEAN NULL (null = unknown; false blocks SMS auth activation)
+- `usable_for_recovery` BOOLEAN NOT NULL DEFAULT FALSE (true only when verified for account **and** usable for required SMS challenges)
+
+UNIQUE (`e164_number`) among accounts that still hold the number for active/pending registration (duplicate mobile blocks new Iranian registration).
+Indexes: `(user_account_id, is_primary)`.
+
+**Rules:** Recording a number does not set `access_verified_at` or `usable_for_recovery`. Manual verification ≠ SMS usability. Recovery/method-reset SMS only to `usable_for_recovery` = TRUE.
+
+### 2.1D `terms_acceptance`
+
+- `terms_acceptance_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `terms_version` TEXT NOT NULL
+- `privacy_version` TEXT NOT NULL
+- `accepted_at` TIMESTAMPTZ NOT NULL
+
+### 2.1E `auth_method_setting`
+
+- `user_account_id` UUID PK FK → `user_account.user_account_id`
+- `active_method` TEXT NOT NULL CHECK (`email` | `sms` | `totp`) DEFAULT `email`
+- `totp_enabled_at` TIMESTAMPTZ NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+TOTP secret ciphertext in credential vault / IdP—never in logs or audit payloads. Users cannot disable the code requirement.
+
+### 2.1F `auth_challenge`
+
+Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, recovery, method reset, password reset, replacement-email verification).
+
+- `challenge_id` UUID PK
+- `user_account_id` UUID NULL FK (null for pre-account registration request)
+- `registration_request_id` UUID NULL
+- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify`)
+- `destination_hint` TEXT NULL (masked; never store raw OTP)
+- `status` TEXT NOT NULL CHECK (`open` | `consumed` | `expired` | `closed_max_attempts` | `superseded`)
+- `attempt_count` INT NOT NULL DEFAULT 0
+- `send_count` INT NOT NULL DEFAULT 0
+- `expires_at` TIMESTAMPTZ NOT NULL
+- `restricted_until` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `consumed_at` TIMESTAMPTZ NULL
+
+Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpose)`.
+
+Code/link secrets stored hashed or in secure token store—not in audit. Numeric throttle parameters follow the specification (six-digit OTP rules, 15-minute links, etc.) as product requirements already stated in `user-registration-authentication.md` §5–7—not re-invented here.
+
+### 2.1G `auth_session`
+
+- `session_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `created_at` TIMESTAMPTZ NOT NULL
+- `last_activity_at` TIMESTAMPTZ NOT NULL
+- `absolute_expires_at` TIMESTAMPTZ NOT NULL
+- `revoked_at` TIMESTAMPTZ NULL
+- `revoke_reason` TEXT NULL
+
+Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout.
+
+### 2.1H `security_reauth`
+
+- `reauth_id` UUID PK
+- `session_id` UUID NOT NULL FK → `auth_session.session_id`
+- `operation_scope` TEXT NOT NULL
+- `expires_at` TIMESTAMPTZ NOT NULL
+- `consumed_at` TIMESTAMPTZ NULL
+
+Max five-minute validity; restricted to the named operation.
+
+### 2.2 `organization`
+
+Legal-entity party id for other services = this PK (D-114).
+
+- `organization_id` UUID PK
+- `legal_name` TEXT NOT NULL
+- `registration_number` TEXT NULL
+- `country_of_incorporation` TEXT NULL
+- `status` TEXT NOT NULL CHECK (`active` | `disabled` | `pending`)
+- `is_foreign` BOOLEAN NOT NULL DEFAULT FALSE
+- `kyb_status` TEXT NOT NULL DEFAULT `not_started` (product-facing labels may map later; do not invent DB enums beyond durable need—store as TEXT aligned to verification results)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(registration_number)` where not null; `(status)`.
+
+Jurisdiction-specific corporate field checklists remain **OPEN** (Decision D-123). MVP initial legal-entity attributes follow only the §2.4 minimum named in `user-registration-authentication.md` (legal name, country of incorporation, company registration information, CEO identity information, email)—do not invent extra columns from an unapproved checklist.
+
+### 2.2A `organization_ceo_link`
+
+CEO identity subject vs account operator are distinct (spec §11.3).
+
+- `organization_ceo_link_id` UUID PK
+- `organization_id` UUID NOT NULL FK → `organization.organization_id`
+- `ceo_user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `relationship_status` TEXT NOT NULL CHECK (`pending` | `established` | `rejected` | `superseded`)
+- `evidence_refs` JSONB NULL
+- `decided_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+
+Company lookup success must not alone set `established`.
+
+### 2.3 `organization_membership`
+
+- `membership_id` UUID PK
+- `organization_id` UUID NOT NULL FK → `organization.organization_id`
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `status` TEXT NOT NULL CHECK (`active` | `inactive`)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`organization_id`, `user_account_id`).
+Indexes: `(user_account_id)`.
+
+### 2.4 `representative_authority`
+
+- `representative_authority_id` UUID PK
+- `organization_id` UUID NOT NULL FK → `organization.organization_id`
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `status` TEXT NOT NULL CHECK (`pending` | `active` | `rejected` | `superseded`)
+- `is_active_v1` BOOLEAN NOT NULL DEFAULT FALSE
+- `signing_authority_status` TEXT NOT NULL DEFAULT `not_established` CHECK (`not_established` | `pending` | `established` | `rejected`)
+- `evidence_object_key` TEXT NULL (MinIO)
+- `decided_by_actor_id` TEXT NULL
+- `decided_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Partial UNIQUE: at most one row with (`organization_id`) where `is_active_v1` = TRUE (v1 single active representative).
+Board membership ≠ CEO ≠ signing authority.
+
+### 2.5 `verification_case`
+
+Case container for review/decision; **not** a substitute for granular `verification_check` rows.
+
+- `verification_case_id` UUID PK
+- `party_type` TEXT NOT NULL CHECK (`natural_person` | `legal_entity` | `representative_authority`)
+- `party_id` UUID NOT NULL
+- `user_account_id` UUID NULL FK → `user_account.user_account_id`
+- `case_kind` TEXT NOT NULL (e.g. `iranian_individual_kyc` | `non_iranian_identity` | `non_iranian_mobile` | `ceo_kyc` | `company_kyb` | `authority`)
+- `provider` TEXT NULL (`finnotech` when applicable—selection confirmed; activation **OPEN**)
+- `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure`)
+- `checklist_codes` JSONB NULL
+- `support_ticket_id` UUID NULL
+- `decided_by_actor_id` TEXT NULL
+- `decision_reason` TEXT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(party_type, party_id)`; `(user_account_id, case_kind)`; `(status, updated_at)`.
+
+Display labels in the specification §13 are proposed UX labels; mapping to authoritative state machines remains a reconciliation dependency—do not invent new executable states solely from those labels.
+
+### 2.5A `verification_check`
+
+Separate purposes: ownership match, SMS access, visual KYC, KYB company info, authority evidence, support mobile review, etc.
+
+- `verification_check_id` UUID PK
+- `verification_case_id` UUID NOT NULL FK → `verification_case.verification_case_id`
+- `check_purpose` TEXT NOT NULL (e.g. `national_id_mobile_ownership` | `sms_access` | `visual_kyc` | `company_info` | `ceo_relationship` | `signing_authority` | `support_identity_review` | `support_mobile_review`)
+- `provider_operation` TEXT NULL
+- `result` TEXT NOT NULL CHECK (`pending` | `matched` | `mismatched` | `passed` | `failed` | `indeterminate` | `technical_failure` | `approved` | `rejected`)
+- `provider_payload_ref` TEXT NULL (no OTP/secrets)
+- `recorded_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(verification_case_id, check_purpose)`.
+
+One check must not substitute for another (e.g. SMS access ≠ ownership; companyInfo ≠ CEO/authority).
+
+### 2.6 `verification_document`
+
+- `verification_document_id` UUID PK
+- `verification_case_id` UUID NOT NULL FK → `verification_case.verification_case_id`
+- `document_code` TEXT NOT NULL
+- `object_key` TEXT NOT NULL (MinIO)
+- `content_type` TEXT NULL
+- `uploaded_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(verification_case_id)`.
+
+### 2.6A `support_ticket`
+
+- `support_ticket_id` UUID PK
+- `user_account_id` UUID NULL FK → `user_account.user_account_id`
+- `ticket_type` TEXT NOT NULL (e.g. `email_replace` | `method_reset_assist` | `incomplete_registration_deactivation` | `duplicate_identifier_conflict` | `passport_association` | `foreign_verification`)
+- `status` TEXT NOT NULL CHECK (`open` | `under_review` | `resolved` | `rejected`)
+- `requester_evidence_refs` JSONB NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+A ticket alone does not authorize deactivation, email replace, or method bypass.
+
+### 2.6B `support_decision`
+
+- `support_decision_id` UUID PK
+- `support_ticket_id` UUID NOT NULL FK → `support_ticket.support_ticket_id`
+- `decision_type` TEXT NOT NULL
+- `outcome` TEXT NOT NULL
+- `decided_by_actor_id` TEXT NOT NULL
+- `permission_key_used` TEXT NOT NULL
+- `reason` TEXT NOT NULL
+- `decided_at` TIMESTAMPTZ NOT NULL
+- `audit_correlation_id` UUID NULL
+
+### 2.6C `account_email_change`
+
+Authorized support email replacement on the **same** account (spec §7.3).
+
+- `email_change_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `support_ticket_id` UUID NOT NULL FK → `support_ticket.support_ticket_id`
+- `previous_email` TEXT NOT NULL
+- `proposed_email` TEXT NOT NULL
+- `proposed_email_verified_at` TIMESTAMPTZ NULL
+- `status` TEXT NOT NULL CHECK (`pending` | `completed` | `rejected`)
+- `completed_at` TIMESTAMPTZ NULL
+
+### 2.6D `incomplete_registration_deactivation`
+
+Section 10 path only when identity incomplete **and** no obligations/contracts/financial history.
+
+- `deactivation_id` UUID PK
+- `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
+- `support_ticket_id` UUID NOT NULL FK → `support_ticket.support_ticket_id`
+- `eligibility_snapshot` JSONB NOT NULL (verification incomplete; no obligation/contract/financial history flags)
+- `identifier_conflict_check` JSONB NOT NULL
+- `decided_by_actor_id` TEXT NOT NULL
+- `decided_at` TIMESTAMPTZ NOT NULL
+
+After success: set `registration_lifecycle` = `deactivated_incomplete`; revoke sessions/challenges; retain audit; do not release identifiers belonging to other active accounts.
+
+### 2.7 `role_assignment`
+
+Main-app RBAC assignments. Permission keys owned by `rbac.md` §15.
+
+- `role_assignment_id` UUID PK
+- `principal_type` TEXT NOT NULL CHECK (`user_account` | `organization`)
+- `principal_id` UUID NOT NULL
+- `role_key` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `created_by_actor_id` TEXT NULL
+
+UNIQUE (`principal_type`, `principal_id`, `role_key`).
+
+### 2.8 `permission_grant` (custom grants beyond role templates)
+
+- `permission_grant_id` UUID PK
+- `principal_type` TEXT NOT NULL CHECK (`user_account` | `organization`)
+- `principal_id` UUID NOT NULL
+- `permission_key` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `created_by_actor_id` TEXT NULL
+
+UNIQUE (`principal_type`, `principal_id`, `permission_key`).
+
+### 2.9 `participation_restriction`
+
+- `restriction_id` UUID PK
+- `party_id` UUID NOT NULL
+- `restriction_type` TEXT NOT NULL
+- `active` BOOLEAN NOT NULL DEFAULT TRUE
+- `reason` TEXT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `cleared_at` TIMESTAMPTZ NULL
+
+Indexes: `(party_id, active)`.
+
+Includes registration-stage restrictions (e.g. verification-incomplete blocks offers/commitments) distinct from fee-debt bars.
+
+### 2.10 `organizer_self_cancel_counter`
+
+- `party_id` UUID PK (organizer party)
+- `cancel_count` INT NOT NULL DEFAULT 0
+- `under_review` BOOLEAN NOT NULL DEFAULT FALSE
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Reset path: D-081; Under Review clearance: D-079—distinct permissions.
+
+Also: `outbox_message` as needed; optional `config_local_read_model`.
+
+### 2.11 Registration/auth model notes and OPEN dependencies
+
+**Must remain distinguishable in storage and journeys:** recorded mobile vs ownership match vs access verification vs manual mobile verification vs SMS delivery support vs usable recovery mobile; individual KYC vs company KYB vs CEO relationship vs signing authority vs participation eligibility; email verified vs password set vs limited dashboard vs participation unlocked.
+
+**Implementation-deferred / non-gate dependencies** (do not invent; see `user-registration-authentication.md` §17; **non-blocking** for documentation gate, infrastructure preparation, and coding setup per Decision **D-127**):
+
+- Finnotech service enablement and project scopes for Shahkar, D-118 Visual KYC direct API, companyInfo, authorizedSignatories (public docs ≠ activation; resolve during implementation).
+- Outbound SMS provider mapping (**OPEN** per Decision D-121; Finnotext OTP unverified candidate only; incoming webhook ≠ outbound OTP; Finnotech KYC/KYB ≠ SMS provider selection). Resolve **dynamically during implementation** when SMS capability is built (D-127).
+- Jurisdiction-specific corporate/CEO checklists (**OPEN** per D-123) and authority evidence interpretation beyond provider catalog evidence; MVP registration limited to §2.4 minimum fields.
+- Visual KYC numeric score thresholds (still OPEN; D-118/D-119 do not invent them). Until thresholds are verified and recorded, D-119 requires authorized human review rather than score-only auto-approve/auto-reject.
+- Exact Permission Catalog keys for email replace and incomplete-registration deactivation (**OPEN** per Decision D-124; `rbac.md` §15 capability boundaries only—do not invent key names). Non-Iranian identity/mobile review keys likewise remain catalog-pending unless separately decided.
+- Mapping of proposed KYC display labels to `state-machines.md` without inventing new executable states.
+- Product identity/auth OpenAPI request/response and error contracts (`identity-auth-openapi-draft.md` remains DRAFT/TBD per Decision D-125—ratify during implementation; not a gate blocker under D-127).
+- SMTP credential *values* for D-122 (ops secret supply only; transport selection is decided—not a logical-model gap).
+- Main-app Keycloak session/OIDC lifetimes are decided by **D-126**; realm/client secret *values* and exact client ids remain ops configuration (not invented in the logical model).
+
+---
+
+## 3. `PG-opportunity` (`opportunity-service`)
+
+### 3.1 `opportunity`
+
+- `opportunity_id` UUID PK
+- `organizer_party_id` UUID NOT NULL (opaque)
+- `state` TEXT NOT NULL
+  - Allowed labels per `state-machines.md`: `Draft`, `Pending approval`, `Published`, `Active`, `Ended`, `Allocating`, `Closed, allocated`, `Closed, no winner`
+  - Do not persist bidding-extension `Extended` as utilized (D-025)
+- `title` TEXT NULL
+- `transaction_currency` TEXT NOT NULL
+- `qcap` NUMERIC NOT NULL
+- `qmin` NUMERIC NULL
+- `base_price` NUMERIC NULL
+- `price_step` NUMERIC NULL
+- `quantity_step` NUMERIC NULL
+- `competition_mode` TEXT NULL (auction/tender as owned by competition-rules)
+- `divisible` BOOLEAN NOT NULL DEFAULT FALSE
+- `automatic_extension_enabled` BOOLEAN NOT NULL DEFAULT FALSE
+- `start_time` TIMESTAMPTZ NULL
+- `end_time` TIMESTAMPTZ NULL
+- `rule_version` TEXT NULL
+- `bound_config_version_id` UUID NULL (opaque `PG-config` version bound at `Active` under D-069; null until Active)
+- `parameters_locked_at` TIMESTAMPTZ NULL (set at `Active` for D-069-scoped parameters)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+- `published_parameters` JSONB NULL (snapshot of locked published parameters at Active; later global config publish must not rewrite this for an Active opportunity)
+
+Indexes: `(organizer_party_id, state)`; `(state, start_time)`; `(state, end_time)`.
+
+### 3.2 `opportunity_approval`
+
+- `opportunity_approval_id` UUID PK
+- `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
+- `approver_actor_id` TEXT NOT NULL
+- `decision` TEXT NOT NULL CHECK (`approved` | `rejected`)
+- `justification` TEXT NULL
+- `decided_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id, decided_at)`.
+
+### 3.3 `opportunity_cancellation`
+
+- `cancellation_id` UUID PK
+- `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
+- `cancelled_by_party_id` UUID NULL
+- `reason` TEXT NULL
+- `cancelled_at` TIMESTAMPTZ NOT NULL
+- `counts_toward_self_cancel` BOOLEAN NOT NULL DEFAULT FALSE
+
+Indexes: `(opportunity_id)`.
+
+Also: `outbox_message`, `scheduled_job` (e.g. activation), optional `config_local_read_model`.
+
+---
+
+## 4. `PG-competition` (`competition-service`, including billing)
+
+### 4.1 `competition_lock`
+
+- `opportunity_id` UUID PK (opaque; lock aggregate D-061)
+- `lock_version` BIGINT NOT NULL DEFAULT 0
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+### 4.2 `opportunity_participant_alias`
+
+Required (D-113/D-116).
+
+- `opportunity_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `anonymous_alias` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+
+PRIMARY KEY (`opportunity_id`, `participant_party_id`).
+UNIQUE (`opportunity_id`, `anonymous_alias`).
+
+### 4.3 `offer`
+
+- `offer_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `status` TEXT NOT NULL CHECK (`active` | `withdrawn` | `invalidated`)
+- `current_offer_version_id` UUID NULL (FK → `offer_version` deferred or set after insert)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`opportunity_id`, `participant_party_id`).
+Indexes: `(opportunity_id, status)`.
+
+### 4.4 `offer_version`
+
+Immutable history (D-105).
+
+- `offer_version_id` UUID PK
+- `offer_id` UUID NOT NULL FK → `offer.offer_id`
+- `version_no` INT NOT NULL
+- `unit_price` NUMERIC NOT NULL
+- `quantity` NUMERIC NOT NULL
+- `submission_time` TIMESTAMPTZ NOT NULL (ms precision retained)
+- `registration_number` BIGINT NOT NULL UNIQUE (system-wide sequential per competition-rules §5.6)
+- `submitted_by_account_id` UUID NULL
+- `is_automatic` BOOLEAN NOT NULL DEFAULT FALSE
+- `accepted` BOOLEAN NOT NULL DEFAULT TRUE
+- `created_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`offer_id`, `version_no`).
+Indexes: `(offer_id, version_no DESC)`.
+
+### 4.5 `ranking_entry`
+
+Materialized current ranking (D-106/D-116).
+
+- `opportunity_id` UUID NOT NULL
+- `offer_id` UUID NOT NULL FK → `offer.offer_id`
+- `offer_version_id` UUID NOT NULL FK → `offer_version.offer_version_id`
+- `participant_party_id` UUID NOT NULL
+- `anonymous_alias` TEXT NOT NULL
+- `rank_position` INT NOT NULL
+- `score_total` NUMERIC NOT NULL
+- `score_price` NUMERIC NOT NULL
+- `score_quantity` NUMERIC NOT NULL
+- `score_components_json` JSONB NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+PRIMARY KEY (`opportunity_id`, `offer_id`).
+UNIQUE (`opportunity_id`, `rank_position`).
+Indexes: `(opportunity_id, rank_position)`.
+
+### 4.6 `allocation`
+
+- `allocation_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `offer_id` UUID NOT NULL FK → `offer.offer_id`
+- `allocation_seq` INT NOT NULL DEFAULT 1
+- `participant_party_id` UUID NOT NULL
+- `accepted_quantity` NUMERIC NOT NULL
+- `unit_price` NUMERIC NOT NULL
+- `rank_at_selection` INT NULL
+- `status` TEXT NOT NULL CHECK (`provisional` | `finalized` | `released` | `superseded`)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`opportunity_id`, `offer_id`, `allocation_seq`).
+Indexes: `(opportunity_id, status)`; `(participant_party_id)`.
+
+### 4.7 `invoice`
+
+**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Created in the **same** `PG-competition` transaction as the `allocation` row. Fee FX stamps on the row (D-116).
+
+- `invoice_id` UUID PK
+- `allocation_id` UUID NOT NULL FK → `allocation.allocation_id`
+- `liable_party_id` UUID NOT NULL
+- `liable_side` TEXT NOT NULL CHECK (`organizer` | `winning_participant`)
+- `opportunity_id` UUID NOT NULL
+- `currency` TEXT NOT NULL DEFAULT `IRR`
+- `fee_basis_amount` NUMERIC NOT NULL
+- `fee_amount_irr` NUMERIC NOT NULL
+- `status` TEXT NOT NULL CHECK (`issued` | `debt_posted` | `partially_paid` | `settled` | `voided`)
+- `fx_rate` NUMERIC NULL
+- `fx_fixation_at` TIMESTAMPTZ NULL
+- `fx_source` TEXT NULL (`aggregate` | `fallback` | `manual_hold_resolution` | …)
+- `issued_at` TIMESTAMPTZ NOT NULL
+- `debt_posted_at` TIMESTAMPTZ NULL
+- `settled_at` TIMESTAMPTZ NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`allocation_id`, `liable_party_id`).
+Indexes: `(liable_party_id, status)`; `(opportunity_id)`.
+
+Payment-confirmation SoR is **not** here (D-063 / D-110); `settled` reflects eventual consumption of `payment.confirmed` for that `invoice_id` only.
+
+### 4.8 `automatic_bid_instruction`
+
+- `instruction_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `enabled` BOOLEAN NOT NULL
+- `limit_price` NUMERIC NULL
+- `interval_seconds` INT NULL
+- `status` TEXT NOT NULL CHECK (`active` | `stopped` | `exhausted`)
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`opportunity_id`, `participant_party_id`).
+
+Also: `outbox_message`, `scheduled_job` (competition-end, auto-bid checks), optional `config_local_read_model`.
+
+---
+
+## 5. `PG-contract` (`contract-service`)
+
+### 5.1 `commitment`
+
+- `commitment_id` UUID PK
+- `allocation_id` UUID NOT NULL UNIQUE (opaque; D-111)
+- `opportunity_id` UUID NOT NULL
+- `organizer_party_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `status` TEXT NOT NULL CHECK (`pending` | `partially_signed` | `fully_signed` | `expired` | `released` | `superseded`)
+- `response_deadline_at` TIMESTAMPTZ NULL
+- `signature_deadline_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id)`; `(status, response_deadline_at)`.
+
+### 5.2 `commitment_signature`
+
+- `commitment_signature_id` UUID PK
+- `commitment_id` UUID NOT NULL FK → `commitment.commitment_id`
+- `signing_party_id` UUID NOT NULL
+- `signing_side` TEXT NOT NULL CHECK (`organizer` | `winning_participant`)
+- `status` TEXT NOT NULL CHECK (`pending` | `signed` | `failed` | `expired`)
+- `provider_evidence_id` TEXT NULL
+- `provider_payload_ref` TEXT NULL
+- `signed_at` TIMESTAMPTZ NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`commitment_id`, `signing_party_id`).
+
+### 5.3 `disclosure_grant`
+
+Immutable after insert (D-112).
+
+- `disclosure_grant_id` UUID PK
+- `allocation_id` UUID NOT NULL UNIQUE
+- `commitment_id` UUID NOT NULL FK → `commitment.commitment_id`
+- `granted_at` TIMESTAMPTZ NOT NULL
+- `predicate_snapshot` JSONB NOT NULL (frozen D-017 evaluation facts)
+
+### 5.4 `payment_confirmation`
+
+Authoritative SoR in `PG-contract` (D-063 / D-110). Links by opaque **`invoice_id`** (no FK into `PG-competition`). At most **one successful** confirmation per invoice. Confirming one party’s invoice does **not** settle the counterparty’s invoice.
+
+- `payment_confirmation_id` UUID PK
+- `invoice_id` UUID NOT NULL
+- `allocation_id` UUID NULL
+- `liable_party_id` UUID NULL
+- `status` TEXT NOT NULL CHECK (`succeeded` | `rejected`)
+- `confirmed_by_actor_id` TEXT NOT NULL
+- `justification` TEXT NULL
+- `confirmed_at` TIMESTAMPTZ NOT NULL
+
+Partial UNIQUE: at most one row with (`invoice_id`) where `status` = `succeeded`.
+Indexes: `(invoice_id)`.
+
+On success, emit `payment.confirmed` carrying at least `invoice_id` for eventual invoice status sync in `PG-competition`.
+
+### 5.5 `payment_receipt`
+
+- `receipt_id` UUID PK
+- `invoice_id` UUID NOT NULL
+- `uploader_party_id` UUID NULL
+- `object_key` TEXT NOT NULL (MinIO)
+- `transaction_reference` TEXT NULL
+- `review_status` TEXT NOT NULL CHECK (`uploaded` | `under_review` | `accepted_for_confirmation` | `rejected`)
+- `uploaded_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(invoice_id, uploaded_at)`.
+
+### 5.6 `reserve_progression`
+
+- `reserve_progression_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `released_allocation_id` UUID NULL
+- `invited_party_id` UUID NULL
+- `invited_offer_id` UUID NULL
+- `status` TEXT NOT NULL CHECK (`invited` | `accepted` | `expired` | `exhausted`)
+- `invited_at` TIMESTAMPTZ NOT NULL
+- `expires_at` TIMESTAMPTZ NULL
+
+Indexes: `(opportunity_id, status)`.
+
+### 5.7 `external_contract_tracking`
+
+- `external_contract_tracking_id` UUID PK
+- `allocation_id` UUID NOT NULL
+- `status_label` TEXT NULL
+- `notes` TEXT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`allocation_id`) for MVP single tracking row per allocation.
+
+Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `config_local_read_model`.
+
+---
+
+## 6. `PG-config` (`config-service`)
+
+### 6.1 `published_config_version`
+
+- `config_version_id` UUID PK
+- `version_no` BIGINT NOT NULL UNIQUE
+- `published_at` TIMESTAMPTZ NOT NULL
+- `published_by_admin_actor_id` TEXT NOT NULL
+- `source_draft_ids` JSONB NULL
+- `is_current` BOOLEAN NOT NULL DEFAULT FALSE
+
+Partial UNIQUE: at most one row with `is_current` = TRUE.
+Indexes: `(published_at DESC)`.
+
+### 6.2 `published_config_entry`
+
+- `config_entry_id` UUID PK
+- `config_version_id` UUID NOT NULL FK → `published_config_version.config_version_id`
+- `setting_key` TEXT NOT NULL
+- `value` JSONB NOT NULL (D-116)
+- `created_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`config_version_id`, `setting_key`).
+Indexes: `(setting_key)`.
+
+Setting-key catalog and business meaning: `admin-panel.md` and domain Docs—not duplicated as columns here.
+
+### 6.3 Outbox
+
+`outbox_message` required; emit `config.published` (or equivalent) with `config_version_id` for D-104 consumers.
+
+---
+
+## 7. `PG-notification` (`notification-service`)
+
+### 7.1 `notification_record`
+
+- `notification_id` UUID PK
+- `class` TEXT NOT NULL CHECK (`critical` | `non_critical`)
+- `event_type` TEXT NOT NULL
+- `recipient_account_id` UUID NOT NULL
+- `recipient_party_id` UUID NULL
+- `channel` TEXT NOT NULL CHECK (`in_app` | `email` | `sms` | `web_push`)
+- `template_key` TEXT NULL
+- `body_persian` TEXT NOT NULL
+- `payload` JSONB NULL
+- `status` TEXT NOT NULL CHECK (`pending` | `sending` | `delivered` | `failed` | `expired`)
+- `correlation_event_id` UUID NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `expires_at` TIMESTAMPTZ NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(recipient_account_id, created_at DESC)`; `(status, created_at)`; `(correlation_event_id)`.
+
+### 7.2 `delivery_attempt`
+
+- `delivery_attempt_id` UUID PK
+- `notification_id` UUID NOT NULL FK → `notification_record.notification_id`
+- `attempt_no` INT NOT NULL
+- `provider` TEXT NULL
+- `provider_message_id` TEXT NULL
+- `status` TEXT NOT NULL CHECK (`succeeded` | `failed`)
+- `error` TEXT NULL
+- `attempted_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`notification_id`, `attempt_no`).
+
+### 7.3 `in_app_inbox_item`
+
+- `inbox_item_id` UUID PK
+- `notification_id` UUID NOT NULL UNIQUE FK → `notification_record.notification_id`
+- `recipient_account_id` UUID NOT NULL
+- `read_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(recipient_account_id, created_at DESC)`.
+
+### 7.4 `notification_preference`
+
+Non-critical only (D-096/D-116). Critical ignores this table.
+
+- `preference_id` UUID PK
+- `recipient_account_id` UUID NOT NULL
+- `channel` TEXT NOT NULL CHECK (`email` | `sms` | `web_push`)
+- `enabled` BOOLEAN NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`recipient_account_id`, `channel`).
+
+Template/class authoritative published values live in `PG-config`; optional local read-model allowed.
+
+Also: `outbox_message` if emitting; Redis idempotency for inbound consumers (D-062).
+
+---
+
+## 8. `PG-audit` (`audit-service`)
+
+### 8.1 `audit_record`
+
+Append-only; corrections are new rows (D-070/D-107/D-116).
+
+- `audit_id` UUID PK
+- `timestamp` TIMESTAMPTZ NOT NULL (action time; retention clock D-100)
+- `actor_id` TEXT NOT NULL (system sentinel UUID for automated actors—D-116)
+- `role` TEXT NULL
+- `action` TEXT NOT NULL
+- `target_resource_id` TEXT NULL
+- `ip_address` TEXT NULL (NULL when unavailable)
+- `status` TEXT NOT NULL
+- `justification` TEXT NULL
+- `correction_of_audit_id` UUID NULL FK → `audit_record.audit_id`
+- `config_version_id` UUID NULL
+- `correlation_event_id` UUID NULL
+- `frozen_snapshot` JSONB NOT NULL
+- `archived` BOOLEAN NOT NULL DEFAULT FALSE
+- `archived_at` TIMESTAMPTZ NULL
+
+Indexes: `(timestamp)`; `(actor_id, timestamp)`; `(action, timestamp)`; `(target_resource_id)`; `(archived, timestamp)` for cold-archive jobs.
+
+### 8.2 `audit_archive_pointer`
+
+- `audit_id` UUID PK FK → `audit_record.audit_id`
+- `archive_uri` TEXT NOT NULL (encrypted cold tier / MinIO or off-host—product choice operational)
+- `archived_at` TIMESTAMPTZ NOT NULL
+
+No hard-delete (D-101).
+
+---
+
+## 9. Non-PostgreSQL durable stores
+
+- **Redis:** Idempotency SoR (D-062); signature webhook idempotency (D-073); optional SSE fan-out buffers (not ranking SoR—D-106).
+- **MinIO:** Objects for KYC docs, receipts, signature evidence blobs; PG stores keys only (D-086).
+- **RabbitMQ:** Transport for outbox-published events.
+- **Main Keycloak / Admin IdP:** Identity provider state; prefer IdP-native persistence (D-116).
+
+---
+
+## 10. Party id quick reference
+
+- Natural person → `user_account_id` (D-115)
+- Legal entity → `organization_id` (D-114)
+- Downstream columns named `participant_party_id`, `organizer_party_id`, `liable_party_id`, `signing_party_id`, `party_id` store these opaque UUIDs with **no FK** outside `PG-identity`
+
+---
+
+## 11. Completion criteria (D-102 gate)
+
+This artifact is gate-complete when:
+
+1. Sections 1–8 define MVP entities, PKs/uniques, intra-DB FKs, and isolation rules for Admin DB and all main-plane DBs including `PG-config`.
+2. Shared outbox/job/config-read-model patterns are specified (§0).
+3. Remaining inventable durable-shape gaps are closed by D-115/D-116 (or explicitly deferred non-blocking below).
+4. Flyway migrations in Phase 3 implement only this ratified content.
+
+### Explicitly deferred (non-blocking for model shape; escalate if coding would invent business rules)
+
+- Full Admin `setting_key` catalog values and JSON schemas per key (`admin-panel.md` / domain owners).
+- Full `action` code catalog for audit (evolves with instrumentation; D-072 coverage).
+- Exact notification template body text and per-event recipient matrices (`notifications.md` IR-12).
+- Cold-archive product SKU beyond encrypted tier + pointer URI (D-101).
+- OpenAPI/event payload field catalogs beyond ids required by D-065/D-110.
+- Registration/auth provider enablement and RBAC technical permission keys listed in §2.11 (functional rules are in `user-registration-authentication.md`).
+
+Coverage of registration/authentication durable shape for currently specified flows does **not** claim the entire product data model is complete; later user stories may extend this document.
+
+---
+
+## 12. Decision index (data-model relevant)
+
+- Isolation / Admin: D-054–D-060
+- Outbox / jobs / idempotency / events: architecture; D-062; D-065; D-082
+- Config store / consume: D-103; D-104; D-116
+- Offers / ranking / alias: D-105; D-106; D-113; D-116
+- Audit fields: D-070; D-100; D-101; D-107; D-116
+- Allocation / invoice / payment: D-108; D-109; D-110; D-116
+- Commitment / disclosure: D-111; D-112
+- Identity parties: D-114; D-115; D-116
+- Gate artifact: D-102

@@ -1,0 +1,19 @@
+{
+  "appName": "Hamsu",
+  "language": "Language",
+  "persian": "فارسی",
+  "english": "English",
+  "loading": "Loading…",
+  "close": "Close",
+  "required": "Required",
+  "optional": "Optional",
+  "back": "Back",
+  "continue": "Continue",
+  "submit": "Submit",
+  "cancel": "Cancel",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "serviceUnavailable": "The authentication service is not connected yet. This screen is reviewable, but live sign-in or account creation will not succeed.",
+  "integrationGapTitle": "Authentication service unavailable",
+  "tryAgain": "Try again"
+}

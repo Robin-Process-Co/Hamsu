@@ -1,0 +1,345 @@
+# Fees, Invoices and Manual Payment (MVP)
+
+## Source, scope, and ownership
+
+- **Working authority:** This Markdown file under `Docs/`, subject to `documentation-governance.md` Decision D-001 / D-002 and Section 3 ownership boundaries.
+- **Status:** Authoritative Markdown working copy under Decision D-001. Under Decision D-091, the truncated trailing evidence citation formerly ending mid-line at `` `fx-rate-policy.md`, `` is **excised** and **non-blocking**; no reconstruction from binaries (D-054).
+- **Historical provenance (non-authoritative):** Earlier regeneration cited `Final v4.9.docx` and `Docs v2.0.zip/fees-invoices-payment.md`. Those binary sources are not Phase 2 authority.
+- **Supporting Markdown:** Related authoritative Markdown owners listed below and in the evidence section, where still readable.
+
+This document owns fee liability, the fee-calculation basis, invoice issuance, the normal payment-deadline trigger, manual payment verification requirements, financial record semantics, and outstanding fee debt.
+
+Related documents retain their own authority:
+
+- `fx-rate-policy.md`: currency conversion, rate fixing and reuse, fallback, correction, and financial rounding configuration.
+- `commitment-contract-tracking.md`: commitment signing, signature validity, expiry, and the identity-disclosure workflow.
+- `opportunity-publishing.md`: publication and advance disclosure of opportunity conditions.
+- `kyc-eligibility.md`: eligibility enforcement and behavioral restrictions, including consumption of the outstanding-debt restriction defined here.
+- `rbac.md`: permissions and separation of duties.
+- `admin-panel.md`: configuration and administrative interfaces.
+- `notifications.md`: notification delivery and confidentiality.
+- `audit-log.md`: shared audit requirements.
+- `architecture.md`: transaction boundaries, service responsibilities, event contracts, idempotency, and document-storage controls.
+
+No numeric fee, tariff threshold, deadline, discount, tax treatment, or monetary penalty is supplied by this document. Configuration must not be interpreted as evidence of an unspecified default.
+
+## 1. MVP payment model
+
+The online payment gateway is disabled by feature flag in MVP.
+
+Payment is made by bank transfer to the official account. The payer uploads a receipt image and transaction ID. Commitment signing is a separate required workflow; submitting a receipt does not establish that a valid commitment exists.
+
+Receipt upload alone is not proof of payment. Financial confirmation requires reconciliation against actual receipt of funds in the official account.
+
+Organizers and participants cannot confirm their own payments. Final confirmation authority follows Decision D-005 and Section 7: it is permission-based through RBAC and the admin panel, not hardcoded to one static role.
+
+Free basic membership does not establish an exemption from transaction-related platform fees. Membership and transaction fees are separate concepts.
+
+## 2. Fee liability and separate invoices
+
+Both the winning participant and the organizer owe platform fees independently.
+
+For an allocation:
+
+- Each liable party (organizer and winning participant) has its **own** platform-fee invoice—this is **not** one invoice in total for the allocation.
+- Each side's payment and confirmation are tracked independently.
+- Payment / confirmation for one side does not establish payment or settlement for the other side.
+
+**Decision D-109 — Durable cardinality:** In `PG-competition`, uniqueness is **`(allocation_id, liable_party_id)`**, preventing duplicate invoices for the same allocation and liable party (exactly one platform-fee invoice per pair in MVP). Do not describe this as unqualified “strict 1:1 between allocation and invoice.” Logical model: `data-models.md`.
+
+**Decision D-110:** Authoritative payment confirmation in `PG-contract` references opaque `invoice_id`; at most one successful confirmation per invoice; confirming one party’s invoice does not settle the other party’s invoice.
+
+**Decision D-016:** Platform fees are calculated and settled in Rial (`IRR`). When the opportunity transaction currency is not `IRR`, the fee basis is the allocation amount in transaction currency converted to `IRR` using the opportunity's fixed fee FX rate under `fx-rate-policy.md`. Principal buyer–seller amounts remain in the opportunity transaction currency and are not platform-fee settlements.
+
+The sources do not define how multiple allocations may be aggregated into invoices or tariff assessments. Do not infer opportunity-wide aggregation or cross-allocation netting from the glossary's broader phrase “final total price.”
+
+## 3. Calculation basis and tariff configuration
+
+The allocation amount in the opportunity transaction currency is:
+
+`allocation amount = accepted quantity × that winner's submitted unit price`
+
+Use exact decimal arithmetic for this valuation. A winner's submitted price must not be replaced by another participant's price or an assumed common clearing price.
+
+Under Decision D-016:
+
+- Organizers may set the opportunity transaction currency (for example USD) within admin-permitted options; bidding and principal settlement use that currency.
+- Platform fee invoices, fee payment, and fee accounting use `IRR` after conversion when required.
+- Currency conversion for fees, the applicable fixed exchange rate, and financial rounding configuration are governed by `fx-rate-policy.md` system-wide admin FX governance.
+
+### Decision D-027 — Global Fixed vs Tiered tariff models
+
+**Both** a **Fixed** fee model and a **Tiered** fee model are available for MVP. Selection is a **global Admin Panel policy**: once defined, the active model applies **uniformly across the entire platform**. It is not chosen per opportunity, per category, or per side at publication time.
+
+**Decision D-048 — Documented go-live default model:** The active global model defaults to **`Fixed`** (Decision D-046 default **1.0%**). An authorized administrator may switch the platform to **`Tiered`** (using Decisions D-046 / D-047 window, brackets, and rates) at any time.
+
+**Admin-configurable parameters (Decision D-027):**
+
+1. **Active global model:** `Fixed` or `Tiered`.
+2. **Evaluation time window `X`:** used only when `Tiered` is active — the rolling/sliding window over which cumulative trading/transaction volume is aggregated (illustrative examples such as 30 days / 1 month are non-authoritative; these documents do not invent the numeric value of `X`).
+3. **Tier schedule (when `Tiered` is active):** volume tier boundaries and the corresponding fee percentage or multiplier for each tier.
+
+**Tiered calculation basis:** A party’s applicable tier is determined by that party’s **cumulative trading/transaction volume** over the configured rolling window `X`. The fee percentage/multiplier of the resulting tier is then applied to that allocation’s fee basis (after any Decision D-016 conversion of the allocation basis into `IRR` where required), analogous to Decision D-042’s percentage-of-basis approach for the selected tier rate.
+
+**Decision D-028 — Volume inclusion (dual condition), per-party independence, IRR tracking:**
+
+- **Amount:** The allocation amount is `accepted quantity × that winner's submitted unit price`.
+- **Inclusion rule:** That amount counts toward a party’s cumulative transaction volume **only when both** are true:
+  1. The parent opportunity has officially transitioned to `Closed, allocated` (or its final closed-allocated state under Decision D-006 / `state-machines.md`); and
+  2. That party’s platform fee invoice for **that specific allocation** has been **fully paid and settled** under authorized financial confirmation (Decision D-005).
+- **Per-party independence:** Organizer and winning participant volume ledgers are tracked **independently**. A party receives volume credit only after settling **their own** fee for that allocation, regardless of whether the counterparty has settled.
+- **Volume currency:** Aggregate volume thresholds are evaluated and tracked in **`IRR`**, normalizing each included allocation amount with the opportunity’s official fee FX rate under `fx-rate-policy.md` / Decision D-016, for uniform comparison across multi-currency opportunities.
+- Allocations that are cancelled, never finalized, or whose parent opportunity never reaches `Closed, allocated`, and fees not fully settled for that party, do **not** count toward that party’s volume.
+
+**Fixed model / Decision D-042 — Fixed percentage shape:** When the global model is `Fixed`, the platform fee for each liable party’s allocation invoice line is a **single Admin-configured percentage** of that allocation’s fee basis (allocation amount, converted to `IRR` under Decision D-016 when the opportunity transaction currency is not `IRR`). Admin configures that percentage only for the Fixed model (no flat IRR amount formula under Fixed in MVP). The numeric percentage is not invented in these documents.
+
+**Decision D-040 — Same Fixed parameters for both sides:** Under the global `Fixed` model, organizer and winning-participant invoices use the **same** Fixed percentage. Admin does not maintain a separate Fixed schedule per side. Independent invoices, debt, settlement, and Decision D-028 volume ledgers remain per-party.
+
+**Decision D-041 — Same Tiered schedule for both sides:** Under the global `Tiered` model, organizer and winning participant share **one** rolling window `X`, **one** volume-tier boundary table, and **one** fee percentage/multiplier set. Each party’s applicable tier is still determined from **that party’s own** Decision D-028 volume ledger (and Decision D-029 prior-settled snapshot). Admin does not maintain a separate Tiered schedule per side.
+
+**Decision D-029 — Tier snapshot for a new allocation (prior settled volume only):**
+
+- When the global model is `Tiered`, a party’s fee tier for a **new** allocation is determined solely by that party’s cumulative settled `IRR` volume already recorded under Decision D-028 **before** that allocation.
+- The **current** allocation’s amount is **excluded** from its own tier calculation and never affects the fee tier used to invoice that same allocation.
+- The current allocation becomes eligible to contribute to the party’s volume only after Decision D-028’s dual conditions are met (parent `Closed, allocated` and that party’s platform fee for that allocation fully settled).
+- The party can **view their current fee tier** in their dashboard (read-only visibility of the tier implied by prior settled volume under the active global Tiered configuration).
+
+**Decision D-043 — Tier boundary inclusivity:**
+
+- Ordinary tier `i` covers **`(min_i, max_i]`**: volume **`>`** `min_i` and volume **`≤`** `max_i` (lower-exclusive, upper-inclusive).
+- **Base tier** starts at **`[0, max_1]`** (includes zero volume through `max_1` inclusive).
+- **Final uncapped tier** covers **`(min_n, ∞)`** (volume **`>`** `min_n`, no upper bound).
+- Adjacent configured bands must be consistent with this convention (no ambiguous overlap at a shared boundary under this rule). Numeric boundary values are not invented here.
+
+**Decision D-044 — No MVP fee add-ons:** Platform fee calculation in MVP is only:
+
+1. Apply the active global model rate — Fixed percentage (D-042) or the party’s Tiered tier percentage/multiplier (D-027 / D-041 / D-043) — to the allocation fee basis (IRR-converted when required under D-016); then
+2. Apply Decision D-035 round-half-up once to a whole-IRR invoice line.
+
+**Out of MVP** for the platform fee engine: minimum/maximum fee caps, discounts, exemptions, tax lines, and late charges. Do not implement those adjustments in MVP fee calculation.
+
+**Decision D-046 — Documented MVP tariff defaults (Admin-overridable):**
+
+These are **authoritative documentation defaults**. Authorized Admin Panel roles may adjust or override them at runtime before or after go-live.
+
+| Parameter | Documented default |
+| --- | --- |
+| Fixed model percentage (D-042 / D-040) | **1.0%** of allocation fee basis (IRR-converted when applicable), same for organizer and winning participant |
+| Tiered rolling window `X` | **30 calendar days** (1 month) |
+| Tier 1 (base) | Volume in **`[0, 5,000,000,000]` IRR** (per D-043 base-tier form; upper bound 5 billion IRR inclusive) |
+| Tier 2 | Volume in **`(5,000,000,000, 15,000,000,000]` IRR** |
+| Tier 3 | Volume in **`(15,000,000,000, 50,000,000,000]` IRR** |
+| Tier 4 (final uncapped) | Volume in **`(50,000,000,000, ∞)` IRR** |
+
+**Decision D-047 — Documented default Tiered fee percentages (Admin-overridable):**
+
+| Tier | Volume band (IRR) | Default fee % of allocation basis |
+| --- | --- | --- |
+| 1 (base) | `[0, 5,000,000,000]` | **1.0%** |
+| 2 | `(5,000,000,000, 15,000,000,000]` | **0.8%** |
+| 3 | `(15,000,000,000, 50,000,000,000]` | **0.6%** |
+| 4 (uncapped) | `(50,000,000,000, ∞)` | **0.4%** |
+
+These percentages are applied to the allocation fee basis (IRR-converted when required) like Decision D-042’s percentage-of-basis rule, then rounded under Decision D-035. “Multiplier” in earlier Tiered wording means this percentage rate for MVP. Authorized Admin roles may override these defaults at runtime.
+
+Still unresolved and not invented here (unless later decided):
+
+- ~~Fixed %, window `X`, volume brackets, and Tiered per-tier %.~~ **Resolved by Decisions D-046 / D-047.**
+- ~~Whether Fixed-model numeric parameters may differ by side.~~ **Resolved by Decision D-040: same Fixed parameters for both sides.**
+- ~~Whether Tiered schedules/multipliers may differ by side.~~ **Resolved by Decision D-041: same Tiered schedule for both sides; per-party volume placement only.**
+- ~~Boundary inclusivity.~~ **Resolved by Decision D-043.**
+- ~~Min/max, discounts, exemptions, taxes, late charges.~~ **Out of MVP under Decision D-044.**
+- ~~Fee-rounding stage.~~ **Resolved by Decision D-035:** full-precision intermediates; round half up once to whole IRR on the final fee amount per party per allocation invoice line.
+
+Later market movements do not change a fee calculated using the opportunity's fixed FX basis. **Decision D-034:** Official FX corrections have **no retroactive effect** on existing invoices (issued, outstanding, or settled). The corrected rate applies only where the fee FX rate has not yet been determined/fixed for calculation/invoice generation. Audit the correction; do not rewrite historical fee records or volume ledgers.
+
+## 4. Invoice issuance and payment clocks
+
+Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`.
+
+**Invoice issuance and the start of the payment clock are separate events.** Issuing an invoice does not, by itself, establish that the normal payment period has begun.
+
+`architecture.md` owns the allocation-and-invoice transaction requirement. The financial workflow must respect that transaction boundary rather than introducing a competing issuance sequence here.
+
+**Decision D-033 — Post-signature fee payment deadline:**
+
+- The payment-deadline clock for a party starts upon that party’s **valid commitment signing**.
+- When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
+- **Documented default:** **3 calendar days (72 hours)** after that signing event.
+- The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
+- The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement.
+- The applicable deadline must be **announced** before the competition / visible to liable parties with the opportunity fee terms.
+- Prepayment deadlines remain out of MVP under Decision D-026.
+
+Deadline revisions after an allocation already has a running clock are not authorized by this decision unless a later rule defines them; do not invent mid-flight resets.
+
+## 5. Prepayment path (out of MVP — Decision D-026)
+
+**Decision D-026:** Prepayment mechanisms are **strictly out of scope for the MVP**. The platform does **not** implement deposits, advance prepayments, or guarantee-deposit collection in MVP.
+
+MVP supports only the standard **post-signature** fee path:
+
+1. Fee invoice issuance under the owning calculation rules.
+2. Formal acceptance / posting of platform-fee **debt** where required (Decision D-017).
+3. Collection via the documented receipt → reconciliation → authorized confirmation workflow (Decision D-005).
+
+Historical source mentions of a separate prepayment path must not be implemented, configured as a live product feature, or completed by silently reusing the post-signature payment clock. Participation must not be conditioned on an invented deposit or advance prepayment in MVP.
+
+Post-MVP introduction of prepayment would require a new explicit product decision and complete financial rules; it is not authorized by this section.
+
+## 6. Receipts and financial confirmation
+
+The documented receipt inputs are a bank receipt image and transaction ID. A complete receipt schema is not provided.
+
+The financial workflow distinguishes:
+
+1. Submission of payment evidence.
+2. Review and reconciliation against actual funds received in the official account.
+3. Authorized financial confirmation or a recorded review outcome.
+
+A submitted image, a transaction ID, or an under-review record does not itself satisfy financial confirmation.
+
+Receipt upload permissions and verification permissions are separate under `rbac.md`. Access to financial review does not automatically grant access to identity documents or unrelated confidential records.
+
+Receipt-file validation, malware scanning, protected storage, and expiring signed access are governed by `architecture.md`. Notification content remains subject to `notifications.md`; payment communication must not bypass identity masking.
+
+The inspected sources do not define handling for duplicate transaction IDs, unmatched transfers, receipt replacement, bank reversals, or reconciliation mismatches. No automatic acceptance rule is introduced for these cases.
+
+## 7. Confirmation authority
+
+**Decision D-005 (2026-12-03):** Final confirmation of payment evidence is not hardcoded to a single static role.
+
+Confirmed rule:
+
+- Final payment-evidence confirmation is an explicit assignable permission owned for authorization purposes by `rbac.md` Section 6.8.
+- Built-in roles `super_admin` and `finance` hold that permission.
+- The admin panel may define custom roles and grant or revoke this permission dynamically through role-based access control.
+- Confirmation requires reconciliation against actual receipt of funds in the official account.
+- Under Decision D-063, the authoritative payment-confirmation record is persisted by `contract-service` / `PG-contract`; invoice/billing status in competition/billing storage is updated eventually from `payment.confirmed` and must not invent a second confirmation authority.
+- Under Decision D-110, confirmation rows and `payment.confirmed` identify the settled fee invoice by opaque **`invoice_id`** (one successful confirmation per invoice; per-side independence preserved).
+- Organizers and participants cannot confirm their own payments.
+- Upload of a receipt, a transaction ID, or a reconciliation finding is not itself final confirmation.
+
+Earlier Markdown passages that assigned exclusive confirmation to only `admin`, only `finance`, or an unresolved conflict are superseded by this decision for executable authority. Historical provenance notes that cited binary sources for competing exclusive roles are not Phase 2 authority under Decision D-001.
+
+## 8. Commitments and identity disclosure
+
+**Decision D-017:** Identity disclosure does **not** require final fee collection. Disclosure is permitted when both parties have valid commitment signatures and each party's platform fee obligation for the allocation has been formally accepted and posted as outstanding platform-fee debt on that actor's account.
+
+Final collection (Decision D-005) remains a separate financial event after disclosure. A receipt upload or payment-processing attempt is not disclosure authority and is not debt clearance.
+
+`commitment-contract-tracking.md` owns the disclosure predicate and signature validity. This document owns debt posting, fee invoices, collection, and debt-based eligibility enforcement.
+
+The main contract is concluded directly between buyer and seller outside the platform. Platform fee tracking does not constitute a platform guarantee of that contract.
+
+## 9. Failure, reserves, and behavioral consequences
+
+Failure to respond, failure to sign, or documented withdrawal by a conditionally selected participant can release reserved capacity under the selection and commitment workflows. The next eligible reserve is invited automatically under Decision D-039.
+
+Replacement uses the original opportunity conditions and FX basis. FX reuse is governed by `fx-rate-policy.md`; commitment expiry and reserve progression remain with their workflow owners.
+
+Withdrawal before initial selection is penalty-free only within the permitted window. Unjustified withdrawal after selection or nonpayment at the due date can produce a documented internal negative score under the behavioral rules.
+
+The primary source distinguishes justified or timely withdrawal, system outage, and corrected FX error from misconduct warranting negative scoring. Behavioral adjudication, notice, appeal, thresholds, and restriction tiers belong in `kyc-eligibility.md` and the administrative review workflow.
+
+The rolling 90-day restriction proposal is not an adopted payment grace period or a default restriction configuration. It requires final administrative approval.
+
+The sources do not define what happens to a failed participant's existing invoice, signed commitment, or paid amount when a reserve replaces that participant. Do not automatically void, transfer, refund, or recreate those records.
+
+## 10. Outstanding fees and participation / organizer restriction
+
+**Decision D-017 — debt posting and enforcement:**
+
+- When a party's platform fee obligation for an allocation is formally accepted in connection with valid commitment signing, that fee is posted as **outstanding platform-fee debt** on the actor's account.
+- Final cash collection is not required for that posting or for identity disclosure.
+- While any platform-fee debt remains outstanding (not fully settled), the actor is **strictly barred** from:
+  - participating in any new opportunity as a participant, and
+  - acting as an organizer for any opportunity.
+- `kyc-eligibility.md` must enforce both bars. Omission from a checklist does not remove them.
+
+**Decision D-006:** Outstanding debt does not block the opportunity transition to `Closed, allocated`. Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate lifecycle concerns. Fee settlement may continue after disclosure and after `Closed, allocated`.
+
+No 90-day grace period is specified for this debt restriction.
+
+Nonpayment after signing does not automatically cancel the main contract, automatically select a reserve, or prevent `Closed, allocated` under Decision D-006.
+
+**Decision D-030 — Partial payment: record only, no partial clearance:**
+
+- Finance may record a `Partial payment` label on the invoice/payment record for reconciliation and tracking.
+- Recording a partial payment does **not** reduce enforceable outstanding debt for eligibility or volume purposes: the **entire remaining balance** remains outstanding platform-fee debt until the invoice is **completely settled** (zero remaining balance) under authorized financial confirmation (Decision D-005).
+- Under Decisions D-017 and D-028, eligibility restrictions remain **fully** in place and **no** cumulative volume credit is granted until that complete settlement.
+- A new receipt upload is not automatic debt clearance. Settlement and restoration of eligibility require authorized confirmation that the debt is fully settled.
+
+**Decision D-031 — Refunds out of MVP (offline only):**
+
+- Because MVP payments are manual bank transfers (online gateway disabled), the platform does **not** implement an automated or platform-executed refund workflow.
+- Erroneous or excess payments are resolved **offline** within the corporate accounting system and do **not** interact directly with the platform’s fee/debt engine.
+- Overpayments or reversals are handled offline by Finance. The platform may allow **optional manual audit notes** only.
+- The `Refunded` payment-record label has **no automated clearance effects** in MVP: it must not clear outstanding platform-fee debt, restore Decision D-017 eligibility by itself, grant Decision D-028 volume credit, or reverse a Decision D-005 settlement confirmation through an automated refund path.
+
+**Decision D-032 — No debt waiver in MVP:**
+
+- Outstanding platform-fee debt clears **only** via **full settlement** under authorized financial confirmation (Decision D-005).
+- There is **no** MVP write-off, discretionary waiver, or clearance of debt without that full settlement.
+- Offline corporate accounting actions (including Decision D-031 offline handling of excess transfers) do **not** clear platform debt by themselves.
+- **Limited pre-confirmation correction:** Obvious invoice **calculation errors** may be corrected **before** authorized settlement confirmation, with a recorded reason and audit trail. That path adjusts the invoice amount; it is not a waiver of a correctly calculated obligation and must not be used to zero debt without payment after confirmation.
+- Decision D-028 volume credit still requires full settlement of the (corrected, if applicable) invoice; waived/unpaid obligations do not exist as an MVP path and therefore do not create volume credit.
+
+Still unresolved and not invented here:
+
+- Treatment of a pending reconciliation dispute after partial payment attempts (beyond D-030’s no-partial-clearance rule).
+- Multi-receipt matching procedures beyond the requirement that only full settlement clears debt.
+- Exact operational checklist for what qualifies as an “obvious invoice calculation error” eligible for pre-confirmation correction.
+
+## 11. Payment records and state independence
+
+The documented payment-record labels are:
+
+- Pending.
+- Successful.
+- Failed.
+- Under review.
+- Refunded.
+- Partial payment.
+
+These are distinct payment labels, not a verified machine-readable enumeration. No identifier casing, database value, transition matrix, or separate invoice-status enumeration is established by this list.
+
+Under Decision D-031, `Refunded` has no automated platform clearance effects in MVP; offline corporate accounting handles excess/erroneous transfers. Under Decision D-030, `Partial payment` is a reconciliation/tracking label only: it does not establish full settlement, reduce eligibility debt, grant volume credit, or authorize disclosure.
+
+Opportunity, allocation, commitment, invoice, fee-collection, and main-contract states remain independent. A change in one must not be treated as an unspecified automatic change in another. Problems in one allocation do not automatically invalidate other independent allocations.
+
+Under Decision D-006, reaching opportunity status `Closed, allocated` does not mark invoices paid, clear debt, or complete the main contract.
+
+A financial workflow stage must not be used to collapse all allocation-level invoices and payments into one opportunity-wide financial state.
+
+Installments and balance transfers remain unspecified. Refunds, reversals, and overpayments are **out of platform-executed MVP scope** under Decision D-031 (offline Finance / corporate accounting only). No automated monetary clearance effect is inferred from the `Refunded` label.
+
+## 12. Audit, integration, and unresolved implementation details
+
+Financial actions require append-only audit records under `audit-log.md`, including fee calculations, receipt approval or rejection, and ledger settlements. Shared audit requirements cover actor, role, time, target, outcome, and justification as applicable.
+
+Existing architecture event identifiers include `fee.invoice_issued` and `payment.confirmed`. Their contracts and idempotency requirements remain owned by `architecture.md`. This document does not invent additional event names or substitute an event for authorized reconciliation.
+
+Before implementation is complete, the rule owners must resolve:
+
+- Tariff inputs, arithmetic, aggregation, version applicability, and rounding stage.
+- Invoice schema, lifecycle, numbering, and adjustment behavior.
+- Exact signature-to-deadline mapping for each party.
+- Remaining reconciliation-dispute and debt-waiver details (partial payment settled by D-030; refunds/overpayments out of platform MVP under D-031; prepayment out of MVP under D-026).
+- Effects of reserve replacement on prior financial and commitment records.
+- Debt posting, disputes, settlement, and eligibility restoration.
+- Financial consequences of an approved FX correction.
+- Cross-document payment, signature, and disclosure sequencing.
+
+## Evidence and verification limits
+
+- `Docs v2.0.zip/fees-invoices-payment.md`, lines 1–82: complete canonical baseline.
+- `Final v4.9.docx`, pages 3, 5–7, 12–15: relevant membership, valuation, payment, debt, state-independence, configuration, and approval-authority passages. The inspection does not establish a sentence-by-sentence compliance review of the entire source.
+- `Docs v2.0.zip/prd-mvp.md`, lines 63–68: automatic invoice issuance upon successful allocation.
+- `Docs v2.0.zip/architecture.md`, lines 60–67, 87–95, and 137–140: financial event names, transactional consistency, idempotency, financial confirmation, and document protection.
+- `Docs v2.0.zip/rbac.md`, lines 35–37, 79–86, and 102–106: receipt permissions, verification, and disclosure controls.
+- `Docs v2.0.zip/admin-panel.md`, lines 75–89, 105–110, and 121–122: FX rounding configuration, tariff parameters, financial verification, and independent state machines.
+- `Docs v2.0.zip/commitment-contract-tracking.md`, lines 1–70: commitment, disclosure, expiry, and post-signature payment-failure dependencies.
+- `Docs v2.0.zip/kyc-eligibility.md`, inspected through line 295: restrictions, financial access, and eligibility gates. The canonical checklist does not fully express the primary outstanding-fee-debt rule.
+- `Docs v2.0.zip/audit-log.md`, lines 23–52, and `notifications.md`, lines 54–59: financial auditing and confidentiality.
+- `Docs v2.0.zip/fx-rate-policy.md`: historical evidence citation; any truncated continuation of this list is remediated under Decision D-091 (excised; non-blocking; no reconstruction).

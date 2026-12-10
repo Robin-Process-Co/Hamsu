@@ -1,0 +1,901 @@
+# Roles and Access Control
+
+## 1. Purpose and Authority
+
+This document is the authoritative owner of role definitions, permission assignments, authorization boundaries, and segregation-of-duties requirements.
+
+It replaces the previous `rbac.md` in `Docs v2.0.zip`.
+
+Other documents define the business conditions under which an authorized action may occur. They must reference this document for the identity of the authorized role rather than define competing permission assignments.
+
+A permission does not override eligibility, ownership, workflow assignment, parameter locks, financial controls, identity masking, or lifecycle conditions.
+
+### 1.1 Source Authority
+
+Apply the source hierarchy defined in [documentation-governance.md](documentation-governance.md).
+
+For this replacement:
+
+- `Final v4.9.docx` is the primary business source.
+- `Final v4.9.pdf` provides supporting evidence where readable extraction is available.
+- `Docs v2.0.zip` is the documentation baseline.
+- Loose uploaded Markdown files and `Downloads.zip` are not the regeneration baseline.
+- `Appex1 v4.9.docx` does not independently establish human administrative permissions.
+
+When a baseline permission conflicts with an explicit primary-source restriction, the primary-source restriction governs.
+
+When the evidence does not establish a role assignment or delegation, the affected permission remains ungranted. This is an authorization restriction, not a claim that the associated business process has been fully specified.
+
+### 1.2 Ownership Boundaries
+
+Related documents retain the following responsibilities:
+
+- [kyc-eligibility.md](kyc-eligibility.md): verification, representative authority, eligibility, and participation restrictions.
+- [opportunity-publishing.md](opportunity-publishing.md): opportunity preparation, publication approval, publication, and parameter locks.
+- [competition-rules.md](competition-rules.md): offer validity, withdrawal, scoring, ranking, allocation, and reserve rules.
+- [state-machines.md](state-machines.md): permitted lifecycle transitions.
+- [fx-rate-policy.md](fx-rate-policy.md): exchange-rate selection, fixing, availability, and correction rules.
+- [fees-invoices-payment.md](fees-invoices-payment.md): tariffs, invoices, reconciliation, debt, and refunds.
+- [commitment-contract-tracking.md](commitment-contract-tracking.md): commitments, identity-disclosure prerequisites, and main-contract tracking.
+- [admin-panel.md](admin-panel.md): administrative interfaces and configuration mechanics.
+- [notifications.md](notifications.md): communication triggers, recipients, and delivery behavior.
+- [audit-log.md](audit-log.md): audit content, integrity, access recording, and retention.
+- [architecture.md](architecture.md): technical enforcement, including Decisions D-054–D-060 Admin Panel isolation (separate domain, separate Admin DB, no main-application path to Admin, one-way Admin → main access, service-mediated writes, Admin IdP command auth).
+
+A reference to a planned document identifies ownership; it does not assert that the document has already been approved.
+
+**Decision D-054 / D-055 / D-056 / D-057 / D-058 / D-059 / D-060:** Holding a main-application organizer or participant session must not grant Admin Panel access. Administrative permissions apply only through the isolated Admin Panel identity path: separate domain/database (D-054), a **separate Admin Panel IdP/auth service** (D-055), Admin DB limited to auth/audit/config drafts with one-way publish to the main config store (D-057), **one-way Admin → main platform access** with **zero** main-app path into Admin DB (D-058), operational **writes only via main-platform admin command APIs / domain services** (D-059), and those APIs validating **Admin IdP operator tokens only** (main-app Keycloak rejected) with Admin RBAC mapping and operator audit (D-060). Main-app tokens are not accepted by the Admin Panel. Under Decision D-056, the same natural person must not hold both an active main-app trading identity (organizer/participant) and an Admin Panel IdP account (mutual exclusion).
+
+## 2. Authorization Principles
+
+### 2.1 Default Deny
+
+An action is denied unless the actor has an explicit applicable permission.
+
+The following do not establish authorization:
+
+- A role's descriptive title.
+- Access to an administrative screen.
+- A service's responsibility for processing an operation.
+- A notification addressed to an actor.
+- A broad statement such as “full system access.”
+- A permission on a different object or lifecycle.
+- Possession of another role with a similar name.
+
+### 2.2 Required Authorization Context
+
+An authorization decision must consider the applicable:
+
+- Authenticated actor or automated principal.
+- Assigned role and approved permission scope.
+- Affected account, entity, opportunity, offer, allocation, or financial record.
+- Ownership or authorized-representative relationship.
+- Workflow assignment.
+- Current lifecycle state.
+- Eligibility and conflict-of-interest conditions.
+- Parameter locks.
+- Identity-disclosure restrictions.
+- Approval and segregation-of-duties requirements.
+
+Not every action uses every condition. The relevant domain document identifies the conditions required for that action.
+
+### 2.3 Role Combination
+
+Roles do not form an implicit hierarchy.
+
+In particular:
+
+- `super_admin` does not automatically inherit `admin`.
+- `finance` does not automatically inherit `admin`.
+- `admin` does not become an organizer or participant merely because the account is administrative.
+- A custom role does not inherit permissions merely because its name resembles an existing role.
+
+Where an account has multiple approved roles, each action must be evaluated in its applicable role and resource context.
+
+Combining roles must not bypass self-approval restrictions, identity controls, locked parameters, or automated decision ownership.
+
+### 2.4 Permission Labels
+
+Action names in this document are semantic authorization requirements, not newly prescribed API scopes or database identifiers.
+
+The existing identifier `opportunity:cancel` is addressed in Section 8. It must not be interpreted as an unrestricted cancellation capability.
+
+## 3. Canonical Business Roles
+
+The primary source defines five business-role categories:
+
+- `participant`
+- `organizer`
+- `approver`
+- `admin`
+- `system`
+
+The singular identifier `approver` corresponds to the primary source's “Approvers” category.
+
+These categories establish business responsibilities. Additional operational roles are defined separately and do not silently replace them.
+
+### 3.1 `participant`
+
+A verified buyer or seller permitted to participate in the relevant opportunity.
+
+Within the applicable account and opportunity scope, this role may:
+
+- View permitted opportunities.
+- Submit offers.
+- Amend its own offers where permitted.
+- View its own submissions and permitted ranking information.
+- Exercise withdrawal rights under the announced competition rules.
+- Execute applicable participant commitments.
+- Upload payment evidence when it is a winner or an eligible reserve participant and the financial workflow permits submission.
+- View their **current fee tier** on their dashboard when the global Tiered model is active (Decision D-029); read-only visibility of their own tier only.
+- Use participant-facing support channels.
+
+This role may not:
+
+- Approve publication.
+- Edit another participant's offer.
+- Confirm receipt of funds.
+- Cancel an opportunity.
+- Determine rank, winners, or reserve order.
+- Read the administrative Audit Log.
+- Obtain masked counterparty identity through participation access.
+
+Auction participants are prospective buyers. Tender participants are prospective suppliers or sellers.
+
+### 3.2 `organizer`
+
+The issuing party for an opportunity.
+
+Within its opportunity scope, this role may:
+
+- Create opportunities.
+- Prepare and edit opportunity information while the relevant fields remain editable.
+- Specify `Qcap`, base price, `Wp`, `Wq`, proposed duration, and initial conditions within approved product policies.
+- Specify pricing currency, main-contract settlement basis, and the applicable FX policy for an opportunity where required.
+- View permitted opportunity progress, ranking information, and authorized analytics.
+- View their **current fee tier** on their dashboard when the global Tiered model is active (Decision D-029); this is read-only visibility of their own tier, not permission to alter tariff configuration.
+- Cancel their own opportunity in `Draft` without penalty (Decision D-024).
+- Directly self-cancel their own opportunity in `Published` / `Active` under Decision D-024 (recorded reason; penalty and threshold consequences apply).
+- Upload payment evidence where the applicable financial workflow requires it.
+- Perform organizer-side commitment and contract-tracking actions.
+- Use organizer-facing support channels.
+
+This role may not:
+
+- Approve its own opportunity for publication (Decision D-018).
+- Exceed the organizer daily publication limit (Decisions D-020 / D-051; documented default **5** per platform calendar day, Admin-overridable).
+- Create or publish new opportunities while the organizer account is in `Under Review` under Decision D-024.
+- Confirm payment evidence.
+- Change locked parameters through ordinary editing.
+- Submit participant offers in the same organizer capacity.
+- Select winners manually.
+- Read the administrative Audit Log.
+- Clear their own `Under Review` lockout.
+
+Opportunity-level selection of an approved FX policy is distinct from modifying that policy's sources, formula, or governance.
+
+### 3.3 `approver`
+
+A person or role assigned to an opportunity-publication approval workflow.
+
+This role may review the assigned publication record and approve or reject publication according to that workflow.
+
+It does not independently grant:
+
+- General opportunity browsing.
+- Ranking access.
+- Opportunity creation or editing.
+- Financial confirmation.
+- KYC final approval.
+- Cancellation.
+- Audit Log access.
+
+Access to the information necessary for an assigned review must remain distinct from general access to opportunities and confidential records.
+
+The primary source permits publication workflows involving an automated approval mechanism. This does not authorize unrestricted automated publication; the approved workflow must define its conditions.
+
+No universal approver count is established here. The baseline's claimed default of one approver is not adopted.
+
+### 3.4 `admin`
+
+The primary-source administrative authority.
+
+Subject to workflow, scope, and segregation-of-duties controls, this role may:
+
+- View permitted opportunities and ranking information.
+- Approve or reject publication.
+- Manage approved system-level parameters.
+- Configure reference-rate administration and approved FX settings.
+- Configure tariffs and permitted competition settings.
+- Review documented exceptional requests.
+
+**Decision D-071:** Holding built-in `admin` does **not** by itself grant Audit Log view/search/export. Those capabilities require explicit `audit:view` / `audit:export` grants (day-one default holder is `super_admin` only).
+
+**Decision D-075:** Holding built-in `admin` does **not** by itself grant administrative opportunity cancel/suspend. That requires an explicit `opportunity:cancel` grant (day-one default holder is `super_admin` only). Organizer self-cancel remains Decision D-024 and does not use this permission.
+
+This role may not, by itself:
+
+- Create an organizer's opportunity.
+- Submit or amend participant offers.
+- Upload payment evidence as a transacting party.
+- Finally confirm payment evidence unless the `admin` account has been explicitly granted that permission under Section 6.8 and Decision D-005.
+- Replace the organizer's ordinary assignment of `Qcap`, base price, `Wp`, or `Wq`.
+- Choose rank, winners, or reserves manually.
+- Bypass identity-disclosure conditions.
+- Treat an administrative correction as permission to overwrite history.
+
+Built-in payment-confirmation holders under Decision D-005 are `super_admin` and `finance`. The `admin` role does not receive that permission merely by holding `admin`.
+
+The primary source distinguishes administrative configuration from organizer-assigned opportunity values. Administrative access must preserve that distinction.
+
+### 3.5 `system`
+
+The automated processing engine, not a human administrative account.
+
+Within approved executable rules, it performs:
+
+- Scheduling.
+- Conditional extensions.
+- Validation and evaluation processing.
+- Score calculation.
+- Ranking.
+- Conditional winner selection.
+- Allocation processing.
+- Reserve determination and rule-governed reserve processing.
+
+Automated processing must remain attributable and auditable.
+
+The `system` role does not authorize a human to invoke arbitrary outcomes, edit a score, select a preferred winner, or alter reserve order.
+
+## 4. Operational and Governance Roles
+
+These identifiers appear in the baseline documentation. Their retained capabilities are bounded by the primary-source business roles and restrictions.
+
+### 4.1 `super_admin`
+
+The platform-governance role.
+
+Baseline responsibilities include:
+
+- Administrative account management.
+- Custom-role administration.
+- System-governance configuration.
+- Management of approved operational access.
+
+“Full access” is not an exemption from authorization controls.
+
+Under Decision D-005, `super_admin` may finally confirm payment evidence when acting with that permission (see Section 6.8). Custom-role administration may also grant or revoke that permission for other roles through the admin panel.
+
+**Decision D-071:** At initial deployment / day one, built-in `super_admin` is the **only** role with **default** Audit Log `audit:view` and `audit:export`. `super_admin` configures custom administrative roles and assignable permissions (including those audit permissions) via the Admin Panel RBAC workspace. Role-to-permission mapping changes and permission assignments to administrative users are themselves recorded in the Audit Log.
+
+**Decision D-075:** At initial deployment / day one, built-in `super_admin` is the **only** role with **default** administrative `opportunity:cancel` (and suspend-equivalent administrative authority where modeled as the same or companion permission). Built-in `admin` and custom roles receive administrative cancel/suspend only via explicit grant. Organizer self-cancel remains Decision D-024 and does not require `opportunity:cancel`.
+
+**Decision D-076:** At initial deployment / day one, built-in `super_admin` is the **only** role with **default** final KYC/eligibility decide via `kyc:decide`. Built-in `admin` and custom roles receive it only via explicit grant.
+
+**Decision D-078:** `super_admin` holding **`fx:resolve_hold`** resolves FX financial holds; may pin/unpin the fallback rate (`lock_rate` / `is_pinned`) and confirm manual fallback values under `fx-rate-policy.md`.
+
+**Decision D-079:** Day-one default holder of organizer **`Under Review` clearance** is `super_admin` via **`organizer:clear_under_review`**. Built-in `admin` and custom roles receive clearance only through an explicit grant. Clearance requires mandatory justification and audit; does not auto-reset the cumulative self-cancel counter. Decoupled from `kyc:decide`. Legacy generic “admin clears hold/lock” wording means `super_admin` by default unless an explicit grant exists.
+
+**Decision D-081:** Day-one exclusive holder of **`organizer:reset_self_cancel_count`** is `super_admin`. Decoupled from clearance; reset does not clear `Under Review`. See Section 15 Permission Catalog.
+
+This role alone does not establish authority to:
+
+- Override allocation results.
+- View unrestricted identity documents.
+- Retroactively rewrite already-invoiced fee FX (Decision D-034).
+
+Where an operation requires `admin` or another explicit permission, the account must have that authority approved and assigned. The existence of `super_admin` does not prove every other assignment.
+
+Emergency-override references in the baseline do not create a general bypass permission.
+
+### 4.2 `finance`
+
+The financial-operations role.
+
+Its supported operational responsibilities include:
+
+- Reviewing payment evidence.
+- Performing reconciliation work.
+- Finally confirming payment evidence under Decision D-005 and Section 6.8.
+- Reviewing applicable invoices and financial ledgers.
+- Preparing financial findings and tariff changes.
+- Performing assigned financial administration within an approved scope.
+
+Under Decision D-005, `finance` may finally confirm payment evidence. Reconciliation work remains distinguishable from final confirmation as a separate action: a reconciliation finding is not itself final confirmation until the authorized confirmation action is recorded.
+
+The baseline's broad grants for tariff approval, FX administration, and electronic-signature integration do not establish unrestricted authority over those functions.
+
+Final administrative changes require the applicable permission. Integration configuration does not grant access to every contract, identity document, or signature-provider secret.
+
+### 4.3 `executive_bi`
+
+A read-only analytics and monitoring role.
+
+It may access approved dashboards, operational reports, and analytical projections, including permitted opportunity and ranking views where those views are explicitly authorized.
+
+This role does not authorize:
+
+- Modification of source records.
+- Workflow approval.
+- Payment confirmation.
+- Unrestricted identity-document access.
+- Administrative Audit Log access.
+- Disclosure of fields excluded from its reporting projection.
+
+Reporting access is not equivalent to access to every underlying transaction or identity record.
+
+### 4.4 `operator`
+
+An operational onboarding and support role.
+
+Within assigned queues, it may:
+
+- Perform preliminary verification checks.
+- Inspect the documents necessary for those checks.
+- Request missing information.
+- Route support tickets.
+- Carry out approved operational communication tasks.
+
+Preliminary review does not constitute final verification approval.
+
+Final KYC approval requires an explicit workflow and role assignment. Neither the title `operator` nor a publication assignment to `approver` establishes that authority.
+
+Communication-template administration must have an explicit scope. It does not imply access to gateway credentials or unrestricted changes to notification triggers.
+
+### 4.5 `chat_support` and `ticket_system`
+
+Support identifiers retained from the baseline.
+
+Their scope covers assigned communications, inquiries, and support tickets.
+
+They do not authorize:
+
+- Unrestricted identity-document access.
+- Premature counterparty-identity disclosure.
+- Access to confidential pre-closing bid amounts.
+- Financial confirmation.
+- Opportunity cancellation.
+- Administrative overrides.
+- Audit Log access.
+
+Competition closure does not automatically grant access to identity or bid data previously restricted.
+
+Whether `ticket_system` is implemented as a human role or an automated integration identity must be specified in the architecture. The identifier alone does not grant both forms of access.
+
+### 4.6 `custom_role_creation`
+
+A role-administration capability or component, not an independently authorized business actor.
+
+It is operated through approved `super_admin` governance access.
+
+Custom roles must use explicit permissions and scopes. Creating a role does not activate unspecified permissions or override primary-source restrictions.
+
+Role creation must not be used to bypass the unresolved delegation controls described in this document.
+
+## 5. Identifier Reconciliation
+
+### 5.1 `admin` and `super_admin`
+
+These identifiers are distinct.
+
+- `admin` represents the primary-source administrative business authority.
+- `super_admin` represents baseline platform-governance responsibilities.
+
+The former baseline notation `super_admin/admin` is not retained as an authorization category.
+
+Each protected action must identify its actual required authority.
+
+### 5.2 `financial_admin` and `finance` (Decision D-090)
+
+The PRD uses `financial_admin`; the baseline RBAC uses `finance`.
+
+**Decision D-090:** `finance` is the **canonical** financial-operations identifier. `financial_admin` is a **legacy synonym** (display/migration label) for built-in `finance`. Documentation and account migrations that say `financial_admin` map to **`finance` capabilities**. This mapping does **not** invent extra `payment:confirm` grants: built-in `finance` and `super_admin` already hold `payment:confirm` under Decision D-005 / Section 15; custom roles still need an **explicit** `payment:confirm` grant and must not receive confirmation solely because a legacy `financial_admin` label appeared.
+
+### 5.3 `auditor` and Other Audit Labels (Decision D-071)
+
+**Decision D-071 — Audit Log access:**
+
+- **Day-one default:** only built-in `super_admin` has Audit Log view, search, and export.
+- Built-in role labels referenced in documentation (including `admin` and any auditor-profile templates) remain available as **baseline templates**; they do **not** receive blanket unmanaged audit-data access.
+- Non-`super_admin` accounts receive Audit Log capabilities **only** when explicitly granted:
+  - `audit:view` — read and search logs
+  - `audit:export` — export log records (CSV/JSON as named in D-071; see also `audit-log.md` report formats)
+- Grants are need-to-know, configured/revocable in the Admin Panel RBAC workspace, and themselves audited.
+- `auditor` (or similar labels) is **not** a synonym for `admin` and does **not** grant audit access unless the role/user actually holds `audit:view` / `audit:export`.
+- Participants, organizers, `finance`, `executive_bi`, `operator`, and support roles do not receive audit access by title alone.
+
+### 5.4 Generic Labels
+
+Labels such as “support,” “manager,” “financial unit,” and “authorized administrator” are descriptive unless mapped to an approved role and permission scope.
+
+They must not be accepted as independent authorization identifiers.
+
+## 6. Core Action Assignments
+
+The following assignments replace the conflicting baseline access matrix.
+
+Permissions listed here remain subject to the conditions in Sections 2–5.
+
+### 6.1 View Permitted Opportunities
+
+Established business-role access:
+
+- `participant`
+- `organizer`
+- `admin`
+
+Additional baseline access is limited to approved read projections for `executive_bi` and assigned operational views for support personnel.
+
+`approver` receives its assigned review record, not unrestricted opportunity browsing.
+
+### 6.2 Create an Opportunity
+
+Authorized business role: `organizer`.
+
+Administrative roles do not create an opportunity in the organizer's name merely by holding administrative access.
+
+### 6.3 Approve or Reject Publication
+
+Authorized business roles:
+
+- `admin`
+- `approver`
+
+The actor must satisfy the configured workflow and conflict-of-interest controls.
+
+An organizer may not approve its own opportunity by switching to another role on the same account (Decision D-018).
+
+### 6.4 Submit or Amend an Offer
+
+Authorized business role: `participant`.
+
+The permission applies to the participant's own offer and remains subject to competition validity and timing rules.
+
+Amendment does not include withdrawal, cancellation, invalidation, or post-selection renegotiation.
+
+### 6.5 View Ranking Information
+
+Established business-role access:
+
+- `participant`
+- `organizer`
+- `admin`
+
+`executive_bi` may receive an approved read-only ranking projection.
+
+Identity masking and field restrictions remain effective.
+
+### 6.6 Cancel or Suspend an Opportunity
+
+**Decision D-075:**
+
+- **Organizer self-cancel** of own opportunity: Decision D-024 (does not require `opportunity:cancel`).
+- **Administrative cancel/suspend:** day-one default holder is `super_admin` via `opportunity:cancel` (and suspend-equivalent if separate). Built-in `admin` and custom roles need an **explicit** grant.
+- The action requires the applicable reason, workflow, lifecycle conditions, history preservation, and audit.
+- An organizer’s mere request is not administrative cancellation authority over others’ opportunities.
+
+### 6.7 Upload Payment Evidence
+
+Established business-role access:
+
+- `participant`, when a winner or eligible reserve participant under the applicable financial workflow.
+- `organizer`, where the applicable financial workflow permits submission.
+
+Upload access is tied to the relevant financial record. It does not establish who owes a fee or allow arbitrary uploads against another party's obligation.
+
+Administrative roles do not upload a party's evidence solely through administrative authority.
+
+### 6.8 Finally Confirm Payment Evidence
+
+**Decision D-005 (2026-12-03):** Final confirmation of payment evidence is not hardcoded to a single static role.
+
+Permission model:
+
+- Final payment-evidence confirmation is an explicit assignable permission.
+- The built-in roles `super_admin` and `finance` hold that permission.
+- The admin panel may define custom roles and grant or revoke this permission dynamically through role-based access control.
+- Possession of a similar role title, access to a finance screen, or performance of reconciliation work does not by itself grant confirmation when the permission is absent.
+- Organizers and participants cannot confirm their own payments. Role assignment does not remove that segregation-of-duties restriction.
+
+Final confirmation requires reconciliation against actual receipt of funds in the official account. Uploading a receipt is not confirmation. A reconciliation finding is not confirmation until the authorized confirmation action is recorded and attributed to an actor who holds this permission.
+
+### 6.9 Configure Fees, Steps, and Administrative Timing Rules
+
+Established business authority: `admin`.
+
+Organizer selection of an opportunity duration within approved policies is distinct from administration of the permitted timing rules.
+
+Likewise, financial preparation of a tariff change is distinct from authorization to activate it.
+
+### 6.10 Assign Opportunity `Qcap`, Base Price, `Wp`, and `Wq`
+
+Authorized business role: `organizer`.
+
+Administrative configuration of permitted policies or available settings does not authorize ordinary editing of the organizer's selected values.
+
+Applicable parameter locks remain binding.
+
+### 6.11 Determine Scores, Rank, Winners, and Reserves
+
+Authorized execution principal: `system`.
+
+No human role receives a direct outcome-selection permission.
+
+An authorized correction must follow its domain workflow; it does not authorize manual replacement of the calculated result.
+
+### 6.12 Read / search / export the Audit Log
+
+**Decision D-071:**
+
+- **Default day-one holder:** `super_admin` (`audit:view` and `audit:export`).
+- Any other administrative user or role (including built-in `admin` or auditor templates) requires an **explicit** `audit:view` and/or `audit:export` grant via Admin Panel RBAC.
+- Export requires `audit:export`. View/search requires `audit:view`.
+- Permission-assignment and role-mapping changes for these grants are themselves audited.
+
+### 6.13 Use Support Channels
+
+- `participant` and `organizer` may use their user-facing channels.
+- `operator`, `chat_support`, and `ticket_system` may handle assigned communications.
+- `super_admin` may administer support access within its governance scope.
+
+Support access does not grant access to unrelated records or protected business actions.
+
+## 7. Financial Segregation of Duties
+
+Uploading evidence, reconciling it, and finally confirming receipt are distinct actions.
+
+The following restrictions apply:
+
+- A participant or organizer may not confirm its own payment.
+- Role assignment, including `super_admin`, `finance`, or a custom role with confirmation permission, does not remove that self-confirmation prohibition.
+- Uploading a receipt is not proof of payment.
+- A reconciliation finding is not final confirmation.
+- Final confirmation must be attributable to an actor who holds the Section 6.8 permission at the time of confirmation.
+- Financial confirmation must not be treated as publication approval, allocation finalization, or contract completion.
+- Decision D-005 does not create a universal two-person approval requirement for payment confirmation. Dual control is not required unless a later approved rule adds it.
+
+Under Decisions D-031 and D-032, platform-executed refund approval and discretionary debt waiver are **out of MVP**. Payment-confirmation authority (Decision D-005) clears debt only through **full settlement** confirmation. Pre-confirmation correction of obvious invoice calculation errors (Decision D-032) requires a recorded reason and audit and is not a waiver permission. Release of debt-based eligibility restrictions follows confirmed full settlement, not a separate waiver grant.
+
+## 8. Cancellation, Withdrawal, and Exceptions
+
+### 8.1 Opportunity Cancellation
+
+**Decision D-024** grants the owning organizer direct self-cancellation of their own opportunity in `Draft` (zero penalty) and in `Published` / `Active` (with or without valid offers), subject to recorded reason, immediate participant notices, negative penalty score, and threshold-`X` `Under Review` lockout for post-publication self-cancels.
+
+**Decision D-079 — `Under Review` clearance:** Day-one default clearance authority is `super_admin` via **`organizer:clear_under_review`**. Built-in `admin` and custom roles clear only with an explicit grant (decoupled from `kyc:decide`). Clearance requires a mandatory Admin Panel justification and an immutable Audit Log entry (`actor_id`, `target_organizer_id`, timestamp, justification). Clearance restores operational status to active but **does not** automatically reset the historical cumulative self-cancellation counter.
+
+**Decision D-081 — Counter reset:** Separate permission **`organizer:reset_self_cancel_count`** (day-one exclusive: `super_admin`). Decoupled from clearance: holding either permission does not grant the other; reset does not clear `Under Review`; clearance does not reset the counter. Reset requires mandatory justification and audit event **`organizer.counter_reset`** (actor, target organizer, previous count, new count `0`, justification, timestamp). Catalog maintenance: Section 15.
+
+**Decision D-075:** Administrative cancellation or suspension defaults to `super_admin` on day one via `opportunity:cancel` (grantable to `admin`/custom roles). Baseline “`super_admin`-only” wording is reconciled as the **day-one default**, not a permanent ban on grants. Decision D-024 organizer self-cancel remains separate and does **not** require `opportunity:cancel`.
+
+Possession of the `opportunity:cancel` identifier without an approved Admin Panel grant/scope is insufficient. Grant and revoke of this permission are themselves audited.
+
+### 8.2 Changes After a Valid Offer
+
+After a valid offer:
+
+- Essential terms cannot be unlocked or rewritten through ordinary editing; serious-event processes remain required for term changes.
+- **Decision D-024:** Organizer direct self-cancellation of the opportunity remains permitted; it does not require a separate admin exception approval for that organizer-initiated cancel path. Recorded reason, immediate notices, penalty score, audit trail, and threshold counting still apply.
+- Administrative (non-organizer) cancellation after a valid offer continues to require authorized administrative authority, recorded reason, preservation of history, and the required audit record.
+
+### 8.3 Participant Withdrawal
+
+A participant's withdrawal within the announced permitted window is governed by [competition-rules.md](competition-rules.md).
+
+Outside that window, documented exceptional invalidation requires administrative review and a recorded reason.
+
+After provisional selection, the selected allocation and any nonperformance consequences follow their own workflows.
+
+### 8.4 Manual Outcome Changes
+
+Administrative review of an exception does not authorize:
+
+- Hand-picking a winner.
+- Reordering reserves.
+- Editing a score to produce a preferred rank.
+- Automatically replacing a winner because a fee remains unpaid.
+
+Any resulting recalculation or reserve processing must follow the authoritative competition, financial, and lifecycle rules.
+
+## 9. Parameter and FX Administration
+
+### 9.1 Opportunity-Level Selection
+
+Under Decision D-016, the organizer specifies the opportunity's:
+
+- **Transaction currency** within admin-permitted currencies (used for bidding, competition, and principal settlement).
+- Competition parameters permitted by the product policies.
+
+The organizer does not receive permission to configure system-wide FX sources, formulas, aggregation, fallback, or rounding used for platform-fee conversion to `IRR`.
+
+### 9.2 Different Lock Points
+
+Confirmed lock points include:
+
+- Opportunity transaction currency locks after publication (Decision D-016 / `opportunity-publishing.md`).
+- Divisible-allocation conditions and other mutable published opportunity/competition parameters lock at `Active` / competition start with configuration-version binding (Decision D-069 / `competition-rules.md` §3.3–3.4 / `opportunity-publishing.md`).
+
+**Historical (superseded):** “Divisible-allocation conditions lock after the first valid offer” as a current requirement is superseded by D-069.
+
+This document does not impose one universal lock event on every parameter category beyond those decisions.
+
+An administrative role does not automatically bypass a lock.
+
+### 9.3 FX Governance
+
+Ordinary FX source/aggregation/fallback configuration remains Admin Panel–governed under `fx-rate-policy.md` and Decisions D-016 / D-036 / D-037.
+
+**Decision D-078:** FX financial-hold resolution requires `super_admin` with **`fx:resolve_hold`**. The resolved rate is stamped as the competition-end valuation rate without rewriting the competition-end timestamp. Fallback baseline day-one default **3,000,000 IRR**; auto-updates to mean of connected sources unless pinned (`lock_rate` / `is_pinned`).
+
+Fixed-rate correction (Section 6 of the FX owner) remains a separate approved correction workflow under Decision D-034 (no retroactive invoice rewrite).
+
+No role may use an outage as an unrestricted permission to:
+
+- Substitute a later market rate while rewriting the competition-end valuation timestamp.
+- Overwrite an original fixed-rate record for already-invoiced fees.
+- Invent an aggregation method outside configured Average/Min/Max.
+- Bypass Decision D-034.
+
+Business behavior remains owned by [fx-rate-policy.md](fx-rate-policy.md).
+
+## 10. Identity, KYC, and Representative Access
+
+### 10.1 Party-Facing Views
+
+Public, competition, and ranking views must preserve the applicable identity masking, including use of `anonymous_alias`.
+
+Opportunity access and ranking access do not authorize access to:
+
+- Counterparty identity documents.
+- Contact information.
+- Internal account identifiers that defeat masking.
+- Unrelated financial or support records.
+
+### 10.2 Administrative and Operational Access
+
+Access to identity information must follow the actual task and approved scope.
+
+In particular:
+
+- `operator` may inspect documents necessary for assigned preliminary checks.
+- `executive_bi` does not receive unrestricted identity documents.
+- Support roles do not receive unrestricted identity documents.
+- Financial access does not imply unrestricted KYC access.
+- Administrative titles do not justify exposing identity in public responses.
+
+### 10.3 Final KYC Approval (Decision D-076)
+
+**Decision D-076:**
+
+- **Day-one default** holder of final KYC / eligibility **approve or reject** is built-in `super_admin` via permission **`kyc:decide`**.
+- Built-in `admin` and custom roles receive final decide only through an **explicit** `kyc:decide` grant in the Admin Panel RBAC workspace.
+- Actors without `kyc:decide` may prepare/queue/request documents (e.g. `operator` preliminary review) but **must not** finalize approve/reject.
+- A publication `approver` is **not** automatically a KYC approver.
+- Grant/revoke of `kyc:decide` is itself audited.
+
+### 10.4 Company Representatives
+
+A company acts through its verified authorized representative under [kyc-eligibility.md](kyc-eligibility.md).
+
+The primary source specifies one authorized representative per company in v1.
+
+Representative authority must be effective before representative actions are accepted. Representative replacement is not accomplished merely by changing a role label.
+
+### 10.5 Identity Disclosure
+
+Under Decision D-017, identity disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled.
+
+Publication approval, ranking, provisional selection, invoice issuance, competition closure, or receipt upload alone does not authorize disclosure.
+
+Automated disclosure processing may execute only after those Decision D-017 prerequisites are satisfied.
+
+## 11. Commitments, Reserves, and Restrictions
+
+### 11.1 Commitments and Contract Tracking
+
+Participant and organizer actions are limited to their applicable party records and verified representative authority.
+
+Tracking a main contract does not make an administrator a contracting party.
+
+The evidence does not establish every human approval or dispute-resolution permission in commitment processing. Unassigned approval actions remain unavailable.
+
+### 11.2 Reserve Processing
+
+The `system` executes approved reserve rules subject to **Decision D-039** (global automatic successive invitation; Decision D-007 superseded for MVP).
+
+Reserve invitation, acceptance, quantity reservation, and finalized allocation are distinct actions.
+
+No operational role receives an unrestricted “replace winner” permission.
+
+**Decision D-039:**
+
+- After provisional reservation release or Decision D-038 deadline expiry, the system automatically invites the next eligible highest-ranked backup/reserve without human approval and without a blocked-until-configured wait.
+- Reserve invitation is a platform-wide operational policy, not a per-opportunity creation setting.
+- This does not authorize hand-picking winners, reordering reserves outside the competition rules, or bypassing allocation feasibility.
+
+### 11.3 Behavioral and Financial Restrictions
+
+The following are separate authorities:
+
+- Record an event or evidence.
+- Review alleged conduct.
+- Assign a behavioral score.
+- Approve a penalty.
+- Activate or release a participation restriction.
+- Record debt posting (Decision D-017).
+- Confirm debt clearance via full settlement only (Decisions D-005 / D-032); no MVP waiver path.
+- Pre-confirmation invoice calculation-error correction under Decision D-032 (not a waiver).
+
+The baseline's administrative-panel references do not establish a complete assignment for all these actions.
+
+They must not be bundled into general user-management access. Unassigned decision permissions remain denied.
+
+## 12. Custom Roles and Access Administration
+
+`super_admin` may administer custom roles within the approved permission model.
+
+Custom-role administration must preserve:
+
+- Default deny.
+- Explicit action and resource scope.
+- Segregation of duties.
+- Identity restrictions.
+- Automated ownership of scoring and allocation.
+- Parameter locks.
+- Required exception workflows.
+- Auditability of role and permission changes.
+
+A custom role cannot legitimize a permission that has no approved business authority.
+
+The evidence does not establish an unrestricted self-assignment or privilege-escalation right. Role-management access must not be interpreted as permission to bypass the controls governing the action being assigned.
+
+Existing accounts using conflicting legacy identifiers require reviewed mappings before migration. Renaming a role must not silently expand access.
+
+## 13. Enforcement and Audit
+
+Authorization must be enforced at the service processing the action, not only through interface visibility or gateway checks.
+
+Enforcement must cover:
+
+- Individual record access.
+- State-changing operations.
+- Review and approval endpoints.
+- Background execution.
+- Reports and exports.
+- Identity-disclosure responses.
+- Administrative and integration interfaces.
+
+An export is not exempt from the field and identity restrictions of the underlying read permission.
+
+Administrative actions, approval decisions, financial confirmations, role changes, rate changes, exceptions, and protected audit reads must follow [audit-log.md](audit-log.md).
+
+Audit access is read-only. Neither audit access nor platform governance authorizes rewriting or deleting audit history.
+
+Audit append operations performed by services do not grant those services or their operators unrestricted Audit Log read access.
+
+## 14. Source Traceability and Verification Limits
+
+### 14.1 Primary-Source References
+
+- `Final v4.9.docx`, pages 2–3: actor and authorized-representative terminology, including the v1 company-representative model.
+- `Final v4.9.docx`, page 4: permitted withdrawal and documented exceptional invalidation.
+- `Final v4.9.docx`, page 5: organizer specification of currency, settlement basis, and FX policy; publication locks; rate availability; configurable competition parameters.
+- `Final v4.9.docx`, page 12: conditional allocation, quantity minima, reserve handling, and independent financial and contractual lifecycles.
+- `Final v4.9.docx`, pages 13–14: business-role definitions and the role-action matrix.
+- `Final v4.9.docx`, page 14: identity masking, reconciliation before final payment confirmation, and administrative Audit Log access.
+- `Final v4.9.docx`, page 15: documented exceptions and authorized administrative review.
+- `Final v4.9.pdf`, page 15: supporting extraction of the continued role-action matrix and related controls.
+
+DOCX and PDF page numbering differs. These references identify the specific file and location rather than treating their page numbers as interchangeable.
+
+### 14.2 Baseline References
+
+All references below identify official members of `Docs v2.0.zip`:
+
+- `rbac.md`, lines 1–108: baseline roles, matrix, custom-role administration, and access principles.
+- `prd-mvp.md`, lines 26–47: conflicting administrative, financial, audit, and cancellation identifiers.
+- `admin-panel.md`, lines 15–53 and 85–128: operational roles, administrative modules, exception controls, and conflicting claimed defaults.
+- `opportunity-publishing.md`, lines 54–65, 160–169, 202–219, and 251–289: publication review, cancellation, exception processing, and role-dependent actions.
+- `fees-invoices-payment.md`, lines 13–14, 43–54, and 72–80: financial confirmation, debt, and incomplete financial workflows.
+- `fx-rate-policy.md`, lines 1–66: conflicting organizer restrictions, administrative FX grants, and correction requirements.
+- `kyc-eligibility.md`, lines 172–192 and 237–295: representative replacement, operational review, and workflow-dependent approval.
+- `commitment-contract-tracking.md`, lines 18–65: commitments, reserves, identity disclosure, and contract tracking.
+- `notifications.md`, lines 30–66: communication administration and designated operational roles.
+- `audit-log.md`, lines 56–60: audit access and conflicting cancellation statements.
+- `architecture.md`, lines 113–118 and 134–138: audit content, service-level authorization, masking, and financial segregation.
+
+Extraction-generated collision aliases are not source-document identifiers.
+
+### 14.3 Limits of Verification
+
+This replacement resolves the baseline's direct conflicts by preserving the primary-source business authorities and separating them from operational role names.
+
+The available evidence did not establish:
+
+- ~~Automatic inheritance between `admin`, `super_admin`, and `finance`.~~ **`financial_admin`→`finance` synonym settled by Decision D-090; no automatic inheritance of `super_admin` powers to `admin`/`finance`.**
+- ~~A complete additional-auditor delegation.~~ **Resolved by Decision D-071:** day-one `super_admin` default; others need explicit `audit:view` / `audit:export`.
+- ~~A complete final-KYC-approval assignment.~~ **Resolved by Decision D-076:** day-one `super_admin` default for `kyc:decide`; others need explicit grant.
+- ~~Any further non-organizer cancellation delegation beyond Decision D-024 organizer self-cancel and existing explicit admin grants.~~ **Resolved by Decision D-075:** day-one `super_admin` default for `opportunity:cancel`; others need explicit grant.
+- Every emergency-FX approval sequence.
+- Every human approval assignment for refunds, restrictions, commitments, or reserve exceptions.
+
+These limitations are addressed in their relevant sections through explicit non-grant of the affected permission. They must not be represented as approved workflows or implemented through permissive assumptions.
+
+The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring formula or numerical example is reproduced or approved by this RBAC document.
+
+## 15. Permission Catalog (Decision D-081)
+
+**Decision D-081** requires this section to remain the **authoritative RBAC permissions catalog**. A separate `permissions-reference.md` is **not** introduced (official filenames remain under Decision D-002); this section is the mandated catalog. When a new granular permission is confirmed, update this catalog in the same change set.
+
+Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
+
+### `audit:view`
+
+- **Description:** Read and search the administrative Audit Log.
+- **Day-one default:** `super_admin`. **Grantable** to `admin`/custom roles via Admin Panel RBAC (Decision D-071).
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation.
+- **Audit:** Protected audit reads; permission grant/revoke audited.
+
+### `audit:export`
+
+- **Description:** Export Audit Log records (CSV/JSON per D-071; PDF/Excel per `audit-log.md` for holders).
+- **Day-one default:** `super_admin`. **Grantable** (Decision D-071).
+- **Prerequisites:** Typically paired with `audit:view`; export alone does not expand field rights beyond viewer rules.
+- **Audit:** Export actions and permission grant/revoke audited.
+
+### `opportunity:cancel`
+
+- **Description:** Administrative (non-organizer) cancel/suspend of opportunities.
+- **Day-one default:** `super_admin`. **Grantable** (Decision D-075). Does **not** cover organizer self-cancel (D-024).
+- **Prerequisites:** Recorded reason; lifecycle guards; history preservation.
+- **Audit:** Cancel/suspend path distinguished from organizer self-cancel; grant/revoke audited.
+
+### `payment:confirm`
+
+- **Description:** Final confirmation of payment evidence after reconciliation (Decision D-005). Canonical key for the assignable confirmation permission.
+- **Day-one default holders:** `super_admin` and `finance`. **Grantable** to custom roles; `admin` does not hold by title alone.
+- **Prerequisites:** Reconciliation against actual funds; actor cannot confirm own payment.
+- **Audit:** Confirmation action audited; grant/revoke audited.
+
+### `kyc:decide`
+
+- **Description:** Final KYC/eligibility approve or reject (including representative-change and foreign-path finals).
+- **Day-one default:** `super_admin`. **Grantable** (Decision D-076). Publication `approver` is not included by title.
+- **Prerequisites:** Required verification evidence present; prepare/queue without this permission is non-final.
+- **Audit:** Decide outcome + reason; grant/revoke audited.
+
+### `fx:resolve_hold`
+
+- **Description:** Resolve FX financial hold; pin/unpin fallback (`lock_rate` / `is_pinned`); confirm manual fallback values under Decision D-078.
+- **Day-one default:** `super_admin` (as stated in D-078).
+- **Prerequisites:** Hold or fallback administration context; competition-end timestamp immutable; D-034 no retroactive invoice rewrite.
+- **Audit:** Hold resolution, pin toggles, manual values audited.
+
+### `organizer:clear_under_review`
+
+- **Description:** Clear organizer `Under Review` lockout (Decisions D-024 / D-049 / D-079).
+- **Day-one default:** `super_admin`. **Grantable** to `admin`/custom roles. **Decoupled** from `kyc:decide` and from `organizer:reset_self_cancel_count`.
+- **Prerequisites:** Mandatory Admin Panel justification.
+- **Audit:** Immutable entry with `actor_id`, `target_organizer_id`, timestamp, justification. Does **not** auto-reset self-cancel counter.
+
+### `organizer:reset_self_cancel_count`
+
+- **Description:** Explicitly reset an organizer’s cumulative post-publication self-cancellation counter to **0** (Decision D-081).
+- **Day-one default:** `super_admin` **only** (exclusive day-one). **Grantable** only via explicit later grant of this distinct permission; **decoupled** from `organizer:clear_under_review` (neither implies the other).
+- **Prerequisites:** Mandatory Admin Panel justification. Reset does **not** implicitly clear `Under Review`.
+- **Audit:** Emit immutable event **`organizer.counter_reset`** with actor id, target organizer id, previous count, new count `0`, justification, timestamp.
+
+### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
+
+`user-registration-authentication.md` §12 requires **explicit** authorization boundaries distinct from mere queue access or a generic support role.
+
+**Decision D-124:** For **account email change** and **incomplete-registration deactivation**, retain **only** the capability boundaries already listed below. Exact Permission Catalog **keys** remain **OPEN** pending a separate Decision Log entry. Do **not** invent permission-key names and do **not** infer Phase 3 / implementation authorization from this subsection. Decisions D-118–D-123 are unchanged. This decision does not clear the documentation gate or authorize Phase 3 coding (D-092).
+
+Until exact keys are recorded, the following **capability boundaries** apply; draft technical names are **not** approved identifiers:
+
+- Review/approve **non-Iranian identity** (scoped; final decide remains compatible with `kyc:decide` unless a later decision splits scopes).
+- Review/approve **non-Iranian mobile** (independent of identity approval).
+- **Replace account email** on the same account after identity re-verification, security review, uniqueness, and new-email verification.
+- **Deactivate incomplete registration** only when every Section 10 condition in `user-registration-authentication.md` is satisfied.
+
+Possession of a general support role, ticket access, or document view does **not** authorize these finals. Delegation and completed operations remain auditable.

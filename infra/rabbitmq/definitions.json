@@ -1,0 +1,32 @@
+{
+  "rabbit_version": "3.13.0",
+  "rabbitmq_version": "3.13.0",
+  "users": [],
+  "vhosts": [{ "name": "/" }],
+  "permissions": [],
+  "topic_permissions": [],
+  "parameters": [],
+  "global_parameters": [],
+  "policies": [],
+  "queues": [
+    { "name": "identity.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "opportunity.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "competition.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "contract.events", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "notification.dispatch", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "audit.ingest", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+    { "name": "config.published", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} }
+  ],
+  "exchanges": [
+    { "name": "hamsu.domain", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "bindings": [
+    { "source": "hamsu.domain", "vhost": "/", "destination": "identity.events", "destination_type": "queue", "routing_key": "identity.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "opportunity.events", "destination_type": "queue", "routing_key": "opportunity.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "competition.events", "destination_type": "queue", "routing_key": "competition.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "contract.events", "destination_type": "queue", "routing_key": "contract.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "notification.dispatch", "destination_type": "queue", "routing_key": "notification.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "audit.ingest", "destination_type": "queue", "routing_key": "audit.#", "arguments": {} },
+    { "source": "hamsu.domain", "vhost": "/", "destination": "config.published", "destination_type": "queue", "routing_key": "config.#", "arguments": {} }
+  ]
+}

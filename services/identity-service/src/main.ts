@@ -1,0 +1,32 @@
+import "reflect-metadata";
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "./app.module";
+import { logInfo } from "@hamsu/shared";
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+
+  const pwaOrigin = process.env.CORS_ORIGINS || "http://localhost:3000";
+  const adminOrigin = process.env.ADMIN_PANEL_ORIGIN || "http://localhost:3100";
+  app.enableCors({
+    origin: (origin, callback) => {
+      // Reject Admin Panel origin on main identity API (D-054/D-055 separation).
+      if (origin && origin === adminOrigin) {
+        callback(new Error("Admin Panel must not call main identity APIs"), false);
+        return;
+      }
+      if (!origin || origin === pwaOrigin || process.env.NODE_ENV !== "production") {
+        callback(null, true);
+        return;
+      }
+      callback(new Error("Origin not allowed"), false);
+    },
+    credentials: true,
+  });
+
+  const port = Number(process.env.PORT || 3001);
+  await app.listen(port, "0.0.0.0");
+  logInfo("identity-service", "listening", { port, plane: "main" });
+}
+
+bootstrap();
