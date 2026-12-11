@@ -7,7 +7,7 @@ import { rejectMainTokenOnAdmin } from "../lib/token-guard";
  * Must never accept main-plane Keycloak (hamsu-main) tokens.
  */
 export default function AdminHome() {
-  const sampleRejection = rejectMainTokenOnAdmin({
+  const rejectsMainSample = rejectMainTokenOnAdmin({
     iss: "http://localhost:8080/realms/hamsu-main",
     azp: "hamsu-pwa",
   });
@@ -42,7 +42,7 @@ export default function AdminHome() {
           {JSON.stringify(
             {
               rejectMainKeycloak: true,
-              sampleRejection,
+              rejectsMainSample,
               supportBff: "/api/support/* → /api/v1/identity/support/*",
             },
             null,

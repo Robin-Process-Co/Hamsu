@@ -18,9 +18,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       "utf8",
     );
     const payload = JSON.parse(payloadJson || "{}") as { iss?: string; azp?: string };
-    const rejection = rejectMainTokenOnAdmin(payload);
-    if (rejection.rejected) {
-      res.status(403).json({ code: "FORBIDDEN", message: rejection.reason });
+    if (rejectMainTokenOnAdmin(payload)) {
+      res.status(403).json({
+        code: "FORBIDDEN",
+        message: "Main-plane tokens are rejected on Admin support BFF",
+      });
       return;
     }
   } catch {
