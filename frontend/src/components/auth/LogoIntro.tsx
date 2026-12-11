@@ -16,11 +16,17 @@ type LogoIntroProps = {
   onFinished: () => void;
 };
 
+/**
+ * Full-screen brand logo introduction (design-system.md §9.5).
+ * Decorative only — never treated as loading or auth progress.
+ */
 export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
   const { t } = useTranslation("auth");
   const [phase, setPhase] = useState<"idle" | "fade" | "hold" | "out" | "done">(
     "idle",
   );
+  /** Separates mount (opacity 0) from fade start so CSS animation always runs. */
+  const [animateLogo, setAnimateLogo] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
@@ -37,7 +43,20 @@ export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
     }
 
     setPhase("fade");
-    const holdTimer = window.setTimeout(() => setPhase("hold"), LOGO_INTRO_FADE_MS);
+    setAnimateLogo(false);
+
+    // Double rAF: ensure first paint is opacity 0 before starting fade-in.
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setAnimateLogo(true);
+      });
+    });
+
+    const holdTimer = window.setTimeout(
+      () => setPhase("hold"),
+      LOGO_INTRO_FADE_MS,
+    );
     const outTimer = window.setTimeout(
       () => setPhase("out"),
       LOGO_INTRO_FADE_MS + LOGO_INTRO_HOLD_MS,
@@ -49,6 +68,8 @@ export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
     }, LOGO_INTRO_FADE_MS + LOGO_INTRO_HOLD_MS + LOGO_INTRO_OUT_MS);
 
     return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
       window.clearTimeout(holdTimer);
       window.clearTimeout(outTimer);
       window.clearTimeout(doneTimer);
@@ -83,9 +104,7 @@ export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
     <div className={overlayClass} aria-hidden="true">
       {/* Decorative brand transition — not announced as app progress */}
       <img
-        className={`${styles.logo} ${
-          phase === "fade" || phase === "hold" ? styles.logoVisible : ""
-        }`}
+        className={`${styles.logo} ${animateLogo ? styles.logoVisible : ""}`}
         src={logoSrc}
         alt=""
         width={280}

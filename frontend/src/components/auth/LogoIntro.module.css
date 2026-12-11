@@ -23,19 +23,38 @@
   height: auto;
   opacity: 0;
   transform: translateY(6px);
-  transition:
-    opacity var(--intro-fade) ease,
-    transform var(--intro-fade) ease;
+  will-change: opacity, transform;
 }
 
+/**
+ * Keyframe fade-in (design-system.md §9.5 ≈400ms).
+ * Prefer animation over class-toggle transitions so the first paint is opacity 0
+ * and the fade always runs after mount (avoids mounting already-visible).
+ */
 .logoVisible {
-  opacity: 1;
-  transform: translateY(0);
+  animation: logoFadeIn var(--intro-fade) ease forwards;
+}
+
+@keyframes logoFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .overlay,
   .logo {
     transition: none;
+    animation: none;
+  }
+
+  .logoVisible {
+    opacity: 1;
+    transform: none;
   }
 }

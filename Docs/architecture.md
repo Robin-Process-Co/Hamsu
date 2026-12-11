@@ -515,6 +515,16 @@ Money fields are **decimal strings**, never floating-point JSON numbers. The API
 
 The specification does not establish complete error semantics or event-schema versioning merely by defining an API version.
 
+### 10.1 Implementation note — NestJS Swagger UI (Phase 3)
+
+**Status:** Implementation scaffolding aligned to this section. Does **not** ratify `identity-auth-openapi-draft.md` (Decision **D-125** remains). Does not invent Admin Panel IdP coupling for docs (D-054 / D-055).
+
+- NestJS services mount OpenAPI 3 + Swagger UI at **`/docs`** via shared `setupOpenApi`.
+- Controllers/DTOs use `@ApiTags`, `@ApiOperation`, `@ApiResponse` / `@ApiProperty` (and related) so request/response schemas and auth notes are generated from code.
+- **Non-production:** `/docs` is enabled by default for developer inspection.
+- **Production interim gate (until Admin-authenticated docs access is wired):** `/docs` (and `/docs-json`) are mounted only when `SWAGGER_DOCS_ENABLED=true`, and requests must present header `X-Hamsu-Docs-Token` matching secret `SWAGGER_DOCS_TOKEN` (secret-delivery per §8.4). Missing token configuration yields a closed failure (docs unavailable), not a public OpenAPI surface.
+- Main-plane identity/auth operation field catalogs and exact error codes remain DRAFT under D-125 until separately ratified; Swagger describes the **implemented** MVP surface and must not be treated as a substitute ratified contract.
+
 ## 11. Deployment topology
 
 ### 11.1 Hosting and environment stacks

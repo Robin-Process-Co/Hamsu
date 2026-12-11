@@ -5,23 +5,46 @@ import {
   Post,
   UnauthorizedException,
 } from "@nestjs/common";
+import {
+  ApiBadRequestResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from "@nestjs/swagger";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateOtpCode, hashOtp, verifyPassword } from "./crypto";
 import { sendOtpEmail } from "./mail";
 import {
+  AcceptedResponseDto,
   ChallengeResendDto,
+  ChallengeResendResponseDto,
+  IdentityErrorBodyDto,
   LoginCompleteDto,
+  LoginCompleteResponseDto,
   LoginStartDto,
+  LoginStartResponseDto,
   PasswordRecoveryDto,
   UsernameRecoveryDto,
 } from "./dto/auth.dto";
 
+@ApiTags("auth")
 @Controller("api/v1/auth")
 export class AuthController {
   /** Ordinary sign-in step 1: email + password → email OTP challenge. */
   @Post("login/start")
-  async loginStart(@Body() body: LoginStartDto) {
+  @ApiOperation({
+    summary: "Start ordinary sign-in",
+    description:
+      "Validates email/password then starts an email OTP challenge (user-registration-authentication.md §5.1). Public — no bearer token. Passwords/OTPs are never returned.",
+  })
+  @ApiOkResponse({ type: LoginStartResponseDto })
+  @ApiUnauthorizedResponse({
+    description: "Invalid credentials (non-enumerating)",
+    type: IdentityErrorBodyDto,
+  })
+  async loginStart(@Body() body: LoginStartDto): Promise<LoginStartResponseDto> {
     const email = body.email.trim().toLowerCase();
     const { rows } = await query<{
       user_account_id: string;
@@ -73,7 +96,16 @@ export class AuthController {
   }
 
   @Post("login/complete")
-  async loginComplete(@Body() body: LoginCompleteDto) {
+  @ApiOperation({
+    summary: "Complete sign-in OTP challenge",
+    description:
+      "Consumes the active login email OTP and marks the product session gate (Keycloak issuance D-126).",
+  })
+  @ApiOkResponse({ type: LoginCompleteResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  async loginComplete(
+    @Body() body: LoginCompleteDto,
+  ): Promise<LoginCompleteResponseDto> {
     const { rows } = await query<{
       challenge_id: string;
       user_account_id: string;
@@ -106,7 +138,13 @@ export class AuthController {
   }
 
   @Post("challenge/resend")
-  async resend(@Body() body: ChallengeResendDto) {
+  @ApiOperation({
+    summary: "Resend active auth challenge code",
+    description: "Issues a replacement challenge for the same purpose (§5.2 throttle rules apply).",
+  })
+  @ApiOkResponse({ type: ChallengeResendResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  async resend(@Body() body: ChallengeResendDto): Promise<ChallengeResendResponseDto> {
     const { rows } = await query<{
       challenge_id: string;
       purpose: string;
@@ -148,7 +186,13 @@ export class AuthController {
   }
 
   @Post("recovery/password")
-  async passwordReset(@Body() body: PasswordRecoveryDto) {
+  @ApiOperation({
+    summary: "Request password recovery email",
+    description:
+      "Always returns accepted to avoid enumeration (§7.2). Sends reset material only when an eligible account exists.",
+  })
+  @ApiOkResponse({ type: AcceptedResponseDto })
+  async passwordReset(@Body() body: PasswordRecoveryDto): Promise<AcceptedResponseDto> {
     // Always accept to avoid account enumeration; send only if account exists.
     const email = body.email.trim().toLowerCase();
     const { rows } = await query<{ user_account_id: string }>(
@@ -180,7 +224,13 @@ export class AuthController {
   }
 
   @Post("recovery/username")
-  async usernameRecovery(@Body() body: UsernameRecoveryDto) {
+  @ApiOperation({
+    summary: "Recover sign-in email via verified mobile",
+    description:
+      "Verified-mobile recovery (§7.1). SMS provider mapping remains OPEN (D-121); delivery may be deferred.",
+  })
+  @ApiOkResponse({ type: AcceptedResponseDto })
+  async usernameRecovery(@Body() body: UsernameRecoveryDto): Promise<AcceptedResponseDto> {
     // SMS provider mapping OPEN (D-121) — accept request; delivery deferred until SMS adapter selected (D-127).
     const { rows } = await query<{ e164_number: string }>(
       `SELECT e164_number FROM mobile_contact

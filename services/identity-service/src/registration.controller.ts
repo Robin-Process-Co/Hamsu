@@ -5,17 +5,29 @@ import {
   Controller,
   Post,
 } from "@nestjs/common";
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from "@nestjs/swagger";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateOtpCode, hashOtp, hashPassword } from "./crypto";
 import { sendOtpEmail } from "./mail";
+import { IdentityErrorBodyDto } from "./dto/auth.dto";
 import {
   SetRegistrationPasswordDto,
+  SetRegistrationPasswordResponseDto,
   StartRegistrationDto,
+  StartRegistrationResponseDto,
   VerifyRegistrationEmailOtpDto,
+  VerifyRegistrationEmailOtpResponseDto,
 } from "./dto/registration.dto";
 import { normalizeIranianMobile } from "./validation/iran";
 
+@ApiTags("registration")
 @Controller("api/v1/registration")
 export class RegistrationController {
   /**
@@ -23,7 +35,18 @@ export class RegistrationController {
    * Password is never collected here (§4.1).
    */
   @Post("start")
-  async start(@Body() body: StartRegistrationDto) {
+  @ApiOperation({
+    summary: "Start registration",
+    description:
+      "Accepts category + initial fields + terms; enforces uniqueness; starts registration email OTP (§2–§4). Public — no bearer token. Password is not collected here (§4.1).",
+  })
+  @ApiOkResponse({ type: StartRegistrationResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({
+    description: "Duplicate email or national ID",
+    type: IdentityErrorBodyDto,
+  })
+  async start(@Body() body: StartRegistrationDto): Promise<StartRegistrationResponseDto> {
     const email = body.email.trim().toLowerCase();
     const existing = await query(
       `SELECT 1 FROM user_account WHERE lower(email) = $1 AND registration_lifecycle <> 'deactivated_incomplete' LIMIT 1`,
@@ -97,7 +120,15 @@ export class RegistrationController {
   }
 
   @Post("verify-email-otp")
-  async verifyEmail(@Body() body: VerifyRegistrationEmailOtpDto) {
+  @ApiOperation({
+    summary: "Verify registration email OTP",
+    description: "Purpose-bound registration email OTP (§4.1 / §5.2).",
+  })
+  @ApiOkResponse({ type: VerifyRegistrationEmailOtpResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  async verifyEmail(
+    @Body() body: VerifyRegistrationEmailOtpDto,
+  ): Promise<VerifyRegistrationEmailOtpResponseDto> {
     const { rows } = await query<{
       challenge_id: string;
       code_hash: string;
@@ -135,7 +166,17 @@ export class RegistrationController {
   }
 
   @Post("set-password")
-  async setPassword(@Body() body: SetRegistrationPasswordDto) {
+  @ApiOperation({
+    summary: "Create password after email verification",
+    description:
+      "Creates the user account password (§4.1–§4.2) and marks the continuous-flow session gate (Keycloak D-126).",
+  })
+  @ApiOkResponse({ type: SetRegistrationPasswordResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  async setPassword(
+    @Body() body: SetRegistrationPasswordDto,
+  ): Promise<SetRegistrationPasswordResponseDto> {
     const { rows } = await query<{
       email: string;
       account_category: string;

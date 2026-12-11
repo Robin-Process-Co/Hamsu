@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
-import { logInfo } from "@hamsu/shared";
+import { logInfo, setupOpenApi } from "@hamsu/shared";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
@@ -33,6 +33,16 @@ async function bootstrap() {
       callback(new Error("Origin not allowed"), false);
     },
     credentials: true,
+  });
+
+  setupOpenApi(app, {
+    serviceName: "identity-service",
+    description: [
+      "Main-plane identity / authentication HTTP surface (`/api/v1`).",
+      "Aligned with `user-registration-authentication.md` and architecture.md §10.",
+      "Product OpenAPI field catalog remains DRAFT under Decision D-125 — schemas here document the implemented MVP surface only; Finnotech paths are out of scope.",
+      "Passwords, OTPs, and reset tokens must never appear in logs or responses.",
+    ].join(" "),
   });
 
   const port = Number(process.env.PORT || 3001);

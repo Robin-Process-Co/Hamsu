@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import {
   Equals,
@@ -7,7 +8,6 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Length,
   Matches,
   MaxLength,
   MinLength,
@@ -18,24 +18,36 @@ import { IsIranianMobile, IsIranianNationalId, IsPasswordPolicy } from "../valid
 
 /**
  * Start registration body — dual-validated with PWA Zod/Formik.
- * Iranian national ID / mobile required only for Iranian individual category.
+ * Iranian national ID / mobile required only for Iranian individual category
+ * (user-registration-authentication.md §2–§4).
  */
 export class StartRegistrationDto {
+  @ApiProperty({ enum: ["individual", "legal_entity"] })
   @IsIn(["individual", "legal_entity"])
   category!: "individual" | "legal_entity";
 
+  @ApiPropertyOptional({
+    enum: ["iranian", "non_iranian"],
+    description: "Required when category is individual",
+  })
   @ValidateIf((o: StartRegistrationDto) => o.category === "individual")
   @IsIn(["iranian", "non_iranian"])
   individualOrigin?: "iranian" | "non_iranian";
 
+  @ApiProperty({ maxLength: 254, example: "user@example.com" })
   @IsEmail()
   @MaxLength(254)
   email!: string;
 
+  @ApiProperty({
+    description: "Must be true; terms acceptance gate",
+    example: true,
+  })
   @IsBoolean()
   @Equals(true)
   termsAccepted!: boolean;
 
+  @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
@@ -45,6 +57,7 @@ export class StartRegistrationDto {
   @MaxLength(100)
   firstName?: string;
 
+  @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
@@ -54,6 +67,10 @@ export class StartRegistrationDto {
   @MaxLength(100)
   lastName?: string;
 
+  @ApiPropertyOptional({
+    description: "Iranian national ID (کد ملی) — 10 digits + checksum",
+    example: "0013542419",
+  })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
@@ -61,6 +78,10 @@ export class StartRegistrationDto {
   @IsIranianNationalId()
   nationalId?: string;
 
+  @ApiPropertyOptional({
+    description: "Iranian mobile (09… / +98…); normalized to E.164 server-side",
+    example: "09121234567",
+  })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
@@ -68,6 +89,7 @@ export class StartRegistrationDto {
   @IsIranianMobile()
   mobile?: string;
 
+  @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "non_iranian",
@@ -77,30 +99,35 @@ export class StartRegistrationDto {
   @MaxLength(100)
   nationality?: string;
 
+  @ApiPropertyOptional({ maxLength: 200 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   legalName?: string;
 
+  @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(100)
   countryOfIncorporation?: string;
 
+  @ApiPropertyOptional({ maxLength: 500 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(500)
   companyRegistrationInfo?: string;
 
+  @ApiPropertyOptional({ maxLength: 200 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   ceoFullName?: string;
 
+  @ApiPropertyOptional({ maxLength: 500 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
@@ -108,24 +135,53 @@ export class StartRegistrationDto {
   ceoIdentityInfo?: string;
 }
 
+export class StartRegistrationResponseDto {
+  @ApiProperty({ format: "uuid" })
+  registrationRequestId!: string;
+}
+
 export class VerifyRegistrationEmailOtpDto {
+  @ApiProperty({ format: "uuid" })
   @IsUUID()
   registrationRequestId!: string;
 
+  @ApiProperty({ pattern: "^\\d{6}$", example: "123456" })
   @Matches(/^\d{6}$/)
   code!: string;
 }
 
+export class VerifyRegistrationEmailOtpResponseDto {
+  @ApiProperty()
+  emailVerified!: true;
+}
+
 export class SetRegistrationPasswordDto {
+  @ApiProperty({ format: "uuid" })
   @IsUUID()
   registrationRequestId!: string;
 
+  @ApiProperty({
+    description: "Password meeting §4.2 (min 8; upper, lower, digit, symbol)",
+    format: "password",
+  })
   @IsPasswordPolicy()
   password!: string;
 }
 
+export class SetRegistrationPasswordResponseDto {
+  @ApiProperty({
+    description:
+      "Continuous registration flow session gate; Keycloak link deferred (D-126)",
+  })
+  sessionEstablished!: true;
+
+  @ApiProperty({ format: "uuid" })
+  userAccountId!: string;
+}
+
 /** Nest needs nested metadata for future composite bodies. */
 export class RegistrationEnvelopeDto {
+  @ApiPropertyOptional({ type: () => StartRegistrationDto })
   @ValidateNested()
   @Type(() => StartRegistrationDto)
   @IsOptional()

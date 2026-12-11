@@ -6,12 +6,14 @@ import {
   Module,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from "@nestjs/swagger";
 
 export type ReadinessCheck = () => Promise<boolean> | boolean;
 
 export const SERVICE_NAME = "HAMSU_SERVICE_NAME";
 export const READINESS_CHECKS = "HAMSU_READINESS_CHECKS";
 
+@ApiTags("ops")
 @Controller()
 export class HealthController {
   constructor(
@@ -20,6 +22,22 @@ export class HealthController {
   ) {}
 
   @Get("/health")
+  @ApiOperation({
+    summary: "Liveness probe",
+    description: "TLS-served health check (architecture.md §9.3 / Decision D-067).",
+  })
+  @ApiOkResponse({
+    description: "Process is alive",
+    schema: {
+      type: "object",
+      required: ["status", "service", "timestamp"],
+      properties: {
+        status: { type: "string", example: "ok" },
+        service: { type: "string" },
+        timestamp: { type: "string", format: "date-time" },
+      },
+    },
+  })
   health() {
     return {
       status: "ok",
@@ -29,6 +47,33 @@ export class HealthController {
   }
 
   @Get("/ready")
+  @ApiOperation({
+    summary: "Readiness probe",
+    description:
+      "Returns ready when configured dependency checks pass; otherwise 503 (architecture.md §9.3).",
+  })
+  @ApiOkResponse({
+    description: "Dependencies ready",
+    schema: {
+      type: "object",
+      required: ["status", "service", "timestamp"],
+      properties: {
+        status: { type: "string", example: "ready" },
+        service: { type: "string" },
+        timestamp: { type: "string", format: "date-time" },
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: "One or more readiness checks failed",
+    schema: {
+      type: "object",
+      properties: {
+        status: { type: "string", example: "not_ready" },
+        service: { type: "string" },
+      },
+    },
+  })
   async ready() {
     const results = await Promise.all(
       this.readinessChecks.map(async (check) => {

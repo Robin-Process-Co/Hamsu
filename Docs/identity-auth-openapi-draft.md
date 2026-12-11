@@ -55,3 +55,22 @@ Record clearly; do not invent closures:
 - Do not publish Finnotech `/kyc/v2/...`, `/facility/v2/...`, or `/kyb/v2/...` paths as Hamsu public API.
 - Do not invent SMTP host values, SMS provider schemas, numeric Visual KYC thresholds, or RBAC key strings here.
 - Do not treat this draft, its operation ids, or illustrative error classes as approved product API surface.
+
+## 5. Implementation mapping note (non-ratifying)
+
+**Status:** Informative only. Does **not** change DRAFT/TBD status (D-125). Does **not** approve schemas or error catalogs.
+
+NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `architecture.md` §10 / §10.1. The following maps draft operation ids to **currently implemented** HTTP paths for navigation only:
+
+| Draft operation id | Implemented path (MVP) | Notes |
+|---|---|---|
+| `registration.start` | `POST /api/v1/registration/start` | Documented via Nest DTOs; schemas remain DRAFT |
+| `registration.verifyEmailOtp` | `POST /api/v1/registration/verify-email-otp` | |
+| `registration.setPassword` | `POST /api/v1/registration/set-password` | Keycloak session linkage deferred (D-126) |
+| `auth.loginStart` | `POST /api/v1/auth/login/start` | |
+| `auth.loginComplete` | `POST /api/v1/auth/login/complete` | |
+| `auth.resendChallenge` | `POST /api/v1/auth/challenge/resend` | |
+| `recovery.passwordResetRequest` | `POST /api/v1/auth/recovery/password` | Enumeration-safe accept |
+| `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | SMS delivery OPEN (D-121) |
+
+Unlisted draft operations remain unimplemented. Live `/docs` annotations describe implemented fields for engineering; ratification still requires closing §3 outstanding items.

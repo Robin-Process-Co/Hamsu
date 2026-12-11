@@ -6,6 +6,15 @@
 
 Allowed on local Windows: edit source/docs, git add/commit/push, GitHub CLI for remote CI visibility, and SSH into the VPS. Forbidden on local Windows: `npm`/`yarn`/`pnpm`/`npx`, `node` app execution, Docker Compose/DB bring-up, local service starts, or creating/using project `node_modules` for builds/tests.
 
+## CRITICAL: Document-driven protocol (no autonomous product decisions)
+
+Never make arbitrary or unverified architectural or business-logic decisions. Every implementation detail must strictly align with authoritative Markdown under `Docs/` (e.g. `user-registration-authentication.md`, `architecture.md`, `design-system.md`) and the Decision Log.
+
+- Prefer existing ratified rules; cite the owning Doc/Decision in code comments where non-obvious.
+- Do not invent schemas, error catalogs, permissions keys, provider mappings, or UX rules that Docs mark DRAFT/OPEN/TBD.
+- If an implementation constraint needs clarification, **update the corresponding `Docs/` file in the same commit** so documentation integrity is preserved (implementation notes must remain clearly labeled vs ratified Decisions).
+- When a true product choice is required and Docs are silent, stop and ask one Decision question—do not silently choose.
+
 ## Authority
 
 This root `agent.md` is the authoritative project agent instructions file (Decision D-002 in `Docs/documentation-governance.md`). Do not treat a `Docs/agent.md` copy as a second authority. Product documentation authority for Phase 2 is the standalone Markdown set under `Docs/`, per Decision D-001 in `Docs/documentation-governance.md`.
@@ -145,3 +154,5 @@ When generating or editing code, the agent must:
 2. Include TSDoc/JSDoc on new exported APIs and on non-trivial control flow in the same change.
 3. Refuse to “simplify away” Admin/main isolation, fail-closed auth, or audit/redaction requirements for convenience.
 4. Apply dual-layer Zod/Formik + NestJS DTO validation for all new auth/registration inputs.
+5. Document NestJS HTTP surfaces with OpenAPI/Swagger (`architecture.md` §10) without treating DRAFT OpenAPI (D-125) as ratified.
+6. Obey the document-driven protocol: no autonomous product/architecture inventions; sync Docs in the same commit when clarifying implementation constraints.

@@ -354,7 +354,9 @@ Rules:
 - Do not intercept input, leave invisible focusable controls, or announce decorative branding as application progress.
 - A direct registration URL must open registration after the introduction (or immediately when the introduction is skipped).
 
-**Unresolved integration:** Main-plane identity-service / Keycloak HTTP contracts are not present in the repository yet. Auth screens must fail closed without simulating successful sign-in, registration, OTP delivery, or verification.
+**Implementation note (PWA):** The introduction uses a CSS `@keyframes` fade-in (~400 ms) started after a double `requestAnimationFrame` so the first paint remains opacity 0 (avoids mounting already-visible). Overlay fade-out uses the ~200 ms out phase. Session replay rules and reduced-motion skip above remain authoritative.
+
+**Unresolved integration:** Keycloak session issuance after successful auth remains Decision **D-126** linkage work. Auth screens must fail closed without simulating successful sign-in, registration, OTP delivery, or verification when dependencies are unavailable.
 
 ## 10. Application Shells
 
