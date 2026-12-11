@@ -91,6 +91,7 @@ export class OtpChallengeService {
   /**
    * Verifies a challenge code under row lock.
    * Only one concurrent success can consume; failed attempts increment atomically.
+   * Failures that mutate state return after COMMIT (do not throw inside the TX).
    */
   async verifyOpenChallenge(input: {
     challengeId: string;
@@ -99,47 +100,63 @@ export class OtpChallengeService {
   }): Promise<void> {
     const { challengeId, expectedPurpose, code } = input;
 
-    await withTransaction(async (client) => {
+    type VerifyOutcome = { ok: true } | { ok: false; error: HttpException };
+
+    const outcome = await withTransaction(async (client): Promise<VerifyOutcome> => {
       const locked = await client.query<ChallengeRow>(
         `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
         [challengeId],
       );
       const challenge = locked.rows[0];
       if (!challenge) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+        return {
+          ok: false,
+          error: new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" }),
+        };
       }
       if (challenge.purpose !== expectedPurpose) {
-        throw new BadRequestException({
-          code: "VALIDATION",
-          message: "Challenge purpose mismatch",
-        });
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge purpose mismatch",
+          }),
+        };
       }
       if (challenge.status !== "open" || challenge.consumed_at) {
-        throw new BadRequestException({
-          code: "VALIDATION",
-          message: "Challenge invalid",
-        });
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge invalid",
+          }),
+        };
       }
       if (isRestricted(challenge.restricted_until)) {
-        throw tooManyRequests({
-          code: "CHALLENGE_RESTRICTED",
-          message: "Verification temporarily restricted. Try again later.",
-        });
+        return {
+          ok: false,
+          error: tooManyRequests({
+            code: "CHALLENGE_RESTRICTED",
+            message: "Verification temporarily restricted. Try again later.",
+          }),
+        };
       }
       if (isChallengeExpired(new Date(challenge.expires_at))) {
         await client.query(
           `UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`,
           [challenge.challenge_id],
         );
-        throw new BadRequestException({
-          code: "VALIDATION",
-          message: "Challenge expired",
-        });
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge expired",
+          }),
+        };
       }
 
       if (challenge.code_hash !== hashOtp(code)) {
-        await this.recordFailedAttempt(client, challenge);
-        return;
+        return this.recordFailedAttempt(client, challenge);
       }
 
       const consumed = await client.query(
@@ -155,12 +172,20 @@ export class OtpChallengeService {
         [challenge.challenge_id, expectedPurpose],
       );
       if ((consumed.rowCount ?? 0) !== 1) {
-        throw new BadRequestException({
-          code: "VALIDATION",
-          message: "Challenge invalid",
-        });
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge invalid",
+          }),
+        };
       }
+      return { ok: true };
     });
+
+    if (!outcome.ok) {
+      throw outcome.error;
+    }
   }
 
   /**
@@ -304,7 +329,7 @@ export class OtpChallengeService {
   private async recordFailedAttempt(
     client: PoolClient,
     challenge: ChallengeRow,
-  ): Promise<never> {
+  ): Promise<{ ok: false; error: HttpException }> {
     const now = new Date();
     const updated = await client.query<{
       attempt_count: number;
@@ -335,24 +360,33 @@ export class OtpChallengeService {
 
     const row = updated.rows[0];
     if (!row) {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Challenge invalid",
-      });
+      return {
+        ok: false,
+        error: new BadRequestException({
+          code: "VALIDATION",
+          message: "Challenge invalid",
+        }),
+      };
     }
 
     if (row.status === "closed_max_attempts" && row.restricted_until) {
       await this.stampPurposeRestriction(client, challenge, new Date(row.restricted_until));
-      throw tooManyRequests({
-        code: "CHALLENGE_RESTRICTED",
-        message: "Too many failed attempts. Try again after the restriction period.",
-      });
+      return {
+        ok: false,
+        error: tooManyRequests({
+          code: "CHALLENGE_RESTRICTED",
+          message: "Too many failed attempts. Try again after the restriction period.",
+        }),
+      };
     }
 
-    throw new BadRequestException({
-      code: "VALIDATION",
-      message: "Invalid code",
-    });
+    return {
+      ok: false,
+      error: new BadRequestException({
+        code: "VALIDATION",
+        message: "Invalid code",
+      }),
+    };
   }
 
   private async assertMayIssue(
