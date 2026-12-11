@@ -35,7 +35,7 @@ jobs:
           target: /opt/hamsu
           overwrite: true
 
-      - name: Bring up PWA, Admin Panel, Kong
+      - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -49,10 +49,18 @@ jobs:
             if [[ ! -f .env ]]; then cp .env.example .env; fi
             bash infra/scripts/seed-dev-secrets.sh
             chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true
-            # Main-plane identity stack + edge frontends (agent.md remote-only runtime).
-            docker compose -f docker-compose.dev.yml up -d --build \
-              postgres redis keycloak identity-service \
-              postgres-admin frontend admin-panel kong edge-proxy
-            docker compose -f docker-compose.dev.yml ps frontend admin-panel kong identity-service keycloak
-            curl -fsS http://127.0.0.1:3001/health || true
-            curl -fsS http://127.0.0.1:3001/ready || true
+            COMPOSE="docker compose -f docker-compose.dev.yml"
+            # 1) Dependencies first (postgres/redis healthy before identity listens).
+            $COMPOSE up -d --build postgres redis postgres-admin
+            $COMPOSE up -d --build keycloak
+            # 2) Identity after DB health; Nest may still need post-start time to bind.
+            $COMPOSE up -d --build identity-service
+            # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
+            bash infra/scripts/wait-identity-probes.sh
+            # 4) Edge / PWA / Admin after identity probes pass.
+            $COMPOSE up -d --build frontend admin-panel kong edge-proxy
+            $COMPOSE ps frontend admin-panel kong identity-service keycloak
+            # Explicit final probes (no || true). Print status fields only.
+            echo "FINAL_PROBE_HEALTH=$(curl -fsS --max-time 5 http://127.0.0.1:3001/health)"
+            echo "FINAL_PROBE_READY=$(curl -fsS --max-time 5 http://127.0.0.1:3001/ready)"
+            echo "DEPLOYED_COMMIT=${{ github.sha }}"

@@ -196,6 +196,20 @@ services:
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     ports:
       - "3001:3001"
+    # architecture.md §9.3: Compose healthchecks gate the service.
+    # Liveness = Nest process answering /health (does not require DB).
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 90s
     depends_on:
       postgres:
         condition: service_healthy
