@@ -10,6 +10,7 @@ import { RegistrationService } from "./registration.service";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
+import { OtpChallengeService } from "./otp/otp-challenge.service";
 import { getPool, pingDb, query } from "./db";
 
 /**
@@ -66,6 +67,7 @@ async function applyFlywaySql() {
     KeycloakService,
     SessionService,
     UniquenessService,
+    OtpChallengeService,
   ],
 })
 export class AppModule implements OnModuleInit {

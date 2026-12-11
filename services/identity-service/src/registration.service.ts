@@ -5,13 +5,13 @@ import {
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
-import { generateOtpCode, hashOtp, hashPassword } from "./crypto";
-import { sendOtpEmail } from "./mail";
+import { hashPassword } from "./crypto";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { normalizeIranianMobile } from "./validation/iran";
+import { OtpChallengeService } from "./otp/otp-challenge.service";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
 export const PURPOSE_REGISTRATION_EMAIL = "registration_email_otp";
@@ -22,6 +22,7 @@ export class RegistrationService {
     private readonly uniqueness: UniquenessService,
     private readonly keycloak: KeycloakService,
     private readonly sessions: SessionService,
+    private readonly otp: OtpChallengeService,
   ) {}
 
   /**
@@ -52,10 +53,6 @@ export class RegistrationService {
     }
 
     const registrationRequestId = uuidv4();
-    const challengeId = uuidv4();
-    const code = generateOtpCode();
-    const now = new Date();
-    const expires = new Date(now.getTime() + 15 * 60 * 1000);
 
     let accountCategory = "iranian_individual";
     if (body.category === "legal_entity") accountCategory = "legal_entity_operator";
@@ -69,6 +66,7 @@ export class RegistrationService {
       privacyVersion: body.privacyVersion || "mvp-privacy-1",
     };
 
+    const now = new Date();
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO registration_request (
@@ -76,65 +74,39 @@ export class RegistrationService {
         ) VALUES ($1,$2,$3::jsonb,$4,$5,$5)`,
         [registrationRequestId, accountCategory, JSON.stringify(payload), email, now.toISOString()],
       );
-      await client.query(
-        `INSERT INTO auth_challenge (
-          challenge_id, purpose, registration_request_id, destination_hint, code_hash, expires_at, created_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          challengeId,
-          PURPOSE_REGISTRATION_EMAIL,
+      await this.otp.insertChallengeInTransaction(
+        client,
+        {
+          purpose: PURPOSE_REGISTRATION_EMAIL,
           registrationRequestId,
-          email,
-          hashOtp(code),
-          expires.toISOString(),
-          now.toISOString(),
-        ],
+          destinationHint: email,
+        },
+        "registration email verification",
       );
     });
 
-    await sendOtpEmail(email, "registration email verification", code);
     return { registrationRequestId };
   }
 
   /** Verifies registration email OTP with purpose binding (§4.1 / §5.2). */
   async verifyEmailOtp(input: { registrationRequestId: string; code: string }) {
-    const { rows } = await query<{
-      challenge_id: string;
-      code_hash: string;
-      expires_at: Date;
-      consumed_at: Date | null;
-      purpose: string;
-    }>(
-      `SELECT challenge_id, code_hash, expires_at, consumed_at, purpose
-       FROM auth_challenge
-       WHERE registration_request_id = $1 AND purpose = $2
-       ORDER BY created_at DESC LIMIT 1`,
-      [input.registrationRequestId, PURPOSE_REGISTRATION_EMAIL],
+    const challenge = await this.otp.loadLatestForRegistration(
+      input.registrationRequestId,
+      PURPOSE_REGISTRATION_EMAIL,
     );
-    const challenge = rows[0];
-    if (!challenge || challenge.consumed_at) {
+    if (!challenge) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
-    if (challenge.purpose !== PURPOSE_REGISTRATION_EMAIL) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Challenge purpose mismatch" });
-    }
-    if (new Date(challenge.expires_at).getTime() < Date.now()) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Challenge expired" });
-    }
-    if (challenge.code_hash !== hashOtp(input.code)) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Invalid code" });
-    }
-    const now = new Date().toISOString();
-    await withTransaction(async (client) => {
-      await client.query(`UPDATE auth_challenge SET consumed_at = $1 WHERE challenge_id = $2`, [
-        now,
-        challenge.challenge_id,
-      ]);
-      await client.query(
-        `UPDATE registration_request SET email_verified_at = $1, updated_at = $1 WHERE registration_request_id = $2`,
-        [now, input.registrationRequestId],
-      );
+    await this.otp.verifyOpenChallenge({
+      challenge,
+      expectedPurpose: PURPOSE_REGISTRATION_EMAIL,
+      code: input.code,
     });
+    const now = new Date().toISOString();
+    await query(
+      `UPDATE registration_request SET email_verified_at = $1, updated_at = $1 WHERE registration_request_id = $2`,
+      [now, input.registrationRequestId],
+    );
     return { emailVerified: true as const };
   }
 
