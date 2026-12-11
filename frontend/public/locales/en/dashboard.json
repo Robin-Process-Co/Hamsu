@@ -1,0 +1,10 @@
+{
+  "title": "Limited dashboard",
+  "subtitle": "Initial authenticated access after registration or sign-in. This access is not KYC approval, KYB approval, authority verification, or participation eligibility.",
+  "restrictedTitle": "Restricted access",
+  "restrictedBody": "You may use the limited dashboard while verification remains incomplete. Offers, commitments, and contracts stay blocked until applicable verification and eligibility conditions are satisfied.",
+  "lifecycle": "Registration lifecycle",
+  "verificationCtaTitle": "Complete verification",
+  "verificationCtaBody": "Continue individual verification or corporate verification from your account when those flows are available. Registration alone does not unlock participation.",
+  "signOut": "Sign out"
+}

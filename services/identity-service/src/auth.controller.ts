@@ -1,16 +1,16 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Post, UnauthorizedException } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { query } from "./db";
-import { generateOtpCode, hashOtp } from "./crypto";
-import { sendOtpEmail } from "./mail";
-import { v4 as uuidv4 } from "uuid";
 import { AuthService } from "./auth.service";
+import { RecoveryService } from "./recovery.service";
+import { SessionService } from "./session.service";
+import { query } from "./db";
 import {
   AcceptedResponseDto,
   ChallengeResendDto,
@@ -20,14 +20,44 @@ import {
   LoginStartDto,
   LoginStartResponseDto,
   PasswordRecoveryDto,
+  PasswordResetCompleteDto,
   UsernameRecoveryDto,
 } from "./dto/auth.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
+import { ApiProperty } from "@nestjs/swagger";
+
+class PasswordResetCompleteResponseDto {
+  @ApiProperty()
+  passwordUpdated!: true;
+}
+
+class SessionMeResponseDto {
+  @ApiProperty({ format: "uuid" })
+  userAccountId!: string;
+
+  @ApiProperty()
+  email!: string;
+
+  @ApiProperty()
+  registrationLifecycle!: string;
+
+  @ApiProperty({ description: "Participation remains blocked until verification completes" })
+  limitedDashboard!: true;
+
+  @ApiProperty({
+    description: "KYC/KYB/authority/eligibility are not implied by registration",
+  })
+  verificationRequired!: true;
+}
 
 @ApiTags("auth")
 @Controller("api/v1/auth")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly recovery: RecoveryService,
+    private readonly sessions: SessionService,
+  ) {}
 
   @Post("login/start")
   @ApiOperation({
@@ -65,57 +95,72 @@ export class AuthController {
     return this.auth.resendChallenge(body.challengeId);
   }
 
+  @Get("session/me")
+  @ApiOperation({
+    summary: "Current limited-dashboard session context",
+    description:
+      "Requires X-Session-Id from product auth_session. Does not imply KYC/KYB/eligibility.",
+  })
+  @ApiHeader({ name: "x-session-id", required: true })
+  @ApiOkResponse({ type: SessionMeResponseDto })
+  @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
+  async sessionMe(@Headers("x-session-id") sessionId?: string) {
+    if (!sessionId) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session required" });
+    }
+    const session = await this.sessions.loadActiveSession(sessionId);
+    if (!session) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
+    }
+    const { rows } = await query<{
+      email: string;
+      registration_lifecycle: string;
+    }>(
+      `SELECT email, registration_lifecycle FROM user_account WHERE user_account_id = $1`,
+      [session.userAccountId],
+    );
+    const account = rows[0];
+    if (!account) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
+    }
+    return {
+      userAccountId: session.userAccountId,
+      email: account.email,
+      registrationLifecycle: account.registration_lifecycle,
+      limitedDashboard: true as const,
+      verificationRequired: true as const,
+    };
+  }
+
   @Post("recovery/password")
   @ApiOperation({
     summary: "Request password recovery",
-    description: "Always accepted to avoid enumeration (§7.2).",
+    description: "§7.2 single-use email link; always accepted to avoid enumeration.",
   })
   @ApiOkResponse({ type: AcceptedResponseDto })
-  async passwordReset(@Body() body: PasswordRecoveryDto): Promise<AcceptedResponseDto> {
-    const email = body.email.trim().toLowerCase();
-    const { rows } = await query<{ user_account_id: string }>(
-      `SELECT user_account_id FROM user_account
-       WHERE lower(email) = $1 AND email_verified_at IS NOT NULL
-         AND registration_lifecycle <> 'deactivated_incomplete' LIMIT 1`,
-      [email],
-    );
-    if (rows[0]) {
-      const code = generateOtpCode();
-      const challengeId = uuidv4();
-      const now = new Date();
-      await query(
-        `INSERT INTO auth_challenge (
-          challenge_id, purpose, user_account_id, destination_hint, code_hash, expires_at, created_at
-        ) VALUES ($1,'password_reset',$2,$3,$4,$5,$6)`,
-        [
-          challengeId,
-          rows[0].user_account_id,
-          email,
-          hashOtp(code),
-          new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
-          now.toISOString(),
-        ],
-      );
-      await sendOtpEmail(email, "password reset", code);
-    }
-    return { accepted: true as const };
+  passwordReset(@Body() body: PasswordRecoveryDto): Promise<AcceptedResponseDto> {
+    return this.recovery.requestPasswordReset(body.email);
+  }
+
+  @Post("recovery/password/complete")
+  @ApiOperation({
+    summary: "Complete password reset",
+    description:
+      "§7.2: consume single-use link token, set §4.2 password, revoke sessions; does not sign the user in.",
+  })
+  @ApiOkResponse({ type: PasswordResetCompleteResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  passwordResetComplete(@Body() body: PasswordResetCompleteDto) {
+    return this.recovery.completePasswordReset(body);
   }
 
   @Post("recovery/username")
   @ApiOperation({
     summary: "Recover username via verified mobile",
-    description: "§7.1; SMS delivery OPEN (D-121).",
+    description: "§7.1; SMS delivery OPEN (D-121). Support path when no usable recovery mobile.",
   })
   @ApiOkResponse({ type: AcceptedResponseDto })
-  async usernameRecovery(@Body() body: UsernameRecoveryDto): Promise<AcceptedResponseDto> {
-    const { rows } = await query<{ e164_number: string }>(
-      `SELECT e164_number FROM mobile_contact
-       WHERE e164_number = $1 AND usable_for_recovery = TRUE LIMIT 1`,
-      [body.verifiedMobile],
-    );
-    if (!rows[0]) {
-      return { accepted: true as const };
-    }
-    return { accepted: true as const, smsDeferred: true as const };
+  usernameRecovery(@Body() body: UsernameRecoveryDto) {
+    return this.recovery.requestUsernameRecovery(body.verifiedMobile);
   }
 }

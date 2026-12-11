@@ -13,7 +13,7 @@
   "cancel": "Cancel",
   "showPassword": "Show password",
   "hidePassword": "Hide password",
-  "serviceUnavailable": "The authentication service is not connected yet. This screen is reviewable, but live sign-in or account creation will not succeed.",
-  "integrationGapTitle": "Authentication service unavailable",
+  "serviceUnavailable": "The authentication service could not complete this request. Check your connection and try again.",
+  "integrationGapTitle": "Request could not be completed",
   "tryAgain": "Try again"
 }

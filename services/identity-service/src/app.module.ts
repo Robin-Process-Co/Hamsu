@@ -5,12 +5,16 @@ import { join } from "path";
 import { AuthController } from "./auth.controller";
 import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
+import { SupportController } from "./support.controller";
 import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
+import { RecoveryService } from "./recovery.service";
+import { SupportService } from "./support.service";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import { OtpChallengeService } from "./otp/otp-challenge.service";
+import { AdminBearerGuard } from "./admin-auth";
 import { getPool, pingDb, query } from "./db";
 
 /**
@@ -60,14 +64,22 @@ async function applyFlywaySql() {
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
-  controllers: [RegisterController, RegistrationController, AuthController],
+  controllers: [
+    RegisterController,
+    RegistrationController,
+    AuthController,
+    SupportController,
+  ],
   providers: [
     AuthService,
     RegistrationService,
+    RecoveryService,
+    SupportService,
     KeycloakService,
     SessionService,
     UniquenessService,
     OtpChallengeService,
+    AdminBearerGuard,
   ],
 })
 export class AppModule implements OnModuleInit {

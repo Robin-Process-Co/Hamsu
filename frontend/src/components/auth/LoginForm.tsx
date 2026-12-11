@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { Formik, Form } from "formik";
+import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next";
 import {
   completeLoginOtp,
@@ -9,6 +10,7 @@ import {
   startLogin,
 } from "@/lib/auth/api";
 import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
+import { saveSession } from "@/lib/auth/session";
 import {
   loginCredentialsSchema,
   otpSchema,
@@ -28,6 +30,7 @@ type Step = "credentials" | "otp";
  */
 export function LoginForm() {
   const { t } = useTranslation(["auth", "common"]);
+  const router = useRouter();
   const [step, setStep] = useState<Step>("credentials");
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -70,7 +73,18 @@ export function LoginForm() {
     }
     setSubmitting(true);
     try {
-      await completeLoginOtp({ challengeId, code: otp });
+      const result = await completeLoginOtp({ challengeId, code: otp });
+      if (!result.sessionId || !result.userAccountId) {
+        setFormError(t("common:serviceUnavailable"));
+        return;
+      }
+      saveSession({
+        sessionId: result.sessionId,
+        userAccountId: result.userAccountId,
+        accessToken: result.tokens?.accessToken ?? null,
+        refreshToken: result.tokens?.refreshToken ?? null,
+      });
+      await router.push("/dashboard");
     } catch (error) {
       setFormError(mapErrorMessage(error));
     } finally {
@@ -83,7 +97,8 @@ export function LoginForm() {
     setFormError(null);
     setSubmitting(true);
     try {
-      await resendAuthOtp({ challengeId });
+      const next = await resendAuthOtp({ challengeId });
+      setChallengeId(next.challengeId);
       setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
     } catch (error) {
       setFormError(mapErrorMessage(error));

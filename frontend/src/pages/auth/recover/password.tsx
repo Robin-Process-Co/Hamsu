@@ -14,6 +14,7 @@ export default function RecoverPasswordPage() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function onSubmit(event: FormEvent) {
@@ -27,7 +28,7 @@ export default function RecoverPasswordPage() {
     setSubmitting(true);
     try {
       await requestPasswordReset({ email: email.trim() });
-      // Never simulate delivery success.
+      setSubmitted(true);
     } catch (err) {
       if (isAuthIntegrationError(err)) {
         setError(t("common:serviceUnavailable"));
@@ -43,34 +44,38 @@ export default function RecoverPasswordPage() {
     <AuthLayout
       title={t("auth:recoverPasswordTitle")}
       subtitle={t("auth:recoverPasswordSubtitle")}
-      footer={
-        <Link href="/auth/login">{t("auth:goLogin")}</Link>
-      }
+      footer={<Link href="/auth/login">{t("auth:goLogin")}</Link>}
     >
       {error ? (
         <Alert tone="error" title={t("common:integrationGapTitle")}>
           {error}
         </Alert>
       ) : null}
-      <form onSubmit={onSubmit} noValidate>
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <TextField
-            id="recover-password-email"
-            label={t("auth:email")}
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            requiredLabel={t("common:required")}
-            error={fieldError ?? undefined}
-            isolateLtr
-          />
-          <Button type="submit" block loading={submitting}>
-            {t("auth:recoverPasswordSubmit")}
-          </Button>
-        </div>
-      </form>
+      {submitted ? (
+        <Alert tone="info" title={t("auth:recoverPasswordAcceptedTitle")}>
+          {t("auth:recoverPasswordAcceptedBody")}
+        </Alert>
+      ) : (
+        <form onSubmit={onSubmit} noValidate>
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <TextField
+              id="recover-password-email"
+              label={t("auth:email")}
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              requiredLabel={t("common:required")}
+              error={fieldError ?? undefined}
+              isolateLtr
+            />
+            <Button type="submit" block loading={submitting}>
+              {t("auth:recoverPasswordSubmit")}
+            </Button>
+          </div>
+        </form>
+      )}
     </AuthLayout>
   );
 }

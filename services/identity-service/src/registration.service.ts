@@ -10,7 +10,7 @@ import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
-import { normalizeIranianMobile } from "./validation/iran";
+import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
 import { OtpChallengeService } from "./otp/otp-challenge.service";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
@@ -67,6 +67,7 @@ export class RegistrationService {
     };
 
     const now = new Date();
+    let challengeId = "";
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO registration_request (
@@ -74,7 +75,7 @@ export class RegistrationService {
         ) VALUES ($1,$2,$3::jsonb,$4,$5,$5)`,
         [registrationRequestId, accountCategory, JSON.stringify(payload), email, now.toISOString()],
       );
-      await this.otp.insertChallengeInTransaction(
+      const issued = await this.otp.insertChallengeInTransaction(
         client,
         {
           purpose: PURPOSE_REGISTRATION_EMAIL,
@@ -83,9 +84,10 @@ export class RegistrationService {
         },
         "registration email verification",
       );
+      challengeId = issued.challengeId;
     });
 
-    return { registrationRequestId };
+    return { registrationRequestId, challengeId };
   }
 
   /** Verifies registration email OTP with purpose binding (§4.1 / §5.2). */
@@ -115,6 +117,13 @@ export class RegistrationService {
    * No second email OTP in the same continuous flow (§4.1).
    */
   async setPassword(input: { registrationRequestId: string; password: string }) {
+    if (!isValidPasswordPolicy(input.password)) {
+      throw new BadRequestException({
+        code: "VALIDATION",
+        message: "Password does not meet complexity requirements",
+      });
+    }
+
     const { rows } = await query<{
       email: string;
       account_category: string;

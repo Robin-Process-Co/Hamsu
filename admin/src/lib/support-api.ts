@@ -1,0 +1,29 @@
+/**
+ * Admin Panel server-side client → main-plane identity support command APIs.
+ * Browser never calls identity with Admin tokens directly without this BFF.
+ */
+
+function identityBase(): string {
+  return (
+    process.env.IDENTITY_SUPPORT_API_BASE?.replace(/\/$/, "") ||
+    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
+    "http://localhost:8000"
+  );
+}
+
+export async function identitySupportFetch(
+  path: string,
+  init: { method?: string; token: string; body?: unknown },
+): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(`${identityBase()}${path}`, {
+    method: init.method || "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${init.token}`,
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, body };
+}

@@ -1,9 +1,11 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next";
 import {
   completeRegistrationPassword,
   isAuthIntegrationError,
+  resendAuthOtp,
   startRegistration,
   type AccountCategory,
   type IndividualOrigin,
@@ -11,6 +13,7 @@ import {
   verifyRegistrationEmailOtp,
 } from "@/lib/auth/api";
 import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
+import { saveSession } from "@/lib/auth/session";
 import {
   emailSchema,
   iranianRegistrationDetailsSchema,
@@ -40,6 +43,7 @@ type Step =
 
 export function RegisterWizard() {
   const { t } = useTranslation(["auth", "common"]);
+  const router = useRouter();
   const [step, setStep] = useState<Step>("category");
   const [category, setCategory] = useState<AccountCategory | null>(null);
   const [origin, setOrigin] = useState<IndividualOrigin | null>(null);
@@ -61,12 +65,27 @@ export function RegisterWizard() {
   const [registrationRequestId, setRegistrationRequestId] = useState<
     string | null
   >(null);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
+  const [recoveryPaths, setRecoveryPaths] = useState<{
+    passwordRecoveryPath: string;
+    usernameRecoveryPath: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
 
   const requiredLabel = t("common:required");
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(
+      () => setResendSeconds((value) => Math.max(0, value - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
 
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
@@ -178,10 +197,18 @@ export function RegisterWizard() {
         email: draft.email.trim(),
       });
       setRegistrationRequestId(result.registrationRequestId);
+      setChallengeId(result.challengeId);
+      setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
       setStep("emailOtp");
     } catch (error) {
       if (isAuthIntegrationError(error) && error.code === "DUPLICATE_IDENTIFIER") {
         setDuplicateConflict(true);
+        if (error.recovery) {
+          setRecoveryPaths({
+            passwordRecoveryPath: error.recovery.passwordRecoveryPath,
+            usernameRecoveryPath: error.recovery.usernameRecoveryPath,
+          });
+        }
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
@@ -242,11 +269,36 @@ export function RegisterWizard() {
 
     setSubmitting(true);
     try {
-      await completeRegistrationPassword({
+      const result = await completeRegistrationPassword({
         registrationRequestId,
         password,
       });
-      setStep("complete");
+      if (!result.sessionId || !result.userAccountId) {
+        setFormError(t("common:serviceUnavailable"));
+        return;
+      }
+      saveSession({
+        sessionId: result.sessionId,
+        userAccountId: result.userAccountId,
+        accessToken: result.tokens?.accessToken ?? null,
+        refreshToken: result.tokens?.refreshToken ?? null,
+      });
+      await router.push("/dashboard");
+    } catch {
+      setFormError(t("common:serviceUnavailable"));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function onResendRegistrationOtp() {
+    if (!challengeId || resendSeconds > 0) return;
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const next = await resendAuthOtp({ challengeId });
+      setChallengeId(next.challengeId);
+      setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
     } catch {
       setFormError(t("common:serviceUnavailable"));
     } finally {
@@ -265,9 +317,13 @@ export function RegisterWizard() {
         <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
           <p style={{ margin: 0 }}>{t("auth:duplicateConflictBody")}</p>
           <p style={{ margin: "0.75rem 0 0" }}>
-            <Link href="/auth/recover/password">{t("auth:forgotPassword")}</Link>
+            <Link href={recoveryPaths?.passwordRecoveryPath || "/auth/recover/password"}>
+              {t("auth:forgotPassword")}
+            </Link>
             {" · "}
-            <Link href="/auth/recover/username">{t("auth:forgotUsername")}</Link>
+            <Link href={recoveryPaths?.usernameRecoveryPath || "/auth/recover/username"}>
+              {t("auth:forgotUsername")}
+            </Link>
           </p>
         </Alert>
       ) : null}
@@ -517,11 +573,17 @@ export function RegisterWizard() {
             <Button type="submit" block loading={submitting}>
               {submitting ? t("auth:verifying") : t("auth:verifyCode")}
             </Button>
-            <p className={fieldStyles.help} style={{ margin: 0 }}>
-              {t("auth:resendAvailableIn", {
-                seconds: OTP_RESEND_INTERVAL_SECONDS,
-              })}
-            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              block
+              disabled={submitting || resendSeconds > 0 || !challengeId}
+              onClick={onResendRegistrationOtp}
+            >
+              {resendSeconds > 0
+                ? t("auth:resendAvailableIn", { seconds: resendSeconds })
+                : t("auth:resendCode")}
+            </Button>
             <Button type="button" variant="tertiary" onClick={() => setStep("details")}>
               {t("common:back")}
             </Button>
@@ -571,3 +633,4 @@ export function RegisterWizard() {
     </>
   );
 }
+

@@ -156,6 +156,12 @@ export class StartRegistrationDto {
 export class StartRegistrationResponseDto {
   @ApiProperty({ format: "uuid" })
   registrationRequestId!: string;
+
+  @ApiProperty({
+    format: "uuid",
+    description: "Registration email OTP challenge id for resend (§5.2)",
+  })
+  challengeId!: string;
 }
 
 export class VerifyRegistrationEmailOtpDto {

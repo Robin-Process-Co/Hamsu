@@ -85,6 +85,11 @@ export class AcceptedResponseDto {
     description: "Present when SMS delivery is deferred (D-121 OPEN)",
   })
   smsDeferred?: true;
+
+  @ApiPropertyOptional({
+    description: "Support path when §7.1 verified recovery mobile is unavailable",
+  })
+  supportPath?: string;
 }
 
 export class UsernameRecoveryDto {

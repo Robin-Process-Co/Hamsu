@@ -1,4 +1,5 @@
 import Head from "next/head";
+import { AdminShell } from "../components/AdminShell";
 import { rejectMainTokenOnAdmin } from "../lib/token-guard";
 
 /**
@@ -6,35 +7,49 @@ import { rejectMainTokenOnAdmin } from "../lib/token-guard";
  * Must never accept main-plane Keycloak (hamsu-main) tokens.
  */
 export default function AdminHome() {
+  const sampleRejection = rejectMainTokenOnAdmin({
+    iss: "http://localhost:8080/realms/hamsu-main",
+    azp: "hamsu-pwa",
+  });
+
   return (
     <>
       <Head>
         <title>Hamsu Admin Panel</title>
       </Head>
-      <main style={{ fontFamily: "Georgia, serif", padding: "3rem", maxWidth: 720 }}>
-        <h1>Hamsu Admin Panel</h1>
+      <AdminShell title="Support overview">
         <p>
-          Isolated administrative surface. Main PWA users and main Keycloak tokens
-          are rejected here (Decision D-055).
+          Isolated administrative surface for identity discrepancies, non-Iranian
+          identity review, and eligible incomplete-registration deactivation.
         </p>
-        <p style={{ color: "#555" }}>
-          Connect the Admin IdP separately. Do not configure the main{" "}
-          <code>hamsu-main</code> realm for this application.
+        <p>
+          Final non-Iranian identity decisions require explicit <code>kyc:decide</code>{" "}
+          (day-one <code>super_admin</code>). Incomplete-registration deactivation
+          Permission Catalog key remains OPEN (D-124); interim execution is limited to{" "}
+          <code>super_admin</code>.
         </p>
-        <pre style={{ background: "#f4f4f4", padding: "1rem" }}>
+        <p>
+          No mandatory video or telephone verification is required for all users.
+        </p>
+        <pre
+          style={{
+            background: "#e8eef1",
+            padding: "1rem",
+            overflow: "auto",
+            fontSize: "0.85rem",
+          }}
+        >
           {JSON.stringify(
             {
               rejectMainKeycloak: true,
-              sampleRejection: rejectMainTokenOnAdmin({
-                iss: "http://localhost:8080/realms/hamsu-main",
-                azp: "hamsu-pwa",
-              }),
+              sampleRejection,
+              supportBff: "/api/support/* → /api/v1/identity/support/*",
             },
             null,
             2,
           )}
         </pre>
-      </main>
+      </AdminShell>
     </>
   );
 }

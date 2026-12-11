@@ -15,6 +15,10 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
   }
   await query(`
     DROP TABLE IF EXISTS schema_bootstrap CASCADE;
+    DROP TABLE IF EXISTS incomplete_registration_deactivation CASCADE;
+    DROP TABLE IF EXISTS support_decision CASCADE;
+    DROP TABLE IF EXISTS verification_case CASCADE;
+    DROP TABLE IF EXISTS support_ticket CASCADE;
     DROP TABLE IF EXISTS auth_challenge CASCADE;
     DROP TABLE IF EXISTS auth_session CASCADE;
     DROP TABLE IF EXISTS auth_method_setting CASCADE;

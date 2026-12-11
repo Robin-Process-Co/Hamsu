@@ -3,25 +3,40 @@
  * Admin Panel APIs / Admin IdP must never be called from this module (D-054/D-055).
  */
 
+import { loadSession } from "@/lib/auth/session";
+
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
   | "VALIDATION"
   | "DUPLICATE_IDENTIFIER"
-  | "INVALID_CREDENTIALS";
+  | "INVALID_CREDENTIALS"
+  | "UNAUTHORIZED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
   readonly fieldErrors?: Record<string, string>;
+  readonly recovery?: {
+    passwordRecoveryPath: string;
+    usernameRecoveryPath: string;
+    messageKey: string;
+  };
+  readonly field?: string;
 
   constructor(
     code: AuthIntegrationErrorCode,
     message: string,
-    fieldErrors?: Record<string, string>,
+    extras?: {
+      fieldErrors?: Record<string, string>;
+      recovery?: AuthIntegrationError["recovery"];
+      field?: string;
+    },
   ) {
     super(message);
     this.name = "AuthIntegrationError";
     this.code = code;
-    this.fieldErrors = fieldErrors;
+    this.fieldErrors = extras?.fieldErrors;
+    this.recovery = extras?.recovery;
+    this.field = extras?.field;
   }
 }
 
@@ -50,6 +65,19 @@ export type LoginCredentials = {
   password: string;
 };
 
+export type SessionBundle = {
+  sessionEstablished: true;
+  userAccountId?: string;
+  sessionId?: string | null;
+  tokens?: {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    refreshExpiresIn: number;
+    tokenType: string;
+  } | null;
+};
+
 function apiBase(): string {
   return (
     process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
@@ -57,7 +85,34 @@ function apiBase(): string {
   );
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+function unwrapErrorBody(payload: Record<string, unknown>): {
+  code?: string;
+  message?: string;
+  fieldErrors?: Record<string, string>;
+  recovery?: AuthIntegrationError["recovery"];
+  field?: string;
+} {
+  const nested = payload.message;
+  if (nested && typeof nested === "object") {
+    const n = nested as Record<string, unknown>;
+    return {
+      code: typeof n.code === "string" ? n.code : typeof payload.code === "string" ? payload.code : undefined,
+      message: typeof n.message === "string" ? n.message : undefined,
+      fieldErrors: n.fieldErrors as Record<string, string> | undefined,
+      recovery: n.recovery as AuthIntegrationError["recovery"] | undefined,
+      field: typeof n.field === "string" ? n.field : undefined,
+    };
+  }
+  return {
+    code: typeof payload.code === "string" ? payload.code : undefined,
+    message: typeof payload.message === "string" ? payload.message : undefined,
+    fieldErrors: payload.fieldErrors as Record<string, string> | undefined,
+    recovery: payload.recovery as AuthIntegrationError["recovery"] | undefined,
+    field: typeof payload.field === "string" ? payload.field : undefined,
+  };
+}
+
+async function postJson<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${apiBase()}${path}`, {
@@ -65,9 +120,11 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        ...(init?.headers || {}),
       },
       credentials: "include",
       body: JSON.stringify(body),
+      ...init,
     });
   } catch {
     throw new AuthIntegrationError(
@@ -76,46 +133,68 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     );
   }
 
-  const payload = (await response.json().catch(() => ({}))) as {
-    code?: string;
-    message?: string;
-    fieldErrors?: Record<string, string>;
-  };
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const err = unwrapErrorBody(payload);
 
   if (!response.ok) {
-    if (response.status === 409 || payload.code === "DUPLICATE_IDENTIFIER") {
+    if (response.status === 409 || err.code === "DUPLICATE_IDENTIFIER") {
       throw new AuthIntegrationError(
         "DUPLICATE_IDENTIFIER",
-        payload.message || "Duplicate identifier",
-        payload.fieldErrors,
+        err.message || "Duplicate identifier",
+        { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
       );
     }
     if (response.status === 401) {
       throw new AuthIntegrationError(
         "INVALID_CREDENTIALS",
-        payload.message || "Invalid credentials",
-        payload.fieldErrors,
+        err.message || "Invalid credentials",
+        { fieldErrors: err.fieldErrors },
       );
     }
     if (response.status >= 500) {
       throw new AuthIntegrationError(
         "AUTH_SERVICE_UNAVAILABLE",
-        payload.message || "Authentication service error",
+        err.message || "Authentication service error",
       );
     }
-    throw new AuthIntegrationError(
-      "VALIDATION",
-      payload.message || "Request failed",
-      payload.fieldErrors,
-    );
+    throw new AuthIntegrationError("VALIDATION", err.message || "Request failed", {
+      fieldErrors: err.fieldErrors,
+    });
   }
 
   return payload as T;
 }
 
+async function getJson<T>(path: string, headers?: Record<string, string>): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        ...(headers || {}),
+      },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError(
+      "AUTH_SERVICE_UNAVAILABLE",
+      "Authentication API is unreachable.",
+    );
+  }
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new AuthIntegrationError(
+      response.status === 401 ? "UNAUTHORIZED" : "AUTH_SERVICE_UNAVAILABLE",
+      "Session request failed",
+    );
+  }
+  return payload as T;
+}
+
 export async function startRegistration(
   draft: RegistrationDraft,
-): Promise<{ registrationRequestId: string }> {
+): Promise<{ registrationRequestId: string; challengeId: string }> {
   return postJson("/api/v1/auth/register/start", draft);
 }
 
@@ -129,18 +208,7 @@ export async function verifyRegistrationEmailOtp(input: {
 export async function completeRegistrationPassword(input: {
   registrationRequestId: string;
   password: string;
-}): Promise<{
-  sessionEstablished: true;
-  userAccountId?: string;
-  sessionId?: string | null;
-  tokens?: {
-    accessToken: string;
-    refreshToken: string;
-    expiresIn: number;
-    refreshExpiresIn: number;
-    tokenType: string;
-  } | null;
-}> {
+}): Promise<SessionBundle> {
   return postJson("/api/v1/auth/register/set-password", input);
 }
 
@@ -153,24 +221,13 @@ export async function startLogin(
 export async function completeLoginOtp(input: {
   challengeId: string;
   code: string;
-}): Promise<{
-  sessionEstablished: true;
-  userAccountId?: string;
-  sessionId?: string | null;
-  tokens?: {
-    accessToken: string;
-    refreshToken: string;
-    expiresIn: number;
-    refreshExpiresIn: number;
-    tokenType: string;
-  } | null;
-}> {
+}): Promise<SessionBundle> {
   return postJson("/api/v1/auth/login/complete", input);
 }
 
 export async function resendAuthOtp(input: {
   challengeId: string;
-}): Promise<{ accepted: true }> {
+}): Promise<{ accepted: true; challengeId: string }> {
   return postJson("/api/v1/auth/challenge/resend", input);
 }
 
@@ -180,10 +237,31 @@ export async function requestPasswordReset(input: {
   return postJson("/api/v1/auth/recovery/password", input);
 }
 
+export async function completePasswordReset(input: {
+  token: string;
+  password: string;
+}): Promise<{ passwordUpdated: true }> {
+  return postJson("/api/v1/auth/recovery/password/complete", input);
+}
+
 export async function requestUsernameRecovery(input: {
   verifiedMobile: string;
-}): Promise<{ accepted: true }> {
+}): Promise<{ accepted: true; smsDeferred?: true; supportPath?: string }> {
   return postJson("/api/v1/auth/recovery/username", input);
+}
+
+export async function fetchSessionMe(): Promise<{
+  userAccountId: string;
+  email: string;
+  registrationLifecycle: string;
+  limitedDashboard: true;
+  verificationRequired: true;
+}> {
+  const session = loadSession();
+  if (!session?.sessionId) {
+    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
+  }
+  return getJson("/api/v1/auth/session/me", { "X-Session-Id": session.sessionId });
 }
 
 export function isAuthIntegrationError(

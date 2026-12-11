@@ -39,4 +39,39 @@ export class SessionService {
     }
     return { sessionId, absoluteExpiresAt };
   }
+
+  /** Revoke all non-revoked sessions for an account (§7.2 / §10). */
+  async revokeAllForUser(userAccountId: string): Promise<number> {
+    const result = await query(
+      `UPDATE auth_session
+       SET revoked_at = COALESCE(revoked_at, NOW())
+       WHERE user_account_id = $1 AND revoked_at IS NULL`,
+      [userAccountId],
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async loadActiveSession(sessionId: string): Promise<{
+    sessionId: string;
+    userAccountId: string;
+  } | null> {
+    const { rows } = await query<{
+      session_id: string;
+      user_account_id: string;
+    }>(
+      `SELECT session_id, user_account_id FROM auth_session
+       WHERE session_id = $1
+         AND revoked_at IS NULL
+         AND absolute_expires_at > NOW()
+         AND last_activity_at > NOW() - INTERVAL '30 minutes'`,
+      [sessionId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    await query(
+      `UPDATE auth_session SET last_activity_at = NOW() WHERE session_id = $1 AND revoked_at IS NULL`,
+      [sessionId],
+    );
+    return { sessionId: row.session_id, userAccountId: row.user_account_id };
+  }
 }
