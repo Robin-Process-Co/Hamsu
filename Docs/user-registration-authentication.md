@@ -1034,7 +1034,7 @@ Closing D-121’s OPEN mapping requires a later Decision naming the provider plu
 - Hamsu owns message purpose, template selection (Persian MVP per `notifications.md` / D-097), challenge binding, and outcome recording.
 - The SMTP adapter sends authorized messages using configuration and secrets injected at runtime; delivery failure does not by itself establish verification success.
 - Secrets and connection endpoints are configuration/ops concerns under the approved secret-delivery mechanism—not Decision Log content and not git-tracked values.
-- **Owner-approved (Admin Panel):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications). This does not change D-122 secret-delivery rules, does not authorize plaintext credentials in chat or git, and does not by itself implement Admin UI or schema. Current host entry path for values: `operations-runbooks.md` §1.2.1.
+- **Decision D-128 (Admin Panel):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications). This does not change D-122 secret-delivery rules, does not authorize plaintext credentials in chat or git, and does not by itself implement Admin UI or schema. Current host entry path for values: `operations-runbooks.md` §1.2.1.
 
 ### 17.2. Previously Open Questions Resolved by Confirmed Decisions
 

@@ -96,7 +96,7 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
 Indexes: `(setting_key, status)`; `(updated_at)`.
 
-**SMTP / gateway secrets:** Owner-approved Admin Panel management of outbound SMTP settings (`admin-panel.md` Communications) must not place SMTP passwords or equivalent secret material in `draft_payload`. Non-secret connection metadata and opaque **secret references** (shape TBD) may appear only after an explicit Decision; plaintext credentials remain in the approved secret store (`architecture.md` §8.4 / D-122), not in Admin DB configuration drafts.
+**SMTP / gateway secrets (D-128):** Admin Panel management of outbound SMTP settings (`admin-panel.md` Communications) must not place SMTP passwords or equivalent secret material in `draft_payload`. Non-secret connection metadata and opaque **secret references** (shape TBD) may appear only after an explicit further Decision; plaintext credentials remain in the approved secret store (`architecture.md` §8.4 / D-122), not in Admin DB configuration drafts. D-128 does not mark the capability implemented.
 
 ### 1.2 `admin_config_approval`
 

@@ -29,7 +29,7 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 3. Confirm **TLS-only** listeners for internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak. Plain HTTP is prohibited on deployment networks.
 4. Kong terminates external TLS (Let’s Encrypt / certbot or manual renewal as configured).
 
-#### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / architecture §8.4)
+#### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
 
 **Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** this environment interpolates Compose variables from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env` on the authorized VPS). Docker Secrets are used for selected database passwords; they are **not** currently wired for SMTP into `identity-service` / `notification-service`. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
 

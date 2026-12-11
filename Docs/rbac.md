@@ -900,13 +900,13 @@ Until exact keys are recorded, the following **capability boundaries** apply; dr
 
 Possession of a general support role, ticket access, or document view does **not** authorize these finals. Delegation and completed operations remain auditable.
 
-### Gateway / SMTP credential management (capability boundary — key OPEN)
+### Gateway / SMTP credential management (capability boundary — Decision D-128; key OPEN)
 
-**Owner-approved capability** (`admin-panel.md` Communications; `notifications.md` §9): manage outbound SMTP connection settings and replace SMTP credentials via the Admin Panel.
+**Decision D-128** (`admin-panel.md` Communications; `notifications.md` §9): manage outbound SMTP connection settings and replace SMTP credentials via the Admin Panel.
 
-**Boundary (no invented Permission Catalog key):**
+**Boundary (no invented Permission Catalog key; capability not marked implemented):**
 
 - Requires an **explicit** permission distinct from template editing, generic `operator` / support roles, and ordinary configuration publish rights.
 - Does **not** imply unrestricted notification-policy or recipient-data access.
-- Day-one **role assignment is not decided** here. Do **not** treat `super_admin` (or any role) as automatically granted this capability until the owner assigns it in a Decision Log entry together with the exact catalog key (same pattern as D-124 for unkeyed capabilities).
+- Day-one **role assignment is not decided** by D-128. Do **not** treat `super_admin`, built-in `admin`, or any role as automatically granted this capability until the owner assigns it together with the exact catalog key (same pattern as D-124 for unkeyed capabilities).
 - Credential reads that return secret values are forbidden; replacement is write-only under the explicit permission.
