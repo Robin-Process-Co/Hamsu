@@ -1,8 +1,14 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
-  TooManyRequestsException,
 } from "@nestjs/common";
+
+/** 429 with stable client error code (Nest 10 typings omit TooManyRequestsException here). */
+function tooManyRequests(body: { code: string; message: string }): HttpException {
+  return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
+}
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../db";
@@ -139,7 +145,7 @@ export class OtpChallengeService {
       });
     }
     if (isRestricted(challenge.restricted_until)) {
-      throw new TooManyRequestsException({
+      throw tooManyRequests({
         code: "CHALLENGE_RESTRICTED",
         message: "Verification temporarily restricted. Try again later.",
       });
@@ -171,7 +177,7 @@ export class OtpChallengeService {
         );
         // Purpose-level restriction: stamp open siblings for same purpose/id.
         await this.stampPurposeRestriction(challenge, outcome.restrictedUntil!);
-        throw new TooManyRequestsException({
+        throw tooManyRequests({
           code: "CHALLENGE_RESTRICTED",
           message: "Too many failed attempts. Try again after the restriction period.",
         });
@@ -208,7 +214,7 @@ export class OtpChallengeService {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
     if (prior.status === "closed_max_attempts" || isRestricted(prior.restricted_until)) {
-      throw new TooManyRequestsException({
+      throw tooManyRequests({
         code: "CHALLENGE_RESTRICTED",
         message: "Verification temporarily restricted. Try again later.",
       });
@@ -233,7 +239,7 @@ export class OtpChallengeService {
     });
     if (!cooldown.allowed && cooldown.reason === "cooldown") {
       // Still enforce 60s against this challenge's last send even if hourly query differs.
-      throw new TooManyRequestsException({
+      throw tooManyRequests({
         code: "RATE_LIMITED",
         message: "Please wait before requesting another code.",
       });
@@ -309,7 +315,7 @@ export class OtpChallengeService {
     const now = new Date();
     const restriction = await this.findActiveRestriction(scope);
     if (restriction && isRestricted(restriction, now)) {
-      throw new TooManyRequestsException({
+      throw tooManyRequests({
         code: "CHALLENGE_RESTRICTED",
         message: "Verification temporarily restricted. Try again later.",
       });
@@ -327,7 +333,7 @@ export class OtpChallengeService {
       now,
     });
     if (!decision.allowed) {
-      throw new TooManyRequestsException({
+      throw tooManyRequests({
         code: "RATE_LIMITED",
         message:
           decision.reason === "cooldown"
