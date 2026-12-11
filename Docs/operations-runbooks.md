@@ -29,6 +29,31 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 3. Confirm **TLS-only** listeners for internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak. Plain HTTP is prohibited on deployment networks.
 4. Kong terminates external TLS (Let’s Encrypt / certbot or manual renewal as configured).
 
+#### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
+
+**Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** this environment interpolates Compose variables from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env` on the authorized VPS). Docker Secrets are used for selected database passwords; they are **not** currently wired for SMTP into `identity-service` / `notification-service`. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
+
+**Owner entry interface (values entered only on the host; never in chat, git, PR comments, or CI logs):**
+
+1. On the authorized Linux VPS, as an operator with access to `/opt/hamsu`, edit the protected file **`/opt/hamsu/.env`** (create from `.env.example` if missing; keep file mode restricted, e.g. `600`, and ownership limited to ops accounts).
+2. Set the SMTP field names listed in §1.2.2. Leave secrets out of the repository; do not commit `.env`.
+3. Recreate containers that consume SMTP so they reload environment (at minimum `identity-service`; also `notification-service` when that service is in use for email): e.g. `docker compose -f docker-compose.dev.yml up -d --force-recreate identity-service`.
+4. Confirm outbound mail by exercising an authorized non-production verification path; do not print credentials or OTP codes in logs.
+
+If `/opt/hamsu/.env` cannot be written securely, stop and choose among the approved §8.4 mechanisms (Docker Secrets, Vault, or approved external `.env` injection) before supplying credentials. Do not invent a fourth secret store.
+
+#### 1.2.2 SMTP configuration field names (implementation-derived; no values)
+
+| Field name | Consumed by | Notes |
+|---|---|---|
+| `SMTP_HOST` | `identity-service` (`mail.ts`); Compose passes through to `notification-service` | Empty/unset → OTP email send skipped (`smtp_unconfigured`) |
+| `SMTP_PORT` | Same | Compose default `587` if unset |
+| `SMTP_USER` | Same | Optional; if set, password auth is used |
+| `SMTP_PASSWORD` | Same | Secret; Compose default placeholder must be replaced for real SMTP |
+| `SMTP_FROM` | `identity-service` `mail.ts` | Envelope/from address; code default `noreply@hamsu.local` if unset |
+
+Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) remain out of scope for this SMTP entry path.
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.

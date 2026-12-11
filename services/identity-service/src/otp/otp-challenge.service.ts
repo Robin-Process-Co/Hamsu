@@ -4,23 +4,24 @@ import {
   HttpStatus,
   Injectable,
 } from "@nestjs/common";
-
-/** 429 with stable client error code (Nest 10 typings omit TooManyRequestsException here). */
-function tooManyRequests(body: { code: string; message: string }): HttpException {
-  return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
-}
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../db";
 import { generateOtpCode, hashOtp } from "../crypto";
 import { sendOtpEmail } from "../mail";
 import {
-  applyFailedAttempt,
+  OTP_MAX_FAILED_ATTEMPTS,
+  OTP_RESTRICTION_MS,
   challengeExpiresAt,
   evaluateSendLimits,
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+
+/** 429 with stable client error codes (Nest typings omit TooManyRequestsException here). */
+function tooManyRequests(body: { code: string; message: string }): HttpException {
+  return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
+}
 
 export type ChallengeRow = {
   challenge_id: string;
@@ -38,16 +39,23 @@ export type ChallengeRow = {
   created_at: Date;
 };
 
-type IssueScope = {
+/**
+ * Issuance scope for §5.2.
+ * `deliveryAddress` is the in-memory send destination only — never persisted as destination_hint
+ * until an approved masking algorithm exists (data-models.md §2.1F).
+ */
+export type IssueScope = {
   purpose: string;
   userAccountId?: string | null;
   registrationRequestId?: string | null;
-  destinationHint: string;
+  /** Delivery address for this send; not stored raw in destination_hint. */
+  deliveryAddress: string;
 };
 
 /**
  * Purpose-bound OTP challenge lifecycle (§5.2 / data-models.md §2.1F).
- * Never logs OTP plaintext.
+ * Never logs OTP plaintext. Restriction and send limits key on account or
+ * registration_request + purpose only (not destination_hint).
  */
 @Injectable()
 export class OtpChallengeService {
@@ -59,232 +67,203 @@ export class OtpChallengeService {
     scope: IssueScope,
     mailPurposeLabel: string,
   ): Promise<{ challengeId: string }> {
-    await this.assertMayIssue(scope);
-    const code = generateOtpCode();
-    const challengeId = uuidv4();
-    const now = new Date();
-    const expires = challengeExpiresAt(now);
-
-    await query(
-      `INSERT INTO auth_challenge (
-        challenge_id, purpose, user_account_id, registration_request_id, destination_hint,
-        code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',0,1,NULL)`,
-      [
-        challengeId,
-        scope.purpose,
-        scope.userAccountId ?? null,
-        scope.registrationRequestId ?? null,
-        scope.destinationHint,
-        hashOtp(code),
-        expires.toISOString(),
-        now.toISOString(),
-      ],
-    );
-
-    await sendOtpEmail(scope.destinationHint, mailPurposeLabel, code);
-    return { challengeId };
+    return withTransaction(async (client) => {
+      await this.lockIssueScope(client, scope);
+      await this.assertMayIssue(client, scope);
+      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+    });
   }
 
   /**
    * Issues a challenge inside an existing transaction (e.g. registration start).
-   * Caller must have already passed assertMayIssue when appropriate.
+   * Acquires the same scope advisory lock so concurrent starts cannot bypass caps.
    */
   async insertChallengeInTransaction(
     client: PoolClient,
     scope: IssueScope,
     mailPurposeLabel: string,
   ): Promise<{ challengeId: string }> {
-    await this.assertMayIssue(scope);
-    const code = generateOtpCode();
-    const challengeId = uuidv4();
-    const now = new Date();
-    const expires = challengeExpiresAt(now);
-
-    await client.query(
-      `INSERT INTO auth_challenge (
-        challenge_id, purpose, user_account_id, registration_request_id, destination_hint,
-        code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',0,1,NULL)`,
-      [
-        challengeId,
-        scope.purpose,
-        scope.userAccountId ?? null,
-        scope.registrationRequestId ?? null,
-        scope.destinationHint,
-        hashOtp(code),
-        expires.toISOString(),
-        now.toISOString(),
-      ],
-    );
-
-    await sendOtpEmail(scope.destinationHint, mailPurposeLabel, code);
-    return { challengeId };
+    await this.lockIssueScope(client, scope);
+    await this.assertMayIssue(client, scope);
+    return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
   }
 
   /**
-   * Verifies a challenge code. On failure increments attempts; may close + restrict.
-   * On success marks consumed. Does not return or log the code.
+   * Verifies a challenge code under row lock.
+   * Only one concurrent success can consume; failed attempts increment atomically.
+   * Failures that mutate state return after COMMIT (do not throw inside the TX).
    */
   async verifyOpenChallenge(input: {
-    challenge: ChallengeRow;
+    challengeId: string;
     expectedPurpose: string;
     code: string;
   }): Promise<void> {
-    const { challenge, expectedPurpose, code } = input;
-    if (challenge.purpose !== expectedPurpose) {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Challenge purpose mismatch",
-      });
-    }
-    if (challenge.status !== "open" || challenge.consumed_at) {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Challenge invalid",
-      });
-    }
-    if (isRestricted(challenge.restricted_until)) {
-      throw tooManyRequests({
-        code: "CHALLENGE_RESTRICTED",
-        message: "Verification temporarily restricted. Try again later.",
-      });
-    }
-    if (isChallengeExpired(new Date(challenge.expires_at))) {
-      await query(
-        `UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`,
-        [challenge.challenge_id],
-      );
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Challenge expired",
-      });
-    }
+    const { challengeId, expectedPurpose, code } = input;
 
-    if (challenge.code_hash !== hashOtp(code)) {
-      const outcome = applyFailedAttempt(challenge.attempt_count);
-      if (outcome.status === "closed_max_attempts") {
-        await query(
-          `UPDATE auth_challenge
-           SET attempt_count = $1, status = $2, restricted_until = $3
-           WHERE challenge_id = $4`,
-          [
-            outcome.nextAttemptCount,
-            outcome.status,
-            outcome.restrictedUntil!.toISOString(),
-            challenge.challenge_id,
-          ],
-        );
-        // Purpose-level restriction: stamp open siblings for same purpose/id.
-        await this.stampPurposeRestriction(challenge, outcome.restrictedUntil!);
-        throw tooManyRequests({
-          code: "CHALLENGE_RESTRICTED",
-          message: "Too many failed attempts. Try again after the restriction period.",
-        });
+    type VerifyOutcome = { ok: true } | { ok: false; error: HttpException };
+
+    const outcome = await withTransaction(async (client): Promise<VerifyOutcome> => {
+      const locked = await client.query<ChallengeRow>(
+        `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
+        [challengeId],
+      );
+      const challenge = locked.rows[0];
+      if (!challenge) {
+        return {
+          ok: false,
+          error: new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" }),
+        };
       }
-      await query(
-        `UPDATE auth_challenge SET attempt_count = $1 WHERE challenge_id = $2`,
-        [outcome.nextAttemptCount, challenge.challenge_id],
-      );
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Invalid code",
-      });
-    }
+      if (challenge.purpose !== expectedPurpose) {
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge purpose mismatch",
+          }),
+        };
+      }
+      if (challenge.status !== "open" || challenge.consumed_at) {
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge invalid",
+          }),
+        };
+      }
+      if (isRestricted(challenge.restricted_until)) {
+        return {
+          ok: false,
+          error: tooManyRequests({
+            code: "CHALLENGE_RESTRICTED",
+            message: "Verification temporarily restricted. Try again later.",
+          }),
+        };
+      }
+      if (isChallengeExpired(new Date(challenge.expires_at))) {
+        await client.query(
+          `UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`,
+          [challenge.challenge_id],
+        );
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge expired",
+          }),
+        };
+      }
 
-    await query(
-      `UPDATE auth_challenge
-       SET consumed_at = NOW(), status = 'consumed'
-       WHERE challenge_id = $1 AND status = 'open'`,
-      [challenge.challenge_id],
-    );
+      if (challenge.code_hash !== hashOtp(code)) {
+        return this.recordFailedAttempt(client, challenge);
+      }
+
+      const consumed = await client.query(
+        `UPDATE auth_challenge
+         SET consumed_at = NOW(), status = 'consumed'
+         WHERE challenge_id = $1
+           AND status = 'open'
+           AND consumed_at IS NULL
+           AND purpose = $2
+           AND expires_at > NOW()
+           AND (restricted_until IS NULL OR restricted_until <= NOW())
+         RETURNING challenge_id`,
+        [challenge.challenge_id, expectedPurpose],
+      );
+      if ((consumed.rowCount ?? 0) !== 1) {
+        return {
+          ok: false,
+          error: new BadRequestException({
+            code: "VALIDATION",
+            message: "Challenge invalid",
+          }),
+        };
+      }
+      return { ok: true };
+    });
+
+    if (!outcome.ok) {
+      throw outcome.error;
+    }
   }
 
   /**
    * Replacement send for the same purpose (§5.2).
    * Invalidates prior open challenge; preserves attempt_count and restricted_until.
+   * Delivery address is resolved from account / registration_request — not destination_hint.
    */
   async resend(challengeId: string, mailPurposeLabel?: string): Promise<{ challengeId: string }> {
-    const { rows } = await query<ChallengeRow>(
-      `SELECT * FROM auth_challenge WHERE challenge_id = $1`,
-      [challengeId],
-    );
-    const prior = rows[0];
-    if (!prior || !prior.destination_hint) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-    }
-    if (prior.status === "closed_max_attempts" || isRestricted(prior.restricted_until)) {
-      throw tooManyRequests({
-        code: "CHALLENGE_RESTRICTED",
-        message: "Verification temporarily restricted. Try again later.",
+    return withTransaction(async (client) => {
+      const priorRes = await client.query<ChallengeRow>(
+        `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
+        [challengeId],
+      );
+      const prior = priorRes.rows[0];
+      if (!prior) {
+        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+      }
+      if (prior.status === "closed_max_attempts" || isRestricted(prior.restricted_until)) {
+        throw tooManyRequests({
+          code: "CHALLENGE_RESTRICTED",
+          message: "Verification temporarily restricted. Try again later.",
+        });
+      }
+      if (prior.status !== "open" || prior.consumed_at) {
+        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+      }
+
+      const deliveryAddress = await this.resolveDeliveryAddress(client, prior);
+      if (!deliveryAddress) {
+        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+      }
+
+      const scope: IssueScope = {
+        purpose: prior.purpose,
+        userAccountId: prior.user_account_id,
+        registrationRequestId: prior.registration_request_id,
+        deliveryAddress,
+      };
+      await this.lockIssueScope(client, scope);
+      await this.assertMayIssue(client, scope, {
+        ignoreCooldownFromChallengeId: prior.challenge_id,
       });
-    }
-    if (prior.status !== "open" || prior.consumed_at) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-    }
 
-    const scope: IssueScope = {
-      purpose: prior.purpose,
-      userAccountId: prior.user_account_id,
-      registrationRequestId: prior.registration_request_id,
-      destinationHint: prior.destination_hint,
-    };
-    await this.assertMayIssue(scope, { ignoreCooldownFromChallengeId: prior.challenge_id });
-
-    // Cooldown measured from prior.created_at (last send for this open challenge).
-    const cooldown = evaluateSendLimits({
-      lastSentAt: new Date(prior.created_at),
-      sendsLastHour: 0,
-      sendsLastDay: 0,
-    });
-    if (!cooldown.allowed && cooldown.reason === "cooldown") {
-      // Still enforce 60s against this challenge's last send even if hourly query differs.
-      throw tooManyRequests({
-        code: "RATE_LIMITED",
-        message: "Please wait before requesting another code.",
+      const cooldown = evaluateSendLimits({
+        lastSentAt: new Date(prior.created_at),
+        sendsLastHour: 0,
+        sendsLastDay: 0,
       });
-    }
+      if (!cooldown.allowed && cooldown.reason === "cooldown") {
+        throw tooManyRequests({
+          code: "RATE_LIMITED",
+          message: "Please wait before requesting another code.",
+        });
+      }
 
-    const code = generateOtpCode();
-    const nextId = uuidv4();
-    const now = new Date();
-    const expires = challengeExpiresAt(now);
-    const inheritedAttempts = prior.attempt_count;
-    const inheritedRestriction = prior.restricted_until;
-
-    await withTransaction(async (client) => {
-      await client.query(
+      const superseded = await client.query(
         `UPDATE auth_challenge
          SET status = 'superseded', consumed_at = COALESCE(consumed_at, NOW())
-         WHERE challenge_id = $1`,
+         WHERE challenge_id = $1 AND status = 'open'
+         RETURNING challenge_id`,
         [prior.challenge_id],
       );
-      await client.query(
-        `INSERT INTO auth_challenge (
-          challenge_id, purpose, user_account_id, registration_request_id, destination_hint,
-          code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,1,$10)`,
-        [
-          nextId,
-          prior.purpose,
-          prior.user_account_id,
-          prior.registration_request_id,
-          prior.destination_hint,
-          hashOtp(code),
-          expires.toISOString(),
-          now.toISOString(),
-          inheritedAttempts,
-          inheritedRestriction ? new Date(inheritedRestriction).toISOString() : null,
-        ],
-      );
-    });
+      if ((superseded.rowCount ?? 0) !== 1) {
+        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+      }
 
-    await sendOtpEmail(
-      prior.destination_hint,
-      mailPurposeLabel ?? prior.purpose,
-      code,
-    );
-    return { challengeId: nextId };
+      const inserted = await this.insertOpenChallenge(
+        client,
+        scope,
+        mailPurposeLabel ?? prior.purpose,
+        new Date(),
+        {
+          attemptCount: prior.attempt_count,
+          restrictedUntil: prior.restricted_until,
+        },
+      );
+      return inserted;
+    });
   }
 
   async loadById(challengeId: string): Promise<ChallengeRow | null> {
@@ -308,12 +287,115 @@ export class OtpChallengeService {
     return rows[0] ?? null;
   }
 
+  private async insertOpenChallenge(
+    client: PoolClient,
+    scope: IssueScope,
+    mailPurposeLabel: string,
+    now: Date,
+    inherit?: { attemptCount: number; restrictedUntil: Date | null },
+  ): Promise<{ challengeId: string }> {
+    const code = generateOtpCode();
+    const challengeId = uuidv4();
+    const expires = challengeExpiresAt(now);
+    // destination_hint: do not persist raw delivery address (§2.1F masked).
+    // Masking algorithm is an unresolved product decision — store NULL until approved.
+    const destinationHint: string | null = null;
+
+    await client.query(
+      `INSERT INTO auth_challenge (
+        challenge_id, purpose, user_account_id, registration_request_id, destination_hint,
+        code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,1,$10)`,
+      [
+        challengeId,
+        scope.purpose,
+        scope.userAccountId ?? null,
+        scope.registrationRequestId ?? null,
+        destinationHint,
+        hashOtp(code),
+        expires.toISOString(),
+        now.toISOString(),
+        inherit?.attemptCount ?? 0,
+        inherit?.restrictedUntil
+          ? new Date(inherit.restrictedUntil).toISOString()
+          : null,
+      ],
+    );
+
+    await sendOtpEmail(scope.deliveryAddress, mailPurposeLabel, code);
+    return { challengeId };
+  }
+
+  private async recordFailedAttempt(
+    client: PoolClient,
+    challenge: ChallengeRow,
+  ): Promise<{ ok: false; error: HttpException }> {
+    const now = new Date();
+    const updated = await client.query<{
+      attempt_count: number;
+      status: string;
+      restricted_until: Date | null;
+    }>(
+      `UPDATE auth_challenge
+       SET
+         attempt_count = attempt_count + 1,
+         status = CASE
+           WHEN attempt_count + 1 >= $1 THEN 'closed_max_attempts'
+           ELSE status
+         END,
+         restricted_until = CASE
+           WHEN attempt_count + 1 >= $1 THEN $2::timestamptz
+           ELSE restricted_until
+         END
+       WHERE challenge_id = $3
+         AND status = 'open'
+         AND consumed_at IS NULL
+       RETURNING attempt_count, status, restricted_until`,
+      [
+        OTP_MAX_FAILED_ATTEMPTS,
+        new Date(now.getTime() + OTP_RESTRICTION_MS).toISOString(),
+        challenge.challenge_id,
+      ],
+    );
+
+    const row = updated.rows[0];
+    if (!row) {
+      return {
+        ok: false,
+        error: new BadRequestException({
+          code: "VALIDATION",
+          message: "Challenge invalid",
+        }),
+      };
+    }
+
+    if (row.status === "closed_max_attempts" && row.restricted_until) {
+      await this.stampPurposeRestriction(client, challenge, new Date(row.restricted_until));
+      return {
+        ok: false,
+        error: tooManyRequests({
+          code: "CHALLENGE_RESTRICTED",
+          message: "Too many failed attempts. Try again after the restriction period.",
+        }),
+      };
+    }
+
+    return {
+      ok: false,
+      error: new BadRequestException({
+        code: "VALIDATION",
+        message: "Invalid code",
+      }),
+    };
+  }
+
   private async assertMayIssue(
+    client: PoolClient,
     scope: IssueScope,
     opts?: { ignoreCooldownFromChallengeId?: string },
   ): Promise<void> {
     const now = new Date();
-    const restriction = await this.findActiveRestriction(scope);
+    const restriction = await this.findActiveRestriction(client, scope);
     if (restriction && isRestricted(restriction, now)) {
       throw tooManyRequests({
         code: "CHALLENGE_RESTRICTED",
@@ -321,13 +403,10 @@ export class OtpChallengeService {
       });
     }
 
-    const { lastSentAt, sendsLastHour, sendsLastDay } = await this.sendStats(scope);
+    const { lastSentAt, sendsLastHour, sendsLastDay } = await this.sendStats(client, scope);
     const decision = evaluateSendLimits({
       lastSentAt:
-        opts?.ignoreCooldownFromChallengeId && lastSentAt
-          ? // Hourly/daily still apply; cooldown checked separately in resend against prior row.
-            null
-          : lastSentAt,
+        opts?.ignoreCooldownFromChallengeId && lastSentAt ? null : lastSentAt,
       sendsLastHour,
       sendsLastDay,
       now,
@@ -343,35 +422,54 @@ export class OtpChallengeService {
     }
   }
 
-  private async findActiveRestriction(scope: IssueScope): Promise<Date | null> {
-    const { rows } = await query<{ restricted_until: Date }>(
+  /**
+   * Serialize issuance for the same purpose + account/registration subject.
+   */
+  private async lockIssueScope(client: PoolClient, scope: IssueScope): Promise<void> {
+    const subject =
+      scope.userAccountId ?? scope.registrationRequestId ?? "unscoped";
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+      scope.purpose,
+      subject,
+    ]);
+  }
+
+  private subjectPredicate(
+    userParam: string,
+    regParam: string,
+  ): string {
+    return `(
+      (${userParam}::uuid IS NOT NULL AND user_account_id = ${userParam})
+      OR (${regParam}::uuid IS NOT NULL AND registration_request_id = ${regParam})
+    )`;
+  }
+
+  private async findActiveRestriction(
+    client: PoolClient,
+    scope: IssueScope,
+  ): Promise<Date | null> {
+    const { rows } = await client.query<{ restricted_until: Date }>(
       `SELECT restricted_until FROM auth_challenge
        WHERE purpose = $1
          AND restricted_until IS NOT NULL
          AND restricted_until > NOW()
-         AND (
-           ($2::uuid IS NOT NULL AND user_account_id = $2)
-           OR ($3::uuid IS NOT NULL AND registration_request_id = $3)
-           OR (destination_hint = $4)
-         )
+         AND ${this.subjectPredicate("$2", "$3")}
        ORDER BY restricted_until DESC
        LIMIT 1`,
-      [
-        scope.purpose,
-        scope.userAccountId ?? null,
-        scope.registrationRequestId ?? null,
-        scope.destinationHint,
-      ],
+      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null],
     );
     return rows[0]?.restricted_until ?? null;
   }
 
-  private async sendStats(scope: IssueScope): Promise<{
+  private async sendStats(
+    client: PoolClient,
+    scope: IssueScope,
+  ): Promise<{
     lastSentAt: Date | null;
     sendsLastHour: number;
     sendsLastDay: number;
   }> {
-    const { rows } = await query<{
+    const { rows } = await client.query<{
       last_sent: Date | null;
       sends_hour: string;
       sends_day: string;
@@ -382,17 +480,8 @@ export class OtpChallengeService {
          COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours')::text AS sends_day
        FROM auth_challenge
        WHERE purpose = $1
-         AND (
-           ($2::uuid IS NOT NULL AND user_account_id = $2)
-           OR ($3::uuid IS NOT NULL AND registration_request_id = $3)
-           OR (destination_hint = $4)
-         )`,
-      [
-        scope.purpose,
-        scope.userAccountId ?? null,
-        scope.registrationRequestId ?? null,
-        scope.destinationHint,
-      ],
+         AND ${this.subjectPredicate("$2", "$3")}`,
+      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null],
     );
     const row = rows[0];
     return {
@@ -403,17 +492,17 @@ export class OtpChallengeService {
   }
 
   private async stampPurposeRestriction(
+    client: PoolClient,
     challenge: ChallengeRow,
     restrictedUntil: Date,
   ): Promise<void> {
-    await query(
+    await client.query(
       `UPDATE auth_challenge
        SET restricted_until = GREATEST(COALESCE(restricted_until, $1::timestamptz), $1::timestamptz)
        WHERE purpose = $2
          AND (
            ($3::uuid IS NOT NULL AND user_account_id = $3)
            OR ($4::uuid IS NOT NULL AND registration_request_id = $4)
-           OR (destination_hint = $5)
          )
          AND status IN ('open', 'closed_max_attempts', 'expired', 'superseded')`,
       [
@@ -421,8 +510,29 @@ export class OtpChallengeService {
         challenge.purpose,
         challenge.user_account_id,
         challenge.registration_request_id,
-        challenge.destination_hint,
       ],
     );
+  }
+
+  /** Resolve send destination from durable account / registration rows — not destination_hint. */
+  private async resolveDeliveryAddress(
+    client: PoolClient,
+    challenge: ChallengeRow,
+  ): Promise<string | null> {
+    if (challenge.user_account_id) {
+      const { rows } = await client.query<{ email: string }>(
+        `SELECT email FROM user_account WHERE user_account_id = $1`,
+        [challenge.user_account_id],
+      );
+      return rows[0]?.email ?? null;
+    }
+    if (challenge.registration_request_id) {
+      const { rows } = await client.query<{ email: string }>(
+        `SELECT email FROM registration_request WHERE registration_request_id = $1`,
+        [challenge.registration_request_id],
+      );
+      return rows[0]?.email ?? null;
+    }
+    return null;
   }
 }

@@ -1,0 +1,358 @@
+/**
+ * Persistence-backed OTP lifecycle tests (§5.2).
+ * Requires DATABASE_URL (provided by CI postgres service).
+ * Never prints OTP plaintext or full destination addresses.
+ */
+import { strict as assert } from "assert";
+import { HttpException, HttpStatus } from "@nestjs/common";
+import { query } from "../db";
+import { OtpChallengeService } from "./otp-challenge.service";
+import {
+  OTP_MAX_FAILED_ATTEMPTS,
+  OTP_TTL_MS,
+  challengeExpiresAt,
+} from "./otp-policy";
+import {
+  closePool,
+  insertOpenChallengeFixture,
+  resetIdentitySchemaForTests,
+  seedRegistrationRequest,
+  seedUserAccount,
+} from "./otp-test-harness";
+
+const PURPOSE = "registration_email_otp";
+const SIGN_IN = "sign_in";
+
+function isHttp(err: unknown, status: number, code?: string): boolean {
+  if (!(err instanceof HttpException)) return false;
+  if (err.getStatus() !== status) return false;
+  if (!code) return true;
+  const body = err.getResponse();
+  if (typeof body === "object" && body && "code" in body) {
+    return (body as { code: string }).code === code;
+  }
+  return false;
+}
+
+async function run() {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is required for otp-challenge.service.test.ts");
+  }
+
+  await resetIdentitySchemaForTests();
+  const otp = new OtpChallengeService();
+
+  // --- Expiry boundary (5 minutes) ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("exp");
+    const issuedAt = new Date("2026-06-01T12:00:00.000Z");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "111111",
+      issuedAt,
+      expiresAt: challengeExpiresAt(issuedAt),
+    });
+    // Exactly at expiry → expired
+    // Freeze wall clock by setting expires_at in the past relative to NOW()
+    await query(
+      `UPDATE auth_challenge SET expires_at = NOW() - INTERVAL '1 second' WHERE challenge_id = $1`,
+      [challengeId],
+    );
+    await assert.rejects(
+      () =>
+        otp.verifyOpenChallenge({
+          challengeId,
+          expectedPurpose: PURPOSE,
+          code: "111111",
+        }),
+      (err: unknown) => isHttp(err, 400),
+    );
+    const after = await otp.loadById(challengeId);
+    assert.equal(after?.status, "expired");
+  }
+
+  // Still-valid window (expires in future)
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("valid");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "222222",
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
+    await otp.verifyOpenChallenge({
+      challengeId,
+      expectedPurpose: PURPOSE,
+      code: "222222",
+    });
+    const after = await otp.loadById(challengeId);
+    assert.equal(after?.status, "consumed");
+    assert.ok(after?.consumed_at);
+  }
+
+  // --- Failed attempts persist; 5th closes + restricts new issue ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("attempts");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "333333",
+      attemptCount: 0,
+    });
+    for (let i = 1; i < OTP_MAX_FAILED_ATTEMPTS; i++) {
+      await assert.rejects(
+        () =>
+          otp.verifyOpenChallenge({
+            challengeId,
+            expectedPurpose: PURPOSE,
+            code: "000000",
+          }),
+        (err: unknown) => isHttp(err, 400),
+      );
+      const row = await otp.loadById(challengeId);
+      assert.equal(row?.attempt_count, i);
+      assert.equal(row?.status, "open");
+    }
+    await assert.rejects(
+      () =>
+        otp.verifyOpenChallenge({
+          challengeId,
+          expectedPurpose: PURPOSE,
+          code: "000000",
+        }),
+      (err: unknown) => isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_RESTRICTED"),
+    );
+    const closed = await otp.loadById(challengeId);
+    assert.equal(closed?.status, "closed_max_attempts");
+    assert.equal(closed?.attempt_count, OTP_MAX_FAILED_ATTEMPTS);
+    assert.ok(closed?.restricted_until);
+
+    await assert.rejects(
+      () =>
+        otp.issueNewChallenge(
+          {
+            purpose: PURPOSE,
+            registrationRequestId,
+            deliveryAddress: "attempts@example.test",
+          },
+          "test",
+        ),
+      (err: unknown) => isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_RESTRICTED"),
+    );
+  }
+
+  // --- Resend preserves attempts; supersedes prior ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("resend");
+    const issuedAt = new Date(Date.now() - 61_000);
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "444444",
+      issuedAt,
+      attemptCount: 2,
+    });
+    const { challengeId: nextId } = await otp.resend(challengeId, "test");
+    assert.notEqual(nextId, challengeId);
+    const prior = await otp.loadById(challengeId);
+    const next = await otp.loadById(nextId);
+    assert.equal(prior?.status, "superseded");
+    assert.equal(next?.attempt_count, 2);
+    assert.equal(next?.status, "open");
+    await assert.rejects(
+      () =>
+        otp.verifyOpenChallenge({
+          challengeId,
+          expectedPurpose: PURPOSE,
+          code: "444444",
+        }),
+      (err: unknown) => isHttp(err, 400),
+    );
+  }
+
+  // --- Wrong purpose / consumed rejection ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("purpose");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "555555",
+    });
+    await assert.rejects(
+      () =>
+        otp.verifyOpenChallenge({
+          challengeId,
+          expectedPurpose: SIGN_IN,
+          code: "555555",
+        }),
+      (err: unknown) => isHttp(err, 400),
+    );
+    await otp.verifyOpenChallenge({
+      challengeId,
+      expectedPurpose: PURPOSE,
+      code: "555555",
+    });
+    await assert.rejects(
+      () =>
+        otp.verifyOpenChallenge({
+          challengeId,
+          expectedPurpose: PURPOSE,
+          code: "555555",
+        }),
+      (err: unknown) => isHttp(err, 400),
+    );
+  }
+
+  // --- destination_hint not stored as raw delivery address ---
+  {
+    const { userAccountId } = await seedUserAccount("hint");
+    const { challengeId } = await otp.issueNewChallenge(
+      {
+        purpose: SIGN_IN,
+        userAccountId,
+        deliveryAddress: "hint@example.test",
+      },
+      "test",
+    );
+    const row = await otp.loadById(challengeId);
+    assert.equal(row?.destination_hint, null);
+    assert.equal(row?.user_account_id, userAccountId);
+  }
+
+  // --- 60s cooldown across issue ---
+  {
+    const { userAccountId } = await seedUserAccount("cool");
+    await otp.issueNewChallenge(
+      { purpose: SIGN_IN, userAccountId, deliveryAddress: "cool@example.test" },
+      "test",
+    );
+    await assert.rejects(
+      () =>
+        otp.issueNewChallenge(
+          { purpose: SIGN_IN, userAccountId, deliveryAddress: "cool@example.test" },
+          "test",
+        ),
+      (err: unknown) => isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED"),
+    );
+  }
+
+  // --- Hourly cap (5) across replacements / new rows ---
+  {
+    const { userAccountId } = await seedUserAccount("hourly");
+    const base = Date.now() - 120_000;
+    for (let i = 0; i < 5; i++) {
+      await insertOpenChallengeFixture({
+        purpose: SIGN_IN,
+        userAccountId,
+        plaintextCode: `10000${i}`,
+        issuedAt: new Date(base + i * 1000),
+        status: "superseded",
+      });
+    }
+    await assert.rejects(
+      () =>
+        otp.issueNewChallenge(
+          { purpose: SIGN_IN, userAccountId, deliveryAddress: "hourly@example.test" },
+          "test",
+        ),
+      (err: unknown) => isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED"),
+    );
+  }
+
+  // --- Concurrent successful consumption: exactly one wins ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("concok");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "666666",
+    });
+    const results = await Promise.allSettled([
+      otp.verifyOpenChallenge({
+        challengeId,
+        expectedPurpose: PURPOSE,
+        code: "666666",
+      }),
+      otp.verifyOpenChallenge({
+        challengeId,
+        expectedPurpose: PURPOSE,
+        code: "666666",
+      }),
+    ]);
+    const fulfilled = results.filter((r) => r.status === "fulfilled").length;
+    const rejected = results.filter((r) => r.status === "rejected").length;
+    assert.equal(fulfilled, 1);
+    assert.equal(rejected, 1);
+    const row = await otp.loadById(challengeId);
+    assert.equal(row?.status, "consumed");
+  }
+
+  // --- Concurrent failed attempts: no lost increments; 5th still closes ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("concfail");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: PURPOSE,
+      registrationRequestId,
+      plaintextCode: "777777",
+      attemptCount: 3,
+    });
+    const results = await Promise.allSettled([
+      otp.verifyOpenChallenge({
+        challengeId,
+        expectedPurpose: PURPOSE,
+        code: "000000",
+      }),
+      otp.verifyOpenChallenge({
+        challengeId,
+        expectedPurpose: PURPOSE,
+        code: "000001",
+      }),
+    ]);
+    assert.equal(results.filter((r) => r.status === "rejected").length, 2);
+    const row = await otp.loadById(challengeId);
+    assert.equal(row?.attempt_count, 5);
+    assert.equal(row?.status, "closed_max_attempts");
+    assert.ok(row?.restricted_until);
+  }
+
+  // --- Concurrent issuance: cannot exceed cooldown (second blocked) ---
+  {
+    const { userAccountId } = await seedUserAccount("concissue");
+    const results = await Promise.allSettled([
+      otp.issueNewChallenge(
+        { purpose: SIGN_IN, userAccountId, deliveryAddress: "concissue@example.test" },
+        "test",
+      ),
+      otp.issueNewChallenge(
+        { purpose: SIGN_IN, userAccountId, deliveryAddress: "concissue@example.test" },
+        "test",
+      ),
+    ]);
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const blocked = results.filter((r) => r.status === "rejected").length;
+    assert.equal(ok, 1);
+    assert.equal(blocked, 1);
+    const { rows } = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM auth_challenge
+       WHERE user_account_id = $1 AND purpose = $2`,
+      [userAccountId, SIGN_IN],
+    );
+    assert.equal(Number(rows[0].c), 1);
+  }
+
+  // eslint-disable-next-line no-console
+  console.log("identity-service otp-challenge.service (§5.2 persistence) tests passed");
+  await closePool();
+}
+
+run().catch(async (err) => {
+  // eslint-disable-next-line no-console
+  console.error(err);
+  try {
+    await closePool();
+  } catch {
+    /* ignore */
+  }
+  process.exit(1);
+});
