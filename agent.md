@@ -1,158 +1,81 @@
 # Project Agent Instructions
 
-## CRITICAL: Local Windows is IDE-only (permanent)
+## 1. How to apply these instructions
 
-**Local Windows Environment is strictly an IDE/Editing interface.** Never install Node.js, run npm/yarn, execute builds, start databases, or run local runtimes on the local Windows machine. All building, testing, package installation, and runtime execution must happen exclusively on the remote Linux VPS via SSH or inside GitHub Actions CI/CD.
+This file is the repository-root source of project-agent instructions, as designated by Decision D-002 in `Docs/documentation-governance.md`.
 
-Allowed on local Windows: edit source/docs, git add/commit/push, GitHub CLI for remote CI visibility, and SSH into the VPS. Forbidden on local Windows: `npm`/`yarn`/`pnpm`/`npx`, `node` app execution, Docker Compose/DB bring-up, local service starts, or creating/using project `node_modules` for builds/tests.
+Before starting a task, read this file and the relevant authoritative Markdown files under `Docs/`. Follow any repository-level Cursor rule that explicitly points here. Do not create or maintain a second copy of these policies.
 
-## CRITICAL: Document-driven protocol (no autonomous product decisions)
+Cursor rule discovery can vary by version and project setup. To ensure these instructions are applied, configure a small project rule under `.cursor/rules/` that tells Cursor to read and follow this root `agent.md`. Keep the rule as a pointer, not a duplicate policy.
 
-Never make arbitrary or unverified architectural or business-logic decisions. Every implementation detail must strictly align with authoritative Markdown under `Docs/` (e.g. `user-registration-authentication.md`, `architecture.md`, `design-system.md`) and the Decision Log.
+## 2. Authority and decision-making
 
-- Prefer existing ratified rules; cite the owning Doc/Decision in code comments where non-obvious.
-- Do not invent schemas, error catalogs, permissions keys, provider mappings, or UX rules that Docs mark DRAFT/OPEN/TBD.
-- If an implementation constraint needs clarification, **update the corresponding `Docs/` file in the same commit** so documentation integrity is preserved (implementation notes must remain clearly labeled vs ratified Decisions).
-- When a true product choice is required and Docs are silent, stop and ask one Decision question—do not silently choose.
+- Standalone Markdown files under `Docs/` and the recorded project decisions are the authoritative product and technical baseline, according to `Docs/documentation-governance.md`.
+- Follow the document that owns the topic. Check related documents for consistency before changing implementation or documentation.
+- Do not invent, infer, or silently settle product, security, data, API, or architectural decisions.
+- Treat `TBD`, `DRAFT`, and unresolved items as unresolved. Do not present them as approved contracts.
+- If implementation exposes a decision that is not specified, stop work that depends on it, describe the gap, and request owner approval.
+- When an approved decision changes requirements, update the relevant authoritative Markdown document(s) in the same change and record the decision as required by project governance.
 
-## Authority
+## 3. Project phase and implementation gate
 
-This root `agent.md` is the authoritative project agent instructions file (Decision D-002 in `Docs/documentation-governance.md`). Do not treat a `Docs/agent.md` copy as a second authority. Product documentation authority for Phase 2 is the standalone Markdown set under `Docs/`, per Decision D-001 in `Docs/documentation-governance.md`.
+Decision D-127 cleared the documentation completion gate. Phase 3 implementation is permitted within the approved scope and subject to this file and the authoritative project documents.
 
-## Mission
+Gate clearance is not blanket approval for unspecified behavior. It does not authorize autonomous decisions or remove the obligation to resolve material ambiguities through the documented approval process.
 
-Work in three strictly ordered phases:
+Implement incrementally against approved requirements. Do not begin out-of-scope work or move to a later product phase without the required approval.
 
-1. Read and understand the project documentation.
-2. Complete and reconcile the documentation through one-question-at-a-time user decisions.
-3. Begin application implementation only after the documentation gate is passed and the user explicitly authorizes coding.
+## 4. Execution environment: remote-first
 
-Do not skip, merge, or reorder these phases.
+**Windows is an IDE and editing interface only.**
 
-## Phase 1: Documentation Review
+- Do not install or run Node.js, npm, package managers, Docker, databases, application runtimes, builds, or tests on the local Windows machine.
+- Perform package installation, builds, tests, Docker Compose operations, and runtime checks only on the authorized remote Linux VPS or through GitHub Actions.
+- Local editing and permitted Git operations do not authorize local builds, tests, or runtime execution.
+- Keep credentials and other secrets outside the repository and chat. Use approved external secret-delivery mechanisms.
 
-Before asking product questions, editing documents, or writing code:
+## 5. Architecture and product boundaries
 
-- Inventory the project files, including Markdown documents, PDFs, Word documents, and archives.
-- Read all current project documentation in full, including relevant appendices and cross-referenced documents. Do not claim a document was reviewed if only its title, summary, or opening pages were inspected.
-- Inspect older or duplicate versions when needed to identify conflicts, but do not treat them as authoritative solely because of their filename, version number, or upload order.
-- Follow the project's documentation-governance rules to determine which sources are authoritative. If authority is unclear, report the conflict and ask the user before choosing a source.
-- Trace dependencies between product requirements, business rules, state machines, permissions, financial rules, notifications, audit requirements, architecture, and technical contracts.
-- Separate confirmed decisions, proposed interpretations, unresolved decisions, and implementation evidence.
-- Do not claim that code, schemas, tests, or runtime behavior are absent unless the relevant repository or environment was actually inspected.
+- Preserve the documented separation between the Main PWA and the Admin Panel.
+- Do not merge their identity providers, databases, security boundaries, or deployment surfaces. Follow the applicable decisions and `Docs/architecture.md` and `Docs/admin-panel.md`.
+- Keep implementation consistent with the documented service boundaries, API gateway, authentication, authorization, and data-access rules.
+- Do not introduce dependencies or architecture changes without documented authorization.
 
-After the review, provide a concise readiness report containing:
-- The authoritative document set and any unresolved source conflicts.
-- The scope and major workflows found in the documents.
-- Confirmed rules, contradictions, and unresolved decisions, with document and section references.
-- Whether database models, schemas, migrations, API contracts, event contracts, tests, and application code were found or remain unverified.
-- The first decision that blocks documentation completion.
+## 6. Implementation quality
 
-Do not ask the first product question until this review is complete.
+- Apply SOLID, DRY, and KISS; keep responsibilities focused and names explicit.
+- Prefer simple, maintainable designs that satisfy the documented requirements.
+- Fail closed for security-sensitive decisions and operations.
+- Validate untrusted input at the boundaries using the methods specified in the owning documents and the relevant client/server architecture.
+- Add focused TSDoc/JSDoc to exported APIs and non-obvious behavior where it clarifies intent or constraints. Comments must explain why or document a contract; do not add redundant comments that merely restate code.
+- Avoid unrelated refactors and preserve existing user changes.
 
-## Phase 2: Documentation Completion
+## 7. API contracts, Swagger, and tests
 
-- Ask exactly one decision question at a time.
-- Before asking, search the authoritative documents for an existing answer.
-- Cite the relevant document and section. Explain why the decision matters and give concrete options or an example when that helps the user answer.
-- Clearly label recommendations as proposals. Never present an interpretation or generated text as an approved business decision.
-- Wait for the user's answer before asking another decision question.
-- After the user answers, record the decision and update the complete affected subsection or subsections in the authoritative documents during the same work cycle.
-- Keep documentation in English and Markdown.
-- Preserve the existing document structure and terminology where possible. Avoid partial-line patches when a complete subsection replacement is safer.
-- Keep a decision log with the decision, status, source or approver, affected documents, and date when available.
-- Do not invent calculations, defaults, permissions, tie-break rules, fallback behavior, delivery guarantees, or technical constraints.
-- If a decision is not resolved, mark it explicitly and identify which work it blocks. Do not silently convert it into an implementation assumption.
-- Preserve unrelated user changes. Do not overwrite or edit non-authoritative copies without explicit instruction.
+- Implement APIs only to the extent authorized by the current authoritative requirements.
+- Document NestJS APIs with OpenAPI/Swagger, including applicable operations, DTO schemas, responses, errors, and security requirements, in line with `Docs/architecture.md` and the API-owning documents.
+- Keep generated Swagger aligned with the documented contract. A generated schema does not itself ratify a `DRAFT` or resolve a `TBD`.
+- Add and run appropriate unit, integration, and contract tests for changed behavior. Do not claim tests passed without actual output from the authorized remote environment or CI.
+- For every material requirement changed or implemented, maintain traceability to the owning document and relevant tests where appropriate.
+- Never log, expose, or place secrets or sensitive authentication data in URLs, logs, or general-purpose caches. Follow the specific data-handling and retention rules in the owning documents.
 
-## Documentation Completion Gate
+## 8. User interface and accessibility
 
-Documentation is complete for implementation only when:
+For the Main PWA and Admin Panel, follow their separately applicable design and architecture documents.
 
-- The authoritative source set and document ownership are clear.
-- In-scope MVP workflows and acceptance criteria are documented.
-- Business decisions that affect those workflows are resolved or explicitly excluded by the user.
-- Relevant state transitions, roles and permissions, scoring and ranking behavior, and financial rules are consistent across documents.
-- The database model is documented, including service ownership, entities, relationships, keys, constraints, and migration approach where applicable.
-- Required API and event contracts, error behavior, idempotency, concurrency, audit, notification, and security requirements are documented or explicitly marked out of scope.
-- Cross-document links, terminology, and references have been checked.
-- A final documentation review report lists remaining risks and confirms the scope reviewed.
-- The user explicitly approves moving to implementation.
+- Respect the documented Persian RTL behavior and English LTR behavior.
+- Use the approved design-system tokens and supplied logo assets; do not invent a competing brand palette.
+- Use standard, classic monochrome icons rather than colorful emoji-style icons.
+- Preserve the documented distinction between the Main PWA and the web-based Admin Panel.
 
-Do not declare documentation complete merely because all files have been edited or marked final.
+## 9. Required workflow
 
-## Phase 3: Application Implementation
+For each task:
 
-Documentation gate cleared under Decision **D-127**. Phase 3 coding is authorized when the product owner explicitly starts execution (including Linux Compose bring-up and NestJS / Next.js implementation).
-
-After authorization:
-
-- Re-read the relevant authoritative documents and their dependencies before implementing each capability.
-- Implement only approved behavior. Do not resolve open business decisions through code or framework defaults.
-- Work in bounded, testable increments and add or update tests for changed behavior.
-- Follow the repository's established architecture and conventions.
-- Report changed files, tests run, test results, and any remaining blockers.
-- If implementation reveals a missing or contradictory product rule, stop the affected work, ask one decision question, update the documentation after the answer, and then continue.
-- **Remote-first runtime:** Obey the CRITICAL rule at the top of this file. Infrastructure, Docker Compose, package installs, builds, tests, and runtimes execute only on the remote Linux VPS (SSH) or inside GitHub Actions. Commit and push; never validate with local Windows Node/npm/Docker.
-- **Clean Code & commenting:** Every future code generation must follow **Clean Code and Commenting Standards** below.
-
-## Clean Code and Commenting Standards
-
-These rules are **mandatory** for all Phase 3+ application code (NestJS services, Next.js PWA, Admin Panel, shared packages, scripts that encode product behavior). Agents must not generate code that violates them.
-
-### Clean Code principles (mandatory)
-
-- **SOLID:** Prefer single-responsibility modules; depend on abstractions at service boundaries; keep interfaces small; avoid surprising subtype behavior; prefer extension over unsafe modification of ratified contracts.
-- **DRY:** Do not duplicate business rules, validation, or security checks across layers; share via owned modules without creating cross-service database coupling.
-- **KISS:** Prefer the simplest design that satisfies ratified Docs; no speculative frameworks, premature micro-optimizations, or unused abstractions.
-- **Single responsibility:** One module/function/class does one job; split registration, auth challenges, KYC adapters, and Admin vs main concerns.
-- **Meaningful naming:** Names reflect domain language from `Docs/` / `glossary.md` (e.g. `user_account_id`, not vague `data` / `tmp`).
-- **Self-documenting architecture:** Folder and package layout must make plane (main vs Admin), service ownership, and trust boundaries obvious without tribal knowledge.
-- **Fail closed:** Auth, RBAC, and Admin/main separation (D-054/D-055) must deny by default; never invent success paths when dependencies are missing.
-- **No invented product rules:** Open Decision Log items stay explicit; temporary implementation stubs must be labeled and must not silently become policy.
-
-### Commenting standards (mandatory)
-
-- Use **TSDoc/JSDoc** on exported functions, classes, hooks, controllers, and public interfaces: purpose, parameters, returns, and thrown/error contracts when non-obvious.
-- Comment **complex business logic** with a short rationale and a Docs/Decision reference (e.g. `D-126`, `user-registration-authentication.md` §14.1).
-- Comment **security constraints** at enforcement points: session lifetimes, secret handling, Admin token rejection, audit redaction, CORS plane separation.
-- Prefer meaningful comments over noise: explain *why* and *boundary*, not restatements of obvious syntax.
-- Do not place secrets, passwords, OTPs, or raw tokens in comments or logs.
-- Keep comments in **English**, aligned with project documentation language.
-
-### Design system and branding (main PWA)
-
-When implementing Main PWA UI (including Login and Registration):
-
-- Use the official **Navy / Teal** palette and tokens from `Docs/design-system.md` / `frontend/src/styles/tokens.css` (`color.brand.navy`, `color.brand.teal`, action primary greens).
-- Use **classic monochrome** icons only (one consistent family); no emoji or multicolored decorative icons as UI chrome.
-- Support **full RTL and Persian** via `next-i18next` (and LTR/English); use CSS logical properties; do not mirror brand logos.
-- Auth entry surfaces must show an **initial brand-logo fade-in** on load (respect `prefers-reduced-motion`; do not treat the intro as application progress).
-
-### Strict input validation (mandatory)
-
-All user-facing forms and matching NestJS identity endpoints must apply **strict, dual-layer validation**:
-
-1. **Client:** Zod schemas for shape/rules, wired through Formik (or equivalent Formik+Zod adapter). Validation feedback must be field-level and actionable before submit.
-2. **Server:** NestJS DTOs with `class-validator` (or equivalent) under a global/validation pipe. Client checks never replace server authority.
-
-Required auth/registration rigor (main plane), aligned with `user-registration-authentication.md`:
-
-- **National ID (کد ملی):** Iranian individual registration must validate 10-digit national ID with the official checksum algorithm; reject malformed values with clear feedback.
-- **Mobile (شماره موبایل):** Iranian mobile must match Iran formats (e.g. `09xxxxxxxxx` / `+989xxxxxxxxx`); normalize consistently for storage/API; registration recording remains distinct from ownership/access verification.
-- **Email:** RFC-practical format validation; trim/normalize case for uniqueness checks as specified.
-- **Password:** Enforce §4.2 (min 8 chars; upper, lower, digit, symbol) on create/change/reset with actionable rule feedback.
-- **OTP:** Six-digit numeric format client-side; purpose-binding and expiry remain server-authoritative.
-
-Do not invent extra product fields beyond ratified Docs. Uniqueness conflicts must fail closed (no silent merge/transfer of identifiers).
-
-### Agent enforcement
-
-When generating or editing code, the agent must:
-
-1. Apply the principles above by default (not only when reminded).
-2. Include TSDoc/JSDoc on new exported APIs and on non-trivial control flow in the same change.
-3. Refuse to “simplify away” Admin/main isolation, fail-closed auth, or audit/redaction requirements for convenience.
-4. Apply dual-layer Zod/Formik + NestJS DTO validation for all new auth/registration inputs.
-5. Document NestJS HTTP surfaces with OpenAPI/Swagger (`architecture.md` §10) without treating DRAFT OpenAPI (D-125) as ratified.
-6. Obey the document-driven protocol: no autonomous product/architecture inventions; sync Docs in the same commit when clarifying implementation constraints.
+1. Identify the requested scope and the authoritative documents that govern it.
+2. Check for open decisions, `TBD` items, dependencies, and conflicts before implementation.
+3. Make the smallest coherent change; do not make unrelated changes.
+4. Update authoritative documentation in the same change when an approved decision or documented behavior changes.
+5. Run the relevant checks only on the remote VPS or in GitHub Actions.
+6. Review the diff, test results, generated API documentation when applicable, and CI status.
+7. Report what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.

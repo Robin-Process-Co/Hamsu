@@ -286,7 +286,7 @@ The broader read-access logging requirements apply to authorized audit access. A
 
 ### SMTP / gateway credential-management events
 
-When Admin Panel SMTP credential replacement is implemented (**Decision D-128**; `admin-panel.md` Communications), audit records for that operation must identify **actor**, **operation**, **time**, and **outcome** only. Passwords, tokens, and other secret values must not appear in audit payloads, exports, or configuration history (aligns with `architecture.md` §8.4 / D-122 and identity secret-handling rules). D-128 does not mark the capability implemented.
+When Admin Panel SMTP credential replacement or SMTP-management permission grant/revoke is implemented (**Decisions D-128 / D-129**; `admin-panel.md` Communications), audit records for those operations must identify **actor**, **operation**, **time**, and **outcome** only. Passwords, tokens, and other secret values must not appear in audit payloads, exports, or configuration history (aligns with `architecture.md` §8.4 / D-122 and identity secret-handling rules). D-128 / D-129 do not mark the capability implemented.
 
 ## 10. Outstanding decisions
 

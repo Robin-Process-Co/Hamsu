@@ -98,7 +98,16 @@ export default function DashboardPage() {
             <Alert tone="warning" title={t("dashboard:verificationCtaTitle")}>
               {t("dashboard:verificationCtaBody")}
             </Alert>
-            <div style={{ marginBlockStart: "1.5rem", display: "flex", gap: "0.75rem" }}>
+            <div
+              style={{
+                marginBlockStart: "1.5rem",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "0.75rem",
+                alignItems: "center",
+              }}
+            >
+              <Link href="/verification">{t("dashboard:openVerification")}</Link>
               <Button type="button" variant="secondary" onClick={onSignOut}>
                 {t("dashboard:signOut")}
               </Button>

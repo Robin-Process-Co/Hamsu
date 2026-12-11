@@ -14,7 +14,7 @@ export function AdminShell(props: {
           <Link href="/">Overview</Link>
           <Link href="/support/tickets">Identity discrepancies</Link>
           <Link href="/support/non-iranian-identity">Non-Iranian identity</Link>
-          <Link href="/support/deactivate-incomplete">Incomplete registration</Link>
+          <Link href="/support/deactivate-incomplete">Incomplete registration (unavailable)</Link>
         </nav>
         <p className={styles.planeNote}>Separate Admin IdP plane (D-054–D-055)</p>
       </aside>

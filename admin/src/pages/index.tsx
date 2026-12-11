@@ -19,14 +19,17 @@ export default function AdminHome() {
       </Head>
       <AdminShell title="Support overview">
         <p>
-          Isolated administrative surface for identity discrepancies, non-Iranian
-          identity review, and eligible incomplete-registration deactivation.
+          Isolated administrative surface for identity discrepancies and
+          non-Iranian identity review handoffs. Incomplete-registration
+          deactivation remains unavailable until Section 10 eligibility and D-124
+          authorization can all be enforced.
         </p>
         <p>
           Final non-Iranian identity decisions require explicit <code>kyc:decide</code>{" "}
-          (day-one <code>super_admin</code>). Incomplete-registration deactivation
-          Permission Catalog key remains OPEN (D-124); interim execution is limited to{" "}
-          <code>super_admin</code>.
+          (day-one <code>super_admin</code> per documented KYC decide). Admin
+          operator scenarios beyond that documented boundary are unwritten and are
+          not invented here. D-124 Permission Catalog keys for email replace and
+          incomplete-registration deactivation remain OPEN.
         </p>
         <p>
           No mandatory video or telephone verification is required for all users.

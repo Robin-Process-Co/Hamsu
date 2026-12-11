@@ -10,7 +10,13 @@ export type AuthIntegrationErrorCode =
   | "VALIDATION"
   | "DUPLICATE_IDENTIFIER"
   | "INVALID_CREDENTIALS"
-  | "UNAUTHORIZED";
+  | "UNAUTHORIZED"
+  | "CHALLENGE_RESTRICTED"
+  | "RATE_LIMITED"
+  | "PROVIDER_NOT_CONFIGURED"
+  | "PROVIDER_ENABLEMENT_PENDING"
+  | "OWNERSHIP_MATCH_UNAVAILABLE"
+  | "MOBILE_NOT_RECORDED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -151,6 +157,31 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         { fieldErrors: err.fieldErrors },
       );
     }
+    if (err.code === "CHALLENGE_RESTRICTED" || response.status === 429) {
+      throw new AuthIntegrationError(
+        err.code === "RATE_LIMITED" ? "RATE_LIMITED" : "CHALLENGE_RESTRICTED",
+        err.message || "Verification temporarily restricted",
+        { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "RATE_LIMITED") {
+      throw new AuthIntegrationError(
+        "RATE_LIMITED",
+        err.message || "Too many verification requests",
+        { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (
+      err.code === "PROVIDER_NOT_CONFIGURED" ||
+      err.code === "PROVIDER_ENABLEMENT_PENDING" ||
+      err.code === "OWNERSHIP_MATCH_UNAVAILABLE" ||
+      err.code === "MOBILE_NOT_RECORDED"
+    ) {
+      throw new AuthIntegrationError(
+        err.code,
+        err.message || "Verification provider step unavailable",
+      );
+    }
     if (response.status >= 500) {
       throw new AuthIntegrationError(
         "AUTH_SERVICE_UNAVAILABLE",
@@ -250,18 +281,50 @@ export async function requestUsernameRecovery(input: {
   return postJson("/api/v1/auth/recovery/username", input);
 }
 
-export async function fetchSessionMe(): Promise<{
+export type SessionMeResponse = {
   userAccountId: string;
   email: string;
+  accountCategory: string;
   registrationLifecycle: string;
+  emailVerified: boolean;
+  passwordSet: boolean;
   limitedDashboard: true;
   verificationRequired: true;
-}> {
+  participationBlocked: true;
+  mobile: {
+    recorded: boolean;
+    e164Masked: string | null;
+    ownershipMatchStatus: string;
+    accessVerified: boolean;
+    manuallyVerified: boolean;
+    smsDeliverySupported: boolean | null;
+    usableForRecovery: boolean;
+  };
+  verificationCases: Array<{ caseKind: string; status: string }>;
+  nextSteps: string[];
+  providerNotes: {
+    finnotechOwnershipMatch: string;
+    outboundSms: string;
+    visualKyc: string;
+  };
+};
+
+export async function fetchSessionMe(): Promise<SessionMeResponse> {
   const session = loadSession();
   if (!session?.sessionId) {
     throw new AuthIntegrationError("UNAUTHORIZED", "No session");
   }
   return getJson("/api/v1/auth/session/me", { "X-Session-Id": session.sessionId });
+}
+
+export async function startMobileOwnershipMatch(): Promise<never> {
+  const session = loadSession();
+  if (!session?.sessionId) {
+    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
+  }
+  return postJson("/api/v1/auth/verification/mobile-ownership/start", {}, {
+    headers: { "X-Session-Id": session.sessionId },
+  });
 }
 
 export function isAuthIntegrationError(

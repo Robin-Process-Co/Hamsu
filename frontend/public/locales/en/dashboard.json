@@ -6,5 +6,6 @@
   "lifecycle": "Registration lifecycle",
   "verificationCtaTitle": "Complete verification",
   "verificationCtaBody": "Continue individual verification or corporate verification from your account when those flows are available. Registration alone does not unlock participation.",
+  "openVerification": "Open verification status",
   "signOut": "Sign out"
 }

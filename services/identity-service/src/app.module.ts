@@ -10,6 +10,7 @@ import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
 import { RecoveryService } from "./recovery.service";
 import { SupportService } from "./support.service";
+import { VerificationStatusService } from "./verification-status.service";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
@@ -75,6 +76,7 @@ async function applyFlywaySql() {
     RegistrationService,
     RecoveryService,
     SupportService,
+    VerificationStatusService,
     KeycloakService,
     SessionService,
     UniquenessService,

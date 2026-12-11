@@ -112,9 +112,9 @@ export class SupportController {
 
   @Post("registration/deactivate-incomplete")
   @ApiOperation({
-    summary: "§10 deactivate eligible incomplete registration",
+    summary: "§10 deactivate incomplete registration (unavailable)",
     description:
-      "D-124 catalog key OPEN — interim super_admin only. Invalidates sessions and open challenges.",
+      "Fail-closed until obligation/contract/finance eligibility integrations and D-124 authorization can be enforced. Missing evidence is not treated as eligibility.",
   })
   deactivate(
     @Req() req: Request & { adminActor?: AdminActor },

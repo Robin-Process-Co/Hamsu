@@ -72,9 +72,14 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | `auth.resendChallenge` | `POST /api/v1/auth/challenge/resend` | |
 | `recovery.passwordResetRequest` | `POST /api/v1/auth/recovery/password` | Enumeration-safe accept |
 | `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | SMS delivery OPEN (D-121) |
+| (session context) | `GET /api/v1/auth/session/me` | Requires `X-Session-Id`; returns limited-dashboard + verification handoff status |
+| (ownership-match start) | `POST /api/v1/auth/verification/mobile-ownership/start` | Fail-closed when Finnotech not configured/enabled; does not invent match success |
+| `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
 
 **Duplicate identifiers (§3):** `registration.start` returns HTTP 409 `DUPLICATE_IDENTIFIER` with `recovery.passwordRecoveryPath` / `recovery.usernameRecoveryPath` (PWA routes). No merge/transfer.
 
 **Passport:** Not collected on initial registration start for non-Iranian individuals (§2.3); passport uniqueness applies at verification-case collection.
+
+**§10 / Admin auth:** Deactivation does not run. Admin bearer APIs fail closed without issuer/JWKS and without cryptographic verify. Do not treat Admin operator scenarios as approved.
 
 Unlisted draft operations remain unimplemented. Live `/docs` annotations describe implemented fields for engineering; ratification still requires closing §3 outstanding items.

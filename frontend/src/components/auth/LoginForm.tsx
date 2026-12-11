@@ -52,7 +52,15 @@ export function LoginForm() {
   function mapErrorMessage(error: unknown): string {
     if (!isAuthIntegrationError(error)) return t("common:serviceUnavailable");
     if (error.code === "AUTH_SERVICE_UNAVAILABLE") return t("common:serviceUnavailable");
-    if (error.code === "INVALID_CREDENTIALS" || error.code === "VALIDATION") {
+    if (error.code === "INVALID_CREDENTIALS") return t("auth:invalidCredentials");
+    if (error.code === "CHALLENGE_RESTRICTED") return t("auth:otpRestricted");
+    if (error.code === "RATE_LIMITED") return t("auth:otpRateLimited");
+    if (error.code === "VALIDATION") {
+      const msg = (error.message || "").toLowerCase();
+      if (msg.includes("expired")) return t("auth:otpExpired");
+      if (msg.includes("invalid code") || msg.includes("challenge invalid")) {
+        return t("auth:otpIncorrect");
+      }
       return t("auth:invalidCredentials");
     }
     return t("common:serviceUnavailable");

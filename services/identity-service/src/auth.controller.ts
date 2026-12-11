@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Headers, Post, UnauthorizedException } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import {
   ApiBadRequestResponse,
   ApiHeader,
@@ -10,7 +18,7 @@ import {
 import { AuthService } from "./auth.service";
 import { RecoveryService } from "./recovery.service";
 import { SessionService } from "./session.service";
-import { query } from "./db";
+import { VerificationStatusService } from "./verification-status.service";
 import {
   AcceptedResponseDto,
   ChallengeResendDto,
@@ -31,25 +39,6 @@ class PasswordResetCompleteResponseDto {
   passwordUpdated!: true;
 }
 
-class SessionMeResponseDto {
-  @ApiProperty({ format: "uuid" })
-  userAccountId!: string;
-
-  @ApiProperty()
-  email!: string;
-
-  @ApiProperty()
-  registrationLifecycle!: string;
-
-  @ApiProperty({ description: "Participation remains blocked until verification completes" })
-  limitedDashboard!: true;
-
-  @ApiProperty({
-    description: "KYC/KYB/authority/eligibility are not implied by registration",
-  })
-  verificationRequired!: true;
-}
-
 @ApiTags("auth")
 @Controller("api/v1/auth")
 export class AuthController {
@@ -57,6 +46,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly recovery: RecoveryService,
     private readonly sessions: SessionService,
+    private readonly verificationStatus: VerificationStatusService,
   ) {}
 
   @Post("login/start")
@@ -97,12 +87,11 @@ export class AuthController {
 
   @Get("session/me")
   @ApiOperation({
-    summary: "Current limited-dashboard session context",
+    summary: "Current limited-dashboard session and verification handoff status",
     description:
-      "Requires X-Session-Id from product auth_session. Does not imply KYC/KYB/eligibility.",
+      "Requires X-Session-Id from product auth_session (DB-backed). Does not imply KYC/KYB/eligibility. Does not accept unverified Keycloak claims as session proof.",
   })
   @ApiHeader({ name: "x-session-id", required: true })
-  @ApiOkResponse({ type: SessionMeResponseDto })
   @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
   async sessionMe(@Headers("x-session-id") sessionId?: string) {
     if (!sessionId) {
@@ -112,24 +101,53 @@ export class AuthController {
     if (!session) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
     }
-    const { rows } = await query<{
-      email: string;
-      registration_lifecycle: string;
-    }>(
-      `SELECT email, registration_lifecycle FROM user_account WHERE user_account_id = $1`,
-      [session.userAccountId],
-    );
-    const account = rows[0];
-    if (!account) {
+    const status = await this.verificationStatus.forUser(session.userAccountId);
+    if (!status) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
     }
-    return {
-      userAccountId: session.userAccountId,
-      email: account.email,
-      registrationLifecycle: account.registration_lifecycle,
-      limitedDashboard: true as const,
-      verificationRequired: true as const,
-    };
+    return status;
+  }
+
+  @Post("verification/mobile-ownership/start")
+  @ApiOperation({
+    summary: "Start national-ID/mobile ownership match (Iranian KYC step 1)",
+    description:
+      "Post-registration only (§8). Does not invent Finnotech success when the provider is not configured/enabled.",
+  })
+  @ApiHeader({ name: "x-session-id", required: true })
+  async startMobileOwnership(@Headers("x-session-id") sessionId?: string) {
+    if (!sessionId) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session required" });
+    }
+    const session = await this.sessions.loadActiveSession(sessionId);
+    if (!session) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
+    }
+    const status = await this.verificationStatus.forUser(session.userAccountId);
+    if (!status || status.accountCategory !== "iranian_individual") {
+      throw new ServiceUnavailableException({
+        code: "OWNERSHIP_MATCH_UNAVAILABLE",
+        message: "National-ID/mobile ownership match applies to Iranian individual accounts only",
+      });
+    }
+    if (!status.mobile.recorded) {
+      throw new ServiceUnavailableException({
+        code: "MOBILE_NOT_RECORDED",
+        message: "No recorded mobile on account for ownership matching",
+      });
+    }
+    if (status.providerNotes.finnotechOwnershipMatch === "not_configured") {
+      throw new ServiceUnavailableException({
+        code: "PROVIDER_NOT_CONFIGURED",
+        message:
+          "Finnotech ownership-match credentials are not configured; match was not executed and status remains not_checked",
+      });
+    }
+    throw new ServiceUnavailableException({
+      code: "PROVIDER_ENABLEMENT_PENDING",
+      message:
+        "Finnotech ownership-match enablement remains pending; match was not executed and status remains not_checked",
+    });
   }
 
   @Post("recovery/password")

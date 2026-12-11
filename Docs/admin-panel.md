@@ -116,7 +116,7 @@ Align with `user-registration-authentication.md` for main-platform support opera
 
 - Foreign (non-Iranian) identity and mobile review queues with **separate** decisions; no blanket video/Iranian-mobile requirement.
 - Authorized **email replacement** on the same account after identity re-verification, security review, uniqueness, and new-email verification.
-- **Incomplete-registration deactivation** only when identity incomplete and no obligations/contracts/financial history; invalidate sessions/tokens/codes; retain audit; identifier-conflict checks.
+- **Incomplete-registration deactivation** only when identity incomplete and no obligations/contracts/financial history; invalidate sessions/tokens/codes; retain audit; identifier-conflict checks. **Repository status:** the operation remains **unavailable** until every §10 eligibility integration and the D-124 Permission Catalog key can be enforced; missing evidence is not treated as “no history.” Do not substitute `super_admin` or an invented permission. Admin operator user scenarios remain **unwritten** and are not invented in UI or APIs.
 - Finnotech selected for applicable KYC/KYB; panel must not imply every Finnotech catalog operation is enabled.
 
 The administrative interface supports:
@@ -300,15 +300,23 @@ Under Decision D-091, truncated notification baseline fragments are excised and 
 
 **Decision D-128 — Owner requirement (formal Decision Log identifier):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the **separate Admin Panel** (Main PWA remains out of scope for this capability; Admin vs main isolation D-054–D-060 stands).
 
+**Decision D-129 — Access assignment (supplement to D-128):**
+
+- Day-one holder of the SMTP-management capability: built-in **`super_admin`**.
+- Through the Admin Panel **permissions settings** page, `super_admin` may explicitly grant this capability to another authorized administrative user **without** assigning the full `super_admin` role.
+- Distinguish: (1) permission to **manage SMTP settings / replace credentials**; (2) permission to **grant or revoke** that capability (role/permission administration—day-one `super_admin`). Holding (1) does not by itself grant (2).
+- Other roles do not receive the capability automatically from titles or from template/support/other admin functions.
+- Granting uses the established permissions / custom-role assignment model (`rbac.md` §12); no new per-user permission architecture is invented here.
+
 **Security constraints (normative for any future implementation of this requirement):**
 
 - Credential-management access requires an **explicit permission**. Generic administrator, operator, finance, or support access must **not** implicitly grant SMTP credential management. Communication-template administration does not imply gateway-credential access (`rbac.md`).
-- Stored passwords must **not** be revealed through read APIs, UI responses, successful update responses, logs, audit payloads, or configuration history.
+- Stored **passwords** must **not** be revealed through read APIs, UI responses, successful update responses, logs, audit payloads, or configuration history—including to `super_admin` and to delegated capability holders. Credential replacement is **write-only** for secret values. **Non-secret** connection settings may be displayed according to owning documentation; do not treat every connection field as write-only.
 - Secret replacement is accepted only through a **protected, authenticated write** operation under that explicit permission.
 - Actual secrets remain in the **approved secret store** selected under `architecture.md` §8.4 / D-122. Configuration drafts (`admin_config_draft`), publication events, and general configuration stores (`PG-config` / `published_config_entry`) must **not** become plaintext credential stores. Drafts may hold non-secret connection metadata and **secret references** only—never password values—once a reference model is decided.
-- Audit records identify the actor, operation, time, and outcome **without** recording secret values (`audit-log.md`).
+- Audit records identify the actor, operation, time, and outcome for grants, revocations, settings changes, and credential replacement **without** recording secret values (`audit-log.md`).
 
-**Not settled by D-128 (do not invent):** exact Permission Catalog key string; which Admin role(s) receive the permission; dual-control/approval for credential changes; connection field/TLS catalog beyond current runtime env names; secret-reference shape in drafts/publish; effective-time / restart-or-refresh behavior; safe connection test / controlled test-email behavior; failure handling and rollback. Day-one role assignment of any new permission requires a separate owner decision (`rbac.md`). D-128 does **not** mark the capability implemented.
+**Not settled by D-128 / D-129 (do not invent):** exact Permission Catalog key string; dual-control/approval for credential changes; connection field/TLS catalog beyond current runtime env names; secret-reference shape in drafts/publish; effective-time / restart-or-refresh behavior; safe connection test / controlled test-email behavior; failure handling and rollback. D-128 / D-129 do **not** mark the capability implemented.
 
 ### BI and operational reports
 
@@ -347,10 +355,10 @@ The following remain open or require reconciliation:
 - ~~Administrative cancellation paths versus Decision D-024…~~ **Settled by Decisions D-024 / D-075 / D-079 / D-081** (self-cancel vs `opportunity:cancel` vs Under Review clearance vs counter reset).
 - ~~First-valid-offer versus opportunity-start lock trigger.~~ **Settled by Decision D-069** (`Active` + config-version binding). **Still open:** post-lock exceptional correction/amendment authority and procedure catalog (not resolved by D-069 alone).
 - Configuration **rollback** and **concurrent publish** procedures (draft→publish and Active binding settled by D-057 / D-103 / D-104 / D-069; rollback/concurrency not fully specified).
-- Admin Panel SMTP credential management: **D-128** records the owner requirement; **OPEN** for Permission Catalog key, role assignment, secret-reference model in draft/publish, TLS/field catalog, effective-time/restart behavior, safe test-send, and rollback (must not bypass D-057 / §8.4).
+- Admin Panel SMTP credential management: **D-128** records the owner requirement; **D-129** settles day-one `super_admin` holder and grantability via permissions settings; **OPEN** for Permission Catalog key, secret-reference model in draft/publish, TLS/field catalog, effective-time/restart behavior, safe test-send, and rollback (must not bypass D-057 / §8.4).
 - The one-hour reminder's start event, repetition, and reassignment behavior (Decision D-021: no hard deadline or auto state change from this timer).
 - Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
-- Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys).
+- Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys). Until those keys and eligibility integrations exist, incomplete-registration deactivation must stay unavailable (not an interim `super_admin`-only execute path).
 - Numeric tariff values (model shape settled by Decision D-027; volume rules by D-028/D-029; partial payment = record only under D-030; platform refunds out of MVP under D-031; no debt waiver in MVP under D-032; prepayment/deposits out of MVP under Decision D-026).
 - Signature-provider integration contracts and rotational selection behavior.
 - Dispute-handling authority and procedures.

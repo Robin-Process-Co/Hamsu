@@ -5,10 +5,10 @@
 - Scope: Main-platform Iranian individuals, non-Iranian individuals, and legal entities.
 - Primary source: user-registration-authentication.docx, Sections 1–17.
 - Retained baseline: User Registration, Authentication-(3).md, including authentication controls, method-reset details, session rules, and approval boundaries not superseded by confirmed decisions.
-- Code-execution evidence reviewed for this delivery: None.
-- Implementation status: Not inspected or verified.
-- Phase 3 authorization: Not granted by this document.
-- Documentation-gate clearance: Not granted by this document.
+- Code-execution evidence reviewed for this delivery: Repository CI unit/HTTP harness tests on `identity-service` (validators, OTP policy/challenge, registration password HTTP, recovery, §10 deactivation unavailable / Admin bearer fail-closed). Live Finnotech / outbound SMS / Visual KYC provider evidence: none in this delivery.
+- Implementation status: Partial — main-plane registration → email OTP → password → limited dashboard, recovery routing, and verification handoff status are implemented in-repo; full authentication acceptance is **not** claimed while destination/network OTP throttling parameters, D-121 SMS, Finnotech enablement, D-124 keys, and Admin operator scenarios remain unresolved or unwritten.
+- Phase 3 authorization: Not granted by this document alone (gate clearance is D-127; scope remains owner-directed).
+- Documentation-gate clearance: Cleared by Decision D-127 (this file does not re-clear or re-block it).
 
 ## 1. Purpose, Scope, and Decision Boundaries
 
@@ -221,7 +221,7 @@ Resending shall not reset failed-attempt counters or active restrictions.
 
 Codes shall be bound to the relevant account or registration request, purpose, and challenge. A code for one purpose shall not be accepted for another.
 
-Additional destination-based and network-address-based throttling shall apply.
+Additional destination-based and network-address-based throttling shall apply. **Numerical limits and exact enforcement parameters for destination-based and network-address-based throttling remain unresolved and unapproved** (do not invent values; implemented challenge limits in §5.2 table above are distinct from these still-OPEN parameters).
 
 Code values shall not be written to application logs or audit records.
 
@@ -1034,7 +1034,7 @@ Closing D-121’s OPEN mapping requires a later Decision naming the provider plu
 - Hamsu owns message purpose, template selection (Persian MVP per `notifications.md` / D-097), challenge binding, and outcome recording.
 - The SMTP adapter sends authorized messages using configuration and secrets injected at runtime; delivery failure does not by itself establish verification success.
 - Secrets and connection endpoints are configuration/ops concerns under the approved secret-delivery mechanism—not Decision Log content and not git-tracked values.
-- **Decision D-128 (Admin Panel):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications). This does not change D-122 secret-delivery rules, does not authorize plaintext credentials in chat or git, and does not by itself implement Admin UI or schema. Current host entry path for values: `operations-runbooks.md` §1.2.1.
+- **Decisions D-128 / D-129 (Admin Panel):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications). **D-129** assigns day-one holding to `super_admin` and allows `super_admin` to grant the capability via Admin Panel permissions settings without assigning full `super_admin`. This does not change D-122 secret-delivery rules, does not authorize plaintext credentials in chat or git, and does not by itself implement Admin UI or schema. Current host entry path for values: `operations-runbooks.md` §1.2.1.
 
 ### 17.2. Previously Open Questions Resolved by Confirmed Decisions
 
@@ -1101,5 +1101,18 @@ Providing the text does not demonstrate that it has been saved into the project 
 
 Acceptance criteria in this document describe expected behavior and future verification. They shall not be presented as passed tests solely because code exists.
 
-**Repository implementation note (non-claim of full acceptance):** Main-plane NestJS `identity-service` implements registration/login HTTP flows aligned to this specification’s sequence (§4.1 / §5.1), uniqueness fail-closed behavior (§3), purpose-bound OTPs (§5.2), password policy (§4.2), and Keycloak lifetime mapping (Decision D-126 / §14.1.1) via the imported `hamsu-main` realm. Canonical paths are documented in `identity-auth-openapi-draft.md` §5 and `architecture.md` §10.2. Passport remains verification-stage for non-Iranian individuals (§2.3). CI runs validator unit checks; full end-to-end acceptance evidence remains a separate verification activity.
+**Repository implementation note (non-claim of full acceptance):** Distinguish evidence classes:
+
+| Area | Status | Evidence / blocker |
+|---|---|---|
+| Registration start, duplicate → recovery routing, email OTP, password before first dashboard login | **Implemented** (main PWA + `identity-service`) | In-repo HTTP/UI; CI unit/HTTP harness |
+| Ordinary login OTP, password reset email path, username recovery routing (SMS deferred when D-121 OPEN) | **Implemented** with SMS path **externally unverified** | Recovery accepts enumeration-safe; SMS send blocked pending D-121 |
+| Limited dashboard + session `X-Session-Id` (DB `auth_session`, idle/absolute checks) | **Implemented** | Session load rejects revoked/expired/idle rows; does not accept unverified Keycloak claims as product session proof |
+| Iranian ownership-match / SMS access / Visual KYC handoff displays | **Handoff status only** | `GET /api/v1/auth/session/me` + PWA `/verification`; Finnotech not executed without credentials/enablement |
+| §10 incomplete-registration deactivation | **Blocked / unavailable** | Always `DEACTIVATION_UNAVAILABLE` until obligation/contract/finance eligibility + D-124 key enforceable; Admin UI does not offer a successful-action form; Admin scenarios unwritten |
+| Destination-based / network-address OTP throttling parameters | **Unresolved / unapproved** | Spec requires them (§5.2); no approved numeric policy |
+| Admin support command JWT authenticity | **Fail-closed** | Requires `ADMIN_OIDC_ISSUER` + `ADMIN_OIDC_JWKS_URL`; unsigned decode is not accepted; JWKS verify wiring still pending (`ADMIN_TOKEN_VERIFY_UNAVAILABLE`) |
+| Development deployment on push to `main` | **Authorized for development server** per architecture §9.2 and owner scope | Observing a green push is not by itself proof that a specific deploy finished—check the deploy workflow run |
+
+Canonical paths: `identity-auth-openapi-draft.md` §5 and `architecture.md` §10.2. Passport remains verification-stage for non-Iranian individuals (§2.3). Do **not** treat this table as complete authentication acceptance.
 

@@ -2,20 +2,22 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
-import { query, withTransaction } from "./db";
-import { SessionService } from "./session.service";
+import { query } from "./db";
 import type { AdminActor } from "./admin-auth";
-import { assertCanDeactivateIncomplete, assertCanDecideKyc } from "./admin-auth";
+import { assertCanDecideKyc } from "./admin-auth";
 
 /**
- * Main-plane support command operations (§10 / §12).
- * Email-replace Permission Catalog key remains OPEN (D-124) — not implemented here.
+ * Main-plane support command operations (§12 review queues).
+ * §10 incomplete-registration deactivation remains unavailable until every eligibility
+ * integration and D-124 authorization key can be enforced (fail closed).
+ * Email-replace Permission Catalog key remains OPEN (D-124) — not implemented.
+ * Admin operator scenarios remain unwritten — do not invent role assignments here.
  */
 @Injectable()
 export class SupportService {
-  constructor(private readonly sessions: SessionService) {}
 
   async listOpenTickets() {
     const { rows } = await query<{
@@ -141,135 +143,18 @@ export class SupportService {
   }
 
   /**
-   * §10 incomplete-registration deactivation.
-   * Obligation/contract/finance flags are checked via eligibility snapshot columns
-   * (no obligations tables yet → treat missing tables as "no history" only when
-   * identity remains incomplete and lifecycle is active_restricted / pending_*).
+   * §10 incomplete-registration deactivation — intentionally unavailable.
+   * Missing obligation/contract/finance evidence must not be treated as “no history”.
+   * D-124 permission key remains OPEN; Admin scenarios are unwritten.
    */
   async deactivateIncompleteRegistration(
-    actor: AdminActor,
-    input: { userAccountId: string; supportTicketId: string; reason: string },
-  ) {
-    assertCanDeactivateIncomplete(actor);
-    if (!input.reason.trim()) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
-    }
-
-    const ticket = await query<{
-      support_ticket_id: string;
-      ticket_type: string;
-      status: string;
-    }>(
-      `SELECT support_ticket_id, ticket_type, status FROM support_ticket WHERE support_ticket_id = $1`,
-      [input.supportTicketId],
-    );
-    const t = ticket.rows[0];
-    if (!t || t.ticket_type !== "incomplete_registration_deactivation") {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Ticket must be incomplete_registration_deactivation",
-      });
-    }
-    if (t.status === "resolved") {
-      throw new BadRequestException({ code: "VALIDATION", message: "Ticket already resolved" });
-    }
-
-    const { rows } = await query<{
-      user_account_id: string;
-      registration_lifecycle: string;
-      email_verified_at: Date | null;
-      password_set_at: Date | null;
-      account_category: string;
-    }>(
-      `SELECT user_account_id, registration_lifecycle, email_verified_at, password_set_at, account_category
-       FROM user_account WHERE user_account_id = $1`,
-      [input.userAccountId],
-    );
-    const account = rows[0];
-    if (!account) {
-      throw new NotFoundException({ code: "NOT_FOUND", message: "Account not found" });
-    }
-    if (account.registration_lifecycle === "deactivated_incomplete") {
-      throw new BadRequestException({ code: "VALIDATION", message: "Already deactivated" });
-    }
-    if (account.registration_lifecycle === "active") {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "Completed identity verification blocks §10 deactivation",
-      });
-    }
-
-    // No obligation/contract/finance tables in identity DB yet — snapshot records the check basis.
-    const eligibilitySnapshot = {
-      identityIncomplete: account.registration_lifecycle !== "active",
-      registrationLifecycle: account.registration_lifecycle,
-      noObligationTablePresent: true,
-      noContractTablePresent: true,
-      noFinancialHistoryTablePresent: true,
-      note: "Cross-service obligation/contract/finance checks remain required when those stores exist",
-    };
-
-    const conflictCheck = {
-      emailRemainsBoundUntilDeactivated: true,
-      otherActiveAccountsNotModified: true,
-    };
-
-    const deactivationId = uuidv4();
-    const decisionId = uuidv4();
-    const now = new Date().toISOString();
-
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE user_account
-         SET registration_lifecycle = 'deactivated_incomplete',
-             status = 'disabled',
-             deactivated_at = $1,
-             deactivation_reason = $2,
-             updated_at = $1
-         WHERE user_account_id = $3`,
-        [now, input.reason.trim(), input.userAccountId],
-      );
-      await client.query(
-        `UPDATE auth_challenge SET status = 'superseded'
-         WHERE user_account_id = $1 AND status = 'open'`,
-        [input.userAccountId],
-      );
-      await client.query(
-        `INSERT INTO incomplete_registration_deactivation (
-           deactivation_id, user_account_id, support_ticket_id, eligibility_snapshot,
-           identifier_conflict_check, decided_by_actor_id, decided_at
-         ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7)`,
-        [
-          deactivationId,
-          input.userAccountId,
-          input.supportTicketId,
-          JSON.stringify(eligibilitySnapshot),
-          JSON.stringify(conflictCheck),
-          actor.actorId,
-          now,
-        ],
-      );
-      await client.query(
-        `INSERT INTO support_decision (
-           support_decision_id, support_ticket_id, decision_type, outcome,
-           decided_by_actor_id, permission_key_used, reason, decided_at
-         ) VALUES ($1,$2,'incomplete_registration_deactivation','approved',$3,$4,$5,$6)`,
-        [
-          decisionId,
-          input.supportTicketId,
-          actor.actorId,
-          "super_admin_interim_until_D-124_key",
-          input.reason.trim(),
-          now,
-        ],
-      );
-      await client.query(
-        `UPDATE support_ticket SET status = 'resolved', updated_at = $1 WHERE support_ticket_id = $2`,
-        [now, input.supportTicketId],
-      );
+    _actor: AdminActor,
+    _input: { userAccountId: string; supportTicketId: string; reason: string },
+  ): Promise<never> {
+    throw new ServiceUnavailableException({
+      code: "DEACTIVATION_UNAVAILABLE",
+      message:
+        "Incomplete-registration deactivation is unavailable until obligation, contract, and financial-history eligibility checks and the D-124 authorization key can all be enforced",
     });
-
-    await this.sessions.revokeAllForUser(input.userAccountId);
-    return { deactivated: true as const, deactivationId };
   }
 }

@@ -1,0 +1,146 @@
+import { Injectable } from "@nestjs/common";
+import { query } from "./db";
+
+export type MobileVerificationStatus = {
+  recorded: boolean;
+  e164Masked: string | null;
+  ownershipMatchStatus: string;
+  accessVerified: boolean;
+  manuallyVerified: boolean;
+  smsDeliverySupported: boolean | null;
+  usableForRecovery: boolean;
+};
+
+export type AccountVerificationStatus = {
+  userAccountId: string;
+  email: string;
+  accountCategory: string;
+  registrationLifecycle: string;
+  emailVerified: boolean;
+  passwordSet: boolean;
+  limitedDashboard: true;
+  verificationRequired: true;
+  participationBlocked: true;
+  mobile: MobileVerificationStatus;
+  verificationCases: Array<{
+    caseKind: string;
+    status: string;
+  }>;
+  nextSteps: string[];
+  providerNotes: {
+    finnotechOwnershipMatch: "not_configured" | "awaiting_enablement";
+    outboundSms: "open_d121";
+    visualKyc: "direct_api_d118_not_wired";
+  };
+};
+
+/**
+ * Read-model for limited-dashboard verification handoff (RA1–RA3 / RA9).
+ * Does not invent Finnotech success or SMS delivery.
+ */
+@Injectable()
+export class VerificationStatusService {
+  async forUser(userAccountId: string): Promise<AccountVerificationStatus | null> {
+    const { rows } = await query<{
+      email: string;
+      account_category: string;
+      registration_lifecycle: string;
+      email_verified_at: Date | null;
+      password_set_at: Date | null;
+    }>(
+      `SELECT email, account_category, registration_lifecycle, email_verified_at, password_set_at
+       FROM user_account WHERE user_account_id = $1`,
+      [userAccountId],
+    );
+    const account = rows[0];
+    if (!account) return null;
+
+    const mobileRows = await query<{
+      e164_number: string;
+      ownership_match_status: string;
+      access_verified_at: Date | null;
+      manually_verified_at: Date | null;
+      sms_delivery_supported: boolean | null;
+      usable_for_recovery: boolean;
+    }>(
+      `SELECT e164_number, ownership_match_status, access_verified_at, manually_verified_at,
+              sms_delivery_supported, usable_for_recovery
+       FROM mobile_contact WHERE user_account_id = $1
+       ORDER BY is_primary DESC, recorded_at ASC LIMIT 1`,
+      [userAccountId],
+    );
+    const mobile = mobileRows.rows[0];
+
+    const cases = await query<{ case_kind: string; status: string }>(
+      `SELECT case_kind, status FROM verification_case
+       WHERE user_account_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+      [userAccountId],
+    );
+
+    const nextSteps: string[] = [];
+    if (account.account_category === "iranian_individual") {
+      nextSteps.push("national_id_mobile_ownership_match");
+      nextSteps.push("sms_access_verification");
+      nextSteps.push("visual_kyc_direct_api");
+    } else if (account.account_category === "non_iranian_individual") {
+      nextSteps.push("support_identity_review");
+      nextSteps.push("support_mobile_review");
+    } else if (account.account_category === "legal_entity_operator") {
+      nextSteps.push("ceo_kyc");
+      nextSteps.push("company_kyb");
+      nextSteps.push("authority_verification");
+    }
+
+    const finnotechConfigured = Boolean(
+      process.env.FINNOTECH_CLIENT_ID && process.env.FINNOTECH_CLIENT_SECRET,
+    );
+
+    return {
+      userAccountId,
+      email: account.email,
+      accountCategory: account.account_category,
+      registrationLifecycle: account.registration_lifecycle,
+      emailVerified: Boolean(account.email_verified_at),
+      passwordSet: Boolean(account.password_set_at),
+      limitedDashboard: true,
+      verificationRequired: true,
+      participationBlocked: true,
+      mobile: mobile
+        ? {
+            recorded: true,
+            e164Masked: maskE164(mobile.e164_number),
+            ownershipMatchStatus: mobile.ownership_match_status || "not_checked",
+            accessVerified: Boolean(mobile.access_verified_at),
+            manuallyVerified: Boolean(mobile.manually_verified_at),
+            smsDeliverySupported: mobile.sms_delivery_supported,
+            usableForRecovery: mobile.usable_for_recovery,
+          }
+        : {
+            recorded: false,
+            e164Masked: null,
+            ownershipMatchStatus: "not_recorded",
+            accessVerified: false,
+            manuallyVerified: false,
+            smsDeliverySupported: null,
+            usableForRecovery: false,
+          },
+      verificationCases: cases.rows.map((c) => ({
+        caseKind: c.case_kind,
+        status: c.status,
+      })),
+      nextSteps,
+      providerNotes: {
+        finnotechOwnershipMatch: finnotechConfigured
+          ? "awaiting_enablement"
+          : "not_configured",
+        outboundSms: "open_d121",
+        visualKyc: "direct_api_d118_not_wired",
+      },
+    };
+  }
+}
+
+function maskE164(e164: string): string {
+  if (e164.length < 6) return "***";
+  return `${e164.slice(0, 4)}***${e164.slice(-2)}`;
+}

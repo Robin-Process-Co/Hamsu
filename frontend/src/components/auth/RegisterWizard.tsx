@@ -238,8 +238,22 @@ export function RegisterWizard() {
         code: otp,
       });
       setStep("password");
-    } catch {
-      setFormError(t("common:serviceUnavailable"));
+    } catch (error) {
+      if (isAuthIntegrationError(error)) {
+        if (error.code === "CHALLENGE_RESTRICTED") {
+          setFormError(t("auth:otpRestricted"));
+        } else if (error.code === "RATE_LIMITED") {
+          setFormError(t("auth:otpRateLimited"));
+        } else if (error.code === "VALIDATION") {
+          const msg = (error.message || "").toLowerCase();
+          if (msg.includes("expired")) setFormError(t("auth:otpExpired"));
+          else setFormError(t("auth:otpIncorrect"));
+        } else {
+          setFormError(t("common:serviceUnavailable"));
+        }
+      } else {
+        setFormError(t("common:serviceUnavailable"));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -299,8 +313,18 @@ export function RegisterWizard() {
       const next = await resendAuthOtp({ challengeId });
       setChallengeId(next.challengeId);
       setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
-    } catch {
-      setFormError(t("common:serviceUnavailable"));
+    } catch (error) {
+      if (isAuthIntegrationError(error)) {
+        if (error.code === "CHALLENGE_RESTRICTED") {
+          setFormError(t("auth:otpRestricted"));
+        } else if (error.code === "RATE_LIMITED") {
+          setFormError(t("auth:otpRateLimited"));
+        } else {
+          setFormError(t("common:serviceUnavailable"));
+        }
+      } else {
+        setFormError(t("common:serviceUnavailable"));
+      }
     } finally {
       setSubmitting(false);
     }
