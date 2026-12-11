@@ -79,7 +79,7 @@ export class RegistrationService {
         {
           purpose: PURPOSE_REGISTRATION_EMAIL,
           registrationRequestId,
-          destinationHint: email,
+          deliveryAddress: email,
         },
         "registration email verification",
       );
@@ -98,7 +98,7 @@ export class RegistrationService {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
     await this.otp.verifyOpenChallenge({
-      challenge,
+      challengeId: challenge.challenge_id,
       expectedPurpose: PURPOSE_REGISTRATION_EMAIL,
       code: input.code,
     });

@@ -77,7 +77,7 @@ export class AuthService {
       {
         purpose: PURPOSE_SIGN_IN,
         userAccountId: account.user_account_id,
-        destinationHint: email,
+        deliveryAddress: email,
       },
       "sign-in",
     );
@@ -93,7 +93,7 @@ export class AuthService {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
     await this.otp.verifyOpenChallenge({
-      challenge,
+      challengeId: challenge.challenge_id,
       expectedPurpose: PURPOSE_SIGN_IN,
       code: input.code,
     });

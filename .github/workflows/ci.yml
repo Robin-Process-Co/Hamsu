@@ -9,6 +9,22 @@ on:
 jobs:
   build-backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: identity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,3 +76,42 @@ jobs:
           printf 'x' > infra/secrets/postgres_password
           printf 'x' > infra/secrets/postgres_admin_password
           docker compose -f docker-compose.dev.yml config >/dev/null
+
+  # Read-only probe of the currently deployed VPS DB (does not deploy this ref).
+  # Metadata only — no challenge rows, hashes, destinations, or user data.
+  verify-vps-otp-schema-readonly:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read-only auth_challenge V3 metadata on VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            COMPOSE="docker compose -f docker-compose.dev.yml"
+            PSQL="$COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -At"
+            echo "=== schema_bootstrap V3 ledger ==="
+            $PSQL -c "SELECT CASE
+              WHEN NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='schema_bootstrap')
+                THEN 'NO_LEDGER_TABLE'
+              WHEN EXISTS (SELECT 1 FROM schema_bootstrap WHERE filename='V3__auth_challenge_otp_lifecycle.sql')
+                THEN 'V3__auth_challenge_otp_lifecycle.sql'
+              ELSE 'V3_NOT_RECORDED'
+            END"
+            echo "=== auth_challenge required columns ==="
+            $PSQL -c "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='auth_challenge' AND column_name IN ('status','send_count','restricted_until','attempt_count','destination_hint') ORDER BY 1"
+            echo "=== auth_challenge OTP indexes ==="
+            $PSQL -c "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='auth_challenge' AND indexname IN ('auth_challenge_user_purpose_status_idx','auth_challenge_reg_purpose_idx') ORDER BY 1"
+            echo "=== status check constraint ==="
+            $PSQL -c "SELECT CASE
+              WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.auth_challenge'::regclass AND conname='auth_challenge_status_check')
+                THEN 'auth_challenge_status_check'
+              ELSE 'MISSING'
+            END"
+            echo "verify-vps-otp-schema-readonly: complete"
