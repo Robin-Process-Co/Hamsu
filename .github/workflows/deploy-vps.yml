@@ -49,5 +49,10 @@ jobs:
             if [[ ! -f .env ]]; then cp .env.example .env; fi
             bash infra/scripts/seed-dev-secrets.sh
             chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true
-            docker compose -f docker-compose.dev.yml up -d --build postgres-admin frontend admin-panel kong
-            docker compose -f docker-compose.dev.yml ps frontend admin-panel kong
+            # Main-plane identity stack + edge frontends (agent.md remote-only runtime).
+            docker compose -f docker-compose.dev.yml up -d --build \
+              postgres redis keycloak identity-service \
+              postgres-admin frontend admin-panel kong edge-proxy
+            docker compose -f docker-compose.dev.yml ps frontend admin-panel kong identity-service keycloak
+            curl -fsS http://127.0.0.1:3001/health || true
+            curl -fsS http://127.0.0.1:3001/ready || true

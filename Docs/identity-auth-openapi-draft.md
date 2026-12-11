@@ -64,13 +64,17 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 
 | Draft operation id | Implemented path (MVP) | Notes |
 |---|---|---|
-| `registration.start` | `POST /api/v1/registration/start` | Documented via Nest DTOs; schemas remain DRAFT |
-| `registration.verifyEmailOtp` | `POST /api/v1/registration/verify-email-otp` | |
-| `registration.setPassword` | `POST /api/v1/registration/set-password` | Keycloak session linkage deferred (D-126) |
+| `registration.start` | `POST /api/v1/auth/register/start` | Canonical; legacy `/api/v1/registration/start` still aliased |
+| `registration.verifyEmailOtp` | `POST /api/v1/auth/register/verify-email-otp` | Purpose `registration_email_otp` |
+| `registration.setPassword` | `POST /api/v1/auth/register/set-password` | Provisions Keycloak user; returns tokens when IdP configured (D-126) |
 | `auth.loginStart` | `POST /api/v1/auth/login/start` | |
-| `auth.loginComplete` | `POST /api/v1/auth/login/complete` | |
+| `auth.loginComplete` | `POST /api/v1/auth/login/complete` | Issues Keycloak tokens after purpose-bound `sign_in` OTP |
 | `auth.resendChallenge` | `POST /api/v1/auth/challenge/resend` | |
 | `recovery.passwordResetRequest` | `POST /api/v1/auth/recovery/password` | Enumeration-safe accept |
 | `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | SMS delivery OPEN (D-121) |
+
+**Duplicate identifiers (§3):** `registration.start` returns HTTP 409 `DUPLICATE_IDENTIFIER` with `recovery.passwordRecoveryPath` / `recovery.usernameRecoveryPath` (PWA routes). No merge/transfer.
+
+**Passport:** Not collected on initial registration start for non-Iranian individuals (§2.3); passport uniqueness applies at verification-case collection.
 
 Unlisted draft operations remain unimplemented. Live `/docs` annotations describe implemented fields for engineering; ratification still requires closing §3 outstanding items.

@@ -103,7 +103,15 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     <<: *service-common
-    command: ["start-dev", "--http-port=8080", "--hostname-strict=false", "--import-realm"]
+    # token-exchange: identity-service mints user tokens after OTP without re-collecting password (D-126).
+    command:
+      [
+        "start-dev",
+        "--http-port=8080",
+        "--hostname-strict=false",
+        "--import-realm",
+        "--features=token-exchange,admin-fine-grained-authz",
+      ]
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
@@ -111,7 +119,7 @@ services:
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-dev-postgres-change-me}
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}
-      # D-126 session mapping applied via realm import / admin console on first ops pass
+      # D-126 session mapping applied via realm import (15m / 30m idle / 12h absolute)
       KC_HTTP_ENABLED: "true"
     volumes:
       - keycloak-data:/opt/keycloak/data
@@ -175,6 +183,11 @@ services:
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       KEYCLOAK_BASE_URL: http://keycloak:8080
       KEYCLOAK_REALM: hamsu-main
+      KEYCLOAK_CLIENT_ID: identity-service
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_IDENTITY_CLIENT_SECRET:-change-me-identity-service-client-secret}
+      KEYCLOAK_PWA_CLIENT_ID: hamsu-pwa
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -188,6 +201,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      keycloak:
+        condition: service_started
 
   opportunity-service:
     build:

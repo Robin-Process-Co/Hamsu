@@ -262,7 +262,12 @@ export function RegisterWizard() {
       ) : null}
       {duplicateConflict ? (
         <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
-          {t("auth:duplicateConflictBody")}
+          <p style={{ margin: 0 }}>{t("auth:duplicateConflictBody")}</p>
+          <p style={{ margin: "0.75rem 0 0" }}>
+            <a href="/auth/recover/password">{t("auth:forgotPassword")}</a>
+            {" · "}
+            <a href="/auth/recover/username">{t("auth:forgotUsername")}</a>
+          </p>
         </Alert>
       ) : null}
 

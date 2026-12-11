@@ -39,9 +39,10 @@ async function bootstrap() {
     serviceName: "identity-service",
     description: [
       "Main-plane identity / authentication HTTP surface (`/api/v1`).",
-      "Aligned with `user-registration-authentication.md` and architecture.md §10.",
-      "Product OpenAPI field catalog remains DRAFT under Decision D-125 — schemas here document the implemented MVP surface only; Finnotech paths are out of scope.",
-      "Passwords, OTPs, and reset tokens must never appear in logs or responses.",
+      "Canonical registration: `/api/v1/auth/register/*`; login: `/api/v1/auth/login/*`.",
+      "Aligned with `user-registration-authentication.md`, architecture.md §10 / §10.2, Decision D-126 Keycloak lifetimes.",
+      "Product OpenAPI field catalog remains DRAFT under Decision D-125. Finnotech paths are out of scope.",
+      "Passwords, OTPs, and reset tokens must never appear in logs or URL query strings.",
     ].join(" "),
   });
 

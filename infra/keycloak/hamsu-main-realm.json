@@ -20,8 +20,12 @@
       "publicClient": true,
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
-      "redirectUris": ["http://localhost:3000/*"],
-      "webOrigins": ["http://localhost:3000"],
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*",
+        "http://149.33.57.212/*"
+      ],
+      "webOrigins": ["+"],
       "attributes": {
         "access.token.lifespan": "900",
         "client.session.idle.timeout": "1800",
@@ -34,9 +38,10 @@
       "enabled": true,
       "publicClient": false,
       "serviceAccountsEnabled": true,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "standardFlowEnabled": false,
-      "secret": "change-me-identity-service-client-secret"
+      "secret": "change-me-identity-service-client-secret",
+      "fullScopeAllowed": true
     }
   ]
 }

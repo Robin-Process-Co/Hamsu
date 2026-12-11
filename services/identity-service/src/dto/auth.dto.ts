@@ -47,11 +47,9 @@ export class LoginCompleteDto {
   code!: string;
 }
 
+/** @deprecated Prefer AuthenticatedSessionResponseDto — kept for OpenAPI compatibility. */
 export class LoginCompleteResponseDto {
-  @ApiProperty({
-    description:
-      "Product session gate passed; full Keycloak session issuance remains D-126 linkage",
-  })
+  @ApiProperty()
   sessionEstablished!: true;
 
   @ApiProperty({ format: "uuid" })

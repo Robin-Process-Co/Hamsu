@@ -1098,9 +1098,7 @@ Providing the text does not demonstrate that it has been saved into the project 
 
 ### 18.2. Implementation Evidence
 
-No application execution, runtime inspection, database migration, or executed acceptance test is evidenced by this documentation delivery.
+Acceptance criteria in this document describe expected behavior and future verification. They shall not be presented as passed tests solely because code exists.
 
-Code-execution evidence supplied in this delivery is zero. This statement does not establish that the wider project contains no code or that no implementation activity has occurred elsewhere. Implementation status remains unverified.
-
-Acceptance criteria in this document describe expected behavior and future verification. They shall not be presented as passed tests.
+**Repository implementation note (non-claim of full acceptance):** Main-plane NestJS `identity-service` implements registration/login HTTP flows aligned to this specification’s sequence (§4.1 / §5.1), uniqueness fail-closed behavior (§3), purpose-bound OTPs (§5.2), password policy (§4.2), and Keycloak lifetime mapping (Decision D-126 / §14.1.1) via the imported `hamsu-main` realm. Canonical paths are documented in `identity-auth-openapi-draft.md` §5 and `architecture.md` §10.2. Passport remains verification-stage for non-Iranian individuals (§2.3). CI runs validator unit checks; full end-to-end acceptance evidence remains a separate verification activity.
 

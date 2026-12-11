@@ -18,6 +18,7 @@ jobs:
       - run: npm install
       - run: npm run build:shared
       - run: npm run build:services
+      - run: npm run test -w @hamsu/identity-service
 
   build-frontend:
     runs-on: ubuntu-latest

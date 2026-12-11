@@ -1,19 +1,19 @@
 import nodemailer from "nodemailer";
 import { logInfo } from "@hamsu/shared";
 
-/** SMTP per D-122. Secrets from env / secret delivery — never logged. */
+/**
+ * SMTP delivery for OTP/purpose emails (D-122).
+ * Never logs passwords, OTPs, tokens, or full message bodies (user-registration-authentication.md).
+ */
 export async function sendOtpEmail(to: string, purpose: string, code: string) {
   const host = process.env.SMTP_HOST;
   if (!host) {
-    // Dev fallback: do not invent delivery success to callers; log code only in non-prod.
     if (process.env.NODE_ENV !== "production") {
       logInfo("identity-service", "smtp_unconfigured_dev_otp", {
-        to,
         purpose,
-        // code intentionally omitted from structured fields via sanitize — still avoid
+        toDomain: to.includes("@") ? to.split("@")[1] : "unknown",
+        // OTP code intentionally omitted from logs
       });
-      // eslint-disable-next-line no-console
-      console.warn(`[identity-service] DEV OTP for ${purpose} → ${to}: ${code}`);
     }
     return { delivered: false as const, reason: "smtp_unconfigured" };
   }
@@ -34,9 +34,9 @@ export async function sendOtpEmail(to: string, purpose: string, code: string) {
     from: process.env.SMTP_FROM || "noreply@hamsu.local",
     to,
     subject: `Hamsu ${purpose}`,
-    text: `Your verification code is valid for a short time. Do not share it.`,
-    // Body intentionally does not put code in subject; include in text for SMTP path:
-    html: `<p>Your verification code: <strong>${code}</strong></p>`,
+    text: `Your verification code is ${code}. It is valid for a short time. Do not share it.`,
+    html: `<p>Your verification code: <strong>${code}</strong></p><p>Do not share this code.</p>`,
   });
+  logInfo("identity-service", "otp_email_accepted_by_smtp", { purpose });
   return { delivered: true as const };
 }

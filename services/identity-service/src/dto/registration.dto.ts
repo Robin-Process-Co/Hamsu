@@ -40,12 +40,30 @@ export class StartRegistrationDto {
   email!: string;
 
   @ApiProperty({
-    description: "Must be true; terms acceptance gate",
+    description: "Must be true; terms acceptance gate (§2.5)",
     example: true,
   })
   @IsBoolean()
   @Equals(true)
   termsAccepted!: boolean;
+
+  @ApiPropertyOptional({
+    description: "Accepted terms version id recorded at account creation (§2.5)",
+    example: "mvp-terms-1",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  termsVersion?: string;
+
+  @ApiPropertyOptional({
+    description: "Accepted privacy notice version id (§2.5)",
+    example: "mvp-privacy-1",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  privacyVersion?: string;
 
   @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
@@ -168,15 +186,29 @@ export class SetRegistrationPasswordDto {
   password!: string;
 }
 
-export class SetRegistrationPasswordResponseDto {
-  @ApiProperty({
-    description:
-      "Continuous registration flow session gate; Keycloak link deferred (D-126)",
-  })
-  sessionEstablished!: true;
+export class DuplicateRecoveryDto {
+  @ApiProperty({ example: "/auth/recover/password" })
+  passwordRecoveryPath!: string;
 
-  @ApiProperty({ format: "uuid" })
-  userAccountId!: string;
+  @ApiProperty({ example: "/auth/recover/username" })
+  usernameRecoveryPath!: string;
+
+  @ApiProperty({ example: "duplicateRedirectRecovery" })
+  messageKey!: string;
+}
+
+export class DuplicateIdentifierErrorDto {
+  @ApiProperty({ example: "DUPLICATE_IDENTIFIER" })
+  code!: string;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty({ enum: ["email", "nationalId", "mobile"] })
+  field!: string;
+
+  @ApiProperty({ type: DuplicateRecoveryDto })
+  recovery!: DuplicateRecoveryDto;
 }
 
 /** Nest needs nested metadata for future composite bodies. */

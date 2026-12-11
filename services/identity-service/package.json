@@ -7,7 +7,7 @@
     "start": "node dist/main.js",
     "start:dev": "ts-node src/main.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"no unit tests yet\""
+    "test": "node --require ts-node/register/transpile-only src/validation/iran.test.ts"
   },
   "dependencies": {
     "@hamsu/shared": "0.1.0",

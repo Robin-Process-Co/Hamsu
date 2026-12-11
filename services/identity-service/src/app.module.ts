@@ -1,33 +1,72 @@
 import { Module, OnModuleInit } from "@nestjs/common";
 import { HealthModule, logInfo } from "@hamsu/shared";
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, existsSync, readdirSync } from "fs";
 import { join } from "path";
 import { AuthController } from "./auth.controller";
+import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
+import { AuthService } from "./auth.service";
+import { RegistrationService } from "./registration.service";
+import { KeycloakService } from "./keycloak.service";
+import { SessionService } from "./session.service";
+import { UniquenessService } from "./uniqueness.service";
 import { getPool, pingDb, query } from "./db";
 
+/**
+ * Applies Flyway SQL files in order when tables are missing (dev bootstrap).
+ * Stage/prod should use the Flyway container; this is fail-safe for local Compose.
+ */
 async function applyFlywaySql() {
-  const sqlPath = join(__dirname, "..", "flyway", "sql", "V1__identity_core.sql");
-  if (!existsSync(sqlPath)) return;
-  const sql = readFileSync(sqlPath, "utf8");
-  // Dev bootstrap: apply V1 if user_account missing. Stage/prod use Flyway container.
-  const check = await query<{ exists: boolean }>(
+  const sqlDir = join(__dirname, "..", "flyway", "sql");
+  if (!existsSync(sqlDir)) return;
+
+  await query(`CREATE TABLE IF NOT EXISTS schema_bootstrap (
+    filename TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL
+  )`);
+
+  // Prior bootstrap applied V1 without recording — detect and mark to avoid CREATE TABLE conflicts.
+  const hasUserAccount = await query<{ exists: boolean }>(
     `SELECT EXISTS (
        SELECT 1 FROM information_schema.tables
        WHERE table_schema = 'public' AND table_name = 'user_account'
      ) AS exists`,
   );
-  if (!check.rows[0]?.exists) {
+  if (hasUserAccount.rows[0]?.exists) {
+    await query(
+      `INSERT INTO schema_bootstrap (filename, applied_at)
+       VALUES ('V1__identity_core.sql', NOW())
+       ON CONFLICT (filename) DO NOTHING`,
+    );
+  }
+
+  const files = readdirSync(sqlDir)
+    .filter((f) => /^V\d+__.*\.sql$/i.test(f))
+    .sort();
+
+  for (const file of files) {
+    const applied = await query<{ filename: string }>(
+      `SELECT filename FROM schema_bootstrap WHERE filename = $1`,
+      [file],
+    );
+    if (applied.rowCount > 0) continue;
+    const sql = readFileSync(join(sqlDir, file), "utf8");
     await getPool().query(sql);
-    logInfo("identity-service", "applied_V1_identity_core");
+    await query(`INSERT INTO schema_bootstrap (filename, applied_at) VALUES ($1, NOW())`, [file]);
+    logInfo("identity-service", "applied_flyway_sql", { file });
   }
 }
 
 @Module({
-  imports: [
-    HealthModule.forRoot("identity-service", [() => pingDb()]),
+  imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
+  controllers: [RegisterController, RegistrationController, AuthController],
+  providers: [
+    AuthService,
+    RegistrationService,
+    KeycloakService,
+    SessionService,
+    UniquenessService,
   ],
-  controllers: [RegistrationController, AuthController],
 })
 export class AppModule implements OnModuleInit {
   async onModuleInit() {

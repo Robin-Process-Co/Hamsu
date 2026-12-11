@@ -525,6 +525,16 @@ The specification does not establish complete error semantics or event-schema ve
 - **Production interim gate (until Admin-authenticated docs access is wired):** `/docs` (and `/docs-json`) are mounted only when `SWAGGER_DOCS_ENABLED=true`, and requests must present header `X-Hamsu-Docs-Token` matching secret `SWAGGER_DOCS_TOKEN` (secret-delivery per §8.4). Missing token configuration yields a closed failure (docs unavailable), not a public OpenAPI surface.
 - Main-plane identity/auth operation field catalogs and exact error codes remain DRAFT under D-125 until separately ratified; Swagger describes the **implemented** MVP surface and must not be treated as a substitute ratified contract.
 
+### 10.2 Implementation note — identity registration/auth HTTP surface
+
+**Status:** Implementation scaffolding. Does not ratify OpenAPI field catalogs (D-125).
+
+- Canonical registration routes: `POST /api/v1/auth/register/start|verify-email-otp|set-password`.
+- Canonical login routes: `POST /api/v1/auth/login/start|complete`.
+- Legacy `/api/v1/registration/*` aliases remain for transitional clients.
+- After successful OTP gates, `identity-service` provisions/links the main Keycloak user (`keycloak_subject`) and requests tokens from the main realm. Access/refresh/idle/absolute lifetimes are enforced by the imported `hamsu-main` realm settings (Decision **D-126**), not by inventing alternate JWT lifetimes in the Nest service.
+- When Keycloak is unreachable or unconfigured, credential/OTP validation still fails closed for IdP token minting; product `auth_session` rows may still be recorded for revoke/list scaffolding (§14.1 / `data-models.md` §2.1G).
+
 ## 11. Deployment topology
 
 ### 11.1 Hosting and environment stacks

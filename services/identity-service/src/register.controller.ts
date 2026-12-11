@@ -1,0 +1,66 @@
+import { Body, Controller, Post } from "@nestjs/common";
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from "@nestjs/swagger";
+import { IdentityErrorBodyDto } from "./dto/auth.dto";
+import {
+  DuplicateIdentifierErrorDto,
+  SetRegistrationPasswordDto,
+  StartRegistrationDto,
+  StartRegistrationResponseDto,
+  VerifyRegistrationEmailOtpDto,
+  VerifyRegistrationEmailOtpResponseDto,
+} from "./dto/registration.dto";
+import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
+import { RegistrationService } from "./registration.service";
+
+/**
+ * Registration under `/api/v1/auth/register/*` (user-registration-authentication.md §4).
+ * Passport collection remains verification-stage for non-Iranian individuals (§2.3) — not initial start fields.
+ */
+@ApiTags("auth-register")
+@Controller("api/v1/auth/register")
+export class RegisterController {
+  constructor(private readonly registration: RegistrationService) {}
+
+  @Post("start")
+  @ApiOperation({
+    summary: "Start registration",
+    description:
+      "Category + initial fields + terms; uniqueness §3 (duplicate → recovery paths); email OTP §4.1. Public endpoint.",
+  })
+  @ApiOkResponse({ type: StartRegistrationResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: DuplicateIdentifierErrorDto })
+  start(@Body() body: StartRegistrationDto) {
+    return this.registration.start(body);
+  }
+
+  @Post("verify-email-otp")
+  @ApiOperation({
+    summary: "Verify registration email OTP",
+    description: "Purpose-bound `registration_email_otp` only (§4.1 / §5.2).",
+  })
+  @ApiOkResponse({ type: VerifyRegistrationEmailOtpResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  verifyEmailOtp(@Body() body: VerifyRegistrationEmailOtpDto) {
+    return this.registration.verifyEmailOtp(body);
+  }
+
+  @Post("set-password")
+  @ApiOperation({
+    summary: "Set password and establish initial session",
+    description:
+      "§4.1–§4.2 password policy; provisions main Keycloak user; returns tokens when IdP configured (D-126). No second email OTP.",
+  })
+  @ApiOkResponse({ type: AuthenticatedSessionResponseDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  setPassword(@Body() body: SetRegistrationPasswordDto) {
+    return this.registration.setPassword(body);
+  }
+}

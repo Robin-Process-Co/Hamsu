@@ -116,21 +116,32 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 export async function startRegistration(
   draft: RegistrationDraft,
 ): Promise<{ registrationRequestId: string }> {
-  return postJson("/api/v1/registration/start", draft);
+  return postJson("/api/v1/auth/register/start", draft);
 }
 
 export async function verifyRegistrationEmailOtp(input: {
   registrationRequestId: string;
   code: string;
 }): Promise<{ emailVerified: true }> {
-  return postJson("/api/v1/registration/verify-email-otp", input);
+  return postJson("/api/v1/auth/register/verify-email-otp", input);
 }
 
 export async function completeRegistrationPassword(input: {
   registrationRequestId: string;
   password: string;
-}): Promise<{ sessionEstablished: true }> {
-  return postJson("/api/v1/registration/set-password", input);
+}): Promise<{
+  sessionEstablished: true;
+  userAccountId?: string;
+  sessionId?: string | null;
+  tokens?: {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    refreshExpiresIn: number;
+    tokenType: string;
+  } | null;
+}> {
+  return postJson("/api/v1/auth/register/set-password", input);
 }
 
 export async function startLogin(
@@ -142,7 +153,18 @@ export async function startLogin(
 export async function completeLoginOtp(input: {
   challengeId: string;
   code: string;
-}): Promise<{ sessionEstablished: true }> {
+}): Promise<{
+  sessionEstablished: true;
+  userAccountId?: string;
+  sessionId?: string | null;
+  tokens?: {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    refreshExpiresIn: number;
+    tokenType: string;
+  } | null;
+}> {
   return postJson("/api/v1/auth/login/complete", input);
 }
 
