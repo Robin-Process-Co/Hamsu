@@ -1,5 +1,11 @@
 # Project Agent Instructions
 
+## CRITICAL: Local Windows is IDE-only (permanent)
+
+**Local Windows Environment is strictly an IDE/Editing interface.** Never install Node.js, run npm/yarn, execute builds, start databases, or run local runtimes on the local Windows machine. All building, testing, package installation, and runtime execution must happen exclusively on the remote Linux VPS via SSH or inside GitHub Actions CI/CD.
+
+Allowed on local Windows: edit source/docs, git add/commit/push, GitHub CLI for remote CI visibility, and SSH into the VPS. Forbidden on local Windows: `npm`/`yarn`/`pnpm`/`npx`, `node` app execution, Docker Compose/DB bring-up, local service starts, or creating/using project `node_modules` for builds/tests.
+
 ## Authority
 
 This root `agent.md` is the authoritative project agent instructions file (Decision D-002 in `Docs/documentation-governance.md`). Do not treat a `Docs/agent.md` copy as a second authority. Product documentation authority for Phase 2 is the standalone Markdown set under `Docs/`, per Decision D-001 in `Docs/documentation-governance.md`.
@@ -78,7 +84,7 @@ After authorization:
 - Follow the repository's established architecture and conventions.
 - Report changed files, tests run, test results, and any remaining blockers.
 - If implementation reveals a missing or contradictory product rule, stop the affected work, ask one decision question, update the documentation after the answer, and then continue.
-- **Remote-first runtime:** Local Windows is IDE/edit only. Infrastructure, Docker Compose, package installs, and runtime environments execute on the remote Linux VPS (SSH) or via GitHub Actions deploying to that host. Commit and push before treating a change as deployable.
+- **Remote-first runtime:** Obey the CRITICAL rule at the top of this file. Infrastructure, Docker Compose, package installs, builds, tests, and runtimes execute only on the remote Linux VPS (SSH) or inside GitHub Actions. Commit and push; never validate with local Windows Node/npm/Docker.
 - **Clean Code & commenting:** Every future code generation must follow **Clean Code and Commenting Standards** below.
 
 ## Clean Code and Commenting Standards

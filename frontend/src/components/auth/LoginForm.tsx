@@ -8,10 +8,7 @@ import {
   resendAuthOtp,
   startLogin,
 } from "@/lib/auth/api";
-import {
-  OTP_RESEND_INTERVAL_SECONDS,
-  isOtpFormatValid,
-} from "@/lib/auth/password";
+import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
 import {
   loginCredentialsSchema,
   otpSchema,
