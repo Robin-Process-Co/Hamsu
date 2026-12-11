@@ -284,11 +284,16 @@ The sources do not specify report filters, layouts, pagination, file extensions,
 
 The broader read-access logging requirements apply to authorized audit access. A distinct export-event schema and the retention and access lifecycle of exported files remain undefined.
 
+### SMTP / gateway credential-management events
+
+When Admin Panel SMTP credential replacement is implemented (`admin-panel.md` Communications), audit records for that operation must identify **actor**, **operation**, **time**, and **outcome** only. Passwords, tokens, and other secret values must not appear in audit payloads, exports, or configuration history (aligns with `architecture.md` §8.4 / D-122 and identity secret-handling rules).
+
 ## 10. Outstanding decisions
 
 The module cannot be described as fully reconciled until the owners resolve:
 
 - Remaining dual-control details for high-risk administrative overrides (organizer self-cancel vs admin cancel paths are distinguished under Decision D-024).
+- Whether SMTP credential replacement requires dual-control / dual-approval beyond the explicit permission (owner-approved capability; workflow OPEN).
 - Any required dual-control workflow beyond the established separation-of-duties rule.
 - Schema types, identifiers, event-specific payloads, and terminology mappings.
 - Timestamp semantics, delayed-event handling, and ordering.

@@ -1743,3 +1743,9 @@ This section records explicit product-owner decisions that amend documentation a
   6. Decisions **D-118–D-126** remain recorded and unchanged in substance. D-092’s “gate uncleared / Phase 3 coding not authorized” hold is **superseded** insofar as the documentation gate is now cleared and infrastructure preparation plus phased frontend/backend implementation are permitted to proceed when explicitly started; do not invent business rules still listed as OPEN.
 - **Affected documents:** `implementation-readiness.md` §1 / §2.1 / readiness-steps section; `operations-runbooks.md` gate note; `architecture.md` §2.1 / §8.4 note; `user-registration-authentication.md` §17; `data-models.md` §2.11; `identity-auth-openapi-draft.md`; this Decision Log.
 - **Effect:** Officially clears the documentation gate with a finalized requirement checklist; reclassifies minor provider scopes and open channel mappings as non-blocking implementation work; prepares Linux and Phase readiness steps without performing code or infrastructure changes in this update.
+
+### Owner-approved requirements awaiting Decision Log identifier assignment
+
+The following were recorded in owning Docs from explicit owner instruction **without** assigning a new Decision identifier in this update (do not invent identifiers):
+
+- **Admin Panel SMTP connection and credential management:** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications), with cross-refs in `notifications.md`, `rbac.md`, `data-models.md`, `user-registration-authentication.md` §17.1.7, `architecture.md` §8.4, `operations-runbooks.md` §1.2.1, and `audit-log.md`. Permission key, role assignment, secret-reference publish model, and related lifecycle items remain OPEN until decided.

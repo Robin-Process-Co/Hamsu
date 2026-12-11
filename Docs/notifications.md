@@ -263,7 +263,9 @@ Canonical role descriptions assign communication-template management to `operato
 
 The exact permission mapping for template editing, activation, gateway credentials, queue operations, and policy changes remains incomplete where not settled in `rbac.md`. Under Decision D-091, truncated baseline fragments must not be used to expand those permissions.
 
-Record critical communication triggers, administrative template overrides, configuration changes, and system-wide dispatch errors in the immutable, append-only Audit Log under `audit-log.md`.
+**Owner-approved requirement (Admin Panel SMTP):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, subject to the security constraints recorded in `admin-panel.md` (Communications). SMTP transport selection remains Decision D-122; secret **values** remain outside Docs and source control. This requirement does **not** authorize storing SMTP passwords in notification templates, draft payloads, or published configuration entries. Implementation of Admin-managed SMTP is deferred until permission keys, secret-reference participation in draft/approve/publish (D-057 / D-103 / D-104), and related open items in `admin-panel.md` are decided.
+
+Record critical communication triggers, administrative template overrides, configuration changes, and system-wide dispatch errors in the immutable, append-only Audit Log under `audit-log.md`. Credential-replacement audits must record actor, operation, time, and outcome without secret values.
 
 Delivery monitoring records and the shared Audit Log have different purposes. Audit retention requirements must not be silently applied as a complete retention policy for message bodies, inbox entries, provider responses, or delivery histories.
 
@@ -274,7 +276,7 @@ Dispatch failures, queue problems, and provider errors require operational monit
 The module remains incomplete until the owners resolve:
 
 - The event-to-recipient and template matrix (critical **default channels** settled by Decision D-095: in-app + email; SMS off by default / Admin-configurable).
-- Detailed administrative permissions.
+- Detailed administrative permissions (including exact Permission Catalog key and role assignment for Admin Panel SMTP credential management—capability owner-approved in `admin-panel.md` / `rbac.md`; keys not invented here).
 - Review-reminder clock starts and other trigger timing.
 - ~~Critical-message priority and quiet-hours interaction.~~ **Resolved by Decision D-080.**
 - ~~Delivery outcomes, retries, expiry, failover, and deduplication behavior.~~ **Settled by Decisions D-077 / D-094** (bounded retries + fail; defaults max **5** attempts / **24h** TTL; no auto failover; dedupe by notification/event id); full schema and backoff schedule details remain open.

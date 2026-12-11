@@ -96,6 +96,8 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
 Indexes: `(setting_key, status)`; `(updated_at)`.
 
+**SMTP / gateway secrets:** Owner-approved Admin Panel management of outbound SMTP settings (`admin-panel.md` Communications) must not place SMTP passwords or equivalent secret material in `draft_payload`. Non-secret connection metadata and opaque **secret references** (shape TBD) may appear only after an explicit Decision; plaintext credentials remain in the approved secret store (`architecture.md` §8.4 / D-122), not in Admin DB configuration drafts.
+
 ### 1.2 `admin_config_approval`
 
 - `approval_id` UUID PK
@@ -791,6 +793,8 @@ Partial UNIQUE: at most one row with `is_current` = TRUE.
 Indexes: `(published_at DESC)`.
 
 ### 6.2 `published_config_entry`
+
+Published entries are for non-secret runtime configuration. They must not become a plaintext store for SMTP passwords or other §8.4 secrets; secret material stays in the approved secret store, with references only if/when a Decision defines the reference model.
 
 - `config_entry_id` UUID PK
 - `config_version_id` UUID NOT NULL FK → `published_config_version.config_version_id`

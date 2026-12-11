@@ -296,6 +296,20 @@ User preferences, unsubscribe behavior, mandatory channel failover, and addition
 
 Under Decision D-091, truncated notification baseline fragments are excised and non-blocking; they supply no additional administrative powers.
 
+#### Owner-approved requirement — Admin Panel SMTP connection and credential management
+
+**Owner-approved requirement (explicit owner instruction; Decision Log identifier not assigned in this update):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the **separate Admin Panel** (Main PWA remains out of scope for this capability; Admin vs main isolation D-054–D-060 stands).
+
+**Security constraints (normative for any future implementation of this requirement):**
+
+- Credential-management access requires an **explicit permission**. Generic administrator, operator, finance, or support access must **not** implicitly grant SMTP credential management. Communication-template administration does not imply gateway-credential access (`rbac.md`).
+- Stored passwords must **not** be revealed through read APIs, UI responses, successful update responses, logs, audit payloads, or configuration history.
+- Secret replacement is accepted only through a **protected, authenticated write** operation under that explicit permission.
+- Actual secrets remain in the **approved secret store** selected under `architecture.md` §8.4 / D-122. Configuration drafts (`admin_config_draft`), publication events, and general configuration stores (`PG-config` / `published_config_entry`) must **not** become plaintext credential stores. Drafts may hold non-secret connection metadata and **secret references** only—never password values—once a reference model is decided.
+- Audit records identify the actor, operation, time, and outcome **without** recording secret values (`audit-log.md`).
+
+**Not settled by this requirement (do not invent):** exact Permission Catalog key string; which Admin role(s) receive the permission; dual-control/approval for credential changes; connection field/TLS catalog beyond current runtime env names; secret-reference shape in drafts/publish; effective-time / restart-or-refresh behavior; safe connection test / controlled test-email behavior; failure handling and rollback. Day-one role assignment of any new permission requires a separate owner decision (`rbac.md`).
+
 ### BI and operational reports
 
 Provide access-controlled analytical dashboards and operational reporting. The baseline supports aggregate reporting for `executive_bi`; it does not provide a complete KPI catalog, refresh schedule, or drill-down model.
@@ -333,6 +347,7 @@ The following remain open or require reconciliation:
 - ~~Administrative cancellation paths versus Decision D-024…~~ **Settled by Decisions D-024 / D-075 / D-079 / D-081** (self-cancel vs `opportunity:cancel` vs Under Review clearance vs counter reset).
 - ~~First-valid-offer versus opportunity-start lock trigger.~~ **Settled by Decision D-069** (`Active` + config-version binding). **Still open:** post-lock exceptional correction/amendment authority and procedure catalog (not resolved by D-069 alone).
 - Configuration **rollback** and **concurrent publish** procedures (draft→publish and Active binding settled by D-057 / D-103 / D-104 / D-069; rollback/concurrency not fully specified).
+- Admin Panel SMTP credential management: owner-approved capability recorded above; **OPEN** for Decision Log identifier, Permission Catalog key, role assignment, secret-reference model in draft/publish, TLS/field catalog, effective-time/restart behavior, safe test-send, and rollback (must not bypass D-057 / §8.4).
 - The one-hour reminder's start event, repetition, and reassignment behavior (Decision D-021: no hard deadline or auto state change from this timer).
 - Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
 - Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys).

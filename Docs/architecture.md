@@ -411,6 +411,8 @@ The deployment baseline also allows an external `.env` file injected through dep
 
 **Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
 
+**Bring-up observation (current Compose VPS stack):** SMTP variables are consumed from process environment supplied by Compose interpolation of the host **`.env`** file (approved external `.env` injection under this section). Database passwords additionally use Docker Secrets files under `infra/secrets/`. An unused `smtp_password` placeholder may be created by `seed-dev-secrets.sh`, but Compose does **not** currently mount that file as a Docker Secret into mail-sending services. Vault is not configured for this stack. Operational entry steps: `operations-runbooks.md` §1.2.1. Future Admin Panel replacement of SMTP credentials must keep secrets in the approved secret store and must not publish plaintext passwords into `PG-config` drafts (see `admin-panel.md` Communications / owner-approved SMTP management requirement).
+
 Database passwords rotate **quarterly**.
 
 ### 8.5 Admin Panel isolation (Decision D-054)
