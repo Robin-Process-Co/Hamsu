@@ -105,6 +105,32 @@ These rules are **mandatory** for all Phase 3+ application code (NestJS services
 - Do not place secrets, passwords, OTPs, or raw tokens in comments or logs.
 - Keep comments in **English**, aligned with project documentation language.
 
+### Design system and branding (main PWA)
+
+When implementing Main PWA UI (including Login and Registration):
+
+- Use the official **Navy / Teal** palette and tokens from `Docs/design-system.md` / `frontend/src/styles/tokens.css` (`color.brand.navy`, `color.brand.teal`, action primary greens).
+- Use **classic monochrome** icons only (one consistent family); no emoji or multicolored decorative icons as UI chrome.
+- Support **full RTL and Persian** via `next-i18next` (and LTR/English); use CSS logical properties; do not mirror brand logos.
+- Auth entry surfaces must show an **initial brand-logo fade-in** on load (respect `prefers-reduced-motion`; do not treat the intro as application progress).
+
+### Strict input validation (mandatory)
+
+All user-facing forms and matching NestJS identity endpoints must apply **strict, dual-layer validation**:
+
+1. **Client:** Zod schemas for shape/rules, wired through Formik (or equivalent Formik+Zod adapter). Validation feedback must be field-level and actionable before submit.
+2. **Server:** NestJS DTOs with `class-validator` (or equivalent) under a global/validation pipe. Client checks never replace server authority.
+
+Required auth/registration rigor (main plane), aligned with `user-registration-authentication.md`:
+
+- **National ID (کد ملی):** Iranian individual registration must validate 10-digit national ID with the official checksum algorithm; reject malformed values with clear feedback.
+- **Mobile (شماره موبایل):** Iranian mobile must match Iran formats (e.g. `09xxxxxxxxx` / `+989xxxxxxxxx`); normalize consistently for storage/API; registration recording remains distinct from ownership/access verification.
+- **Email:** RFC-practical format validation; trim/normalize case for uniqueness checks as specified.
+- **Password:** Enforce §4.2 (min 8 chars; upper, lower, digit, symbol) on create/change/reset with actionable rule feedback.
+- **OTP:** Six-digit numeric format client-side; purpose-binding and expiry remain server-authoritative.
+
+Do not invent extra product fields beyond ratified Docs. Uniqueness conflicts must fail closed (no silent merge/transfer of identifiers).
+
 ### Agent enforcement
 
 When generating or editing code, the agent must:
@@ -112,3 +138,4 @@ When generating or editing code, the agent must:
 1. Apply the principles above by default (not only when reminded).
 2. Include TSDoc/JSDoc on new exported APIs and on non-trivial control flow in the same change.
 3. Refuse to “simplify away” Admin/main isolation, fail-closed auth, or audit/redaction requirements for convenience.
+4. Apply dual-layer Zod/Formik + NestJS DTO validation for all new auth/registration inputs.

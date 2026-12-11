@@ -1,10 +1,21 @@
 import "reflect-metadata";
+import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { logInfo } from "@hamsu/shared";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+
+  // Dual-layer validation: Nest DTO pipe is authoritative for HTTP bodies (agent.md).
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    }),
+  );
 
   const pwaOrigin = process.env.CORS_ORIGINS || "http://localhost:3000";
   const adminOrigin = process.env.ADMIN_PANEL_ORIGIN || "http://localhost:3100";

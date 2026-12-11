@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
+import { Formik, Form } from "formik";
 import { useTranslation } from "next-i18next";
 import {
   completeLoginOtp,
@@ -11,6 +12,11 @@ import {
   OTP_RESEND_INTERVAL_SECONDS,
   isOtpFormatValid,
 } from "@/lib/auth/password";
+import {
+  loginCredentialsSchema,
+  otpSchema,
+  zodToFieldErrors,
+} from "@/lib/validation/authSchemas";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -19,17 +25,20 @@ import { TextField } from "@/components/ui/TextField";
 
 type Step = "credentials" | "otp";
 
+/**
+ * Ordinary sign-in: email + password (Zod/Formik) then six-digit OTP challenge.
+ * Uses Navy/Teal auth shell; never fabricates session success.
+ */
 export function LoginForm() {
   const { t } = useTranslation(["auth", "common"]);
   const [step, setStep] = useState<Step>("credentials");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
+  const [savedEmail, setSavedEmail] = useState("");
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -40,67 +49,33 @@ export function LoginForm() {
     return () => window.clearTimeout(timer);
   }, [resendSeconds]);
 
-  function clearErrors() {
-    setFieldErrors({});
-    setFormError(null);
-  }
-
-  async function onSubmitCredentials(event: FormEvent) {
-    event.preventDefault();
-    clearErrors();
-    const nextErrors: Record<string, string> = {};
-    if (!email.trim()) nextErrors.email = t("auth:fieldRequired");
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      nextErrors.email = t("auth:emailInvalid");
+  function mapErrorMessage(error: unknown): string {
+    if (!isAuthIntegrationError(error)) return t("common:serviceUnavailable");
+    if (error.code === "AUTH_SERVICE_UNAVAILABLE") return t("common:serviceUnavailable");
+    if (error.code === "INVALID_CREDENTIALS" || error.code === "VALIDATION") {
+      return t("auth:invalidCredentials");
     }
-    if (!password) nextErrors.password = t("auth:fieldRequired");
-    if (Object.keys(nextErrors).length) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const result = await startLogin({
-        email: email.trim(),
-        password,
-      });
-      setChallengeId(result.challengeId);
-      setStep("otp");
-      setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
-    } catch (error) {
-      if (isAuthIntegrationError(error)) {
-        setFormError(t("common:serviceUnavailable"));
-      } else {
-        setFormError(t("common:serviceUnavailable"));
-      }
-      // Preserve email/password after recoverable failure.
-    } finally {
-      setSubmitting(false);
-    }
+    return t("common:serviceUnavailable");
   }
 
   async function onSubmitOtp(event: FormEvent) {
     event.preventDefault();
-    clearErrors();
+    setFormError(null);
+    setOtpError(null);
     if (!challengeId) {
       setFormError(t("common:serviceUnavailable"));
       return;
     }
-    if (!isOtpFormatValid(otp)) {
-      setFieldErrors({ otp: t("auth:otpInvalid") });
+    const parsed = otpSchema.safeParse(otp);
+    if (!parsed.success) {
+      setOtpError(t(`auth:${parsed.error.issues[0]?.message ?? "otpInvalid"}`));
       return;
     }
     setSubmitting(true);
     try {
       await completeLoginOtp({ challengeId, code: otp });
-      // Success path reserved for connected identity-service — never simulated.
     } catch (error) {
-      if (isAuthIntegrationError(error)) {
-        setFormError(t("common:serviceUnavailable"));
-      } else {
-        setFormError(t("common:serviceUnavailable"));
-      }
+      setFormError(mapErrorMessage(error));
     } finally {
       setSubmitting(false);
     }
@@ -108,13 +83,13 @@ export function LoginForm() {
 
   async function onResend() {
     if (!challengeId || resendSeconds > 0) return;
-    clearErrors();
+    setFormError(null);
     setSubmitting(true);
     try {
       await resendAuthOtp({ challengeId });
       setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
-    } catch {
-      setFormError(t("common:serviceUnavailable"));
+    } catch (error) {
+      setFormError(mapErrorMessage(error));
     } finally {
       setSubmitting(false);
     }
@@ -123,55 +98,103 @@ export function LoginForm() {
   return (
     <>
       {formError ? (
-        <Alert tone="error" title={t("common:integrationGapTitle")}>
+        <Alert tone="error" title={t("auth:loginErrorTitle")}>
           {formError}
         </Alert>
       ) : null}
 
       {step === "credentials" ? (
-        <form onSubmit={onSubmitCredentials} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
-            <TextField
-              id="login-email"
-              name="email"
-              label={t("auth:email")}
-              type="email"
-              inputMode="email"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-              requiredLabel={t("common:required")}
-              error={fieldErrors.email}
-              isolateLtr
-            />
-            <PasswordField
-              id="login-password"
-              name="password"
-              label={t("auth:password")}
-              value={password}
-              onChange={setPassword}
-              required
-              requiredLabel={t("common:required")}
-              error={fieldErrors.password}
-              autoComplete="current-password"
-            />
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: "0.75rem",
-                justifyContent: "space-between",
-              }}
-            >
-              <Link href="/auth/recover/password">{t("auth:forgotPassword")}</Link>
-              <Link href="/auth/recover/username">{t("auth:forgotUsername")}</Link>
-            </div>
-            <Button type="submit" block loading={submitting}>
-              {submitting ? t("auth:signingIn") : t("auth:signIn")}
-            </Button>
-          </div>
-        </form>
+        <Formik
+          initialValues={{ email: savedEmail, password: "" }}
+          validate={(values) => {
+            const result = loginCredentialsSchema.safeParse(values);
+            if (result.success) return {};
+            const keys = zodToFieldErrors(result.error);
+            const out: Record<string, string> = {};
+            for (const [k, msg] of Object.entries(keys)) {
+              out[k] = t(`auth:${msg}`);
+            }
+            return out;
+          }}
+          onSubmit={async (values, helpers) => {
+            setFormError(null);
+            setSubmitting(true);
+            try {
+              const result = await startLogin({
+                email: values.email.trim(),
+                password: values.password,
+              });
+              setSavedEmail(values.email.trim());
+              setChallengeId(result.challengeId);
+              setStep("otp");
+              setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
+            } catch (error) {
+              setFormError(mapErrorMessage(error));
+              helpers.setFieldValue("password", values.password, false);
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        >
+          {({
+            values,
+            errors,
+            touched,
+            handleChange,
+            handleBlur,
+            setFieldValue,
+            setFieldTouched,
+            isSubmitting,
+          }) => (
+            <Form noValidate>
+              <div style={{ display: "grid", gap: "1rem" }}>
+                <TextField
+                  id="login-email"
+                  name="email"
+                  label={t("auth:email")}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="username"
+                  value={values.email}
+                  onChange={handleChange}
+                  onBlur={handleBlur}
+                  required
+                  requiredLabel={t("common:required")}
+                  error={touched.email ? errors.email : undefined}
+                  isolateLtr
+                />
+                <PasswordField
+                  id="login-password"
+                  name="password"
+                  label={t("auth:password")}
+                  value={values.password}
+                  onChange={(next) => {
+                    void setFieldValue("password", next, true);
+                    void setFieldTouched("password", true, false);
+                  }}
+                  required
+                  requiredLabel={t("common:required")}
+                  error={touched.password ? errors.password : undefined}
+                  autoComplete="current-password"
+                />
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "0.75rem",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <Link href="/auth/recover/password">{t("auth:forgotPassword")}</Link>
+                  <Link href="/auth/recover/username">{t("auth:forgotUsername")}</Link>
+                </div>
+                <Button type="submit" block loading={submitting || isSubmitting}>
+                  {submitting || isSubmitting ? t("auth:signingIn") : t("auth:signIn")}
+                </Button>
+              </div>
+            </Form>
+          )}
+        </Formik>
       ) : (
         <form onSubmit={onSubmitOtp} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
@@ -184,7 +207,7 @@ export function LoginForm() {
               required
               requiredLabel={t("common:required")}
               helpText={`${t("auth:otpHelp")} ${t("auth:otpPasteHint")}`}
-              error={fieldErrors.otp}
+              error={otpError ?? undefined}
             />
             <Button type="submit" block loading={submitting}>
               {submitting ? t("auth:verifying") : t("auth:verifyCode")}
@@ -207,7 +230,8 @@ export function LoginForm() {
                 setStep("credentials");
                 setOtp("");
                 setChallengeId(null);
-                clearErrors();
+                setOtpError(null);
+                setFormError(null);
               }}
             >
               {t("common:back")}

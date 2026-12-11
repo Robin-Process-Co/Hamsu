@@ -6,7 +6,8 @@
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
   | "VALIDATION"
-  | "DUPLICATE_IDENTIFIER";
+  | "DUPLICATE_IDENTIFIER"
+  | "INVALID_CREDENTIALS";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -86,6 +87,13 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
       throw new AuthIntegrationError(
         "DUPLICATE_IDENTIFIER",
         payload.message || "Duplicate identifier",
+        payload.fieldErrors,
+      );
+    }
+    if (response.status === 401) {
+      throw new AuthIntegrationError(
+        "INVALID_CREDENTIALS",
+        payload.message || "Invalid credentials",
         payload.fieldErrors,
       );
     }

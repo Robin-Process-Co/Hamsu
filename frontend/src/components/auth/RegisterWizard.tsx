@@ -9,11 +9,15 @@ import {
   type RegistrationDraft,
   verifyRegistrationEmailOtp,
 } from "@/lib/auth/api";
+import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
 import {
-  OTP_RESEND_INTERVAL_SECONDS,
-  isOtpFormatValid,
-  validatePassword,
-} from "@/lib/auth/password";
+  emailSchema,
+  iranianRegistrationDetailsSchema,
+  otpSchema,
+  passwordSchema,
+  zodToFieldErrors,
+} from "@/lib/validation/authSchemas";
+import { normalizeIranianMobile } from "@/lib/validation/iran";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -32,10 +36,6 @@ type Step =
   | "emailOtp"
   | "password"
   | "complete";
-
-function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
 
 export function RegisterWizard() {
   const { t } = useTranslation(["auth", "common"]);
@@ -108,17 +108,39 @@ export function RegisterWizard() {
     setDuplicateConflict(false);
   }
 
+  /**
+   * Client Zod validation (agent.md dual-layer policy).
+   * Iranian path uses national-ID checksum + Iran mobile format.
+   */
   function validateDetails(): boolean {
+    if (category === "individual" && origin === "iranian") {
+      const parsed = iranianRegistrationDetailsSchema.safeParse({
+        firstName,
+        lastName,
+        nationalId,
+        mobile,
+        email,
+        termsAccepted: termsAccepted ? true : false,
+      });
+      if (!parsed.success) {
+        const keys = zodToFieldErrors(parsed.error);
+        const next: Record<string, string> = {};
+        for (const [k, msg] of Object.entries(keys)) {
+          next[k === "termsAccepted" ? "terms" : k] = t(`auth:${msg}`);
+        }
+        setFieldErrors(next);
+        return false;
+      }
+      return true;
+    }
+
     const next: Record<string, string> = {};
-    if (!isValidEmail(email)) next.email = t("auth:emailInvalid");
+    const emailParsed = emailSchema.safeParse(email);
+    if (!emailParsed.success) {
+      next.email = t(`auth:${emailParsed.error.issues[0]?.message ?? "emailInvalid"}`);
+    }
     if (!termsAccepted) next.terms = t("auth:termsRequired");
 
-    if (category === "individual" && origin === "iranian") {
-      if (!firstName.trim()) next.firstName = t("auth:fieldRequired");
-      if (!lastName.trim()) next.lastName = t("auth:fieldRequired");
-      if (!nationalId.trim()) next.nationalId = t("auth:fieldRequired");
-      if (!mobile.trim()) next.mobile = t("auth:fieldRequired");
-    }
     if (category === "individual" && origin === "non_iranian") {
       if (!nationality.trim()) next.nationality = t("auth:fieldRequired");
     }
@@ -145,7 +167,15 @@ export function RegisterWizard() {
 
     setSubmitting(true);
     try {
-      const result = await startRegistration(draft);
+      const mobileNormalized =
+        category === "individual" && origin === "iranian"
+          ? normalizeIranianMobile(mobile) ?? mobile
+          : draft.mobile;
+      const result = await startRegistration({
+        ...draft,
+        mobile: mobileNormalized,
+        email: draft.email.trim(),
+      });
       setRegistrationRequestId(result.registrationRequestId);
       setStep("emailOtp");
     } catch (error) {
@@ -166,8 +196,11 @@ export function RegisterWizard() {
       setFormError(t("common:serviceUnavailable"));
       return;
     }
-    if (!isOtpFormatValid(otp)) {
-      setFieldErrors({ otp: t("auth:otpInvalid") });
+    const otpParsed = otpSchema.safeParse(otp);
+    if (!otpParsed.success) {
+      setFieldErrors({
+        otp: t(`auth:${otpParsed.error.issues[0]?.message ?? "otpInvalid"}`),
+      });
       return;
     }
     setSubmitting(true);
@@ -187,9 +220,13 @@ export function RegisterWizard() {
   async function onSubmitPassword(event: FormEvent) {
     event.preventDefault();
     clearErrors();
-    const passwordCheck = validatePassword(password);
     const next: Record<string, string> = {};
-    if (!passwordCheck.valid) next.password = t("auth:passwordInvalid");
+    const passwordParsed = passwordSchema.safeParse(password);
+    if (!passwordParsed.success) {
+      next.password = t(
+        `auth:${passwordParsed.error.issues[0]?.message ?? "passwordInvalid"}`,
+      );
+    }
     if (password !== confirmPassword) {
       next.confirmPassword = t("auth:passwordMismatch");
     }

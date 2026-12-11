@@ -9,35 +9,21 @@ import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateOtpCode, hashOtp, hashPassword } from "./crypto";
 import { sendOtpEmail } from "./mail";
-
-type StartRegistrationBody = {
-  category: "individual" | "legal_entity";
-  individualOrigin?: "iranian" | "non_iranian";
-  firstName?: string;
-  lastName?: string;
-  nationalId?: string;
-  mobile?: string;
-  email?: string;
-  nationality?: string;
-  legalName?: string;
-  countryOfIncorporation?: string;
-  companyRegistrationInfo?: string;
-  ceoFullName?: string;
-  ceoIdentityInfo?: string;
-  termsAccepted?: boolean;
-};
+import {
+  SetRegistrationPasswordDto,
+  StartRegistrationDto,
+  VerifyRegistrationEmailOtpDto,
+} from "./dto/registration.dto";
+import { normalizeIranianMobile } from "./validation/iran";
 
 @Controller("api/v1/registration")
 export class RegistrationController {
+  /**
+   * Starts registration after DTO validation (email uniqueness + Iranian ID/mobile).
+   * Password is never collected here (§4.1).
+   */
   @Post("start")
-  async start(@Body() body: StartRegistrationBody) {
-    if (!body?.termsAccepted) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Terms must be accepted" });
-    }
-    if (!body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Valid email required" });
-    }
-
+  async start(@Body() body: StartRegistrationDto) {
     const email = body.email.trim().toLowerCase();
     const existing = await query(
       `SELECT 1 FROM user_account WHERE lower(email) = $1 AND registration_lifecycle <> 'deactivated_incomplete' LIMIT 1`,
@@ -47,13 +33,8 @@ export class RegistrationController {
       throw new ConflictException({ code: "DUPLICATE_IDENTIFIER", message: "Email already registered" });
     }
 
+    let mobileE164: string | undefined;
     if (body.category === "individual" && body.individualOrigin === "iranian") {
-      if (!body.nationalId || !body.mobile || !body.firstName || !body.lastName) {
-        throw new BadRequestException({
-          code: "VALIDATION",
-          message: "Iranian individual fields incomplete",
-        });
-      }
       const nat = await query(
         `SELECT 1 FROM iranian_national_identity WHERE national_id_number = $1 LIMIT 1`,
         [body.nationalId],
@@ -64,20 +45,11 @@ export class RegistrationController {
           message: "National ID already registered",
         });
       }
-    }
-
-    if (body.category === "legal_entity") {
-      // D-123 MVP minimum only
-      if (
-        !body.legalName ||
-        !body.countryOfIncorporation ||
-        !body.companyRegistrationInfo ||
-        !body.ceoFullName ||
-        !body.ceoIdentityInfo
-      ) {
+      mobileE164 = normalizeIranianMobile(body.mobile ?? "") ?? undefined;
+      if (!mobileE164) {
         throw new BadRequestException({
           code: "VALIDATION",
-          message: "Legal-entity MVP fields incomplete",
+          message: "Valid Iranian mobile required",
         });
       }
     }
@@ -92,12 +64,18 @@ export class RegistrationController {
     if (body.category === "legal_entity") accountCategory = "legal_entity_operator";
     else if (body.individualOrigin === "non_iranian") accountCategory = "non_iranian_individual";
 
+    const payload = {
+      ...body,
+      email,
+      mobile: mobileE164 ?? body.mobile,
+    };
+
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO registration_request (
           registration_request_id, account_category, payload, email, created_at, updated_at
         ) VALUES ($1,$2,$3::jsonb,$4,$5,$5)`,
-        [registrationRequestId, accountCategory, JSON.stringify(body), email, now.toISOString()],
+        [registrationRequestId, accountCategory, JSON.stringify(payload), email, now.toISOString()],
       );
       await client.query(
         `INSERT INTO auth_challenge (
@@ -119,10 +97,7 @@ export class RegistrationController {
   }
 
   @Post("verify-email-otp")
-  async verifyEmail(@Body() body: { registrationRequestId?: string; code?: string }) {
-    if (!body?.registrationRequestId || !body?.code) {
-      throw new BadRequestException({ code: "VALIDATION", message: "registrationRequestId and code required" });
-    }
+  async verifyEmail(@Body() body: VerifyRegistrationEmailOtpDto) {
     const { rows } = await query<{
       challenge_id: string;
       code_hash: string;
@@ -160,17 +135,11 @@ export class RegistrationController {
   }
 
   @Post("set-password")
-  async setPassword(@Body() body: { registrationRequestId?: string; password?: string }) {
-    if (!body?.registrationRequestId || !body?.password || body.password.length < 10) {
-      throw new BadRequestException({
-        code: "VALIDATION",
-        message: "registrationRequestId and strong password required",
-      });
-    }
+  async setPassword(@Body() body: SetRegistrationPasswordDto) {
     const { rows } = await query<{
       email: string;
       account_category: string;
-      payload: StartRegistrationBody;
+      payload: StartRegistrationDto & { mobile?: string };
       email_verified_at: Date | null;
       completed_user_account_id: string | null;
     }>(

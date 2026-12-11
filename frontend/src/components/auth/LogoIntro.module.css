@@ -22,11 +22,15 @@
   width: min(280px, 72vw);
   height: auto;
   opacity: 0;
-  transition: opacity var(--intro-fade) ease;
+  transform: translateY(6px);
+  transition:
+    opacity var(--intro-fade) ease,
+    transform var(--intro-fade) ease;
 }
 
 .logoVisible {
   opacity: 1;
+  transform: translateY(0);
 }
 
 @media (prefers-reduced-motion: reduce) {

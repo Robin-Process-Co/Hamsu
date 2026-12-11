@@ -9,14 +9,19 @@ import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateOtpCode, hashOtp, verifyPassword } from "./crypto";
 import { sendOtpEmail } from "./mail";
+import {
+  ChallengeResendDto,
+  LoginCompleteDto,
+  LoginStartDto,
+  PasswordRecoveryDto,
+  UsernameRecoveryDto,
+} from "./dto/auth.dto";
 
 @Controller("api/v1/auth")
 export class AuthController {
+  /** Ordinary sign-in step 1: email + password → email OTP challenge. */
   @Post("login/start")
-  async loginStart(@Body() body: { email?: string; password?: string }) {
-    if (!body?.email || !body?.password) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Email and password required" });
-    }
+  async loginStart(@Body() body: LoginStartDto) {
     const email = body.email.trim().toLowerCase();
     const { rows } = await query<{
       user_account_id: string;
@@ -68,10 +73,7 @@ export class AuthController {
   }
 
   @Post("login/complete")
-  async loginComplete(@Body() body: { challengeId?: string; code?: string }) {
-    if (!body?.challengeId || !body?.code) {
-      throw new BadRequestException({ code: "VALIDATION", message: "challengeId and code required" });
-    }
+  async loginComplete(@Body() body: LoginCompleteDto) {
     const { rows } = await query<{
       challenge_id: string;
       user_account_id: string;
@@ -104,10 +106,7 @@ export class AuthController {
   }
 
   @Post("challenge/resend")
-  async resend(@Body() body: { challengeId?: string }) {
-    if (!body?.challengeId) {
-      throw new BadRequestException({ code: "VALIDATION", message: "challengeId required" });
-    }
+  async resend(@Body() body: ChallengeResendDto) {
     const { rows } = await query<{
       challenge_id: string;
       purpose: string;
@@ -149,10 +148,7 @@ export class AuthController {
   }
 
   @Post("recovery/password")
-  async passwordReset(@Body() body: { email?: string }) {
-    if (!body?.email) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Email required" });
-    }
+  async passwordReset(@Body() body: PasswordRecoveryDto) {
     // Always accept to avoid account enumeration; send only if account exists.
     const email = body.email.trim().toLowerCase();
     const { rows } = await query<{ user_account_id: string }>(
@@ -184,10 +180,7 @@ export class AuthController {
   }
 
   @Post("recovery/username")
-  async usernameRecovery(@Body() body: { verifiedMobile?: string }) {
-    if (!body?.verifiedMobile) {
-      throw new BadRequestException({ code: "VALIDATION", message: "verifiedMobile required" });
-    }
+  async usernameRecovery(@Body() body: UsernameRecoveryDto) {
     // SMS provider mapping OPEN (D-121) — accept request; delivery deferred until SMS adapter selected (D-127).
     const { rows } = await query<{ e164_number: string }>(
       `SELECT e164_number FROM mobile_contact
