@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
+import Link from "next/link";
 import { useTranslation } from "next-i18next";
 import {
   completeRegistrationPassword,
@@ -264,9 +265,9 @@ export function RegisterWizard() {
         <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
           <p style={{ margin: 0 }}>{t("auth:duplicateConflictBody")}</p>
           <p style={{ margin: "0.75rem 0 0" }}>
-            <a href="/auth/recover/password">{t("auth:forgotPassword")}</a>
+            <Link href="/auth/recover/password">{t("auth:forgotPassword")}</Link>
             {" · "}
-            <a href="/auth/recover/username">{t("auth:forgotUsername")}</a>
+            <Link href="/auth/recover/username">{t("auth:forgotUsername")}</Link>
           </p>
         </Alert>
       ) : null}
