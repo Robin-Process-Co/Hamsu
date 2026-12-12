@@ -165,8 +165,15 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
   if (!getUser.ok) {
     throw new Error(`Load user for required-actions clear failed (${getUser.status})`);
   }
-  const user = (await getUser.json()) as Record<string, unknown>;
+  const user = (await getUser.json()) as {
+    username?: string;
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+    enabled?: boolean;
+  };
   const username = String(user.username || "hamsuadmin");
+  // Minimal representation only — spreading full Admin API user objects breaks Keycloak 26.
   const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
@@ -174,7 +181,9 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      ...user,
+      id: userId,
+      username,
+      enabled: user.enabled !== false,
       requiredActions: [],
       emailVerified: true,
       email: user.email || `${username}@admin.local`,
@@ -234,24 +243,52 @@ export async function logoutAllUserSessions(userId: string): Promise<void> {
   });
 }
 
+function isOtpCredentialType(type: string | undefined): boolean {
+  const t = String(type || "").toLowerCase();
+  return (
+    t === "otp" ||
+    t === "totp" ||
+    t.includes("otp") ||
+    t.includes("authenticator")
+  );
+}
+
+/**
+ * Remove all OTP/TOTP credentials for a user. Fail closed if list/delete cannot
+ * be confirmed — residual IdP OTP causes step-up challenges during setup (D-131).
+ */
 export async function deleteOtpCredentials(userId: string): Promise<void> {
   const token = await masterAdminToken();
-  const res = await fetch(
-    `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (!res.ok) return;
+  const listUrl = `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`;
+  const res = await fetch(listUrl, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error(`List credentials failed (${res.status})`);
+  }
   const creds = (await res.json()) as Array<{ id: string; type: string }>;
   for (const c of creds) {
-    if (c.type === "otp") {
-      await fetch(
-        `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials/${c.id}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
+    if (!isOtpCredentialType(c.type)) continue;
+    const del = await fetch(
+      `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials/${c.id}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    if (!del.ok && del.status !== 404) {
+      throw new Error(`Delete OTP credential failed (${del.status})`);
     }
+  }
+  const confirm = await fetch(listUrl, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!confirm.ok) {
+    throw new Error(`Confirm credentials after OTP delete failed (${confirm.status})`);
+  }
+  const remaining = (await confirm.json()) as Array<{ type?: string }>;
+  if (remaining.some((c) => isOtpCredentialType(c.type))) {
+    throw new Error("OTP credentials remain after delete");
   }
 }
 

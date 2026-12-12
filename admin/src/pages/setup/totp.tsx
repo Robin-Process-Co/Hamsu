@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import { QRCodeSVG } from "qrcode.react";
 import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
@@ -12,6 +13,7 @@ export default function SetupTotpPage() {
   const [otpauthUrl, setOtpauthUrl] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -33,13 +35,24 @@ export default function SetupTotpPage() {
       const start = await fetch("/api/auth/setup/totp/start", { method: "POST" });
       const body = await start.json().catch(() => ({}));
       if (!start.ok) {
-        setMessage(body.message || "شروع ثبت TOTP ناموفق بود.");
+        setMessage(body.message || "شروع ثبت کد یک‌بارمصرف ناموفق بود.");
         return;
       }
       setSecret(body.secret);
       setOtpauthUrl(body.otpauthUrl);
     })();
   }, [router]);
+
+  async function copySecret() {
+    if (!secret) return;
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setMessage("رونوشت کلید متنی در این مرورگر در دسترس نیست.");
+    }
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -53,10 +66,10 @@ export default function SetupTotpPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage(body.message || "کد نامعتبر است. ثبت کامل نشد.");
+        setMessage(body.message || "کد نامعتبر است. راه‌اندازی کامل نشد.");
         return;
       }
-      await router.replace("/login");
+      await router.replace("/");
     } finally {
       setBusy(false);
     }
@@ -64,25 +77,41 @@ export default function SetupTotpPage() {
 
   return (
     <AuthLayout
-      documentTitle="ثبت TOTP · همسو ادمین"
-      title="ثبت احراز هویت یک‌بارمصرف"
-      support="نمایش اطلاعات ثبت به‌تنهایی ثبت را کامل نمی‌کند. باید یک کد معتبر تولیدشده از همین رمز را تأیید کنید."
+      documentTitle="راه‌اندازی امنیتی · همسو ادمین"
+      title="راه‌اندازی اولیه و ارتقای امنیت حساب مدیر سیستم"
+      support="کد QR زیر را با نرم‌افزار اعتبارسنجی خود (مانند Google Authenticator) اسکن کنید، سپس کد ۶ رقمی را وارد نمایید."
       setupStep="totp"
       wide
     >
-      {secret ? (
-        <Panel title="اطلاعات ثبت در برنامهٔ احراز هویت">
-          <p className={panelStyles.muted}>کلید محرمانه (Base32) — مقدار ذخیره‌شده تغییر نمی‌کند:</p>
+      {secret && otpauthUrl ? (
+        <Panel title="ثبت در برنامهٔ اعتبارسنجی">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              padding: "var(--space-4)",
+              background: "var(--surface-subtle)",
+              borderRadius: "var(--radius-control)",
+              border: "var(--border-width) solid var(--border-subtle)",
+            }}
+          >
+            <QRCodeSVG
+              value={otpauthUrl}
+              size={200}
+              level="M"
+              marginSize={2}
+              title="کد QR ثبت احراز هویت یک‌بارمصرف"
+            />
+          </div>
+          <p className={panelStyles.muted}>کلید متنی پشتیبان:</p>
           <code className={[panelStyles.pre, "ltr-isolate"].join(" ")} dir="ltr">
             {secret}
           </code>
-          {otpauthUrl ? (
-            <p className={[panelStyles.muted, "ltr-isolate"].join(" ")} dir="ltr">
-              {otpauthUrl}
-            </p>
-          ) : null}
+          <Button type="button" variant="secondary" onClick={() => void copySecret()}>
+            {copied ? "کپی شد" : "کپی کلید متنی"}
+          </Button>
           <StatusBanner tone="info">
-            نمایش این اطلاعات به‌معنای تکمیل ثبت نیست؛ فقط تأیید موفق کد توسط سرور دسترسی را باز می‌کند.
+            نمایش کد QR به‌معنای تکمیل ثبت نیست؛ فقط تأیید موفق کد شش‌رقمی توسط سرور دسترسی را باز می‌کند.
           </StatusBanner>
         </Panel>
       ) : (
@@ -91,7 +120,7 @@ export default function SetupTotpPage() {
 
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
         <TextInput
-          label="کد شش‌رقمی"
+          label="کد تایید دو مرحله‌ای"
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
           inputMode="numeric"
@@ -100,7 +129,7 @@ export default function SetupTotpPage() {
           ltr
           autoComplete="one-time-code"
         />
-        <Button type="submit" variant="primary" block disabled={busy || !secret}>
+        <Button type="submit" variant="primary" block disabled={busy || !secret || code.length !== 6}>
           {busy ? "در حال تأیید…" : "تأیید و تکمیل راه‌اندازی"}
         </Button>
         {message ? <StatusBanner tone="error">{message}</StatusBanner> : null}

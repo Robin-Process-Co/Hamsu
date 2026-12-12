@@ -57,9 +57,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   clearLoginChallengeCookie(res);
   setSessionCookie(res, result.sessionId);
+  const setupRequired =
+    result.state === "setup_password" || result.state === "setup_totp";
   res.status(200).json({
     ok: true,
     require_totp: false,
+    setup_required: setupRequired,
+    step:
+      result.state === "setup_password"
+        ? "password"
+        : result.state === "setup_totp"
+          ? "totp"
+          : null,
     state: result.state,
     username: result.username,
   });

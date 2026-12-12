@@ -39,6 +39,44 @@ assert.equal(
 const enrollmentResponse = { secret: "ABC", enrollmentComplete: false };
 assert.equal(enrollmentResponse.enrollmentComplete, false);
 
+/** Mirrors deriveState + step-up eligibility (setup must never yield require_totp). */
+function deriveState(passwordChangedAt, totpVerifiedAt) {
+  if (!passwordChangedAt) return "setup_password";
+  if (!totpVerifiedAt) return "setup_totp";
+  return "active";
+}
+function mayIssueTotpChallenge(state) {
+  return state === "active";
+}
+assert.equal(deriveState(null, null), "setup_password");
+assert.equal(deriveState(new Date(), null), "setup_totp");
+assert.equal(deriveState(new Date(), new Date()), "active");
+assert.equal(mayIssueTotpChallenge("setup_password"), false);
+assert.equal(mayIssueTotpChallenge("setup_totp"), false);
+assert.equal(mayIssueTotpChallenge("active"), true);
+
+function loginApiShape(state) {
+  const setupRequired = state === "setup_password" || state === "setup_totp";
+  return {
+    require_totp: false,
+    setup_required: setupRequired,
+    step:
+      state === "setup_password"
+        ? "password"
+        : state === "setup_totp"
+          ? "totp"
+          : null,
+    state,
+  };
+}
+assert.deepEqual(loginApiShape("setup_password"), {
+  require_totp: false,
+  setup_required: true,
+  step: "password",
+  state: "setup_password",
+});
+assert.equal(loginApiShape("active").setup_required, false);
+
 assert.equal(cookieSecureAttr("stage", "false", "http://example"), "; Secure");
 assert.equal(cookieSecureAttr("production", "false", "http://example"), "; Secure");
 assert.equal(cookieSecureAttr("development", "false", "http://example"), "");

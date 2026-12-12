@@ -53,14 +53,14 @@ export default function SetupPasswordPage() {
 
   return (
     <AuthLayout
-      documentTitle="تغییر رمز · همسو ادمین"
-      title="تغییر رمز عبور الزامی"
-      support="قبل از دسترسی به پنل، باید رمز اولیه را تغییر دهید. رمز قبلی پس از موفقیت نامعتبر می‌شود."
+      documentTitle="راه‌اندازی اولیه · همسو ادمین"
+      title="راه‌اندازی اولیه و ارتقای امنیت حساب مدیر سیستم"
+      support="برای ادامه، ابتدا کلمه عبور موقت را تغییر دهید. پس از موفقیت، کلمه عبور قبلی دیگر معتبر نخواهد بود."
       setupStep="password"
     >
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
         <TextInput
-          label="رمز فعلی"
+          label="کلمه عبور فعلی"
           type="password"
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
@@ -68,7 +68,7 @@ export default function SetupPasswordPage() {
           autoComplete="current-password"
         />
         <TextInput
-          label="رمز جدید"
+          label="کلمه عبور جدید"
           type="password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
@@ -77,7 +77,7 @@ export default function SetupPasswordPage() {
           autoComplete="new-password"
         />
         <TextInput
-          label="تکرار رمز جدید"
+          label="تکرار کلمه عبور جدید"
           type="password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}

@@ -5,8 +5,8 @@ import styles from "./AuthLayout.module.css";
 export type AuthSetupStep = "password" | "totp" | null;
 
 const SETUP_STEPS: { id: AuthSetupStep; label: string }[] = [
-  { id: "password", label: "تغییر رمز عبور" },
-  { id: "totp", label: "ثبت و تأیید احراز هویت یک‌بارمصرف" },
+  { id: "password", label: "تغییر کلمه عبور" },
+  { id: "totp", label: "ثبت کد تایید دو مرحله‌ای" },
 ];
 
 /**

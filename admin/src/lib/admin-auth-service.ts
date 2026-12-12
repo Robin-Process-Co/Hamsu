@@ -231,6 +231,53 @@ async function issueTotpChallenge(input: {
   };
 }
 
+async function loadSetupMarkers(keycloakUserId: string): Promise<{
+  passwordChangedAt: Date | null;
+  totpVerifiedAt: Date | null;
+} | null> {
+  const { rows } = await query<{
+    password_changed_at: Date | null;
+    totp_verified_at: Date | null;
+  }>(
+    `SELECT password_changed_at, totp_verified_at
+     FROM admin_super_admin_singleton WHERE keycloak_user_id = $1`,
+    [keycloakUserId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    passwordChangedAt: row.password_changed_at,
+    totpVerifiedAt: row.totp_verified_at,
+  };
+}
+
+/**
+ * When Admin DB says TOTP is not enrolled, residual IdP OTP must never trigger a
+ * step-up challenge. Strip leftovers after Keycloak accepted the password
+ * (TOTP_REQUIRED) so the restricted setup journey can continue.
+ */
+async function healResidualIdpOtpForSetup(input: {
+  username: string;
+  password: string;
+  userId: string;
+}): Promise<Awaited<ReturnType<typeof passwordGrant>>> {
+  try {
+    await deleteOtpCredentials(input.userId);
+  } catch (err) {
+    return {
+      ok: false,
+      code: "IDP_OTP_RESIDUAL",
+      message: `حساب در وضعیت راه‌اندازی است اما اعتبار یک‌بارمصرف قبلی در سامانه هویت باقی مانده است (${String(
+        (err as Error)?.message || err,
+      ).slice(0, 160)})`,
+    };
+  }
+  return passwordGrant({
+    username: input.username,
+    password: input.password,
+  });
+}
+
 async function finalizeLoginAfterGrant(input: {
   accessToken: string;
   refreshToken?: string | null;
@@ -384,11 +431,17 @@ export async function loginAdmin(input: {
     totp,
   });
 
+  const idpUser = await findUserByUsername(username);
+  const setupMarkers = idpUser?.id ? await loadSetupMarkers(idpUser.id) : null;
+  const pendingSetup =
+    !setupMarkers ||
+    !setupMarkers.passwordChangedAt ||
+    !setupMarkers.totpVerifiedAt;
+
   if (!grant.ok && grant.code === "SETUP_REQUIRED") {
-    const user = await findUserByUsername(username);
-    if (user?.id) {
+    if (idpUser?.id) {
       try {
-        await clearIdpRequiredActions(user.id);
+        await clearIdpRequiredActions(idpUser.id);
         grant = await passwordGrant({ username, password, totp });
       } catch {
         /* fall through */
@@ -396,24 +449,23 @@ export async function loginAdmin(input: {
     }
   }
 
-  // IdP explicitly requires OTP, or enrolled account returns generic invalid_grant without OTP.
-  if (!grant.ok && !totp) {
-    const user = await findUserByUsername(username);
-    const enrolled =
-      user?.id != null
-        ? (
-            await query<{ totp_verified_at: Date | null }>(
-              `SELECT totp_verified_at FROM admin_super_admin_singleton
-               WHERE keycloak_user_id = $1`,
-              [user.id],
-            )
-          ).rows[0]?.totp_verified_at
-        : null;
+  // Residual IdP OTP while product setup is incomplete — heal, never step-up.
+  if (!grant.ok && !totp && grant.code === "TOTP_REQUIRED" && pendingSetup && idpUser?.id) {
+    grant = await healResidualIdpOtpForSetup({
+      username,
+      password,
+      userId: idpUser.id,
+    });
+  }
+
+  // Step-up TOTP only for accounts that completed setup (ACTIVE). Never for PENDING_SETUP.
+  if (!grant.ok && !totp && !pendingSetup) {
+    const enrolled = Boolean(setupMarkers?.totpVerifiedAt);
     if (grant.code === "TOTP_REQUIRED" || (grant.code === "INVALID_CREDENTIALS" && enrolled)) {
       return issueTotpChallenge({
         username,
         password,
-        keycloakUserId: user?.id,
+        keycloakUserId: idpUser?.id,
         ipAddress: input.ipAddress,
       });
     }
@@ -425,7 +477,7 @@ export async function loginAdmin(input: {
       action: "admin.login",
       status: "failure",
       ipAddress: input.ipAddress,
-      detail: { code: grant.code },
+      detail: { code: grant.code, pendingSetup },
     });
     return {
       ok: false,
@@ -435,7 +487,9 @@ export async function loginAdmin(input: {
           ? "راه‌اندازی حساب در سامانه هویت ادمین ناقص است."
           : grant.code === "INVALID_CREDENTIALS"
             ? "نام کاربری یا کلمه عبور نادرست است."
-            : grant.message,
+            : grant.code === "IDP_OTP_RESIDUAL"
+              ? grant.message
+              : grant.message,
     };
   }
 
@@ -453,6 +507,7 @@ export async function loginAdmin(input: {
   }
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
 
+  // ACTIVE only — setup states get an ephemeral setup session, never require_totp.
   if (state === "active" && !totp) {
     return issueTotpChallenge({
       username,
@@ -687,16 +742,18 @@ export async function verifyTotpEnrollment(input: {
      WHERE keycloak_user_id = $1`,
     [input.session.keycloakUserId],
   );
-  // Setup complete — revoke setup session so the next sign-in issues IdP tokens with TOTP.
+  // Setup complete — promote this session to active and keep the primary cookie.
   await query(
     `UPDATE admin_auth_session
      SET state = 'active',
-         pending_totp_secret_ciphertext = NULL,
-         revoked_at = NOW(),
-         access_token_ciphertext = NULL,
-         refresh_token_ciphertext = NULL
+         pending_totp_secret_ciphertext = NULL
      WHERE session_id = $1`,
     [input.session.sessionId],
+  );
+  await query(
+    `UPDATE admin_auth_session SET revoked_at = NOW()
+     WHERE keycloak_user_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
+    [input.session.keycloakUserId, input.session.sessionId],
   );
   await writeAdminAudit({
     adminActorId: input.session.keycloakUserId,
@@ -775,6 +832,7 @@ export async function applyRecoveryReset(input: {
 
     await resetUserPassword(input.keycloakUserId, input.temporaryPassword);
     await deleteOtpCredentials(input.keycloakUserId);
+    await clearIdpRequiredActions(input.keycloakUserId);
     await logoutAllUserSessions(input.keycloakUserId);
 
     await client.query(
@@ -789,6 +847,12 @@ export async function applyRecoveryReset(input: {
       `UPDATE admin_auth_session SET revoked_at = NOW()
        WHERE keycloak_user_id = $1 AND revoked_at IS NULL`,
       [input.keycloakUserId],
+    );
+    await client.query(
+      `UPDATE admin_login_challenge SET consumed_at = NOW()
+       WHERE consumed_at IS NULL
+         AND (keycloak_user_id = $1 OR lower(username) = lower($2))`,
+      [input.keycloakUserId, input.username],
     );
   });
 

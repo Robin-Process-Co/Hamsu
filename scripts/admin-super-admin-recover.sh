@@ -1,28 +1,40 @@
-#!/usr/bin/env bash
-# Server-operated Super Admin recovery (D-131).
+#!/bin/sh
+# Server-operated Super Admin recovery (D-131). POSIX /bin/sh.
 # Resets access for the EXISTING singleton account. Does not create/promote/delete-recreate.
-set -euo pipefail
+set -eu
 
 ENV_NAME=""
 CONFIRM=""
 OUT_DIR="${ADMIN_RECOVERY_OUT_DIR:-/opt/hamsu/var/admin-recovery}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 
-while [[ $# -gt 0 ]]; do
+while [ $# -gt 0 ]; do
   case "$1" in
-    --env) ENV_NAME="${2:-}"; shift 2 ;;
-    --confirm) CONFIRM="${2:-}"; shift 2 ;;
-    --out-dir) OUT_DIR="${2:-}"; shift 2 ;;
-    *) echo "Unknown arg: $1" >&2; exit 64 ;;
+    --env)
+      ENV_NAME="${2:-}"
+      shift 2
+      ;;
+    --confirm)
+      CONFIRM="${2:-}"
+      shift 2
+      ;;
+    --out-dir)
+      OUT_DIR="${2:-}"
+      shift 2
+      ;;
+    *)
+      echo "Unknown arg: $1" >&2
+      exit 64
+      ;;
   esac
 done
 
-if [[ -z "${ENV_NAME}" || "${CONFIRM}" != "RESET_EXISTING_SUPER_ADMIN" ]]; then
+if [ -z "${ENV_NAME}" ] || [ "${CONFIRM}" != "RESET_EXISTING_SUPER_ADMIN" ]; then
   echo "Usage: $0 --env <development|stage|production> --confirm RESET_EXISTING_SUPER_ADMIN" >&2
   exit 64
 fi
 
-if [[ "${ENV_NAME}" == "production" ]]; then
+if [ "${ENV_NAME}" = "production" ]; then
   echo "Refusing automated production recovery in this task path without explicit host operator review." >&2
   echo "Re-run only on an isolated host with operator supervision." >&2
 fi
@@ -39,24 +51,31 @@ export ADMIN_RECOVERY_OPERATOR="${USER:-operator}"
 mkdir -p "${OUT_DIR}"
 chmod 700 "${OUT_DIR}"
 
+COMPOSE_FILE="${ROOT}/docker-compose.dev.yml"
+
 # Prefer executing via admin-panel container Node if Compose is available.
-if command -v docker >/dev/null 2>&1 && docker compose -f "${ROOT}/docker-compose.dev.yml" ps admin-panel >/dev/null 2>&1; then
-  docker compose -f "${ROOT}/docker-compose.dev.yml" exec -T \
+if command -v docker >/dev/null 2>&1 \
+  && docker compose -f "${COMPOSE_FILE}" ps admin-panel >/dev/null 2>&1; then
+  # Do not pass empty ADMIN_DB_URL from the host — preserve the container Compose value.
+  # Copy the host recovery worker into the running container so edits apply before rebuild.
+  CID="$(docker compose -f "${COMPOSE_FILE}" ps -q admin-panel)"
+  if [ -n "${CID}" ]; then
+    docker cp "${ROOT}/scripts/admin-recover.mjs" "${CID}:/app/scripts/admin-recover.mjs"
+  fi
+  docker compose -f "${COMPOSE_FILE}" exec -T \
     -e HAMSU_APP_ENV \
     -e ADMIN_IDP_URL=http://keycloak-admin:8080 \
-    -e ADMIN_DB_URL \
     -e KEYCLOAK_ADMIN_ADMIN_USER \
     -e KEYCLOAK_ADMIN_ADMIN_PASSWORD \
     -e ADMIN_SESSION_SECRET \
     -e ADMIN_RECOVERY_OUT_DIR=/tmp/admin-recovery \
     -e ADMIN_RECOVERY_OPERATOR \
-    admin-panel node /app/scripts/admin-recover.mjs \
-    || docker compose -f "${ROOT}/docker-compose.dev.yml" run --rm --no-deps \
+    admin-panel sh -c 'mkdir -p /tmp/admin-recovery && node /app/scripts/admin-recover.mjs' \
+    || docker compose -f "${COMPOSE_FILE}" run --rm --no-deps \
       -v "${ROOT}/scripts/admin-recover.mjs:/recover.mjs:ro" \
       -v "${OUT_DIR}:/recovery-out" \
       -e HAMSU_APP_ENV \
       -e ADMIN_IDP_URL=http://keycloak-admin:8080 \
-      -e ADMIN_DB_URL \
       -e KEYCLOAK_ADMIN_ADMIN_USER \
       -e KEYCLOAK_ADMIN_ADMIN_PASSWORD \
       -e ADMIN_SESSION_SECRET \
@@ -69,3 +88,4 @@ fi
 
 echo "Recovery finished. Read the temporary credential only from the operator file under ${OUT_DIR}."
 echo "Delete that file after secure handoff. Do not paste credentials into chat, tickets, or CI logs."
+echo "After recovery, sign in and complete password change + new TOTP enrollment (setup), not a step-up TOTP challenge."

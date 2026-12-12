@@ -216,6 +216,8 @@ chmod +x scripts/admin-super-admin-recover.sh
 
 The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
 
+In **development**, the temporary password is the known development bootstrap value so the mandatory setup journey (password change → TOTP QR enrollment) can be exercised without an out-of-band handoff. In **stage/production**, the temporary password is cryptographically random and must be read only from the operator file (D-131). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
+
 ### 5.3 Secure handling of temporary credentials
 
 1. Read the credential only from the operator file; keep permissions `600` and ownership limited to ops accounts.
