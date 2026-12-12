@@ -382,18 +382,28 @@ export async function startTotpEnrollment(session: AdminSession): Promise<{
       code: "INVALID_STATE",
     });
   }
-  const secret = generateTotpSecret();
-  await query(
-    `UPDATE admin_auth_session
-     SET pending_totp_secret_ciphertext = $2
+  const { rows } = await query<{ pending_totp_secret_ciphertext: string | null }>(
+    `SELECT pending_totp_secret_ciphertext FROM admin_auth_session
      WHERE session_id = $1 AND revoked_at IS NULL`,
-    [session.sessionId, seal(secret)],
+    [session.sessionId],
   );
-  await writeAdminAudit({
-    adminActorId: session.keycloakUserId,
-    action: "admin.setup.totp_start",
-    status: "success",
-  });
+  const existing = rows[0]?.pending_totp_secret_ciphertext
+    ? openSealed(rows[0].pending_totp_secret_ciphertext)
+    : null;
+  const secret = existing || generateTotpSecret();
+  if (!existing) {
+    await query(
+      `UPDATE admin_auth_session
+       SET pending_totp_secret_ciphertext = $2
+       WHERE session_id = $1 AND revoked_at IS NULL`,
+      [session.sessionId, seal(secret)],
+    );
+    await writeAdminAudit({
+      adminActorId: session.keycloakUserId,
+      action: "admin.setup.totp_start",
+      status: "success",
+    });
+  }
   return { secret, otpauthUrl: totpOtpauthUrl(secret, session.username) };
 }
 
