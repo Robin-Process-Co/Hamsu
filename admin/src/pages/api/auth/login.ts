@@ -1,6 +1,16 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { loginAdmin } from "../../../lib/admin-auth-service";
-import { clientIp, setSessionCookie } from "../../../lib/http";
+import {
+  loginAdmin,
+  loginChallengeCookieName,
+} from "../../../lib/admin-auth-service";
+import {
+  clearLoginChallengeCookie,
+  clearSessionCookie,
+  clientIp,
+  readCookie,
+  setLoginChallengeCookie,
+  setSessionCookie,
+} from "../../../lib/http";
 import { ensureAdminSchema } from "../../../lib/admin-db";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -9,32 +19,47 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   await ensureAdminSchema();
+
   const username = String(req.body?.username || "").trim();
   const password = String(req.body?.password || "");
   const totp = req.body?.totp ? String(req.body.totp).trim() : undefined;
-  if (!username || !password) {
-    res.status(400).json({ code: "VALIDATION", message: "Username and password are required" });
-    return;
-  }
+  const challengeId = readCookie(req, loginChallengeCookieName());
+
   const result = await loginAdmin({
-    username,
-    password,
+    username: username || undefined,
+    password: password || undefined,
     totp,
+    challengeId,
     ipAddress: clientIp(req) || undefined,
   });
+
   if (!result.ok) {
     const status =
-      result.code === "TOTP_REQUIRED"
-        ? 401
+      result.code === "VALIDATION"
+        ? 400
         : result.code === "SINGLETON_VIOLATED"
           ? 403
           : 401;
     res.status(status).json(result);
     return;
   }
+
+  if (result.requireTotp) {
+    clearSessionCookie(res);
+    setLoginChallengeCookie(res, result.challengeId);
+    res.status(200).json({
+      ok: true,
+      require_totp: true,
+      username: result.username,
+    });
+    return;
+  }
+
+  clearLoginChallengeCookie(res);
   setSessionCookie(res, result.sessionId);
   res.status(200).json({
     ok: true,
+    require_totp: false,
     state: result.state,
     username: result.username,
   });

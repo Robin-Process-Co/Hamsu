@@ -84,6 +84,18 @@ export async function ensureAdminSchema(): Promise<void> {
         );
         CREATE INDEX IF NOT EXISTS admin_auth_session_user_idx
           ON admin_auth_session (keycloak_user_id, revoked_at);
+
+        CREATE TABLE IF NOT EXISTS admin_login_challenge (
+          challenge_id UUID PRIMARY KEY,
+          username TEXT NOT NULL,
+          password_ciphertext TEXT NOT NULL,
+          keycloak_user_id TEXT NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          consumed_at TIMESTAMPTZ NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_login_challenge_expiry_idx
+          ON admin_login_challenge (expires_at);
       `);
     })().catch((err) => {
       schemaReady = null;

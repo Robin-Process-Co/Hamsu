@@ -1,5 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { loadSession, sessionCookieName, type AdminSession } from "./admin-auth-service";
+import {
+  loginChallengeCookieName,
+  loadSession,
+  sessionCookieName,
+  type AdminSession,
+} from "./admin-auth-service";
 
 export function readCookie(req: NextApiRequest, name: string): string | undefined {
   const raw = req.headers.cookie || "";
@@ -32,19 +37,52 @@ export function cookieSecureAttr(
   return origin.toLowerCase().startsWith("https://") ? "; Secure" : "";
 }
 
+function appendSetCookie(res: NextApiResponse, value: string): void {
+  const prev = res.getHeader("Set-Cookie");
+  if (!prev) {
+    res.setHeader("Set-Cookie", value);
+    return;
+  }
+  if (Array.isArray(prev)) {
+    res.setHeader("Set-Cookie", [...prev.map(String), value]);
+    return;
+  }
+  res.setHeader("Set-Cookie", [String(prev), value]);
+}
+
 export function setSessionCookie(res: NextApiResponse, sessionId: string): void {
   const secure = cookieSecureAttr();
-  res.setHeader(
-    "Set-Cookie",
+  appendSetCookie(
+    res,
     `${sessionCookieName()}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${12 * 60 * 60}${secure}`,
   );
 }
 
 export function clearSessionCookie(res: NextApiResponse): void {
   const secure = cookieSecureAttr();
-  res.setHeader(
-    "Set-Cookie",
+  appendSetCookie(
+    res,
     `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
+  );
+}
+
+/** Short-lived login step-up ticket (password verified / TOTP pending). */
+export function setLoginChallengeCookie(
+  res: NextApiResponse,
+  challengeId: string,
+): void {
+  const secure = cookieSecureAttr();
+  appendSetCookie(
+    res,
+    `${loginChallengeCookieName()}=${encodeURIComponent(challengeId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${5 * 60}${secure}`,
+  );
+}
+
+export function clearLoginChallengeCookie(res: NextApiResponse): void {
+  const secure = cookieSecureAttr();
+  appendSetCookie(
+    res,
+    `${loginChallengeCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
   );
 }
 

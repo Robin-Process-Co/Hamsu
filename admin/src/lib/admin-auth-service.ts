@@ -27,11 +27,17 @@ export type AdminSession = {
 };
 
 const COOKIE = "hamsu_admin_session";
+const LOGIN_CHALLENGE_COOKIE = "hamsu_admin_login_challenge";
 const SESSION_ABS_MS = 12 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 30 * 60 * 1000;
+const LOGIN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 export function sessionCookieName(): string {
   return COOKIE;
+}
+
+export function loginChallengeCookieName(): string {
+  return LOGIN_CHALLENGE_COOKIE;
 }
 
 export async function ensureSingletonRow(input: {
@@ -116,91 +122,128 @@ async function createSession(input: {
   return sessionId;
 }
 
-export async function loginAdmin(input: {
+export type LoginAdminResult =
+  | {
+      ok: true;
+      requireTotp: true;
+      challengeId: string;
+      username: string;
+    }
+  | {
+      ok: true;
+      requireTotp?: false;
+      sessionId: string;
+      state: SessionState;
+      username: string;
+    }
+  | { ok: false; code: string; message: string };
+
+async function createLoginChallenge(input: {
   username: string;
   password: string;
-  totp?: string;
+  keycloakUserId?: string | null;
+}): Promise<string> {
+  const challengeId = randomUUID();
+  const expires = new Date(Date.now() + LOGIN_CHALLENGE_TTL_MS);
+  await query(
+    `INSERT INTO admin_login_challenge (
+      challenge_id, username, password_ciphertext, keycloak_user_id, created_at, expires_at
+    ) VALUES ($1,$2,$3,$4,NOW(),$5)`,
+    [
+      challengeId,
+      input.username,
+      seal(input.password),
+      input.keycloakUserId || null,
+      expires.toISOString(),
+    ],
+  );
+  return challengeId;
+}
+
+async function loadLoginChallenge(challengeId: string | undefined): Promise<{
+  challengeId: string;
+  username: string;
+  password: string;
+  keycloakUserId: string | null;
+} | null> {
+  if (!challengeId) return null;
+  const { rows } = await query<{
+    challenge_id: string;
+    username: string;
+    password_ciphertext: string;
+    keycloak_user_id: string | null;
+    expires_at: Date;
+    consumed_at: Date | null;
+  }>(
+    `SELECT challenge_id, username, password_ciphertext, keycloak_user_id, expires_at, consumed_at
+     FROM admin_login_challenge WHERE challenge_id = $1`,
+    [challengeId],
+  );
+  const row = rows[0];
+  if (!row || row.consumed_at) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) return null;
+  return {
+    challengeId: row.challenge_id,
+    username: row.username,
+    password: openSealed(row.password_ciphertext),
+    keycloakUserId: row.keycloak_user_id,
+  };
+}
+
+async function consumeLoginChallenge(challengeId: string): Promise<void> {
+  await query(
+    `UPDATE admin_login_challenge SET consumed_at = NOW()
+     WHERE challenge_id = $1 AND consumed_at IS NULL`,
+    [challengeId],
+  );
+}
+
+export async function cancelLoginChallenge(
+  challengeId: string | undefined,
+): Promise<void> {
+  if (!challengeId) return;
+  await consumeLoginChallenge(challengeId);
+}
+
+async function issueTotpChallenge(input: {
+  username: string;
+  password: string;
+  keycloakUserId?: string | null;
   ipAddress?: string;
-}): Promise<
-  | { ok: true; sessionId: string; state: SessionState; username: string }
-  | { ok: false; code: string; message: string }
-> {
-  let grant = await passwordGrant({
+}): Promise<LoginAdminResult> {
+  const challengeId = await createLoginChallenge({
     username: input.username,
     password: input.password,
-    totp: input.totp,
+    keycloakUserId: input.keycloakUserId,
   });
+  await writeAdminAudit({
+    adminActorId: input.keycloakUserId || input.username,
+    action: "admin.login",
+    status: "challenge",
+    ipAddress: input.ipAddress,
+    detail: { step: "totp_required" },
+  });
+  return {
+    ok: true,
+    requireTotp: true,
+    challengeId,
+    username: input.username,
+  };
+}
 
-  // IdP may attach VERIFY_PROFILE (etc.) which blocks ROPC; product setup lives in Admin DB.
-  if (!grant.ok && grant.code === "SETUP_REQUIRED") {
-    const user = await findUserByUsername(input.username);
-    if (user?.id) {
-      try {
-        await clearIdpRequiredActions(user.id);
-        grant = await passwordGrant({
-          username: input.username,
-          password: input.password,
-          totp: input.totp,
-        });
-      } catch {
-        /* fall through to original SETUP_REQUIRED failure */
-      }
-    }
-  }
-
-  // When IdP requires TOTP but caller omitted it, ask for TOTP (after password ok path).
-  if (!grant.ok && grant.code === "TOTP_REQUIRED") {
-    return { ok: false, code: "TOTP_REQUIRED", message: "TOTP code required" };
-  }
-  // Keycloak 26 password-grant with an enrolled OTP often returns invalid_grant
-  // (not an OTP-specific error) when totp is omitted — prompt for TOTP instead.
-  if (!grant.ok && grant.code === "INVALID_CREDENTIALS" && !input.totp) {
-    const user = await findUserByUsername(input.username);
-    if (user?.id) {
-      const { rows } = await query<{ totp_verified_at: Date | null }>(
-        `SELECT totp_verified_at FROM admin_super_admin_singleton
-         WHERE keycloak_user_id = $1`,
-        [user.id],
-      );
-      if (rows[0]?.totp_verified_at) {
-        return { ok: false, code: "TOTP_REQUIRED", message: "TOTP code required" };
-      }
-    }
-  }
-  if (!grant.ok) {
-    await writeAdminAudit({
-      adminActorId: input.username,
-      action: "admin.login",
-      status: "failure",
-      ipAddress: input.ipAddress,
-      detail: { code: grant.code },
-    });
-    return {
-      ok: false,
-      code: grant.code,
-      message:
-        grant.code === "SETUP_REQUIRED"
-          ? "Administrator account setup is incomplete in the identity provider"
-          : grant.message,
-    };
-  }
-
-  const payload = decodeJwtPayload(grant.tokens.access_token);
+async function finalizeLoginAfterGrant(input: {
+  accessToken: string;
+  refreshToken?: string | null;
+  fallbackUsername: string;
+  totp?: string;
+  ipAddress?: string;
+}): Promise<LoginAdminResult> {
+  const payload = decodeJwtPayload(input.accessToken);
   const keycloakUserId = String(payload.sub || "");
-  const username = String(payload.preferred_username || input.username);
+  const username = String(payload.preferred_username || input.fallbackUsername);
   if (!keycloakUserId) {
     return { ok: false, code: "INVALID_TOKEN", message: "Token missing subject" };
   }
-
-  const roles = Array.isArray(payload.realm_access)
-    ? []
-    : ((payload.realm_access as { roles?: string[] } | undefined)?.roles || []);
-  // Also accept resource_access; Keycloak usually puts realm roles under realm_access.roles
-  const realmRoles =
-    roles.length > 0
-      ? roles
-      : ((payload.realm_access as { roles?: string[] } | undefined)?.roles ?? []);
-  void realmRoles;
 
   let setup;
   try {
@@ -213,28 +256,20 @@ export async function loginAdmin(input: {
       status: "denied",
       detail: { code },
     });
-    return { ok: false, code, message: "Super Admin singleton check failed" };
+    return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
   }
 
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
 
-  // Active accounts must present TOTP when IdP enforces it; if password grant succeeded
-  // without totp while setup is complete, require totp at BFF when not supplied.
+  // Active accounts require a verified TOTP on each subsequent sign-in (D-130).
   if (state === "active" && !input.totp) {
-    // Re-check: if password grant worked without totp, IdP may not yet have OTP.
-    // Enforce product rule: subsequent sign-ins require TOTP after enrollment.
     return {
       ok: false,
-      code: "TOTP_REQUIRED",
-      message: "TOTP code required",
+      code: "TOTP_REQUIRED_INTERNAL",
+      message: "TOTP required",
     };
   }
 
-  if (state === "active" && input.totp) {
-    // Prefer IdP-enforced totp; if grant already succeeded with totp, continue.
-  }
-
-  // Revoke prior sessions for this user (single operator).
   await query(
     `UPDATE admin_auth_session SET revoked_at = NOW()
      WHERE keycloak_user_id = $1 AND revoked_at IS NULL`,
@@ -244,8 +279,8 @@ export async function loginAdmin(input: {
   const sessionId = await createSession({
     keycloakUserId,
     state,
-    accessToken: grant.tokens.access_token,
-    refreshToken: grant.tokens.refresh_token || null,
+    accessToken: input.accessToken,
+    refreshToken: input.refreshToken || null,
   });
 
   await writeAdminAudit({
@@ -257,6 +292,183 @@ export async function loginAdmin(input: {
   });
 
   return { ok: true, sessionId, state, username };
+}
+
+/**
+ * Admin Panel login (D-130).
+ * Step 1: username + password → setup session, or TOTP challenge ticket (not an error).
+ * Step 2: challenge cookie + TOTP → full session after IdP verification.
+ */
+export async function loginAdmin(input: {
+  username?: string;
+  password?: string;
+  totp?: string;
+  challengeId?: string;
+  ipAddress?: string;
+}): Promise<LoginAdminResult> {
+  const challenge = await loadLoginChallenge(input.challengeId);
+  const totp = input.totp?.trim() || undefined;
+
+  // Step 2 — complete TOTP challenge.
+  if (challenge && totp) {
+    let grant = await passwordGrant({
+      username: challenge.username,
+      password: challenge.password,
+      totp,
+    });
+    if (!grant.ok && grant.code === "SETUP_REQUIRED") {
+      const user = await findUserByUsername(challenge.username);
+      if (user?.id) {
+        try {
+          await clearIdpRequiredActions(user.id);
+          grant = await passwordGrant({
+            username: challenge.username,
+            password: challenge.password,
+            totp,
+          });
+        } catch {
+          /* keep original failure */
+        }
+      }
+    }
+    if (!grant.ok) {
+      await writeAdminAudit({
+        adminActorId: challenge.keycloakUserId || challenge.username,
+        action: "admin.login",
+        status: "failure",
+        ipAddress: input.ipAddress,
+        detail: { code: grant.code, step: "totp" },
+      });
+      return {
+        ok: false,
+        code: grant.code === "INVALID_CREDENTIALS" ? "INVALID_TOTP" : grant.code,
+        message:
+          grant.code === "INVALID_CREDENTIALS"
+            ? "کد تایید دو مرحله‌ای نادرست است."
+            : grant.message,
+      };
+    }
+    await consumeLoginChallenge(challenge.challengeId);
+    return finalizeLoginAfterGrant({
+      accessToken: grant.tokens.access_token,
+      refreshToken: grant.tokens.refresh_token || null,
+      fallbackUsername: challenge.username,
+      totp,
+      ipAddress: input.ipAddress,
+    });
+  }
+
+  if (challenge && !totp) {
+    return {
+      ok: true,
+      requireTotp: true,
+      challengeId: challenge.challengeId,
+      username: challenge.username,
+    };
+  }
+
+  const username = String(input.username || "").trim();
+  const password = String(input.password || "");
+  if (!username || !password) {
+    return {
+      ok: false,
+      code: "VALIDATION",
+      message: "نام کاربری و کلمه عبور الزامی است.",
+    };
+  }
+
+  // One-shot login (username + password + totp) still supported for API clients.
+  let grant = await passwordGrant({
+    username,
+    password,
+    totp,
+  });
+
+  if (!grant.ok && grant.code === "SETUP_REQUIRED") {
+    const user = await findUserByUsername(username);
+    if (user?.id) {
+      try {
+        await clearIdpRequiredActions(user.id);
+        grant = await passwordGrant({ username, password, totp });
+      } catch {
+        /* fall through */
+      }
+    }
+  }
+
+  // IdP explicitly requires OTP, or enrolled account returns generic invalid_grant without OTP.
+  if (!grant.ok && !totp) {
+    const user = await findUserByUsername(username);
+    const enrolled =
+      user?.id != null
+        ? (
+            await query<{ totp_verified_at: Date | null }>(
+              `SELECT totp_verified_at FROM admin_super_admin_singleton
+               WHERE keycloak_user_id = $1`,
+              [user.id],
+            )
+          ).rows[0]?.totp_verified_at
+        : null;
+    if (grant.code === "TOTP_REQUIRED" || (grant.code === "INVALID_CREDENTIALS" && enrolled)) {
+      return issueTotpChallenge({
+        username,
+        password,
+        keycloakUserId: user?.id,
+        ipAddress: input.ipAddress,
+      });
+    }
+  }
+
+  if (!grant.ok) {
+    await writeAdminAudit({
+      adminActorId: username,
+      action: "admin.login",
+      status: "failure",
+      ipAddress: input.ipAddress,
+      detail: { code: grant.code },
+    });
+    return {
+      ok: false,
+      code: grant.code,
+      message:
+        grant.code === "SETUP_REQUIRED"
+          ? "راه‌اندازی حساب در سامانه هویت ادمین ناقص است."
+          : grant.code === "INVALID_CREDENTIALS"
+            ? "نام کاربری یا کلمه عبور نادرست است."
+            : grant.message,
+    };
+  }
+
+  const payload = decodeJwtPayload(grant.tokens.access_token);
+  const keycloakUserId = String(payload.sub || "");
+  let setup;
+  try {
+    setup = await ensureSingletonRow({
+      keycloakUserId,
+      username: String(payload.preferred_username || username),
+    });
+  } catch (err) {
+    const code = (err as { code?: string }).code || "SINGLETON_VIOLATED";
+    return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
+  }
+  const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
+
+  if (state === "active" && !totp) {
+    return issueTotpChallenge({
+      username,
+      password,
+      keycloakUserId,
+      ipAddress: input.ipAddress,
+    });
+  }
+
+  return finalizeLoginAfterGrant({
+    accessToken: grant.tokens.access_token,
+    refreshToken: grant.tokens.refresh_token || null,
+    fallbackUsername: username,
+    totp,
+    ipAddress: input.ipAddress,
+  });
 }
 
 export async function loadSession(

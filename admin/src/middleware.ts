@@ -74,7 +74,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname.startsWith("/login/")) {
     const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
     if (!hasSession) return NextResponse.next();
     const state = await readSessionState(request);
