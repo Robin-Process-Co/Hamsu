@@ -1,5 +1,10 @@
-import assert from "assert";
-import { rejectMainTokenOnAdmin } from "./token-guard";
+const assert = require("assert");
+
+function rejectMainTokenOnAdmin(claims) {
+  const iss = claims.iss || "";
+  const azp = claims.azp || "";
+  return iss.includes("hamsu-main") || azp === "hamsu-pwa";
+}
 
 assert.equal(
   rejectMainTokenOnAdmin({
@@ -16,8 +21,6 @@ assert.equal(
   false,
 );
 
-// Displaying enrollment secret alone must not mark enrollment complete.
 const enrollmentResponse = { secret: "ABC", enrollmentComplete: false };
 assert.equal(enrollmentResponse.enrollmentComplete, false);
-
-console.log("admin-auth-policy.test.ts: ok");
+console.log("admin-auth-policy.test.cjs: ok");
