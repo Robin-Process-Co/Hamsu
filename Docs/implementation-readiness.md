@@ -53,7 +53,7 @@ These steps prepare progression after gate clearance. They are the authorized wo
 
 1. **Linux infrastructure preparation** — Follow `operations-runbooks.md` §1: provision standalone Linux host; install Docker Engine + Compose; NTP; place Compose environment files; inject secrets via an approved §8.4 mechanism; TLS-only listeners; bring up dependencies then services; Flyway; HTTPS `/health`/`/ready`; Next.js standalone SSR; Admin vs main isolation smoke checks (D-054–D-060).
 2. **Source control and promotion** — Use GitHub; stage→prod promotion with GitHub Actions and Flyway per runbooks / architecture (two-approver promotion and digest rules remain as documented).
-3. **Frontend implementation** — Build the main-platform PWA (and Admin Panel as a separate app/domain) against approved User Stories / `user-journeys.md`, `design-system.md`, and owning functional Docs; Keycloak session behavior per D-126; Visual KYC client capture per D-118.
+3. **Frontend implementation** — Build the main-platform PWA (and Admin Panel as a separate app/domain) against approved User Stories / `user-journeys.md`, `design-system.md`, and owning functional Docs; Keycloak session behavior per D-126; Visual KYC client capture per D-118. For Super Admin, use [`user-stories/super-admin.md`](user-stories/super-admin.md): only the D-130 **Initial Super Admin Bootstrap and Authentication** subsection is approved; other Admin operator scenarios remain incomplete and must not be invented.
 4. **Backend implementation** — Implement services per `architecture.md` and logical models in `data-models.md`; enforce RBAC capability boundaries; provider adapters for Finnotech KYC/KYB as selected; SMTP email per D-122; outbound SMS adapter **when** SMS capability is built (provider selected/recorded then—D-121 / D-127).
 5. **Deferred mapping during implementation** — Do not stall scaffolding or infra because SMS (or similar) is unselected, OpenAPI draft fields are incomplete, exact catalog key strings are pending, or minor provider scopes are unverified. Resolve those when the feature is in scope; escalate product-policy changes via the Decision Log.
 6. **Evidence** — Treat §6 evidence package as the demonstration bar after implementation; gate clearance ≠ production readiness.
@@ -78,6 +78,7 @@ Executable rules remain with their domain owners:
 - `operations-runbooks.md`: MVP operational procedures (Decision D-098).
 - `data-models.md`: Logical entity models and isolation invariants (Decision D-102).
 - `user-journeys.md`: End-to-end interaction scenarios (Decision D-102).
+- `user-stories/super-admin.md`: Maintained Super Admin user stories; D-130 bootstrap and D-131 server-operated recovery approved; other Super Admin scenarios incomplete.
 - `glossary.md`: Shared terms and symbols.
 - `documentation-governance.md`: Documentation authority and the Decision Log.
 

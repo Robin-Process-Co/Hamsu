@@ -14,6 +14,15 @@ Phase 3 application coding remains unauthorized until the documentation gate is 
 
 **Planes:** Main application vs Admin Panel remain isolated (D-054–D-060). Admin operators authenticate via Admin IdP; main-app tokens are rejected on Admin command APIs (D-060). Administrator registration/authentication is out of scope of `user-registration-authentication.md`.
 
+**Super Admin stories:** Dedicated maintained reference: [`user-stories/super-admin.md`](user-stories/super-admin.md) (Decision **D-130**). Only the **Initial Super Admin Bootstrap and Authentication** subsection is approved there. Other Admin Panel operator scenarios remain incomplete; do not invent them in this journey index.
+
+---
+
+## Journey index — Super Admin (Admin plane)
+
+SA1. Initial Super Admin bootstrap and authentication (singleton account; development bootstrap credentials; mandatory password change → verified TOTP; server-side setup gating) — see [`user-stories/super-admin.md`](user-stories/super-admin.md) §1.
+SA2. Server-operated Super Admin recovery (existing singleton only; temporary credential; forced re-setup) — see [`user-stories/super-admin.md`](user-stories/super-admin.md) §2 / D-131.
+
 ---
 
 ## Journey index — registration and authentication
@@ -429,11 +438,13 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 3. No journey invents a transition, fee outcome, or disclosure condition absent from owners.
 4. Admin vs main plane separation is respected in every admin step.
 5. Later approved user stories may add journeys without implying prior incompleteness of currently documented flows.
+6. Super Admin bootstrap (SA1 / D-130) is documented in `user-stories/super-admin.md`; remaining Admin operator stories stay incomplete until approved and appended there.
 
 ---
 
 ## Open journey decisions (escalate; do not invent)
 
+- Remaining Super Admin / Admin operator scenarios beyond SA1/SA2 (self-service lost-TOTP/password recovery, Super Admin replacement/succession, production bootstrap credentials, and other Admin day-to-day workflows)—escalate; do not invent; extend `user-stories/super-admin.md` when approved.
 - Exhaustion terminal behavior details for reserve chain if underspecified in commitment/state-machine owners.
 - Full per-event recipient/template matrices still incomplete in `notifications.md` (IR-12)—journeys cite classes/channels already decided; template body text remains OPEN.
 - Exact HTTP/API error catalogs for offer and payment rejection reasons.

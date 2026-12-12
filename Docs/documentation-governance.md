@@ -290,7 +290,16 @@ Owns (Decision D-102):
 - End-to-end MVP user and operator interaction scenarios (organizer, participant, authorized admin/finance actors).
 - Step sequences from actor action through APIs/services, state-machine transitions, events/notifications, audit/RBAC checks, and documented failure/edge paths.
 
-Does **not** invent transitions, permissions, or financial outcomes. Journeys must cite canonical owners (`state-machines.md`, domain Docs, Decision Log). Missing edge cases escalate via the Decision Log.
+Does **not** invent transitions, permissions, or financial outcomes. Journeys must cite canonical owners (`state-machines.md`, domain Docs, Decision Log). Missing edge cases escalate via the Decision Log. Super Admin story detail is maintained in `user-stories/super-admin.md` (Decision D-130); this file indexes and cites that reference.
+
+### `user-stories/super-admin.md`
+
+Owns (Decision D-130):
+
+- Maintained Super Admin user stories for the isolated Admin Panel plane.
+- Approved bootstrap and authentication journey for the singleton Super Admin (development bootstrap credentials, mandatory password change, verified TOTP enrollment, server-side setup gating, and related acceptance criteria).
+
+Does **not** own main-application authentication, general Admin Panel capability catalogs (`admin-panel.md`), or permission grant catalogs (`rbac.md`). Future approved Super Admin scenarios must extend this file. Unapproved Super Admin workflows must remain unresolved rather than invented.
 
 ### `architecture.md`
 
@@ -592,6 +601,8 @@ This section records explicit product-owner decisions that amend documentation a
 **Amendment (Decision D-098):** Official Docs filenames also include `operations-runbooks.md` as the controlled MVP operations-runbook artifact.
 
 **Amendment (Decision D-102):** Official Docs filenames also include `data-models.md` (logical-first per-service / Admin DB models) and `user-journeys.md` (end-to-end interaction scenarios). Both are Phase 2→Phase 3 gate dependencies.
+
+**Amendment (Decision D-130):** Official Docs filenames also include `user-stories/super-admin.md` as the maintained Super Admin user-story reference (bootstrap subsection approved; other Super Admin scenarios incomplete until separately approved).
 
 **Amendment (documentation delivery):** Official Docs filenames also include `user-registration-authentication.md` as the maintained functional specification for main-platform registration, authentication, recovery, and KYC initiation within its scope. Presence of this file alone did not clear the gate; gate clearance is recorded by Decision **D-127**.
 
@@ -1767,3 +1778,38 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not approved by D-129):** Permission Catalog key; dual-control/approval for credential changes; SMTP field/TLS catalog; secret-reference draft/publish design; activation timing / restart / refresh; test-send; failure handling / rollback. Capability remains **unimplemented** in software.
 - **Affected documents:** `rbac.md` (§4.1, §12, gateway/SMTP boundary, §15 catalog note); `admin-panel.md` (Communications); `notifications.md` §9 / outstanding; this Decision Log; cross-refs that previously left day-one assignment OPEN.
 - **Effect:** Settles day-one holder and `super_admin` grantability through permissions settings for the D-128 capability. Does not invent permission keys, mark SMTP Admin UI/backend implemented, change D-122 secret delivery, or reopen unrelated OPEN items.
+
+### D-130 — Super Admin user stories: singleton bootstrap and mandatory first-login setup
+
+- **Date:** 2026-12-12
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit documentation decision: dedicated Super Admin user-story file; singleton Super Admin; development bootstrap credentials; mandatory password change then verified TOTP; server-side setup gating; IP restrictions deferred)
+- **Decision:**
+  1. Establish [`Docs/user-stories/super-admin.md`](user-stories/super-admin.md) as the **maintained** Super Admin user-story reference. Future approved Super Admin scenarios must extend that file.
+  2. Approve only the subsection **Initial Super Admin Bootstrap and Authentication** for now. Other Super Admin / Admin operator workflows remain incomplete and must not be invented.
+  3. After initial provisioning, the Admin identity system has **exactly one** Super Admin account. Creating a second Super Admin or promoting another account to Super Admin is prohibited and must be rejected **server-side**. Repeated bootstrap must not create duplicates. Deletion, replacement, succession, and emergency recovery remain undecided.
+  4. Development bootstrap credentials on the separate Admin identity system are username `hamsuadmin` and password `hamsuadmin`. These apply to the **current development environment only** and are **not** an approved production credential policy.
+  5. Mandatory first-login sequence: authenticate with initial credentials → require password change (previous password becomes invalid) → require TOTP enrollment completed only after a valid enrolled-secret code is submitted → normal Admin Panel access only after **both** steps succeed.
+  6. During incomplete setup, only authentication/setup operations for the current unfinished step are permitted; administrative pages, operational APIs, and business actions remain unavailable. Enforcement must be **server-side**. Interrupted setup preserves completed steps and continues unfinished requirements. Logout, reload, direct API calls, and service restart must not bypass setup.
+  7. Subsequent sign-ins require the changed password and a valid TOTP code. Redeployment / repeated initialization must not reset the password, remove TOTP enrollment, or recreate the account. Do not invent unapproved password-complexity, TOTP parameters, recovery codes, or reset procedures.
+  8. Admin Panel separate domain remains as already decided (D-054). **IP-based** access restrictions are deferred and are **not** an acceptance blocker for this subsection.
+  9. Preserve separate Admin domain, database, and IdP (D-054–D-060). Main-application sessions/tokens must not provide Admin Panel access. Completing bootstrap does not expand permissions beyond the approved `super_admin` model or bypass workflow restrictions.
+- **Explicitly unresolved (not approved by D-130):** Lost-TOTP recovery; forgotten-password recovery; Super Admin replacement/deletion/succession/emergency recovery; production bootstrap credentials; password-complexity and TOTP parameter catalogs; recovery codes; IP-based Admin restrictions (deferred); all other Super Admin operational stories not listed above. Unrelated OPEN items (including D-121, D-124, incomplete-registration deactivation availability, and unkeyed SMTP catalog keys) remain unchanged.
+- **Affected documents:** `user-stories/super-admin.md` (new); `user-journeys.md`; `admin-panel.md`; `rbac.md` §4.1; `architecture.md` §8.5; `implementation-readiness.md`; `audit-log.md` (cross-reference only); this Decision Log (including D-002 official-filename amendment).
+- **Effect:** Documents the approved Super Admin bootstrap subsection and singleton rule without claiming Admin Panel or Super Admin implementation completeness, without inventing remaining Admin scenarios, and without changing unrelated permission keys or registration/deactivation requirements.
+
+### D-131 — Server-operated Super Admin recovery (existing singleton account)
+
+- **Date:** 2026-12-12
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit implementation decision: authorized server operator may reset the existing singleton Super Admin when password is lost or the prior administrator leaves)
+- **Decision:**
+  1. Approve a **server-operated** recovery path for the **existing** singleton Super Admin account on the separate Admin identity system, documented in [`user-stories/super-admin.md`](user-stories/super-admin.md) §2.
+  2. Recovery **resets access** to that account. It must **not** create a second Super Admin, promote another account, or delete and recreate the account. Preserve the account identifier and historical audit attribution.
+  3. After recovery, mandatory setup resumes: temporary password → password change → new TOTP enrollment with successful verification → then normal Admin Panel access.
+  4. Recovery runs only in a privileged server-side context; not as a public web endpoint. Temporary credentials use IdP-supported storage, are cryptographically strong, are not the development bootstrap password, are not a fixed production recovery password, and must not appear in ordinary logs, audit payloads, CI output, argv, or source control.
+  5. Invalidate sessions/tokens/pending challenges/prior TOTP; fail closed on partial IdP/Admin-DB failure; prevent concurrent contradictory state; audit attempt/outcome without secrets.
+  6. For administrator departure: application recovery does **not** replace infrastructure revocation of the departing person’s server/deploy/secrets access.
+- **Explicitly unresolved (not approved by D-131):** Self-service password/TOTP recovery; Super Admin deletion/replacement/succession/identity-transfer beyond resetting the existing account; production bootstrap credential policy; IP restrictions; unrelated Admin operator stories; D-124 / §10 deactivation and other unrelated OPEN items.
+- **Affected documents:** `user-stories/super-admin.md` §2; `operations-runbooks.md` (recovery runbook); `admin-panel.md`; `rbac.md` §4.1; `architecture.md` §8.5; `audit-log.md`; `implementation-readiness.md`; `user-journeys.md`; this Decision Log.
+- **Effect:** Narrows prior OPEN “forgotten-password / emergency recovery” wording to allow **server-operated reset of the existing singleton** only. Does not authorize additional Super Admin accounts or invented Admin business workflows.

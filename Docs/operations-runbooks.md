@@ -193,7 +193,59 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 ---
 
-## 5. Open operational details (non-invented)
+## 5. Super Admin server-operated recovery (Decision D-131)
+
+**Authority:** [`user-stories/super-admin.md`](user-stories/super-admin.md) §2. Script: `scripts/admin-super-admin-recover.sh`.
+
+This resets **application access** for the existing singleton Super Admin. It does **not** create a second Super Admin, promote another account, or delete/recreate the account. For administrator departure, also revoke the departing person’s **server, deployment, and secrets-management** access; otherwise they could run another reset.
+
+### 5.1 Prerequisites
+
+1. Privileged shell on the target Linux host (Compose project root, typically `/opt/hamsu`).
+2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured.
+3. Explicit confirmation of **target environment** (`development` | `stage` | `production` label required by the script).
+4. Do **not** run destructive recovery against an active production administrator solely as a smoke test—use an isolated environment.
+
+### 5.2 Exact command
+
+```bash
+cd /opt/hamsu
+chmod +x scripts/admin-super-admin-recover.sh
+./scripts/admin-super-admin-recover.sh --env development --confirm RESET_EXISTING_SUPER_ADMIN
+```
+
+The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
+
+### 5.3 Secure handling of temporary credentials
+
+1. Read the credential only from the operator file; keep permissions `600` and ownership limited to ops accounts.
+2. Deliver the credential to the intended administrator through an out-of-band protected channel; then delete or shred the operator file.
+3. Never commit the file, paste it into tickets/chat, or store it in audit payloads.
+4. After the administrator completes password change + verified TOTP, the temporary password must no longer authenticate.
+
+### 5.4 Expected results
+
+1. Singleton Super Admin account id unchanged; still exactly one Super Admin.
+2. Prior password and prior TOTP enrollment invalidated; prior Admin sessions/tokens cannot retain administrative access.
+3. Account is restricted to the setup journey until password change and new TOTP verification succeed.
+4. Audit row recorded for attempt/outcome without secrets.
+
+### 5.5 Failure handling
+
+1. If account missing, ambiguous, or singleton violated: script exits non-zero and makes no credential change.
+2. If Admin IdP or Admin DB update fails mid-flight: fail closed; report incomplete recovery; do not leave normal Admin access unlocked.
+3. Concurrent runs: advisory lock / refuse overlapping recovery.
+
+### 5.6 Post-recovery verification
+
+1. Sign in at the Admin Panel URL with the temporary password.
+2. Complete password change, then TOTP enrollment and verification.
+3. Confirm normal landing shell access only after both steps; confirm logout invalidates the session.
+4. Confirm a main-plane token still cannot call Admin APIs.
+
+---
+
+## 6. Open operational details (non-invented)
 
 The following remain configuration or later Decision Log items and are **not** invented here:
 

@@ -1,0 +1,94 @@
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
+
+let pool: Pool | null = null;
+let schemaReady: Promise<void> | null = null;
+
+export function getAdminPool(): Pool {
+  if (!pool) {
+    const url = process.env.ADMIN_DB_URL;
+    if (!url) {
+      throw new Error("ADMIN_DB_URL is required");
+    }
+    pool = new Pool({ connectionString: url });
+  }
+  return pool;
+}
+
+export async function query<T extends QueryResultRow>(
+  text: string,
+  params?: unknown[],
+): Promise<{ rows: T[]; rowCount: number }> {
+  await ensureAdminSchema();
+  const result = await getAdminPool().query<T>(text, params);
+  return { rows: result.rows, rowCount: result.rowCount ?? 0 };
+}
+
+export async function withAdminTransaction<T>(
+  fn: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  await ensureAdminSchema();
+  const client = await getAdminPool().connect();
+  try {
+    await client.query("BEGIN");
+    const value = await fn(client);
+    await client.query("COMMIT");
+    return value;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function ensureAdminSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      const p = getAdminPool();
+      await p.query(`
+        CREATE TABLE IF NOT EXISTS admin_panel_audit (
+          panel_audit_id UUID PRIMARY KEY,
+          timestamp TIMESTAMPTZ NOT NULL,
+          admin_actor_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          target_resource_id TEXT NULL,
+          ip_address TEXT NULL,
+          status TEXT NOT NULL,
+          detail JSONB NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_panel_audit_ts_idx ON admin_panel_audit (timestamp);
+        CREATE INDEX IF NOT EXISTS admin_panel_audit_actor_idx ON admin_panel_audit (admin_actor_id, timestamp);
+
+        CREATE TABLE IF NOT EXISTS admin_super_admin_singleton (
+          singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'super_admin'),
+          keycloak_user_id TEXT NOT NULL UNIQUE,
+          username TEXT NOT NULL,
+          password_changed_at TIMESTAMPTZ NULL,
+          totp_verified_at TIMESTAMPTZ NULL,
+          recovery_at TIMESTAMPTZ NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS admin_auth_session (
+          session_id UUID PRIMARY KEY,
+          keycloak_user_id TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('setup_password', 'setup_totp', 'active')),
+          created_at TIMESTAMPTZ NOT NULL,
+          last_activity_at TIMESTAMPTZ NOT NULL,
+          absolute_expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ NULL,
+          pending_totp_secret_ciphertext TEXT NULL,
+          refresh_token_ciphertext TEXT NULL,
+          access_token_ciphertext TEXT NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_auth_session_user_idx
+          ON admin_auth_session (keycloak_user_id, revoked_at);
+      `);
+    })().catch((err) => {
+      schemaReady = null;
+      throw err;
+    });
+  }
+  await schemaReady;
+}

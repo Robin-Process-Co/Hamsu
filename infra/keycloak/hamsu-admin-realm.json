@@ -1,0 +1,66 @@
+{
+  "realm": "hamsu-admin",
+  "enabled": true,
+  "displayName": "Hamsu Admin Panel IdP",
+  "registrationAllowed": false,
+  "editUsernameAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 43200,
+  "clientSessionIdleTimeout": 1800,
+  "clientSessionMaxLifespan": 43200,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "fa"],
+  "defaultLocale": "fa",
+  "roles": {
+    "realm": [
+      {
+        "name": "super_admin",
+        "description": "Singleton platform-governance role (D-130)",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "hamsu-admin-panel",
+      "name": "Hamsu Admin Panel",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "change-me-admin-panel-client-secret",
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3100/*",
+        "http://127.0.0.1:3100/*",
+        "http://149.33.57.212:3100/*"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "access.token.lifespan": "900",
+        "client.session.idle.timeout": "1800",
+        "client.session.max.lifespan": "43200"
+      }
+    },
+    {
+      "clientId": "admin-bootstrap",
+      "name": "Admin bootstrap and recovery",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "change-me-admin-bootstrap-client-secret",
+      "serviceAccountsEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "fullScopeAllowed": true
+    }
+  ]
+}

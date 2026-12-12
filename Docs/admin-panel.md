@@ -60,6 +60,8 @@ The baseline assigns broad platform governance, global configuration, administra
 
 This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions.
 
+**Super Admin user stories:** Maintained in [`user-stories/super-admin.md`](user-stories/super-admin.md). **Decision D-130** documents **Initial Super Admin Bootstrap and Authentication**. **Decision D-131** documents **server-operated recovery** of the existing singleton account (not create/promote/delete-recreate). Other Admin / Super Admin operational scenarios remain **incomplete** and must not be invented here. Completing bootstrap/recovery docs does not mark this Admin Panel specification or its full capability catalog as implemented.
+
 ### `approver`
 
 Provide an assigned publication-review workspace for approval or rejection under the configured approval path.
@@ -350,6 +352,7 @@ The baseline's statements that all items are resolved and reminders are fully op
 
 The following remain open or require reconciliation:
 
+- Super Admin / Admin operator user scenarios beyond D-130 bootstrap and D-131 server-operated recovery in [`user-stories/super-admin.md`](user-stories/super-admin.md) (self-service lost-TOTP/password recovery, Super Admin replacement/succession, production bootstrap credentials, and other day-to-day Admin workflows remain OPEN).
 - The complete permission catalog and mapping of generic `admin` to named administrative roles (granular Permission Catalog exists in `rbac.md` §15 under D-081; full UI mapping may still expand).
 - ~~Verification-decision authority…~~ **Settled by Decision D-076** (`kyc:decide`).
 - ~~Administrative cancellation paths versus Decision D-024…~~ **Settled by Decisions D-024 / D-075 / D-079 / D-081** (self-cancel vs `opportunity:cancel` vs Under Review clearance vs counter reset).

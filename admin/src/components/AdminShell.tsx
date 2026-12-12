@@ -12,6 +12,7 @@ export function AdminShell(props: {
         <div className={styles.brand}>Hamsu Admin</div>
         <nav className={styles.nav}>
           <Link href="/">Overview</Link>
+          <Link href="/login">Sign in</Link>
           <Link href="/support/tickets">Identity discrepancies</Link>
           <Link href="/support/non-iranian-identity">Non-Iranian identity</Link>
           <Link href="/support/deactivate-incomplete">Incomplete registration (unavailable)</Link>

@@ -56,16 +56,15 @@ async function testAdminBearerFailClosedWithoutJwks() {
   }
 }
 
-async function testAdminBearerDoesNotTrustUnsignedToken() {
+async function testAdminBearerRejectsMalformedWithoutTrustingClaims() {
   const prevIssuer = process.env.ADMIN_OIDC_ISSUER;
   const prevJwks = process.env.ADMIN_OIDC_JWKS_URL;
   process.env.ADMIN_OIDC_ISSUER = "https://example.test/realms/hamsu-admin";
   process.env.ADMIN_OIDC_JWKS_URL = "https://example.test/jwks";
   try {
-    assert.throws(
-      () => authenticateAdminBearer("header.payload.signature"),
-      (err: unknown) =>
-        isHttp(err, HttpStatus.SERVICE_UNAVAILABLE, "ADMIN_TOKEN_VERIFY_UNAVAILABLE"),
+    await assert.rejects(
+      () => authenticateAdminBearer("not-a-jwt"),
+      (err: unknown) => isHttp(err, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED"),
     );
   } finally {
     if (prevIssuer !== undefined) process.env.ADMIN_OIDC_ISSUER = prevIssuer;
@@ -78,7 +77,7 @@ async function testAdminBearerDoesNotTrustUnsignedToken() {
 async function main() {
   await testDeactivationAlwaysUnavailable();
   await testAdminBearerFailClosedWithoutJwks();
-  await testAdminBearerDoesNotTrustUnsignedToken();
+  await testAdminBearerRejectsMalformedWithoutTrustingClaims();
   console.log("support.deactivation.test.ts: ok");
 }
 

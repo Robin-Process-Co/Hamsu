@@ -463,6 +463,10 @@ Database passwords rotate **quarterly**.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 
+**Decision D-130 — Super Admin bootstrap (product journey pointer):** Initial singleton Super Admin provisioning and the mandatory first-login setup sequence (development bootstrap credentials, password change, verified TOTP enrollment, server-side gating until both complete) are documented in [`user-stories/super-admin.md`](user-stories/super-admin.md). Redeployment or repeated initialization must not recreate the Super Admin, reset a completed password change, or remove verified TOTP enrollment. Completing bootstrap does not weaken D-054–D-060 isolation and does not expand permissions beyond `rbac.md`. **IP-based** Admin Panel access restrictions remain a deferred future security enhancement and are **not** an acceptance blocker for that subsection; do not describe them as currently implemented here.
+
+**Decision D-131 — Server-operated recovery:** Privileged host operators may reset the existing singleton Super Admin via the documented recovery script/runbook. Admin IdP remains the credential SoR (D-116). Recovery must not create a parallel identity system, expose a public recovery endpoint, or weaken main-vs-Admin token isolation.
+
 ## 9. Environments and delivery pipeline
 
 Use three environments: **dev → stage → prod**.

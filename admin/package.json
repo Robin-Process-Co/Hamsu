@@ -6,17 +6,21 @@
     "dev": "next dev -p 3100",
     "build": "next build",
     "start": "next start -p 3100",
-    "lint": "next lint"
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "node --require ts-node/register/transpile-only src/lib/totp.test.ts && node --require ts-node/register/transpile-only src/lib/admin-auth-policy.test.ts"
   },
   "dependencies": {
     "next": "14.2.18",
+    "pg": "^8.13.1",
     "react": "^18",
     "react-dom": "^18"
   },
   "devDependencies": {
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "ts-node": "^10.9.2",
     "typescript": "^5"
   }
 }

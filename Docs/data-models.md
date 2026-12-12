@@ -126,6 +126,33 @@ Indexes: `(timestamp)`; `(admin_actor_id, timestamp)`.
 
 Prefer **IdP-native** storage (D-116). This database must not become a second password SoR. If the chosen Admin IdP requires collocated artifacts, store only those product-required rows—do not invent a parallel trading-user directory.
 
+### 1.5 `admin_super_admin_singleton` (D-130 / D-131 product-required)
+
+Tracks the single Super Admin linkage and setup completion flags. Passwords and TOTP secrets remain in the Admin IdP.
+
+- `singleton_key` TEXT PK CHECK (`singleton_key` = `super_admin`)
+- `keycloak_user_id` TEXT NOT NULL UNIQUE
+- `username` TEXT NOT NULL
+- `password_changed_at` TIMESTAMPTZ NULL
+- `totp_verified_at` TIMESTAMPTZ NULL
+- `recovery_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- `updated_at` TIMESTAMPTZ NOT NULL
+
+### 1.6 `admin_auth_session` (Admin Panel session / setup gating)
+
+- `session_id` UUID PK
+- `keycloak_user_id` TEXT NOT NULL
+- `state` TEXT NOT NULL CHECK (`setup_password` | `setup_totp` | `active`)
+- `created_at` TIMESTAMPTZ NOT NULL
+- `last_activity_at` TIMESTAMPTZ NOT NULL
+- `absolute_expires_at` TIMESTAMPTZ NOT NULL
+- `revoked_at` TIMESTAMPTZ NULL
+- `pending_totp_secret_ciphertext` TEXT NULL
+- `refresh_token_ciphertext` TEXT NULL
+
+Indexes: `(keycloak_user_id, revoked_at)`; `(absolute_expires_at)`.
+
 ---
 
 ## 2. `PG-identity` (`identity-service`)

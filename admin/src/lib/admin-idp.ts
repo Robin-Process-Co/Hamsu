@@ -1,0 +1,251 @@
+/**
+ * Admin Keycloak helpers (separate IdP — D-055). Credentials stay IdP-native (D-116).
+ */
+
+export type TokenResponse = {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  refresh_expires_in?: number;
+  token_type: string;
+};
+
+function idpBase(): string {
+  return (process.env.ADMIN_IDP_URL || "").replace(/\/$/, "");
+}
+
+function realm(): string {
+  return "hamsu-admin";
+}
+
+export function adminIssuer(): string {
+  return (
+    process.env.ADMIN_OIDC_ISSUER ||
+    `${idpBase()}/realms/${realm()}`
+  ).replace(/\/$/, "");
+}
+
+async function masterAdminToken(): Promise<string> {
+  const user = process.env.KEYCLOAK_ADMIN_ADMIN_USER || "admin";
+  const pass =
+    process.env.KEYCLOAK_ADMIN_ADMIN_PASSWORD ||
+    process.env.KEYCLOAK_ADMIN_PASSWORD ||
+    "";
+  const body = new URLSearchParams({
+    grant_type: "password",
+    client_id: "admin-cli",
+    username: user,
+    password: pass,
+  });
+  const res = await fetch(`${idpBase()}/realms/master/protocol/openid-connect/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  if (!res.ok) {
+    throw new Error(`Admin IdP master token failed (${res.status})`);
+  }
+  const json = (await res.json()) as { access_token?: string };
+  if (!json.access_token) throw new Error("Admin IdP master token missing");
+  return json.access_token;
+}
+
+export async function passwordGrant(input: {
+  username: string;
+  password: string;
+  totp?: string;
+}): Promise<{ ok: true; tokens: TokenResponse } | { ok: false; code: string; message: string }> {
+  const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
+  const clientSecret = process.env.ADMIN_OIDC_CLIENT_SECRET || "";
+  const body = new URLSearchParams({
+    grant_type: "password",
+    client_id: clientId,
+    client_secret: clientSecret,
+    username: input.username,
+    password: input.password,
+  });
+  if (input.totp) body.set("totp", input.totp);
+
+  const res = await fetch(
+    `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    },
+  );
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const desc = String(json.error_description || json.error || "login failed");
+    if (/otp|totp|mfa|authenticator/i.test(desc)) {
+      return { ok: false, code: "TOTP_REQUIRED", message: desc };
+    }
+    if (/not fully set up|required action/i.test(desc)) {
+      return { ok: false, code: "SETUP_REQUIRED", message: desc };
+    }
+    return { ok: false, code: "INVALID_CREDENTIALS", message: "Invalid username or password" };
+  }
+  return { ok: true, tokens: json as unknown as TokenResponse };
+}
+
+export async function refreshGrant(refreshToken: string): Promise<TokenResponse | null> {
+  const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
+  const clientSecret = process.env.ADMIN_OIDC_CLIENT_SECRET || "";
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+  });
+  const res = await fetch(
+    `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    },
+  );
+  if (!res.ok) return null;
+  return (await res.json()) as TokenResponse;
+}
+
+export async function logoutRefreshToken(refreshToken: string): Promise<void> {
+  const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
+  const clientSecret = process.env.ADMIN_OIDC_CLIENT_SECRET || "";
+  const body = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+  });
+  await fetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  }).catch(() => undefined);
+}
+
+export async function listSuperAdminUsers(): Promise<Array<{ id: string; username: string }>> {
+  const token = await masterAdminToken();
+  const res = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/roles/super_admin/users`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) return [];
+  const rows = (await res.json()) as Array<{ id: string; username: string }>;
+  return rows.map((u) => ({ id: u.id, username: u.username }));
+}
+
+export async function resetUserPassword(userId: string, password: string): Promise<void> {
+  const token = await masterAdminToken();
+  const res = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${userId}/reset-password`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ type: "password", value: password, temporary: false }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Password reset failed (${res.status})`);
+  }
+}
+
+export async function logoutAllUserSessions(userId: string): Promise<void> {
+  const token = await masterAdminToken();
+  await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function deleteOtpCredentials(userId: string): Promise<void> {
+  const token = await masterAdminToken();
+  const res = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) return;
+  const creds = (await res.json()) as Array<{ id: string; type: string }>;
+  for (const c of creds) {
+    if (c.type === "otp") {
+      await fetch(
+        `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials/${c.id}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+    }
+  }
+}
+
+/**
+ * Register OTP credential in Admin IdP using Keycloak credential representation.
+ * Fail closed if registration cannot be confirmed.
+ */
+export async function putOtpCredential(userId: string, secret: string): Promise<void> {
+  const token = await masterAdminToken();
+  await deleteOtpCredentials(userId);
+
+  const credential = {
+    type: "otp",
+    userLabel: "Hamsu Admin TOTP",
+    secretData: JSON.stringify({ value: secret, salt: "", additionalParameters: {} }),
+    credentialData: JSON.stringify({
+      subType: "totp",
+      digits: 6,
+      counter: 0,
+      period: 30,
+      algorithm: "HmacSHA1",
+    }),
+  };
+
+  const create = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(credential),
+    },
+  );
+
+  if (create.ok || create.status === 204) return;
+
+  // Fallback: replace user credentials array via user update (import-style).
+  const getUser = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!getUser.ok) {
+    throw new Error(`OTP registration failed (load user ${getUser.status})`);
+  }
+  const user = (await getUser.json()) as Record<string, unknown>;
+  const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ...user,
+      credentials: [credential],
+    }),
+  });
+  if (!put.ok) {
+    throw new Error(`OTP registration failed (${create.status}/${put.status})`);
+  }
+}
+
+export function decodeJwtPayload(token: string): Record<string, unknown> {
+  const part = token.split(".")[1];
+  if (!part) return {};
+  return JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<
+    string,
+    unknown
+  >;
+}

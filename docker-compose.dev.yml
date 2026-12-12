@@ -41,6 +41,7 @@ services:
       - postgres_admin_password
     volumes:
       - pg-admin-data:/var/lib/postgresql/data
+      - ./infra/postgres/init-admin-dbs.sql:/docker-entrypoint-initdb.d/01-init-admin-dbs.sql:ro
     ports:
       - "5433:5432"
     healthcheck:
@@ -130,6 +131,50 @@ services:
       postgres:
         condition: service_healthy
 
+  # Separate Admin IdP deployment (D-055) — not a second realm on main Keycloak.
+  keycloak-admin:
+    image: quay.io/keycloak/keycloak:26.0
+    <<: *service-common
+    command:
+      [
+        "start-dev",
+        "--http-port=8080",
+        "--hostname-strict=false",
+        "--import-realm",
+      ]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-admin:5432/keycloak_admin
+      KC_DB_USERNAME: hamsu_admin
+      KC_DB_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - keycloak-admin-data:/opt/keycloak/data
+      - ./infra/keycloak/hamsu-admin-realm.json:/opt/keycloak/data/import/hamsu-admin-realm.json:ro
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+
+  admin-idp-bootstrap:
+    image: curlimages/curl:8.11.1
+    <<: *service-common
+    profiles: ["admin-bootstrap"]
+    environment:
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
+      ADMIN_IDP_INTERNAL_URL: http://keycloak-admin:8080
+      KEYCLOAK_ADMIN_ADMIN_USER: admin
+      KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
+      ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
+    volumes:
+      - ./infra/scripts/admin-idp-bootstrap.sh:/bootstrap.sh:ro
+    entrypoint: ["/bin/sh", "/bootstrap.sh"]
+    depends_on:
+      - keycloak-admin
+
   kong:
     image: kong:3.8
     restart: unless-stopped
@@ -194,7 +239,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-dev-smtp-change-me}
       SMTP_FROM: ${SMTP_FROM:-}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
-      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-}
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://localhost:3100}
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     ports:
@@ -361,16 +407,28 @@ services:
   # Separate Admin Panel application (D-054). Separate origin, Admin DB, Admin IdP only.
   admin-panel:
     build:
-      context: ./admin
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: admin/Dockerfile
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: "3100"
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       ADMIN_DB_URL: postgres://hamsu_admin:${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}@postgres-admin:5432/admin
-      # Admin IdP is NOT main Keycloak (D-055). Placeholder until Admin IdP vendor selected.
-      ADMIN_IDP_URL: ${ADMIN_IDP_URL:-}
+      ADMIN_IDP_URL: ${ADMIN_IDP_URL:-http://keycloak-admin:8080}
+      ADMIN_IDP_PUBLIC_URL: ${ADMIN_IDP_PUBLIC_URL:-http://149.33.57.212:8081}
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      ADMIN_OIDC_CLIENT_ID: hamsu-admin-panel
+      ADMIN_OIDC_CLIENT_SECRET: ${ADMIN_OIDC_CLIENT_SECRET:-change-me-admin-panel-client-secret}
+      ADMIN_BOOTSTRAP_CLIENT_ID: admin-bootstrap
+      ADMIN_BOOTSTRAP_CLIENT_SECRET: ${ADMIN_BOOTSTRAP_CLIENT_SECRET:-change-me-admin-bootstrap-client-secret}
+      KEYCLOAK_ADMIN_ADMIN_USER: admin
+      KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-dev-admin-session-secret-change-me}
+      ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
+      IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
     # Published only via edge-proxy :3100 (not through main Kong JWT routes)
     expose:
       - "3100"
@@ -380,6 +438,8 @@ services:
     depends_on:
       postgres-admin:
         condition: service_healthy
+      keycloak-admin:
+        condition: service_started
 
 networks:
   backend-net:
@@ -401,6 +461,7 @@ volumes:
   rabbitmq-data:
   minio-data:
   keycloak-data:
+  keycloak-admin-data:
 
 secrets:
   postgres_password:

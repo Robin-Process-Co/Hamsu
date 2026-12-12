@@ -1,18 +1,38 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { rejectMainTokenOnAdmin } from "../../../lib/token-guard";
 import { identitySupportFetch } from "../../../lib/support-api";
+import { requireSession } from "../../../lib/http";
 
 /**
  * Admin BFF for `/api/v1/identity/support/*` (architecture.md §8.5).
- * Forwards the Admin IdP bearer; rejects main-plane token fingerprints when decodable.
+ * Requires completed Admin setup session (D-130) and rejects main-plane tokens.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const auth = req.headers.authorization;
-  if (!auth || !/^Bearer\s+/i.test(auth)) {
-    res.status(401).json({ code: "UNAUTHORIZED", message: "Admin bearer required" });
+  const session = await requireSession(req);
+  if (!session) {
+    res.status(401).json({ code: "UNAUTHORIZED", message: "Admin session required" });
     return;
   }
-  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (session.state !== "active") {
+    res.status(403).json({
+      code: "SETUP_INCOMPLETE",
+      message: "Administrative APIs are unavailable until password change and verified TOTP complete",
+    });
+    return;
+  }
+
+  const auth = req.headers.authorization;
+  const token =
+    auth && /^Bearer\s+/i.test(auth)
+      ? auth.replace(/^Bearer\s+/i, "").trim()
+      : session.accessToken;
+  if (!token) {
+    res.status(401).json({
+      code: "UNAUTHORIZED",
+      message: "Admin bearer unavailable; sign in again after setup",
+    });
+    return;
+  }
   try {
     const payloadJson = Buffer.from(token.split(".")[1] || "", "base64url").toString(
       "utf8",

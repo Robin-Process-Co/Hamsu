@@ -255,6 +255,10 @@ These identifiers appear in the baseline documentation. Their retained capabilit
 
 The platform-governance role.
 
+**Decision D-130 — Singleton Super Admin (Admin identity system):** After initial provisioning, the separate Admin identity system has **exactly one** Super Admin account. Creating a second Super Admin account or promoting another account to Super Admin is prohibited and must be rejected **server-side**. Repeated bootstrap must not create duplicates. Bootstrap and first-login setup journey (development credentials, mandatory password change, verified TOTP enrollment, and setup access gating) are owned by [`user-stories/super-admin.md`](user-stories/super-admin.md). Completing that setup does not expand permissions beyond this role’s approved grants and does not bypass workflow restrictions.
+
+**Decision D-131 — Server-operated recovery:** An authorized server operator may reset **access** for the existing singleton Super Admin (temporary credential + forced re-setup). This does not approve creating/promoting another Super Admin, delete-and-recreate, or broader succession/identity-transfer. Self-service recovery and account replacement remain OPEN.
+
 Baseline responsibilities include:
 
 - Administrative account management.

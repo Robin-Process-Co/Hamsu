@@ -98,6 +98,8 @@ A notification delivery record does not replace the audit record of the underlyi
 
 Record security anomalies, authentication failures, multi-factor authentication events, and password-reset requests as specified in the canonical baseline.
 
+Admin-plane Super Admin bootstrap and setup events (password change, TOTP enrollment/verification, rejected second-Super-Admin attempts), when implemented under Decision **D-130** / [`user-stories/super-admin.md`](user-stories/super-admin.md), remain auditable under this policy. Server-operated recovery attempts and outcomes under Decision **D-131** must record target account, available operator attribution, time, and outcome without passwords, TOTP secrets, or temporary credentials. Documenting these journeys does not by itself prove implementation completeness.
+
 Every read or retrieval of sensitive user data or confidential records by administrators, operators, or support staff is audited. Authorized audit-log reads are also logged under the architecture requirements.
 
 **Decision D-072 — MVP audit coverage:** MVP audits the **critical actions and sensitive reads** owned by this document (business-critical writes, administrative interventions, security events, and explicitly identified sensitive reads such as audit-view/export and unmasked/confidential data access). The PRD sentence requiring logging of **all read and write operations** is **not** an MVP instrumentation requirement and is superseded for MVP scope by this decision.
