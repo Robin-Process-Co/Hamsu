@@ -78,7 +78,8 @@ if [[ "${ROLE_USERS_CODE}" != "200" ]]; then
   cat /tmp/admin-idp-body.json >&2 || true
   exit 1
 fi
-ROLE_COUNT=$(grep -o '"id"' /tmp/admin-idp-body.json | wc -l | tr -d ' ')
+ROLE_COUNT=$(grep -o '"id"' /tmp/admin-idp-body.json | wc -l | tr -d ' ' || true)
+ROLE_COUNT="${ROLE_COUNT:-0}"
 
 if [[ "${ROLE_COUNT}" -gt 1 ]]; then
   echo "admin-idp-bootstrap: REFUSING — singleton violated (${ROLE_COUNT} super_admin users)" >&2
