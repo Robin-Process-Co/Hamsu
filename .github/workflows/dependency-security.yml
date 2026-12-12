@@ -1,0 +1,121 @@
+name: dependency-security
+
+# D-132: lockfile + image vulnerability checks. A failed/skipped scan is not a pass.
+# Blocks on findings that have an available fix (--ignore-unfixed with exit-code 1).
+# Findings without a fix are still printed for owner decision (not auto-approved).
+
+on:
+  workflow_call:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    # Weekly revalidation of pinned versions / vulnerability DBs (UTC Monday 06:00).
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Root workspace npm ci
+        run: npm ci
+      - name: npm audit (root workspaces) — fail on fixable issues
+        run: |
+          set -euo pipefail
+          # Report full audit JSON summary fields only (no token secrets).
+          npm audit --json > /tmp/npm-audit-root.json || true
+          node -e "const a=require('/tmp/npm-audit-root.json'); const m=a.metadata||{}; console.log('npm_audit_root_vulnerabilities='+JSON.stringify(m.vulnerabilities||m));"
+          # Exit non-zero when npm knows a fix exists for any severity.
+          npm audit --audit-level=info
+
+      - name: Frontend npm ci + audit
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --json > /tmp/npm-audit-frontend.json || true
+          node -e "const a=require('/tmp/npm-audit-frontend.json'); const m=a.metadata||{}; console.log('npm_audit_frontend_vulnerabilities='+JSON.stringify(m.vulnerabilities||m));"
+          npm audit --audit-level=info
+
+      - name: Admin npm ci + audit
+        working-directory: admin
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --json > /tmp/npm-audit-admin.json || true
+          node -e "const a=require('/tmp/npm-audit-admin.json'); const m=a.metadata||{}; console.log('npm_audit_admin_vulnerabilities='+JSON.stringify(m.vulnerabilities||m));"
+          npm audit --audit-level=info
+
+  trivy-fs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan (lockfiles / repo)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
+
+  trivy-images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+          - node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+          - quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    steps:
+      - name: Trivy image scan (fixable vulns fail the job)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+
+      - name: Trivy image report (including unfixed — informational, non-blocking)
+        if: always()
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+
+  pin-manifest-present:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require image pin log and exception register
+        run: |
+          test -f infra/security/IMAGE_PINS.md
+          test -f Docs/security-exceptions.md
+          grep -q 'nginx:1.30.9-alpine@sha256:' docker-compose.dev.yml
+          grep -q 'node:26-alpine@sha256:' admin/Dockerfile
+          ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml

@@ -1,0 +1,12 @@
+---
+description: Always load repository-root agent.md as the authoritative project agent policy
+alwaysApply: true
+---
+
+# Hamsu agent instructions pointer
+
+Before starting any task in this repository, read and follow the repository-root **`agent.md`**.
+
+That file is the single authoritative location for project-agent policy (Decision D-002), including architecture boundaries, remote-first execution, and the dependency/tooling security policy (Decision D-132).
+
+Do not duplicate or weaken those policies here. If this rule and `agent.md` appear to conflict, stop and resolve via owner-approved documentation updates.

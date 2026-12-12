@@ -68,14 +68,57 @@ For the Main PWA and Admin Panel, follow their separately applicable design and 
 - Use standard, classic monochrome icons rather than colorful emoji-style icons.
 - Preserve the documented distinction between the Main PWA and the web-based Admin Panel.
 
-## 9. Required workflow
+## 9. Dependency and tooling security (Decision D-132)
+
+This section is mandatory for every task that introduces, upgrades, selects, or delivers a dependency, runtime, build tool, reverse proxy, container base image, or inherited OS package.
+
+### 9.1 Version selection
+
+- Before introducing, upgrading, or selecting a component for a new implementation, verify the **latest officially released stable version** and its **support status** from **authoritative upstream sources** (vendor release pages, official download indexes, security advisories). Do **not** select versions from model memory, stale examples, copied configuration, or undocumented habit.
+- **Default** to the latest supported stable release.
+- For runtimes with an established **LTS** policy (for example Node.js): use the **latest patch of the currently supported, project-approved LTS line**, and **explicitly identify** the latest upstream stable/LTS release in the change notes even when the project-approved line differs.
+- Compatibility with an older major version must **not** silently justify outdated selection. Document the constraint, available updates, security impact, and migration path. Any exception to the latest-stable default requires **explicit owner approval** recorded per §9.5.
+- Exclude prereleases, release candidates, nightly builds, and unsupported or end-of-life components unless explicitly owner-approved.
+- “Latest” does **not** mean vulnerability-free. Check official security advisories and maintained vulnerability databases in addition to release status.
+
+### 9.2 Scope of components
+
+Apply §9.1 to **direct and transitive** application dependencies, build tools, runtimes, reverse proxies (including nginx), container base images, and inherited operating-system packages inside those images.
+
+Account for **vendor-backported** security fixes using the **exact package revision** and vendor advisory. Do **not** determine vulnerability status solely from an upstream version string.
+
+### 9.3 Reproducible pins
+
+- Prefer committed **lockfiles** for language ecosystems and **explicit image versions pinned by digest** (`repo:tag@sha256:…`) for containers.
+- Do **not** use floating `latest` / `stable` tags as the sole version reference.
+- Revalidate version and vulnerability status **before delivering** a change that involves that component. Record verification **date**, **sources**, **selected version** (and digest where applicable), and any **limitations** (for example scanner or database unavailable).
+
+### 9.4 Scanning and promotion
+
+- Run maintained scanners against application lockfiles and final container images where the change touches them (see `Docs/operations-runbooks.md` §6 and `.github/workflows/dependency-security.yml`).
+- A **failed or skipped** scan is **not** a passing result; report the failure explicitly.
+- **Block promotion** when a known **applicable** vulnerability has an **available fix**, regardless of severity label, unless an explicit documented owner-approved exception exists (§9.5).
+- Report findings **without** an available fix and unresolved applicability; do not silently suppress them or auto-approve release.
+- Do **not** invent numeric severity thresholds or claim an existing threshold was approved unless recorded in the Decision Log.
+- Never describe a dependency as “secure” merely because a scanner reports no findings. Report the **scope and date** of the checks.
+
+### 9.5 Exceptions
+
+Document exceptions in `Docs/security-exceptions.md` with: component, affected version, advisory identifiers, justification, compensating controls (if any), **owner approval**, and expiration/review date. Agents must **not** grant exceptions themselves.
+
+### 9.6 Evidence discipline
+
+Distinguish **configured**, **built**, and **deployed** versions in reports. Do not claim enforcement, an upgrade, a clean scan, or deployment without direct evidence from the authorized remote environment or CI.
+
+## 10. Required workflow
 
 For each task:
 
 1. Identify the requested scope and the authoritative documents that govern it.
 2. Check for open decisions, `TBD` items, dependencies, and conflicts before implementation.
-3. Make the smallest coherent change; do not make unrelated changes.
-4. Update authoritative documentation in the same change when an approved decision or documented behavior changes.
-5. Run the relevant checks only on the remote VPS or in GitHub Actions.
-6. Review the diff, test results, generated API documentation when applicable, and CI status.
-7. Report what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.
+3. Apply §9 whenever the task touches dependencies, images, proxies, runtimes, or build tooling.
+4. Make the smallest coherent change; do not make unrelated changes.
+5. Update authoritative documentation in the same change when an approved decision or documented behavior changes.
+6. Run the relevant checks only on the remote VPS or in GitHub Actions.
+7. Review the diff, test results, generated API documentation when applicable, CI status, and security-scan results when applicable.
+8. Report what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.

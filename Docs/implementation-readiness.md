@@ -79,6 +79,7 @@ Executable rules remain with their domain owners:
 - `data-models.md`: Logical entity models and isolation invariants (Decision D-102).
 - `user-journeys.md`: End-to-end interaction scenarios (Decision D-102).
 - `user-stories/super-admin.md`: Maintained Super Admin user stories; D-130 bootstrap and D-131 server-operated recovery approved; other Super Admin scenarios incomplete.
+- Dependency/tooling security policy: `agent.md` §9 and Decision **D-132**; image pins in `infra/security/IMAGE_PINS.md`; exceptions register `security-exceptions.md`.
 - `glossary.md`: Shared terms and symbols.
 - `documentation-governance.md`: Documentation authority and the Decision Log.
 

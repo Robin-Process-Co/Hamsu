@@ -17,8 +17,11 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  security:
+    uses: ./.github/workflows/dependency-security.yml
+
   deploy:
-    needs: ci
+    needs: [ci, security]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,4 +87,6 @@ jobs:
               sleep 2
             done
             echo "FINAL_PROBE_ADMIN_HEALTH=$(cat /tmp/admin-health.json 2>/dev/null || echo unavailable)"
+            echo "FINAL_PROBE_NGINX_VERSION=$(docker exec hamsu-dev-edge-proxy-1 nginx -v 2>&1 || echo unavailable)"
+            echo "FINAL_PROBE_NGINX_IMAGE=$(docker inspect hamsu-dev-edge-proxy-1 --format '{{.Config.Image}}' 2>/dev/null || echo unavailable)"
             echo "DEPLOYED_COMMIT=${{ github.sha }}"

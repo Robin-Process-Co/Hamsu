@@ -245,7 +245,46 @@ The script writes the temporary password to a mode-restricted operator file path
 
 ---
 
-## 6. Open operational details (non-invented)
+## 6. Dependency and image security checks (Decision D-132)
+
+**Authority:** `agent.md` §9; pin log `infra/security/IMAGE_PINS.md`; exceptions `Docs/security-exceptions.md`.
+
+### 6.1 Automated checks
+
+1. **GitHub Actions** workflow `.github/workflows/dependency-security.yml`:
+   - `npm audit` on root workspaces, `frontend/`, and `admin/` (fails when npm reports a fixable issue at any severity).
+   - Trivy filesystem scan of the repository (fails on findings **with** an available fix).
+   - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
+   - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
+2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
+3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.
+
+### 6.2 Operator notes
+
+1. Re-record digests in `infra/security/IMAGE_PINS.md` when revalidating pins (date + upstream sources).
+2. A failed or skipped scanner/DB download is **not** a pass—rerun or escalate; do not disable checks to greenwash.
+3. Findings without a fix: leave the workflow informational report visible and open an owner decision; do not invent a severity threshold.
+4. Never place scanning credentials or application secrets in logs or the repository.
+
+### 6.3 nginx edge verification (development)
+
+After upgrading the edge-proxy image:
+
+```bash
+cd /opt/hamsu
+docker compose -f docker-compose.dev.yml up -d --force-recreate --no-deps edge-proxy
+docker exec hamsu-dev-edge-proxy-1 nginx -t
+docker exec hamsu-dev-edge-proxy-1 nginx -v
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1/health
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3100/api/health
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3100/login
+```
+
+Record **configured** (compose pin), **built** (image digest), and **deployed** (`nginx -v`) separately.
+
+---
+
+## 7. Open operational details (non-invented)
 
 The following remain configuration or later Decision Log items and are **not** invented here:
 

@@ -1813,3 +1813,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not approved by D-131):** Self-service password/TOTP recovery; Super Admin deletion/replacement/succession/identity-transfer beyond resetting the existing account; production bootstrap credential policy; IP restrictions; unrelated Admin operator stories; D-124 / §10 deactivation and other unrelated OPEN items.
 - **Affected documents:** `user-stories/super-admin.md` §2; `operations-runbooks.md` (recovery runbook); `admin-panel.md`; `rbac.md` §4.1; `architecture.md` §8.5; `audit-log.md`; `implementation-readiness.md`; `user-journeys.md`; this Decision Log.
 - **Effect:** Narrows prior OPEN “forgotten-password / emergency recovery” wording to allow **server-operated reset of the existing singleton** only. Does not authorize additional Super Admin accounts or invented Admin business workflows.
+
+### D-132 — Dependency and tooling security policy (latest stable + reproducible pins)
+
+- **Date:** 2026-12-12
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit security-maintenance authorization: enforce up-to-date dependency/tooling policy in `agent.md`, remediate baseline including nginx, add verifiable scans)
+- **Decision:**
+  1. Mandate the dependency and tooling security policy in repository-root [`agent.md`](../agent.md) §9 (verify latest stable from authoritative upstream; default latest supported stable; LTS lines use latest patch of project-approved LTS while naming latest upstream; no silent outdated majors; no prereleases/EOL without approval; advisories beyond “latest”; cover transitive/OS/proxy/images; vendor backports by exact revision; lockfiles + image digests; revalidate before delivery; never claim “secure” from empty scanner output alone).
+  2. Load the policy for every Cursor task via always-applied `.cursor/rules/agent-md.mdc` pointing at `agent.md` (no duplicated substantive policy).
+  3. Remediate current baseline pins (nginx stable upgrade from 1.27.x, Node EOL exit, digest pins) and record verification in `infra/security/IMAGE_PINS.md`.
+  4. Automate lockfile/image scans in `.github/workflows/dependency-security.yml` with weekly schedule; block development promotion (`deploy-vps`) when fixable applicable findings exist; report unfixed findings without auto-approval.
+  5. Owner-only exceptions live in [`security-exceptions.md`](security-exceptions.md); agents must not grant exceptions.
+- **Explicitly unresolved:** Production deployment of these pins; inventing numeric severity thresholds; Auto-approving unfixed CVEs; architectural migrations blocked by peer-dependency incompatibility (escalate separately).
+- **Affected documents:** `agent.md`; `.cursor/rules/agent-md.mdc`; `operations-runbooks.md` §6; `infra/security/IMAGE_PINS.md`; `security-exceptions.md`; CI/CD workflows; this Decision Log.
+- **Effect:** Establishes continuous, evidence-based dependency hygiene without weakening Admin/Main plane separation or inventing Admin business scope.
