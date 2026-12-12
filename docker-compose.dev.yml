@@ -413,6 +413,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3100"
+      # Override container hostname so Next listens on all dual-network interfaces.
+      HOSTNAME: "0.0.0.0"
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       ADMIN_DB_URL: postgres://hamsu_admin:${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}@postgres-admin:5432/admin
       ADMIN_IDP_URL: ${ADMIN_IDP_URL:-http://keycloak-admin:8080}

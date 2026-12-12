@@ -9,6 +9,10 @@ FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3100
+# Docker sets HOSTNAME to the container id; Next standalone would bind that single
+# interface IP. With dual networks (frontend-net + backend-net), DNS often returns
+# the other IP first and edge-proxy gets connection refused — listen on all interfaces.
+ENV HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
