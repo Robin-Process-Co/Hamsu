@@ -289,18 +289,16 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
   if (!getUser.ok) {
     throw new Error(`OTP registration failed (load user ${getUser.status})`);
   }
-  const user = (await getUser.json()) as Record<string, unknown>;
-  // Strip read-only / presentation fields that cause 400 on update.
-  const {
-    access: _access,
-    userProfileMetadata: _profile,
-    self: _self,
-    totp: _totp,
-    disableableCredentialTypes: _disableable,
-    federatedIdentities: _fed,
-    ...safeUser
-  } = user;
-
+  const user = (await getUser.json()) as {
+    id?: string;
+    username?: string;
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+    enabled?: boolean;
+  };
+  // Minimal representation only — spreading the full Admin API user object
+  // (access/userProfileMetadata/etc.) causes Keycloak 26 "Could not update user!".
   const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
@@ -308,8 +306,13 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      ...safeUser,
       id: userId,
+      username: user.username,
+      enabled: user.enabled !== false,
+      email: user.email || `${user.username || "hamsuadmin"}@admin.local`,
+      emailVerified: true,
+      firstName: user.firstName || "Super",
+      lastName: user.lastName || "Admin",
       requiredActions: [],
       credentials: [credential],
     }),
