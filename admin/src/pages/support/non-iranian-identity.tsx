@@ -1,6 +1,11 @@
 import Head from "next/head";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
+import { Button } from "../../components/ui/Button";
+import { TextArea, TextInput } from "../../components/ui/Field";
+import { Panel, panelStyles } from "../../components/ui/Panel";
+import { StatusBanner } from "../../components/ui/StatusBanner";
 
 type CaseRow = {
   verification_case_id: string;
@@ -9,11 +14,30 @@ type CaseRow = {
 };
 
 export default function NonIranianIdentityPage() {
+  const router = useRouter();
+  const [username, setUsername] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [cases, setCases] = useState<CaseRow[]>([]);
   const [caseId, setCaseId] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [tone, setTone] = useState<"error" | "success" | "info">("info");
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/auth/me");
+      if (!res.ok) {
+        void router.replace("/login");
+        return;
+      }
+      const me = await res.json();
+      if (me.state !== "active") {
+        void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return;
+      }
+      setUsername(me.username);
+    })();
+  }, [router]);
 
   async function loadQueue(event: FormEvent) {
     event.preventDefault();
@@ -23,7 +47,8 @@ export default function NonIranianIdentityPage() {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setMessage(body.message || `Failed (${res.status})`);
+      setTone("error");
+      setMessage(body.message || `ناموفق (${res.status})`);
       return;
     }
     setCases((body.cases as CaseRow[]) || []);
@@ -45,73 +70,89 @@ export default function NonIranianIdentityPage() {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setMessage(body.message || `Failed (${res.status})`);
+      setTone("error");
+      setMessage(body.message || `ناموفق (${res.status})`);
       return;
     }
-    setMessage(`Decision recorded: ${outcome}`);
+    setTone("success");
+    setMessage(outcome === "approved" ? "تصمیم: تأیید ثبت شد." : "تصمیم: رد ثبت شد.");
   }
 
   return (
     <>
       <Head>
-        <title>Non-Iranian identity · Admin</title>
+        <title>هویت غیرایرانی · همسو ادمین</title>
       </Head>
-      <AdminShell title="Non-Iranian identity review">
-        <p>
-          Final approval requires explicit <code>kyc:decide</code>. Queue access alone
-          is insufficient. No mandatory video or phone call for all applicants.
-        </p>
-        <form onSubmit={loadQueue} style={{ display: "grid", gap: "0.75rem", maxWidth: 520 }}>
-          <label>
-            Admin IdP access token
-            <input
+      <AdminShell
+        title="بررسی هویت غیرایرانی"
+        support="تأیید نهایی نیازمند مجوز صریح kyc:decide است. دسترسی به صف به‌تنهایی کافی نیست."
+        username={username}
+      >
+        <Panel title="بارگذاری صف">
+          <form onSubmit={loadQueue} style={{ display: "grid", gap: "var(--space-4)", maxWidth: 520 }}>
+            <TextInput
+              label="توکن دسترسی IdP ادمین"
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
               required
-              style={{ display: "block", width: "100%", marginTop: 4 }}
+              ltr
+              autoComplete="off"
             />
-          </label>
-          <button type="submit">Load queue</button>
-        </form>
-        <ul>
-          {cases.map((c) => (
-            <li key={c.verification_case_id}>
-              <button type="button" onClick={() => setCaseId(c.verification_case_id)}>
-                {c.verification_case_id}
-              </button>{" "}
-              · {c.status}
-            </li>
-          ))}
-        </ul>
-        <div style={{ display: "grid", gap: "0.75rem", maxWidth: 520, marginTop: "1rem" }}>
-          <label>
-            Case id
-            <input
+            <Button type="submit" variant="primary">
+              بارگذاری صف
+            </Button>
+          </form>
+        </Panel>
+
+        <Panel title="موارد صف">
+          {cases.length === 0 ? (
+            <p className={panelStyles.muted}>موردی نیست.</p>
+          ) : (
+            <ul className={panelStyles.list}>
+              {cases.map((c) => (
+                <li key={c.verification_case_id} className={panelStyles.listItem}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setCaseId(c.verification_case_id)}
+                  >
+                    <span className="ltr-isolate" dir="ltr">
+                      {c.verification_case_id}
+                    </span>
+                  </Button>{" "}
+                  · {c.status}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel title="ثبت تصمیم">
+          <div style={{ display: "grid", gap: "var(--space-4)", maxWidth: 520 }}>
+            <TextInput
+              label="شناسه پرونده"
               value={caseId}
               onChange={(e) => setCaseId(e.target.value)}
-              style={{ display: "block", width: "100%", marginTop: 4 }}
+              ltr
             />
-          </label>
-          <label>
-            Decision reason
-            <textarea
+            <TextArea
+              label="دلیل تصمیم"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={3}
-              style={{ display: "block", width: "100%", marginTop: 4 }}
             />
-          </label>
-          <div style={{ display: "flex", gap: "0.75rem" }}>
-            <button type="button" onClick={() => void decide("approved")}>
-              Approve
-            </button>
-            <button type="button" onClick={() => void decide("rejected")}>
-              Reject
-            </button>
+            <div className={panelStyles.actions}>
+              <Button type="button" variant="primary" onClick={() => void decide("approved")}>
+                تأیید
+              </Button>
+              <Button type="button" variant="danger" onClick={() => void decide("rejected")}>
+                رد
+              </Button>
+            </div>
           </div>
-        </div>
-        {message ? <p role="status">{message}</p> : null}
+          {message ? <StatusBanner tone={tone}>{message}</StatusBanner> : null}
+        </Panel>
       </AdminShell>
     </>
   );

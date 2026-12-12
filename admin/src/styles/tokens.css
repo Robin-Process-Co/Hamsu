@@ -1,0 +1,82 @@
+/**
+ * Admin Panel design tokens — Docs/admin-design-system.md §1.3–1.5.
+ * Components must consume these tokens rather than literal colors.
+ */
+:root {
+  --brand-navy: #0d3547;
+  --brand-teal: #00857d;
+  --action-primary: #006b64;
+  --action-primary-hover: #005b55;
+  --action-primary-pressed: #004d48;
+
+  --surface-page: #f5f7f9;
+  --surface-default: #ffffff;
+  --surface-subtle: #eef2f5;
+  --surface-selected: #e8f5f2;
+
+  --text-primary: #172b36;
+  --text-secondary: #526570;
+  --text-inverse: #ffffff;
+
+  --border-subtle: #dce5e9;
+  --border-control: #7a8d97;
+  --focus-ring: #006b64;
+  --focus-inverse: #ffffff;
+
+  --status-success-text: #166534;
+  --status-success-surface: #f0fdf4;
+  --status-warning-text: #92400e;
+  --status-warning-surface: #fffbeb;
+  --status-error-text: #b91c1c;
+  --status-error-surface: #fef2f2;
+  --status-info-text: #1e40af;
+  --status-info-surface: #eff6ff;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-dialog: 16px;
+
+  --border-width: 1px;
+  --control-height: 40px;
+  --touch-min: 44px;
+  --icon-size: 20px;
+  --icon-size-compact: 16px;
+  --focus-outline-width: 2px;
+  --focus-outline-offset: 2px;
+
+  --sidebar-width: 264px;
+  --sidebar-width-md: 232px;
+  --header-height: 64px;
+  --workspace-pad: 32px;
+  --workspace-pad-md: 24px;
+  --workspace-pad-sm: 16px;
+  --section-gap: 24px;
+
+  --auth-panel-max: 440px;
+  --auth-totp-panel-max: 560px;
+  --auth-panel-pad: 32px;
+  --auth-panel-pad-sm: 20px;
+
+  --font-family: "Vazirmatn", "Segoe UI", Tahoma, Arial, sans-serif;
+  --font-page-title: 700 28px/1.5 var(--font-family);
+  --font-section-title: 600 20px/1.6 var(--font-family);
+  --font-panel-title: 600 16px/1.7 var(--font-family);
+  --font-body: 400 16px/1.8 var(--font-family);
+  --font-nav: 500 14px/1.7 var(--font-family);
+  --font-table: 400 14px/1.6 var(--font-family);
+  --font-support: 400 14px/1.7 var(--font-family);
+  --font-caption: 400 12px/1.6 var(--font-family);
+
+  --shadow-overlay: 0 8px 28px rgb(13 53 71 / 16%);
+}

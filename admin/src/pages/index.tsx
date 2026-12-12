@@ -2,6 +2,7 @@ import Head from "next/head";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../components/AdminShell";
+import { Panel, panelStyles } from "../components/ui/Panel";
 import { rejectMainTokenOnAdmin } from "../lib/token-guard";
 
 /**
@@ -34,11 +35,6 @@ export default function AdminHome() {
     })();
   }, [router]);
 
-  async function onLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    void router.replace("/login");
-  }
-
   const rejectsMainSample = rejectMainTokenOnAdmin({
     iss: "http://localhost:8080/realms/hamsu-main",
     azp: "hamsu-pwa",
@@ -46,7 +42,7 @@ export default function AdminHome() {
 
   if (!ready) {
     return (
-      <main dir="rtl" style={{ padding: "2rem" }}>
+      <main dir="rtl" lang="fa" style={{ padding: "var(--space-7)" }}>
         در حال بررسی نشست…
       </main>
     );
@@ -55,41 +51,40 @@ export default function AdminHome() {
   return (
     <>
       <Head>
-        <title>Hamsu Admin Panel</title>
+        <title>نمای کلی · همسو ادمین</title>
       </Head>
-      <AdminShell title="نمای کلی پشتیبانی">
-        <p>
-          خوش آمدید، <strong>{username}</strong>. راه‌اندازی اولیه کامل شده است. این صفحه
-          پوستهٔ احراز هویت‌شده پنل ادمین است و گردش‌کارهای تأییدنشده را اختراع نمی‌کند.
-        </p>
-        <p>
-          Incomplete-registration deactivation remains unavailable until Section 10 eligibility
-          and D-124 authorization can all be enforced. Admin operator scenarios beyond bootstrap
-          and server-operated recovery remain incomplete.
-        </p>
-        <pre
-          style={{
-            background: "#e8eef1",
-            padding: "1rem",
-            overflow: "auto",
-            fontSize: "0.85rem",
-            direction: "ltr",
-          }}
-        >
-          {JSON.stringify(
-            {
-              plane: "admin",
-              rejectMainKeycloak: true,
-              rejectsMainSample,
-              setupComplete: true,
-            },
-            null,
-            2,
-          )}
-        </pre>
-        <button type="button" onClick={onLogout} style={{ marginTop: "1rem" }}>
-          خروج
-        </button>
+      <AdminShell
+        title="نمای کلی"
+        support="پوستهٔ احراز هویت‌شده پنل ادمین پس از تکمیل راه‌اندازی. گردش‌کارهای تأییدنشده در این صفحه اختراع نمی‌شوند."
+        username={username}
+      >
+        <Panel title="وضعیت نشست">
+          <p className={panelStyles.body}>
+            خوش آمدید،{" "}
+            <strong className="ltr-isolate" dir="ltr">
+              {username}
+            </strong>
+            . راه‌اندازی اولیه کامل شده است.
+          </p>
+          <p className={panelStyles.muted}>
+            غیرفعال‌سازی ثبت‌نام ناقص تا تعیین شرایط بخش ۱۰ و مجوز D-124 در دسترس نیست.
+            سایر سناریوهای عملیاتی ادمین همچنان ناقص‌اند.
+          </p>
+        </Panel>
+        <Panel title="جداسازی صفحهٔ هویت">
+          <pre className={[panelStyles.pre, "ltr-isolate"].join(" ")} dir="ltr">
+            {JSON.stringify(
+              {
+                plane: "admin",
+                rejectMainKeycloak: true,
+                rejectsMainSample,
+                setupComplete: true,
+              },
+              null,
+              2,
+            )}
+          </pre>
+        </Panel>
       </AdminShell>
     </>
   );

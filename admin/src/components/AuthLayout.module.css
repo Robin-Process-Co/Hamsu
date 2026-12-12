@@ -1,0 +1,103 @@
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--surface-page);
+}
+
+.panel {
+  width: min(var(--auth-panel-max), 100%);
+  padding: var(--auth-panel-pad);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  display: grid;
+  gap: var(--space-5);
+}
+
+.panelWide {
+  width: min(var(--auth-totp-panel-max), 100%);
+}
+
+.logoWrap {
+  display: grid;
+  justify-items: center;
+  padding: var(--space-4);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.logo {
+  width: min(220px, 100%);
+  height: auto;
+  object-fit: contain;
+}
+
+.progress {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.progressItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.progressItem[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.progressMark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-control);
+  flex: 0 0 auto;
+}
+
+.progressItem[aria-current="step"] .progressMark {
+  background: var(--action-primary);
+}
+
+.progressItem[data-done="true"] .progressMark {
+  background: var(--brand-teal);
+}
+
+.title {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--text-primary);
+}
+
+.support {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: var(--space-4);
+    align-items: start;
+  }
+
+  .panel,
+  .panelWide {
+    padding: var(--auth-panel-pad-sm);
+  }
+}

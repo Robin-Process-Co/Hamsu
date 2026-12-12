@@ -1,6 +1,11 @@
 import Head from "next/head";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
+import { Button } from "../../components/ui/Button";
+import { TextInput } from "../../components/ui/Field";
+import { Panel, panelStyles } from "../../components/ui/Panel";
+import { StatusBanner } from "../../components/ui/StatusBanner";
 
 type Ticket = {
   support_ticket_id: string;
@@ -15,10 +20,28 @@ type Ticket = {
  * Requires Admin IdP bearer in local operator field for MVP wiring.
  */
 export default function SupportTicketsPage() {
+  const router = useRouter();
+  const [username, setUsername] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/auth/me");
+      if (!res.ok) {
+        void router.replace("/login");
+        return;
+      }
+      const me = await res.json();
+      if (me.state !== "active") {
+        void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return;
+      }
+      setUsername(me.username);
+    })();
+  }, [router]);
 
   async function loadTickets(event: FormEvent) {
     event.preventDefault();
@@ -33,14 +56,14 @@ export default function SupportTicketsPage() {
         setError(
           typeof body.message === "string"
             ? body.message
-            : `Request failed (${res.status})`,
+            : `درخواست ناموفق بود (${res.status})`,
         );
         setTickets([]);
         return;
       }
       setTickets((body.tickets as Ticket[]) || []);
     } catch {
-      setError("Support API unreachable");
+      setError("رابط پشتیبانی در دسترس نیست.");
     } finally {
       setLoading(false);
     }
@@ -49,38 +72,62 @@ export default function SupportTicketsPage() {
   return (
     <>
       <Head>
-        <title>Identity discrepancies · Admin</title>
+        <title>اختلافات هویت · همسو ادمین</title>
       </Head>
-      <AdminShell title="Identity discrepancies">
-        <p>
-          Open tickets for duplicate-identifier conflicts and related identity
-          support. A ticket alone does not authorize deactivation or email replace.
-        </p>
-        <form onSubmit={loadTickets} style={{ display: "grid", gap: "0.75rem", maxWidth: 480 }}>
-          <label>
-            Admin IdP access token
-            <input
+      <AdminShell
+        title="اختلافات هویت"
+        support="تیکت‌های باز مربوط به تعارض شناسه‌ها. تیکت به‌تنهایی مجوز غیرفعال‌سازی یا جایگزینی ایمیل نمی‌دهد."
+        username={username}
+      >
+        <Panel title="بارگذاری صف">
+          <form onSubmit={loadTickets} style={{ display: "grid", gap: "var(--space-4)", maxWidth: 480 }}>
+            <TextInput
+              label="توکن دسترسی IdP ادمین"
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
               autoComplete="off"
-              style={{ display: "block", width: "100%", marginTop: 4 }}
               required
+              ltr
             />
-          </label>
-          <button type="submit" disabled={loading}>
-            {loading ? "Loading…" : "Load open tickets"}
-          </button>
-        </form>
-        {error ? <p role="alert">{error}</p> : null}
-        <ul>
-          {tickets.map((t) => (
-            <li key={t.support_ticket_id}>
-              <strong>{t.ticket_type}</strong> · {t.status}
-              {t.summary ? ` — ${t.summary}` : ""}
-            </li>
-          ))}
-        </ul>
+            <Button type="submit" variant="primary" disabled={loading}>
+              {loading ? "در حال بارگذاری…" : "بارگذاری تیکت‌های باز"}
+            </Button>
+          </form>
+          {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        </Panel>
+        <Panel title="تیکت‌های باز">
+          {tickets.length === 0 ? (
+            <p className={panelStyles.muted}>موردی برای نمایش نیست.</p>
+          ) : (
+            <div className={panelStyles.tableScroll} aria-label="جدول تیکت‌ها">
+              <table className={panelStyles.table}>
+                <thead>
+                  <tr>
+                    <th scope="col">نوع</th>
+                    <th scope="col">وضعیت</th>
+                    <th scope="col">شناسه</th>
+                    <th scope="col">خلاصه</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tickets.map((t) => (
+                    <tr key={t.support_ticket_id}>
+                      <td>{t.ticket_type}</td>
+                      <td>{t.status}</td>
+                      <td>
+                        <span className="ltr-isolate" dir="ltr">
+                          {t.support_ticket_id}
+                        </span>
+                      </td>
+                      <td>{t.summary || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
       </AdminShell>
     </>
   );

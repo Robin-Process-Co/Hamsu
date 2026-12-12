@@ -1,43 +1,69 @@
 import Head from "next/head";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
+import { Panel, panelStyles } from "../../components/ui/Panel";
+import { StatusBanner } from "../../components/ui/StatusBanner";
 
 /**
  * §10 incomplete-registration deactivation — intentionally unavailable.
- * Do not present a submit action that implies the operation can succeed while
- * obligation/contract/finance eligibility and D-124 authorization remain unenforceable.
- * Admin operator scenarios are unwritten; do not invent permissions here.
+ * Not linked from primary navigation (no disabled placeholder in the sidebar).
  */
 export default function DeactivateIncompletePage() {
+  const router = useRouter();
+  const [username, setUsername] = useState<string | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/auth/me");
+      if (!res.ok) {
+        void router.replace("/login");
+        return;
+      }
+      const me = await res.json();
+      if (me.state !== "active") {
+        void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return;
+      }
+      setUsername(me.username);
+    })();
+  }, [router]);
+
   return (
     <>
       <Head>
-        <title>Incomplete registration · Admin</title>
+        <title>ثبت‌نام ناقص · همسو ادمین</title>
       </Head>
-      <AdminShell title="Incomplete-registration deactivation">
-        <p role="status">
-          This operation is <strong>unavailable</strong>. Incomplete-registration
-          deactivation must remain blocked until every Section 10 eligibility
-          condition can be established (no completed verification, obligations,
-          contracts, or financial history) and the approved authorization (D-124
-          Permission Catalog key) can be enforced.
-        </p>
-        <p>
-          Missing integrations or unknown eligibility results are not treated as
-          proof that an account has no obligations or history. A support ticket
-          alone does not authorize deactivation.
-        </p>
-        <p>
-          Admin Panel user scenarios for operator roles remain unwritten. This
-          screen does not substitute <code>super_admin</code>, a generic
-          administrative role, or an invented permission for that undefined
-          authorization requirement.
-        </p>
-        <p>
-          The identity-service endpoint{" "}
-          <code>POST /api/v1/identity/support/registration/deactivate-incomplete</code>{" "}
-          responds with <code>DEACTIVATION_UNAVAILABLE</code> (HTTP 503) and does
-          not mutate registration state.
-        </p>
+      <AdminShell
+        title="غیرفعال‌سازی ثبت‌نام ناقص"
+        support="این عملیات عمداً در دسترس نیست تا شرایط بخش ۱۰ و مجوز D-124 قابل اعمال باشند."
+        username={username}
+      >
+        <Panel>
+          <StatusBanner tone="warning">
+            این عملیات در حال حاضر در دسترس نیست و هیچ اقدام ارسالی ارائه نمی‌شود.
+          </StatusBanner>
+          <p className={panelStyles.body}>
+            غیرفعال‌سازی ثبت‌نام ناقص باید مسدود بماند تا همهٔ شرایط واجدشرایطی بخش ۱۰
+            (نداشتن تأیید کامل، تعهد، قرارداد یا سابقه مالی) قابل احراز باشد و مجوز
+            تأییدشده (کلید فهرست مجوزهای D-124) قابل اعمال باشد.
+          </p>
+          <p className={panelStyles.muted}>
+            یکپارچه‌سازی ناقص یا نتیجهٔ نامشخص واجدشرایطی به‌معنای اثبات بی‌تعهدی یا
+            بی‌سابقه بودن حساب نیست. تیکت پشتیبانی به‌تنهایی مجوز غیرفعال‌سازی نمی‌دهد.
+          </p>
+          <p className={panelStyles.muted}>
+            نقطهٔ پایانی{" "}
+            <code className="ltr-isolate" dir="ltr">
+              POST /api/v1/identity/support/registration/deactivate-incomplete
+            </code>{" "}
+            با{" "}
+            <code className="ltr-isolate" dir="ltr">
+              DEACTIVATION_UNAVAILABLE
+            </code>{" "}
+            (HTTP 503) پاسخ می‌دهد و وضعیت ثبت‌نام را تغییر نمی‌دهد.
+          </p>
+        </Panel>
       </AdminShell>
     </>
   );

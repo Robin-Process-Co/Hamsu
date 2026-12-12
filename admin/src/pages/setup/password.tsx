@@ -1,6 +1,9 @@
-import Head from "next/head";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import { AuthLayout } from "../../components/AuthLayout";
+import { Button } from "../../components/ui/Button";
+import { TextInput } from "../../components/ui/Field";
+import { StatusBanner } from "../../components/ui/StatusBanner";
 
 export default function SetupPasswordPage() {
   const router = useRouter();
@@ -49,52 +52,44 @@ export default function SetupPasswordPage() {
   }
 
   return (
-    <>
-      <Head>
-        <title>تغییر رمز · Hamsu Admin</title>
-      </Head>
-      <main dir="rtl" style={{ maxWidth: 480, margin: "3rem auto", padding: "0 1rem" }}>
-        <h1>تغییر رمز عبور الزامی</h1>
-        <p>قبل از دسترسی به پنل، باید رمز اولیه را تغییر دهید. رمز قبلی پس از موفقیت نامعتبر می‌شود.</p>
-        <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }}>
-          <label>
-            رمز فعلی
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-              style={{ display: "block", width: "100%", marginTop: 4 }}
-            />
-          </label>
-          <label>
-            رمز جدید
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              minLength={8}
-              style={{ display: "block", width: "100%", marginTop: 4 }}
-            />
-          </label>
-          <label>
-            تکرار رمز جدید
-            <input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              required
-              minLength={8}
-              style={{ display: "block", width: "100%", marginTop: 4 }}
-            />
-          </label>
-          <button type="submit" disabled={busy}>
-            {busy ? "در حال ذخیره…" : "ادامه"}
-          </button>
-        </form>
-        {message ? <p role="alert">{message}</p> : null}
-      </main>
-    </>
+    <AuthLayout
+      documentTitle="تغییر رمز · همسو ادمین"
+      title="تغییر رمز عبور الزامی"
+      support="قبل از دسترسی به پنل، باید رمز اولیه را تغییر دهید. رمز قبلی پس از موفقیت نامعتبر می‌شود."
+      setupStep="password"
+    >
+      <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
+        <TextInput
+          label="رمز فعلی"
+          type="password"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          required
+          autoComplete="current-password"
+        />
+        <TextInput
+          label="رمز جدید"
+          type="password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          required
+          minLength={8}
+          autoComplete="new-password"
+        />
+        <TextInput
+          label="تکرار رمز جدید"
+          type="password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          required
+          minLength={8}
+          autoComplete="new-password"
+        />
+        <Button type="submit" variant="primary" block disabled={busy}>
+          {busy ? "در حال ذخیره…" : "ادامه"}
+        </Button>
+        {message ? <StatusBanner tone="error">{message}</StatusBanner> : null}
+      </form>
+    </AuthLayout>
   );
 }

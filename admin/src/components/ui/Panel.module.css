@@ -1,0 +1,86 @@
+.panel {
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: var(--space-6);
+  display: grid;
+  gap: var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font: var(--font-panel-title);
+  color: var(--text-primary);
+}
+
+.body {
+  margin: 0;
+  font: var(--font-body);
+  color: var(--text-primary);
+}
+
+.muted {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.pre {
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--border-subtle);
+  font: var(--font-table);
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.listItem {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  font: var(--font-table);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.tableScroll {
+  overflow-x: auto;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-table);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-3);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  text-align: start;
+}
+
+.table th {
+  background: var(--surface-subtle);
+  font-weight: 600;
+  color: var(--text-secondary);
+}

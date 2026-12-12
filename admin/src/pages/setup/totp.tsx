@@ -1,6 +1,10 @@
-import Head from "next/head";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import { AuthLayout } from "../../components/AuthLayout";
+import { Button } from "../../components/ui/Button";
+import { TextInput } from "../../components/ui/Field";
+import { StatusBanner } from "../../components/ui/StatusBanner";
+import { Panel, panelStyles } from "../../components/ui/Panel";
 
 export default function SetupTotpPage() {
   const router = useRouter();
@@ -52,7 +56,6 @@ export default function SetupTotpPage() {
         setMessage(body.message || "کد نامعتبر است. ثبت کامل نشد.");
         return;
       }
-      // Setup complete; sign in again with password + TOTP for a full IdP session.
       await router.replace("/login");
     } finally {
       setBusy(false);
@@ -60,51 +63,48 @@ export default function SetupTotpPage() {
   }
 
   return (
-    <>
-      <Head>
-        <title>ثبت TOTP · Hamsu Admin</title>
-      </Head>
-      <main dir="rtl" style={{ maxWidth: 560, margin: "3rem auto", padding: "0 1rem" }}>
-        <h1>ثبت احراز هویت یک‌بارمصرف</h1>
-        <p>
-          نمایش اطلاعات ثبت به‌تنهایی ثبت را کامل نمی‌کند. باید یک کد معتبر تولیدشده از همین
-          رمز را تأیید کنید.
-        </p>
-        {secret ? (
-          <div style={{ background: "#f3f6f7", padding: "1rem", borderRadius: 6 }}>
-            <p style={{ marginTop: 0 }}>
-              کلید محرمانه (Base32):
-              <code className="ltr" style={{ display: "block", marginTop: 6, direction: "ltr" }}>
-                {secret}
-              </code>
+    <AuthLayout
+      documentTitle="ثبت TOTP · همسو ادمین"
+      title="ثبت احراز هویت یک‌بارمصرف"
+      support="نمایش اطلاعات ثبت به‌تنهایی ثبت را کامل نمی‌کند. باید یک کد معتبر تولیدشده از همین رمز را تأیید کنید."
+      setupStep="totp"
+      wide
+    >
+      {secret ? (
+        <Panel title="اطلاعات ثبت در برنامهٔ احراز هویت">
+          <p className={panelStyles.muted}>کلید محرمانه (Base32) — مقدار ذخیره‌شده تغییر نمی‌کند:</p>
+          <code className={[panelStyles.pre, "ltr-isolate"].join(" ")} dir="ltr">
+            {secret}
+          </code>
+          {otpauthUrl ? (
+            <p className={[panelStyles.muted, "ltr-isolate"].join(" ")} dir="ltr">
+              {otpauthUrl}
             </p>
-            {otpauthUrl ? (
-              <p style={{ fontSize: "0.85rem", wordBreak: "break-all", direction: "ltr" }}>
-                {otpauthUrl}
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <p>در حال آماده‌سازی…</p>
-        )}
-        <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem", marginTop: "1rem" }}>
-          <label>
-            کد شش‌رقمی
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              inputMode="numeric"
-              pattern="\d{6}"
-              required
-              style={{ display: "block", width: "100%", marginTop: 4 }}
-            />
-          </label>
-          <button type="submit" disabled={busy || !secret}>
-            {busy ? "در حال تأیید…" : "تأیید و تکمیل راه‌اندازی"}
-          </button>
-        </form>
-        {message ? <p role="alert">{message}</p> : null}
-      </main>
-    </>
+          ) : null}
+          <StatusBanner tone="info">
+            نمایش این اطلاعات به‌معنای تکمیل ثبت نیست؛ فقط تأیید موفق کد توسط سرور دسترسی را باز می‌کند.
+          </StatusBanner>
+        </Panel>
+      ) : (
+        <p className={panelStyles.muted}>در حال آماده‌سازی…</p>
+      )}
+
+      <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
+        <TextInput
+          label="کد شش‌رقمی"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          inputMode="numeric"
+          pattern="\d{6}"
+          required
+          ltr
+          autoComplete="one-time-code"
+        />
+        <Button type="submit" variant="primary" block disabled={busy || !secret}>
+          {busy ? "در حال تأیید…" : "تأیید و تکمیل راه‌اندازی"}
+        </Button>
+        {message ? <StatusBanner tone="error">{message}</StatusBanner> : null}
+      </form>
+    </AuthLayout>
   );
 }
