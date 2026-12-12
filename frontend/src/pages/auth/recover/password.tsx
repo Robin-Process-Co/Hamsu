@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { GetStaticProps } from "next";
 import { FormEvent, useState } from "react";
-import { useTranslation } from "next-i18next";
-import { serverSideTranslations } from "next-i18next/serverSideTranslations";
+import { useTranslation } from "next-i18next/pages";
+import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { isAuthIntegrationError, requestPasswordReset } from "@/lib/auth/api";
 import { Alert } from "@/components/ui/Alert";

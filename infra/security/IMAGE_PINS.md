@@ -22,3 +22,18 @@ Floating `latest` / unpinned minor tags must not be the sole version reference. 
 **Limitations:** Digests are architecture-specific (verified on the VPS `linux/amd64` pull). Re-pull and re-record digests when revalidating. Scanner/DB results are recorded separately in CI (`dependency-security` workflow), not in this table alone.
 
 **nginx CVE applicability note (1.27.5 → 1.30.9):** Upstream stable 1.30.9 includes multiple 2026 security fixes. This edge proxy uses HTTP reverse proxy to App/Admin on the development host without TLS termination in `edge.conf` and without `ngx_http_mp4_module` / mail proxy in the mounted config. Treat unfixed applicability for unused modules as **reported**, not as approval to stay on 1.27.x. Upgrade to 1.30.9 addresses the stable branch security releases.
+
+## Application dependency pins (npm) — verification 2026-12-12
+
+| Component | Previous | Selected | Upstream / notes |
+|---|---|---|---|
+| Next.js (admin + frontend) | 14.2.18 | **16.5.1** | npm `dist-tag latest` = 16.5.1; GHSA advisories on 14.x EOL line require ≥15.5.29 / ≥16.4.5. |
+| React / react-dom | 18.x | **19.2.9** | Required peer for Next 16; npm latest patch on React 19 at verification. |
+| NestJS (shared + services) | 10.4.x / swagger 7.x | **12.6.3** / swagger **12.1.3** | npm `@nestjs/core` latest = 12.6.3; clean `npm audit` after upgrade. |
+| nodemailer (identity) | ^6.9.16 | **10.6.6** | npm latest; addresses GHSA family on ≤10.1.3. |
+| i18next / react-i18next | 23.x / 15.x | **27.2.12** / **18.0.3** | npm latest; GHSA-6jcc-5g8w-32mx fixed ≥26.3.4. Pages Router imports via `next-i18next/pages`. |
+| next-i18next | 15.4.2 | **16.5.3** | npm latest; pages-router entrypoints under `./pages`. |
+| zod (frontend) | ^3.24.1 | **4.6.7** | npm latest; GHSA-mrhx-c7xc-m3w5 fixed ≥4.6.6. |
+| ESLint (frontend) | 8.x | **9.39.5** | npm `latest` = **10.17.0**, but `eslint-config-next@16.5.1` transitive peers (`eslint-plugin-import` / `jsx-a11y` / etc.) require `eslint@^9` only. Selected latest patch on the peer-compatible 9.x line; ESLint 10 blocked until Next eslint config peers expand (not an owner exception — peer incompatibility). |
+
+**Verification method:** `npm view` / `npm audit` on authorized Linux VPS using `node:26-alpine@sha256:86e5…`. Scope: committed lockfiles for root workspaces, `admin/`, `frontend/` — **0** `npm audit` findings at verification (not a claim of absolute security). Re-run before delivery of further dependency changes.

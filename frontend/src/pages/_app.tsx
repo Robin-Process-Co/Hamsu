@@ -1,6 +1,6 @@
 import "@/styles/globals.css";
 import type { AppProps } from "next/app";
-import { appWithTranslation } from "next-i18next";
+import { appWithTranslation } from "next-i18next/pages";
 import { useRouter } from "next/router";
 import { useEffect } from "react";
 import nextI18NextConfig from "../../next-i18next.config.js";

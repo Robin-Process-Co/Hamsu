@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { GetStaticProps } from "next";
-import { useTranslation } from "next-i18next";
-import { serverSideTranslations } from "next-i18next/serverSideTranslations";
+import { useTranslation } from "next-i18next/pages";
+import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { RegisterWizard } from "@/components/auth/RegisterWizard";
 

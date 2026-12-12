@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { Formik, Form } from "formik";
 import { useRouter } from "next/router";
-import { useTranslation } from "next-i18next";
+import { useTranslation } from "next-i18next/pages";
 import {
   completeLoginOtp,
   isAuthIntegrationError,

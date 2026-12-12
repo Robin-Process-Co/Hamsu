@@ -10,17 +10,20 @@
     "test": "node src/lib/totp.test.cjs && node src/lib/admin-auth-policy.test.cjs"
   },
   "dependencies": {
-    "next": "14.2.18",
+    "next": "16.5.1",
     "pg": "^8.13.1",
-    "react": "^18",
-    "react-dom": "^18"
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
   },
   "devDependencies": {
-    "@types/node": "^20",
+    "@types/node": "^26.0.0",
     "@types/pg": "^8.23.1",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
     "ts-node": "^10.9.2",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=26 <27"
   }
 }

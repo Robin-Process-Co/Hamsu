@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useTranslation } from "next-i18next";
+import { useTranslation } from "next-i18next/pages";
 import {
   LOGO_INTRO_FADE_MS,
   LOGO_INTRO_HOLD_MS,

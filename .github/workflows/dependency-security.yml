@@ -15,8 +15,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: dependency-security-${{ github.ref }}
-  cancel-in-progress: true
+  # Separate push vs reusable-call so deploy-vps does not cancel the security reusable workflow.
+  group: dependency-security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   npm-audit:
@@ -61,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy filesystem scan (lockfiles / repo)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -69,9 +70,6 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
-        env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
-          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
 
   trivy-images:
     runs-on: ubuntu-latest
@@ -84,7 +82,7 @@ jobs:
           - quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
     steps:
       - name: Trivy image scan (fixable vulns fail the job)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: ${{ matrix.image }}
@@ -92,12 +90,10 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
-        env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
 
       - name: Trivy image report (including unfixed — informational, non-blocking)
         if: always()
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: ${{ matrix.image }}
@@ -105,8 +101,6 @@ jobs:
           ignore-unfixed: false
           exit-code: "0"
           format: table
-        env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
 
   pin-manifest-present:
     runs-on: ubuntu-latest
