@@ -256,8 +256,9 @@ export async function deleteOtpCredentials(userId: string): Promise<void> {
 }
 
 /**
- * Register OTP credential in Admin IdP using Keycloak credential representation.
- * Fail closed if registration cannot be confirmed.
+ * Register OTP credential in Admin IdP (Keycloak 26+).
+ * Admin REST has no create-credential POST; OTP is provisioned via user PUT
+ * credentials import (with secretEncoding BASE32). Fail closed if unconfirmed.
  */
 export async function putOtpCredential(userId: string, secret: string): Promise<void> {
   const token = await masterAdminToken();
@@ -266,31 +267,22 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
   const credential = {
     type: "otp",
     userLabel: "Hamsu Admin TOTP",
-    secretData: JSON.stringify({ value: secret, salt: "", additionalParameters: {} }),
+    temporary: false,
+    secretData: JSON.stringify({
+      value: secret,
+      salt: "",
+      additionalParameters: {},
+    }),
     credentialData: JSON.stringify({
       subType: "totp",
       digits: 6,
       counter: 0,
       period: 30,
       algorithm: "HmacSHA1",
+      secretEncoding: "BASE32",
     }),
   };
 
-  const create = await fetch(
-    `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(credential),
-    },
-  );
-
-  if (create.ok || create.status === 204) return;
-
-  // Fallback: replace user credentials array via user update (import-style).
   const getUser = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -298,6 +290,17 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
     throw new Error(`OTP registration failed (load user ${getUser.status})`);
   }
   const user = (await getUser.json()) as Record<string, unknown>;
+  // Strip read-only / presentation fields that cause 400 on update.
+  const {
+    access: _access,
+    userProfileMetadata: _profile,
+    self: _self,
+    totp: _totp,
+    disableableCredentialTypes: _disableable,
+    federatedIdentities: _fed,
+    ...safeUser
+  } = user;
+
   const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
@@ -305,12 +308,29 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      ...user,
+      ...safeUser,
+      id: userId,
+      requiredActions: [],
       credentials: [credential],
     }),
   });
   if (!put.ok) {
-    throw new Error(`OTP registration failed (${create.status}/${put.status})`);
+    const detail = await put.text().catch(() => "");
+    throw new Error(
+      `OTP registration failed (${put.status})${detail ? `: ${detail.slice(0, 180)}` : ""}`,
+    );
+  }
+
+  const confirm = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!confirm.ok) {
+    throw new Error(`OTP registration unconfirmed (list credentials ${confirm.status})`);
+  }
+  const creds = (await confirm.json()) as Array<{ type?: string }>;
+  if (!creds.some((c) => c.type === "otp")) {
+    throw new Error("OTP registration unconfirmed (otp credential missing after PUT)");
   }
 }
 

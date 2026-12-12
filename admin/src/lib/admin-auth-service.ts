@@ -437,7 +437,22 @@ export async function verifyTotpEnrollment(input: {
     return { ok: false, code: "INVALID_TOTP", message: "Invalid TOTP code" };
   }
 
-  await putOtpCredential(input.session.keycloakUserId, secret);
+  try {
+    await putOtpCredential(input.session.keycloakUserId, secret);
+  } catch (err) {
+    await writeAdminAudit({
+      adminActorId: input.session.keycloakUserId,
+      action: "admin.setup.totp_verify",
+      status: "failure",
+      detail: { reason: "idp_otp_register_failed" },
+    });
+    return {
+      ok: false,
+      code: "IDP_OTP_REGISTER_FAILED",
+      message:
+        "Authenticator code was valid but Admin IdP could not store the TOTP credential",
+    };
+  }
   await query(
     `UPDATE admin_super_admin_singleton
      SET totp_verified_at = NOW(), updated_at = NOW()
