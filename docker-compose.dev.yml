@@ -429,6 +429,8 @@ services:
       KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
       ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-dev-admin-session-secret-change-me}
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
+      ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://149.33.57.212:3100}
+      ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
     # Published only via edge-proxy :3100 (not through main Kong JWT routes)

@@ -12,8 +12,17 @@ export function readCookie(req: NextApiRequest, name: string): string | undefine
   return undefined;
 }
 
+function cookieSecureAttr(): string {
+  // NODE_ENV=production in the Admin container does not imply HTTPS. Only mark
+  // Secure when the public Admin origin is https (or explicitly forced).
+  if (process.env.ADMIN_COOKIE_SECURE === "true") return "; Secure";
+  if (process.env.ADMIN_COOKIE_SECURE === "false") return "";
+  const origin = (process.env.ADMIN_PANEL_ORIGIN || "").toLowerCase();
+  return origin.startsWith("https://") ? "; Secure" : "";
+}
+
 export function setSessionCookie(res: NextApiResponse, sessionId: string): void {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = cookieSecureAttr();
   res.setHeader(
     "Set-Cookie",
     `${sessionCookieName()}=${encodeURIComponent(sessionId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${12 * 60 * 60}${secure}`,
@@ -21,9 +30,10 @@ export function setSessionCookie(res: NextApiResponse, sessionId: string): void 
 }
 
 export function clearSessionCookie(res: NextApiResponse): void {
+  const secure = cookieSecureAttr();
   res.setHeader(
     "Set-Cookie",
-    `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
   );
 }
 
