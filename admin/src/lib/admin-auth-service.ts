@@ -449,8 +449,9 @@ export async function verifyTotpEnrollment(input: {
     return {
       ok: false,
       code: "IDP_OTP_REGISTER_FAILED",
-      message:
-        "Authenticator code was valid but Admin IdP could not store the TOTP credential",
+      message: `Authenticator code was valid but Admin IdP could not store the TOTP credential (${String(
+        (err as Error)?.message || err,
+      ).slice(0, 220)})`,
     };
   }
   await query(
