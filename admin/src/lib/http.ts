@@ -12,13 +12,24 @@ export function readCookie(req: NextApiRequest, name: string): string | undefine
   return undefined;
 }
 
-function cookieSecureAttr(): string {
-  // NODE_ENV=production in the Admin container does not imply HTTPS. Only mark
-  // Secure when the public Admin origin is https (or explicitly forced).
-  if (process.env.ADMIN_COOKIE_SECURE === "true") return "; Secure";
-  if (process.env.ADMIN_COOKIE_SECURE === "false") return "";
-  const origin = (process.env.ADMIN_PANEL_ORIGIN || "").toLowerCase();
-  return origin.startsWith("https://") ? "; Secure" : "";
+/**
+ * Cookie Secure attribute policy.
+ * Non-development environments fail closed: Secure is mandatory and cannot be
+ * disabled by ADMIN_COOKIE_SECURE=false.
+ * Development may omit Secure for HTTP local/VPS access unless forced.
+ */
+export function cookieSecureAttr(
+  envName: string | undefined = process.env.HAMSU_APP_ENV,
+  secureOverride: string | undefined = process.env.ADMIN_COOKIE_SECURE,
+  origin: string = process.env.ADMIN_PANEL_ORIGIN || "",
+): string {
+  const env = (envName || "development").toLowerCase();
+  if (env !== "development") {
+    return "; Secure";
+  }
+  if (secureOverride === "true") return "; Secure";
+  if (secureOverride === "false") return "";
+  return origin.toLowerCase().startsWith("https://") ? "; Secure" : "";
 }
 
 export function setSessionCookie(res: NextApiResponse, sessionId: string): void {
