@@ -152,6 +152,21 @@ export async function loginAdmin(input: {
   if (!grant.ok && grant.code === "TOTP_REQUIRED") {
     return { ok: false, code: "TOTP_REQUIRED", message: "TOTP code required" };
   }
+  // Keycloak 26 password-grant with an enrolled OTP often returns invalid_grant
+  // (not an OTP-specific error) when totp is omitted — prompt for TOTP instead.
+  if (!grant.ok && grant.code === "INVALID_CREDENTIALS" && !input.totp) {
+    const user = await findUserByUsername(input.username);
+    if (user?.id) {
+      const { rows } = await query<{ totp_verified_at: Date | null }>(
+        `SELECT totp_verified_at FROM admin_super_admin_singleton
+         WHERE keycloak_user_id = $1`,
+        [user.id],
+      );
+      if (rows[0]?.totp_verified_at) {
+        return { ok: false, code: "TOTP_REQUIRED", message: "TOTP code required" };
+      }
+    }
+  }
   if (!grant.ok) {
     await writeAdminAudit({
       adminActorId: input.username,
