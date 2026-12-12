@@ -154,8 +154,8 @@ export async function findUserByUsername(
 
 /**
  * Product setup (password change + TOTP) is enforced in the Admin DB (D-130/D-131).
- * Keycloak required actions such as VERIFY_PROFILE block Resource Owner Password Grant
- * and must be cleared so the restricted Admin setup journey can start.
+ * Keycloak VERIFY_PROFILE / incomplete user-profile attributes block Resource Owner
+ * Password Grant and must be cleared/completed so the restricted Admin setup journey can start.
  */
 export async function clearIdpRequiredActions(userId: string): Promise<void> {
   const token = await masterAdminToken();
@@ -166,10 +166,7 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
     throw new Error(`Load user for required-actions clear failed (${getUser.status})`);
   }
   const user = (await getUser.json()) as Record<string, unknown>;
-  const actions = Array.isArray(user.requiredActions)
-    ? (user.requiredActions as string[])
-    : [];
-  if (actions.length === 0) return;
+  const username = String(user.username || "hamsuadmin");
   const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
@@ -180,11 +177,35 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
       ...user,
       requiredActions: [],
       emailVerified: true,
+      email: user.email || `${username}@admin.local`,
+      firstName: user.firstName || "Super",
+      lastName: user.lastName || "Admin",
     }),
   });
   if (!put.ok) {
     throw new Error(`Clear required actions failed (${put.status})`);
   }
+
+  // Best-effort: stop Keycloak from re-attaching VERIFY_PROFILE as a default action.
+  await fetch(
+    `${idpBase()}/admin/realms/${realm()}/authentication/required-actions/VERIFY_PROFILE`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        alias: "VERIFY_PROFILE",
+        name: "Verify Profile",
+        providerId: "VERIFY_PROFILE",
+        enabled: false,
+        defaultAction: false,
+        priority: 90,
+        config: {},
+      }),
+    },
+  ).catch(() => undefined);
 }
 
 export async function resetUserPassword(userId: string, password: string): Promise<void> {

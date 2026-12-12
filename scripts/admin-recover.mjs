@@ -103,6 +103,7 @@ async function main() {
     });
     if (userRes.ok) {
       const user = await userRes.json();
+      const username = user.username || "hamsuadmin";
       await fetch(`${idp}/admin/realms/${realm}/users/${userId}`, {
         method: "PUT",
         headers: auth,
@@ -110,6 +111,9 @@ async function main() {
           ...user,
           requiredActions: [],
           emailVerified: true,
+          email: user.email || `${username}@admin.local`,
+          firstName: user.firstName || "Super",
+          lastName: user.lastName || "Admin",
         }),
       });
     }

@@ -99,13 +99,22 @@ import json
 u=json.load(open("/tmp/admin-idp-body.json"))
 u["requiredActions"]=[]
 u["emailVerified"]=True
+username=u.get("username") or "hamsuadmin"
 if not u.get("email"):
-    u["email"]=f"{u.get('username','hamsuadmin')}@admin.local"
+    u["email"]=f"{username}@admin.local"
+if not u.get("firstName"):
+    u["firstName"]="Super"
+if not u.get("lastName"):
+    u["lastName"]="Admin"
 json.dump(u, open("/tmp/admin-idp-user-put.json","w"))
 PY
         CLEAR_CODE=$(http_code PUT "${KC_URL}/admin/realms/${REALM}/users/${EXISTING_ID}" \
           "${AUTH_H[@]}" \
           -d @/tmp/admin-idp-user-put.json)
+        # Disable VERIFY_PROFILE so Keycloak does not re-block ROPC on incomplete profile.
+        http_code PUT "${KC_URL}/admin/realms/${REALM}/authentication/required-actions/VERIFY_PROFILE" \
+          "${AUTH_H[@]}" \
+          -d '{"alias":"VERIFY_PROFILE","name":"Verify Profile","providerId":"VERIFY_PROFILE","enabled":false,"defaultAction":false,"priority":90,"config":{}}' >/dev/null || true
         echo "admin-idp-bootstrap: singleton present; requiredActions hygiene HTTP ${CLEAR_CODE}"
       else
         echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
@@ -131,7 +140,7 @@ fi
 
 CREATE_CODE=$(http_code POST "${KC_URL}/admin/realms/${REALM}/users" \
   "${AUTH_H[@]}" \
-  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true,\"email\":\"${BOOTSTRAP_USER}@admin.local\",\"requiredActions\":[]}")
+  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true,\"email\":\"${BOOTSTRAP_USER}@admin.local\",\"firstName\":\"Super\",\"lastName\":\"Admin\",\"requiredActions\":[]}")
 if [[ "${CREATE_CODE}" != "201" && "${CREATE_CODE}" != "409" ]]; then
   echo "admin-idp-bootstrap: user create failed HTTP ${CREATE_CODE}" >&2
   cat /tmp/admin-idp-body.json >&2 || true
