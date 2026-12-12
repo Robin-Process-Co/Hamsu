@@ -10,14 +10,13 @@ KC_ADMIN_PASS="${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-k
 REALM="hamsu-admin"
 BOOTSTRAP_USER="${ADMIN_BOOTSTRAP_USERNAME:-hamsuadmin}"
 BOOTSTRAP_PASS="${ADMIN_BOOTSTRAP_PASSWORD:-hamsuadmin}"
-ALLOW_DEV_BOOTSTRAP="${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-}"
 
 echo "admin-idp-bootstrap: env=${APP_ENV} realm=${REALM}"
 
 wait_ready() {
   local i
   for i in $(seq 1 90); do
-    if curl -fsS "${KC_URL}/realms/master" >/dev/null 2>&1; then
+    if curl -sS "${KC_URL}/realms/master" >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
@@ -26,33 +25,60 @@ wait_ready() {
   return 1
 }
 
+http_code() {
+  # usage: http_code METHOD URL [curl args...]
+  local method="$1"; shift
+  local url="$1"; shift
+  curl -sS -o /tmp/admin-idp-body.json -w '%{http_code}' -X "${method}" "${url}" "$@"
+}
+
 wait_ready
 
-TOKEN=$(curl -fsS -X POST "${KC_URL}/realms/master/protocol/openid-connect/token" \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d "username=${KC_ADMIN_USER}" \
-  -d "password=${KC_ADMIN_PASS}" \
-  -d 'grant_type=password' \
-  -d 'client_id=admin-cli' | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+# Wait for realm import
+for i in $(seq 1 60); do
+  code=$(curl -sS -o /dev/null -w '%{http_code}' "${KC_URL}/realms/${REALM}" || echo 000)
+  if [[ "${code}" == "200" ]]; then
+    break
+  fi
+  sleep 2
+done
 
+TOKEN_CODE=$(http_code POST "${KC_URL}/realms/master/protocol/openid-connect/token" \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode "username=${KC_ADMIN_USER}" \
+  --data-urlencode "password=${KC_ADMIN_PASS}" \
+  --data-urlencode 'grant_type=password' \
+  --data-urlencode 'client_id=admin-cli')
+if [[ "${TOKEN_CODE}" != "200" ]]; then
+  echo "admin-idp-bootstrap: failed to obtain master token HTTP ${TOKEN_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
+  exit 1
+fi
+TOKEN=$(sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json)
 if [[ -z "${TOKEN}" ]]; then
-  echo "admin-idp-bootstrap: failed to obtain master token" >&2
+  echo "admin-idp-bootstrap: master token missing" >&2
   exit 1
 fi
 
-AUTH=( -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' )
+AUTH_H=( -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' )
 
-# Ensure realm role exists (realm import may already have created it).
-curl -fsS -o /dev/null -w '' -X POST "${KC_URL}/admin/realms/${REALM}/roles" \
-  "${AUTH[@]}" \
-  -d '{"name":"super_admin","description":"Singleton Super Admin"}' \
-  || true
+# Ensure realm role exists (ignore conflict).
+ROLE_CODE=$(http_code POST "${KC_URL}/admin/realms/${REALM}/roles" \
+  "${AUTH_H[@]}" \
+  -d '{"name":"super_admin","description":"Singleton Super Admin"}')
+if [[ "${ROLE_CODE}" != "201" && "${ROLE_CODE}" != "409" ]]; then
+  echo "admin-idp-bootstrap: role ensure HTTP ${ROLE_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
+  exit 1
+fi
 
-USERS_JSON=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/users?max=200" "${AUTH[@]}")
-COUNT=$(printf '%s' "${USERS_JSON}" | grep -o '"username"' | wc -l | tr -d ' ')
-
-ROLE_USERS=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/roles/super_admin/users" "${AUTH[@]}" || echo '[]')
-ROLE_COUNT=$(printf '%s' "${ROLE_USERS}" | grep -o '"id"' | wc -l | tr -d ' ' || echo 0)
+ROLE_USERS_CODE=$(http_code GET "${KC_URL}/admin/realms/${REALM}/roles/super_admin/users" "${AUTH_H[@]}")
+if [[ "${ROLE_USERS_CODE}" != "200" ]]; then
+  echo "admin-idp-bootstrap: list role users HTTP ${ROLE_USERS_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
+  exit 1
+fi
+ROLE_COUNT=$(grep -o '"id"' /tmp/admin-idp-body.json | wc -l | tr -d ' ')
 
 if [[ "${ROLE_COUNT}" -gt 1 ]]; then
   echo "admin-idp-bootstrap: REFUSING — singleton violated (${ROLE_COUNT} super_admin users)" >&2
@@ -64,47 +90,61 @@ if [[ "${ROLE_COUNT}" -eq 1 ]]; then
   exit 0
 fi
 
-if [[ "${APP_ENV}" != "development" && "${ALLOW_DEV_BOOTSTRAP}" != "true" ]]; then
-  echo "admin-idp-bootstrap: no Super Admin and non-development env — not creating defaults" >&2
-  exit 3
-fi
-
-if [[ "${ALLOW_DEV_BOOTSTRAP}" != "true" && "${APP_ENV}" == "development" ]]; then
-  # Development may create defaults unless explicitly disabled.
-  :
-fi
-
 if [[ "${APP_ENV}" == "production" ]]; then
   echo "admin-idp-bootstrap: REFUSING production bootstrap defaults" >&2
   exit 4
 fi
 
-CREATE=$(curl -sS -o /tmp/admin-create-user.json -w '%{http_code}' -X POST \
-  "${KC_URL}/admin/realms/${REALM}/users" \
-  "${AUTH[@]}" \
-  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true}")
+if [[ "${APP_ENV}" != "development" && "${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-}" != "true" ]]; then
+  echo "admin-idp-bootstrap: no Super Admin and non-development env — not creating defaults" >&2
+  exit 3
+fi
 
-if [[ "${CREATE}" != "201" && "${CREATE}" != "409" ]]; then
-  echo "admin-idp-bootstrap: user create failed HTTP ${CREATE}" >&2
-  cat /tmp/admin-create-user.json >&2 || true
+CREATE_CODE=$(http_code POST "${KC_URL}/admin/realms/${REALM}/users" \
+  "${AUTH_H[@]}" \
+  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true}")
+if [[ "${CREATE_CODE}" != "201" && "${CREATE_CODE}" != "409" ]]; then
+  echo "admin-idp-bootstrap: user create failed HTTP ${CREATE_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
   exit 5
 fi
 
-USER_ID=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/users?username=${BOOTSTRAP_USER}&exact=true" \
-  "${AUTH[@]}" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -n1)
-
+USER_LOOKUP_CODE=$(http_code GET \
+  "${KC_URL}/admin/realms/${REALM}/users?username=${BOOTSTRAP_USER}&exact=true" \
+  "${AUTH_H[@]}")
+if [[ "${USER_LOOKUP_CODE}" != "200" ]]; then
+  echo "admin-idp-bootstrap: user lookup HTTP ${USER_LOOKUP_CODE}" >&2
+  exit 6
+fi
+USER_ID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json | head -n1)
 if [[ -z "${USER_ID}" ]]; then
   echo "admin-idp-bootstrap: could not resolve user id" >&2
   exit 6
 fi
 
-curl -fsS -X PUT "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/reset-password" \
-  "${AUTH[@]}" \
-  -d "{\"type\":\"password\",\"value\":\"${BOOTSTRAP_PASS}\",\"temporary\":false}" >/dev/null
+PASS_CODE=$(http_code PUT "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/reset-password" \
+  "${AUTH_H[@]}" \
+  -d "{\"type\":\"password\",\"value\":\"${BOOTSTRAP_PASS}\",\"temporary\":false}")
+if [[ "${PASS_CODE}" != "204" && "${PASS_CODE}" != "200" ]]; then
+  echo "admin-idp-bootstrap: password set HTTP ${PASS_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
+  exit 7
+fi
 
-ROLE_REP=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/roles/super_admin" "${AUTH[@]}")
-curl -fsS -X POST "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/role-mappings/realm" \
-  "${AUTH[@]}" \
-  -d "[${ROLE_REP}]" >/dev/null
+ROLE_REP_CODE=$(http_code GET "${KC_URL}/admin/realms/${REALM}/roles/super_admin" "${AUTH_H[@]}")
+if [[ "${ROLE_REP_CODE}" != "200" ]]; then
+  echo "admin-idp-bootstrap: role representation HTTP ${ROLE_REP_CODE}" >&2
+  exit 8
+fi
+ROLE_JSON=$(cat /tmp/admin-idp-body.json)
+
+MAP_CODE=$(http_code POST "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/role-mappings/realm" \
+  "${AUTH_H[@]}" \
+  -d "[${ROLE_JSON}]")
+if [[ "${MAP_CODE}" != "204" && "${MAP_CODE}" != "200" && "${MAP_CODE}" != "409" ]]; then
+  echo "admin-idp-bootstrap: role map HTTP ${MAP_CODE}" >&2
+  cat /tmp/admin-idp-body.json >&2 || true
+  exit 9
+fi
 
 echo "admin-idp-bootstrap: created development singleton ${BOOTSTRAP_USER} id=${USER_ID}"
