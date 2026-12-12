@@ -4,7 +4,7 @@ import { query } from "./admin-db";
 export async function writeAdminAudit(input: {
   adminActorId: string;
   action: string;
-  status: "success" | "failure" | "denied" | "incomplete";
+  status: "success" | "failure" | "denied" | "incomplete" | "challenge";
   targetResourceId?: string | null;
   ipAddress?: string | null;
   detail?: Record<string, unknown> | null;

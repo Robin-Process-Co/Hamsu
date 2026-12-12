@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { AuthLayout } from "../components/AuthLayout";
-import { Button } from "../components/ui/Button";
-import { TextInput } from "../components/ui/Field";
-import { StatusBanner } from "../components/ui/StatusBanner";
+import { AuthLayout } from "../../components/AuthLayout";
+import { Button } from "../../components/ui/Button";
+import { TextInput } from "../../components/ui/Field";
+import { StatusBanner } from "../../components/ui/StatusBanner";
 
 type LoginStep = "credentials" | "totp";
 
