@@ -135,6 +135,58 @@ export async function listSuperAdminUsers(): Promise<Array<{ id: string; usernam
   return rows.map((u) => ({ id: u.id, username: u.username }));
 }
 
+export async function findUserByUsername(
+  username: string,
+): Promise<{ id: string; username: string; requiredActions?: string[] } | null> {
+  const token = await masterAdminToken();
+  const res = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users?username=${encodeURIComponent(username)}&exact=true`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) return null;
+  const rows = (await res.json()) as Array<{
+    id: string;
+    username: string;
+    requiredActions?: string[];
+  }>;
+  return rows[0] || null;
+}
+
+/**
+ * Product setup (password change + TOTP) is enforced in the Admin DB (D-130/D-131).
+ * Keycloak required actions such as VERIFY_PROFILE block Resource Owner Password Grant
+ * and must be cleared so the restricted Admin setup journey can start.
+ */
+export async function clearIdpRequiredActions(userId: string): Promise<void> {
+  const token = await masterAdminToken();
+  const getUser = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!getUser.ok) {
+    throw new Error(`Load user for required-actions clear failed (${getUser.status})`);
+  }
+  const user = (await getUser.json()) as Record<string, unknown>;
+  const actions = Array.isArray(user.requiredActions)
+    ? (user.requiredActions as string[])
+    : [];
+  if (actions.length === 0) return;
+  const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ...user,
+      requiredActions: [],
+      emailVerified: true,
+    }),
+  });
+  if (!put.ok) {
+    throw new Error(`Clear required actions failed (${put.status})`);
+  }
+}
+
 export async function resetUserPassword(userId: string, password: string): Promise<void> {
   const token = await masterAdminToken();
   const res = await fetch(

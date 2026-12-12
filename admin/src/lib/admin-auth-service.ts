@@ -3,8 +3,10 @@ import { query, withAdminTransaction } from "./admin-db";
 import { writeAdminAudit } from "./admin-audit";
 import { openSealed, seal } from "./crypto-box";
 import {
+  clearIdpRequiredActions,
   decodeJwtPayload,
   deleteOtpCredentials,
+  findUserByUsername,
   listSuperAdminUsers,
   logoutAllUserSessions,
   logoutRefreshToken,
@@ -123,11 +125,28 @@ export async function loginAdmin(input: {
   | { ok: true; sessionId: string; state: SessionState; username: string }
   | { ok: false; code: string; message: string }
 > {
-  const grant = await passwordGrant({
+  let grant = await passwordGrant({
     username: input.username,
     password: input.password,
     totp: input.totp,
   });
+
+  // IdP may attach VERIFY_PROFILE (etc.) which blocks ROPC; product setup lives in Admin DB.
+  if (!grant.ok && grant.code === "SETUP_REQUIRED") {
+    const user = await findUserByUsername(input.username);
+    if (user?.id) {
+      try {
+        await clearIdpRequiredActions(user.id);
+        grant = await passwordGrant({
+          username: input.username,
+          password: input.password,
+          totp: input.totp,
+        });
+      } catch {
+        /* fall through to original SETUP_REQUIRED failure */
+      }
+    }
+  }
 
   // When IdP requires TOTP but caller omitted it, ask for TOTP (after password ok path).
   if (!grant.ok && grant.code === "TOTP_REQUIRED") {
@@ -141,7 +160,14 @@ export async function loginAdmin(input: {
       ipAddress: input.ipAddress,
       detail: { code: grant.code },
     });
-    return grant;
+    return {
+      ok: false,
+      code: grant.code,
+      message:
+        grant.code === "SETUP_REQUIRED"
+          ? "Administrator account setup is incomplete in the identity provider"
+          : grant.message,
+    };
   }
 
   const payload = decodeJwtPayload(grant.tokens.access_token);

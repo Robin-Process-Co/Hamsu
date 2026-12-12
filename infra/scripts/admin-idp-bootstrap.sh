@@ -87,7 +87,35 @@ if [[ "${ROLE_COUNT}" -gt 1 ]]; then
 fi
 
 if [[ "${ROLE_COUNT}" -eq 1 ]]; then
-  echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
+  EXISTING_ID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json | head -n1)
+  # Clear IdP required-actions that block password grant; do not touch credentials (D-130 idempotent redeploy).
+  if [[ -n "${EXISTING_ID}" ]]; then
+    USER_GET_CODE=$(http_code GET "${KC_URL}/admin/realms/${REALM}/users/${EXISTING_ID}" "${AUTH_H[@]}")
+    if [[ "${USER_GET_CODE}" == "200" ]]; then
+      # Strip requiredActions via python for reliable JSON rewrite when available.
+      if command -v python3 >/dev/null 2>&1; then
+        python3 - <<'PY' >/tmp/admin-idp-user-put.json
+import json
+u=json.load(open("/tmp/admin-idp-body.json"))
+u["requiredActions"]=[]
+u["emailVerified"]=True
+if not u.get("email"):
+    u["email"]=f"{u.get('username','hamsuadmin')}@admin.local"
+json.dump(u, open("/tmp/admin-idp-user-put.json","w"))
+PY
+        CLEAR_CODE=$(http_code PUT "${KC_URL}/admin/realms/${REALM}/users/${EXISTING_ID}" \
+          "${AUTH_H[@]}" \
+          -d @/tmp/admin-idp-user-put.json)
+        echo "admin-idp-bootstrap: singleton present; requiredActions hygiene HTTP ${CLEAR_CODE}"
+      else
+        echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
+      fi
+    else
+      echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
+    fi
+  else
+    echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
+  fi
   exit 0
 fi
 
@@ -103,7 +131,7 @@ fi
 
 CREATE_CODE=$(http_code POST "${KC_URL}/admin/realms/${REALM}/users" \
   "${AUTH_H[@]}" \
-  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true}")
+  -d "{\"username\":\"${BOOTSTRAP_USER}\",\"enabled\":true,\"emailVerified\":true,\"email\":\"${BOOTSTRAP_USER}@admin.local\",\"requiredActions\":[]}")
 if [[ "${CREATE_CODE}" != "201" && "${CREATE_CODE}" != "409" ]]; then
   echo "admin-idp-bootstrap: user create failed HTTP ${CREATE_CODE}" >&2
   cat /tmp/admin-idp-body.json >&2 || true

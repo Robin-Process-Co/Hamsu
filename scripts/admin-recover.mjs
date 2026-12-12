@@ -97,6 +97,23 @@ async function main() {
       fail("IDP_PASSWORD", `reset-password HTTP ${reset.status}`);
     }
 
+    // Product setup is Admin-DB enforced; clear IdP requiredActions so ROPC works for recovery login.
+    const userRes = await fetch(`${idp}/admin/realms/${realm}/users/${userId}`, {
+      headers: auth,
+    });
+    if (userRes.ok) {
+      const user = await userRes.json();
+      await fetch(`${idp}/admin/realms/${realm}/users/${userId}`, {
+        method: "PUT",
+        headers: auth,
+        body: JSON.stringify({
+          ...user,
+          requiredActions: [],
+          emailVerified: true,
+        }),
+      });
+    }
+
     const credsRes = await fetch(
       `${idp}/admin/realms/${realm}/users/${userId}/credentials`,
       { headers: auth },
