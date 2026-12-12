@@ -268,11 +268,8 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
     type: "otp",
     userLabel: "Hamsu Admin TOTP",
     temporary: false,
-    secretData: JSON.stringify({
-      value: secret,
-      salt: "",
-      additionalParameters: {},
-    }),
+    // Keycloak 26 OTPSecretData accepts only { value } — salt/additionalParameters cause 400.
+    secretData: JSON.stringify({ value: secret }),
     credentialData: JSON.stringify({
       subType: "totp",
       digits: 6,
