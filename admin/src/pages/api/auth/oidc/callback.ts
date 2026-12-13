@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { completeOidcAuthorizationLogin } from "../../../../lib/admin-auth-service";
 import { ensureAdminSchema } from "../../../../lib/admin-db";
 import { decodeJwtPayload } from "../../../../lib/admin-idp";
+import { openSealed } from "../../../../lib/crypto-box";
 import {
   clearSessionCookie,
   clientIp,
@@ -15,22 +16,18 @@ import {
   oidcAuthorizationCodeEnabled,
 } from "../../../../lib/oidc-pkce";
 
-const STATE = "hamsu_oidc_state";
-const VERIFIER = "hamsu_oidc_verifier";
-const NONCE = "hamsu_oidc_nonce";
+const OIDC_COOKIE = "hamsu_oidc_pkce";
 
-function clearOidcCookies(res: NextApiResponse): void {
+function clearOidcCookie(res: NextApiResponse): void {
   const secure = cookieSecureAttr();
-  const blank = (name: string) =>
-    `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+  const blank = `${OIDC_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
   const prev = res.getHeader("Set-Cookie");
-  const next = [blank(STATE), blank(VERIFIER), blank(NONCE)];
   if (!prev) {
-    res.setHeader("Set-Cookie", next);
+    res.setHeader("Set-Cookie", blank);
     return;
   }
   const existing = Array.isArray(prev) ? prev.map(String) : [String(prev)];
-  res.setHeader("Set-Cookie", [...existing, ...next]);
+  res.setHeader("Set-Cookie", [...existing, blank]);
 }
 
 function redirectKeepCookies(res: NextApiResponse, location: string): void {
@@ -40,9 +37,33 @@ function redirectKeepCookies(res: NextApiResponse, location: string): void {
 }
 
 function fail(res: NextApiResponse, code: string): void {
-  clearOidcCookies(res);
+  clearOidcCookie(res);
   clearSessionCookie(res);
   redirectKeepCookies(res, `/login?error=${encodeURIComponent(code)}`);
+}
+
+function readPkceCookie(req: NextApiRequest): {
+  state: string;
+  verifier: string;
+  nonce: string;
+} | null {
+  const raw = readCookie(req, OIDC_COOKIE);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(openSealed(raw)) as {
+      state?: string;
+      verifier?: string;
+      nonce?: string;
+    };
+    if (!parsed.state || !parsed.verifier || !parsed.nonce) return null;
+    return {
+      state: parsed.state,
+      verifier: parsed.verifier,
+      nonce: parsed.nonce,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Authorization Code + PKCE callback. Tokens stay server-side. */
@@ -57,10 +78,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const code = String(req.query.code || "");
   const state = String(req.query.state || "");
-  const expectedState = readCookie(req, STATE) || "";
-  const verifier = readCookie(req, VERIFIER) || "";
-  const nonce = readCookie(req, NONCE) || "";
-  if (!code || !state || state !== expectedState || !verifier) {
+  const pkce = readPkceCookie(req);
+  if (!code || !state || !pkce || state !== pkce.state) {
     fail(res, "OIDC_STATE");
     return;
   }
@@ -75,11 +94,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       clientId,
       redirectUri,
       code,
-      codeVerifier: verifier,
+      codeVerifier: pkce.verifier,
     });
     if (tokens.id_token) {
       const idPayload = decodeJwtPayload(tokens.id_token);
-      if (nonce && idPayload.nonce !== nonce) {
+      if (pkce.nonce && idPayload.nonce !== pkce.nonce) {
         fail(res, "OIDC_NONCE");
         return;
       }
@@ -90,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       idToken: tokens.id_token,
       ipAddress: clientIp(req) || undefined,
     });
-    clearOidcCookies(res);
+    clearOidcCookie(res);
     if (!result.ok) {
       clearSessionCookie(res);
       redirectKeepCookies(res, `/login?error=${encodeURIComponent(result.code)}`);

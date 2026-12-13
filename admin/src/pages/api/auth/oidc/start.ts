@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { seal } from "../../../../lib/crypto-box";
 import { cookieSecureAttr } from "../../../../lib/http";
 import {
   createPkcePair,
@@ -7,23 +8,19 @@ import {
   randomOidcState,
 } from "../../../../lib/oidc-pkce";
 
-const STATE = "hamsu_oidc_state";
-const VERIFIER = "hamsu_oidc_verifier";
-const NONCE = "hamsu_oidc_nonce";
+const OIDC_COOKIE = "hamsu_oidc_pkce";
 
-function setOidcCookies(
+function setOidcCookie(
   res: NextApiResponse,
   values: { state: string; verifier: string; nonce: string },
 ): void {
   const secure = cookieSecureAttr();
-  const maxAge = 5 * 60;
-  const cookie = (name: string, value: string) =>
-    `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
-  res.setHeader("Set-Cookie", [
-    cookie(STATE, values.state),
-    cookie(VERIFIER, values.verifier),
-    cookie(NONCE, values.nonce),
-  ]);
+  const value = encodeURIComponent(seal(JSON.stringify(values)));
+  // One cookie only — multiple Set-Cookie values are unreliable through Next redirects.
+  res.setHeader(
+    "Set-Cookie",
+    `${OIDC_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${5 * 60}${secure}`,
+  );
 }
 
 /**
@@ -57,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const pkce = createPkcePair();
     const state = randomOidcState();
     const nonce = randomOidcState();
-    setOidcCookies(res, { state, verifier: pkce.verifier, nonce });
+    setOidcCookie(res, { state, verifier: pkce.verifier, nonce });
     const url = new URL(discovery.authorization_endpoint);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", clientId);
