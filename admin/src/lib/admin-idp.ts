@@ -124,13 +124,23 @@ export async function logoutRefreshToken(refreshToken: string): Promise<void> {
   }).catch(() => undefined);
 }
 
+/**
+ * Enumerate IdP users holding realm role `super_admin`.
+ * Fail closed on Admin API errors — never treat transport/auth failures as “zero Super Admins”
+ * (that previously allowed a non-SA login to claim an empty Admin DB singleton row).
+ */
 export async function listSuperAdminUsers(): Promise<Array<{ id: string; username: string }>> {
   const token = await masterAdminToken();
   const res = await fetch(
     `${idpBase()}/admin/realms/${realm()}/roles/super_admin/users`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!res.ok) return [];
+  if (!res.ok) {
+    throw Object.assign(
+      new Error(`Admin IdP super_admin role enumeration failed (${res.status})`),
+      { code: "IDP_SUPER_ADMIN_LIST_FAILED" },
+    );
+  }
   const rows = (await res.json()) as Array<{ id: string; username: string }>;
   return rows.map((u) => ({ id: u.id, username: u.username }));
 }

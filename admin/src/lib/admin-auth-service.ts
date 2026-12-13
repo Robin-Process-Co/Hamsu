@@ -48,7 +48,16 @@ export async function ensureSingletonRow(input: {
   passwordChangedAt: Date | null;
   totpVerifiedAt: Date | null;
 }> {
-  const supers = await listSuperAdminUsers();
+  let supers: Array<{ id: string; username: string }>;
+  try {
+    supers = await listSuperAdminUsers();
+  } catch (err) {
+    const code = (err as { code?: string }).code || "IDP_SUPER_ADMIN_LIST_FAILED";
+    throw Object.assign(
+      new Error("Unable to verify Super Admin singleton against Admin IdP"),
+      { code },
+    );
+  }
   if (supers.length > 1) {
     throw Object.assign(new Error("Singleton Super Admin violated"), {
       code: "SINGLETON_VIOLATED",
