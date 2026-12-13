@@ -153,7 +153,7 @@ No authoritative document reviewed for this revision grants those Admin override
 
 ### 2.5 Owner decision — registration verification-email delivery report (**D-133**)
 
-**Documentation decision only in this revision.** Accepting the Admin IA / menu structure does **not** by itself mark this report implemented or place it in live navigation. Live sidebar requires an **implemented** workflow plus authorization (`admin-design-system.md` §1.6). Repository evidence does **not** currently show this report as implemented; keep it **out of live navigation** until implementation exists.
+Accepting the Admin IA / menu structure does **not** by itself mark every Communications item live. Live sidebar requires an **implemented** workflow plus authorization (`admin-design-system.md` §1.6). The registration email delivery report **is implemented** in-repo (page, API, recording, 180-day cleanup) and **belongs in live navigation** for operators who hold `registration_email_delivery:view`.
 
 #### Settled by Decision **D-133**
 
@@ -839,7 +839,7 @@ Convention for each row:
 | Field | Content |
 |---|---|
 | **Title** | «گزارش تحویل ایمیل ثبت‌نام» / Registration email delivery report |
-| **Route** | `/communications/registration-email-delivery` *(proposal path; not live until implemented)* |
+| **Route** | `/communications/registration-email-delivery` |
 | **Description** | Admin report of **registration verification-email delivery attempts**. Authorized fields: status, timestamp, **full** recipient email address, sanitized delivery error. Ops visibility only; not a participant-facing notice; **not** proof of email verification. |
 | **Roles / permissions** | **`registration_email_delivery:view`** (**D-133**). Day-one: `super_admin` only. Grantable via permission-management page. **Orthogonal to `smtp:manage`** (neither implies the other). |
 | **Key rules** | Sending success = outcome of the sending mechanism only (e.g. SMTP acceptance ≠ inbox confirmed / read). Verification = correct OTP accepted in main app. Never OTP, tokens, message bodies, SMTP credentials, or connection secrets; persist controlled sanitized errors only. **180-day** automatic deletion from `attempted_at`. Export / advanced filters / provider SLAs / per-row view audit remain **OPEN**. Delivery monitoring ≠ Audit Log retention. |
@@ -1135,11 +1135,11 @@ Do **not** treat the following as settled by this proposal. Prioritized for the 
 |---|---|
 | Recorded owner Decision **D-133** for registration verification-email **delivery** report: full recipient email; status/timestamp/error; `registration_email_delivery:view`; orthogonal to `smtp:manage`; delivery ≠ verification | **§2.5**, §1.4–1.5, §2.2, §3.6.4, §6.1 |
 | Absolute prohibition on OTP/tokens/bodies/SMTP secrets in report surfaces; sanitize delivery errors | §2.5, §3.6.4 |
-| Marked report **Approved and implementable** (requirements) but **not implemented / not live nav** | §2.5, §3.6.4 |
+| Marked report **Approved and implementable** and **live-nav eligible** when implemented and authorized | §2.5, §3.6.4 |
 | Settled **180-day** retention; left export, advanced filters, provider SLAs, per-row view audit, broader dispatch monitoring **OPEN** | §2.5, §6.1 |
 | Preserved IA-acceptance vs implementation distinction; SMTP/`smtp:manage` boundaries; no Admin manual verify/resend OTP | Header, §2.4, §3.6.7, §5 |
 
-**Registration-email completeness:** SMTP (`smtp:manage`) and the D-133 delivery **report requirements** are documented. The delivery report is **not** claimed implemented. Template/matrix completeness, deferred SMTP ops details, destination/network throttling, and D-133 OPEN lifecycle items remain unresolved.
+**Registration-email completeness:** SMTP (`smtp:manage`) and the D-133 delivery **report** are documented and implemented for the authorized development surfaces. Template/matrix completeness, deferred SMTP ops details, destination/network throttling, and D-133 OPEN lifecycle items remain unresolved.
 
 ---
 

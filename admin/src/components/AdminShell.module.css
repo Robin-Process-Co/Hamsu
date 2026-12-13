@@ -40,7 +40,19 @@
 
 .nav {
   display: grid;
+  gap: var(--space-4);
+}
+
+.navGroup {
+  display: grid;
   gap: var(--space-2);
+}
+
+.navGroupLabel {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font: var(--font-caption);
+  color: rgb(255 255 255 / 64%);
 }
 
 .navLink {
