@@ -79,7 +79,8 @@ jobs:
             header="$(mktemp)"
             printf 'Authorization: Bearer %s\n' "$token" > "$header"
             for _ in $(seq 1 60); do
-              code="$(curl -s -o /dev/null -w '%{http_code}' -H @"$header" "${url}/api/v3/core/users/?page_size=1")"
+              code="$(curl -s -o /dev/null -w '%{http_code}' -H @"$header" "${url}/api/v3/core/users/?page_size=1" || true)"
+              if [ -z "$code" ]; then code="000"; fi
               echo "wait ${url} ${code}"
               if [ "$code" = "200" ]; then
                 rm -f "$header"
@@ -88,6 +89,9 @@ jobs:
               sleep 5
             done
             rm -f "$header"
+            echo "authentik API did not become ready: ${url}"
+            docker compose -f infra/idp-spike/compose.yml ps
+            docker compose -f infra/idp-spike/compose.yml logs --tail 30
             return 1
           }
           wait_api http://127.0.0.1:9100 "$SPIKE_MAIN_BOOTSTRAP_TOKEN"
