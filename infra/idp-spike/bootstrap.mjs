@@ -66,18 +66,27 @@ await api(`/api/v3/core/users/${user.pk}/set_password/`, {
 });
 console.log("password set");
 
-const preferred = await api(
-  "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent",
-);
-let flow = (preferred.results || [])[0];
-if (!flow) {
-  const listed = await api("/api/v3/flows/instances/?designation=authorization&page_size=50");
-  const rows = listed.results || [];
-  console.log(`authorization_flows=${rows.map((row) => row.slug).join(",")}`);
+function rowsOf(body) {
+  if (Array.isArray(body)) return body;
+  return body?.results || [];
+}
+
+let flow = null;
+for (let attempt = 0; attempt < 6 && !flow; attempt += 1) {
+  const listed = await api("/api/v3/flows/instances/?page_size=100");
+  const rows = rowsOf(listed);
+  console.log(
+    `flows=${rows.map((row) => `${row.slug}:${row.designation || ""}`).join(",")}`,
+  );
   flow =
-    rows.find((row) => String(row.slug).includes("implicit-consent")) ||
-    rows.find((row) => String(row.slug).includes("authorization")) ||
-    rows[0];
+    rows.find((row) => row.slug === "default-provider-authorization-implicit-consent") ||
+    rows.find(
+      (row) =>
+        String(row.designation || "") === "authorization" &&
+        String(row.slug).includes("implicit-consent"),
+    ) ||
+    rows.find((row) => String(row.designation || "") === "authorization");
+  if (!flow) await new Promise((resolve) => setTimeout(resolve, 5000));
 }
 if (!flow) {
   console.error("authorization flow missing");
