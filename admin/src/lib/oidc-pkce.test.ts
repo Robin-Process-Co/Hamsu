@@ -1,7 +1,7 @@
 import assert from "assert";
 import { createHash } from "crypto";
-import { createPkcePair, oidcAuthorizationCodeEnabled } from "./oidc-pkce";
-import { rejectMainTokenOnAdmin } from "./token-guard";
+import { createPkcePair, oidcAuthorizationCodeEnabled } from "./oidc-pkce.ts";
+import { rejectMainTokenOnAdmin } from "./token-guard.ts";
 
 const pair = createPkcePair();
 assert.equal(pair.method, "S256");
