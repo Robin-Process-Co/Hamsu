@@ -66,14 +66,24 @@ await api(`/api/v3/core/users/${user.pk}/set_password/`, {
 });
 console.log("password set");
 
-const flows = await api(
+const preferred = await api(
   "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent",
 );
-const flow = (flows.results || [])[0];
+let flow = (preferred.results || [])[0];
+if (!flow) {
+  const listed = await api("/api/v3/flows/instances/?designation=authorization&page_size=50");
+  const rows = listed.results || [];
+  console.log(`authorization_flows=${rows.map((row) => row.slug).join(",")}`);
+  flow =
+    rows.find((row) => String(row.slug).includes("implicit-consent")) ||
+    rows.find((row) => String(row.slug).includes("authorization")) ||
+    rows[0];
+}
 if (!flow) {
   console.error("authorization flow missing");
   process.exit(1);
 }
+console.log(`authorization_flow=${flow.slug}`);
 
 const certs = await api("/api/v3/crypto/certificatekeypairs/");
 const cert =
