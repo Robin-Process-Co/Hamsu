@@ -106,6 +106,16 @@ if (!cert) {
 }
 console.log(`signing_key=${cert.name}`);
 
+const authnFlows = await api("/api/v3/flows/instances/?page_size=100");
+const authnFlow =
+  rowsOf(authnFlows).find((row) => row.slug === "default-authentication-flow") ||
+  rowsOf(authnFlows).find((row) => String(row.designation || "") === "authentication");
+if (!authnFlow) {
+  console.error("authentication flow missing");
+  process.exit(1);
+}
+console.log(`authentication_flow=${authnFlow.slug}`);
+
 const providers = await api(
   `/api/v3/providers/oauth2/?name=${encodeURIComponent(slug)}`,
 );
@@ -114,12 +124,18 @@ const providerBody = {
   name: slug,
   authorization_flow: flow.pk,
   invalidation_flow: invalidationFlow.pk,
+  authentication_flow: authnFlow.pk,
   client_type: "public",
   client_id: clientId,
-  redirect_uris: [{ matching_mode: "strict", url: redirect }],
+  // authentik 2026 accepts structured redirect URIs; also keep an exact string match.
+  redirect_uris: [
+    { matching_mode: "strict", url: redirect },
+    { matching_mode: "strict", url: `${redirect}/` },
+  ],
   sub_mode: "user_id",
   signing_key: cert.pk,
   include_claims_in_id_token: true,
+  access_code_validity: "minutes=1",
   access_token_validity: "minutes=15",
   refresh_token_validity: "hours=12",
 };
@@ -136,6 +152,11 @@ if (!provider) {
   });
   console.log(`updated provider pk=${provider.pk}`);
 }
+console.log(`provider_client_id=${provider.client_id || clientId}`);
+const listedRedirects = Array.isArray(provider.redirect_uris)
+  ? provider.redirect_uris.map((row) => row.url || row).join(",")
+  : String(provider.redirect_uris || "");
+console.log(`provider_redirect_uris=${listedRedirects}`);
 
 const apps = await api(`/api/v3/core/applications/?slug=${encodeURIComponent(slug)}`);
 let app = (apps.results || []).find((row) => row.slug === slug);

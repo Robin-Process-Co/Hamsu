@@ -37,7 +37,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const idpError = String(req.query.error || "");
   if (idpError) {
-    fail(res, `OIDC_IDP_${idpError}`.slice(0, 64));
+    const detail = String(req.query.error_description || "")
+      .replace(/[^a-zA-Z0-9 _.-]/g, "")
+      .slice(0, 80);
+    fail(
+      res,
+      detail
+        ? `OIDC_IDP_${idpError}:${detail}`.slice(0, 120)
+        : `OIDC_IDP_${idpError}`.slice(0, 64),
+    );
     return;
   }
   const code = String(req.query.code || "");
