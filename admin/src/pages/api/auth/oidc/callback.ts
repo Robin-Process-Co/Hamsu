@@ -79,8 +79,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const code = String(req.query.code || "");
   const state = String(req.query.state || "");
   const pkce = readPkceCookie(req);
-  if (!code || !state || !pkce || state !== pkce.state) {
+  if (!code || !state) {
     fail(res, "OIDC_STATE");
+    return;
+  }
+  if (!pkce) {
+    fail(res, "OIDC_COOKIE_MISSING");
+    return;
+  }
+  if (state !== pkce.state) {
+    fail(res, "OIDC_STATE_MISMATCH");
     return;
   }
   const issuer = process.env.ADMIN_OIDC_ISSUER || "";

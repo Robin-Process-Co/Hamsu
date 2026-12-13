@@ -124,7 +124,9 @@ export default function AdminLoginPage() {
               setBusy(true);
               setMessage(null);
               try {
-                const res = await fetch("/api/auth/oidc/start");
+                const res = await fetch("/api/auth/oidc/start", {
+                  credentials: "same-origin",
+                });
                 const body = await res.json().catch(() => ({}));
                 if (!res.ok || !body.authorizationUrl) {
                   setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
