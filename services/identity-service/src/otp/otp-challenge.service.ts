@@ -10,6 +10,10 @@ import { query, withTransaction } from "../db";
 import { generateOtpCode, hashOtp } from "../crypto";
 import { sendOtpEmail } from "../mail";
 import {
+  recordRegistrationEmailDeliveryAttempt,
+  sanitizeSmtpFailure,
+} from "../registration-email-delivery";
+import {
   OTP_MAX_FAILED_ATTEMPTS,
   OTP_RESTRICTION_MS,
   challengeExpiresAt,
@@ -322,7 +326,49 @@ export class OtpChallengeService {
       ],
     );
 
-    await sendOtpEmail(scope.deliveryAddress, mailPurposeLabel, code);
+    const sendResult = await sendOtpEmail(
+      scope.deliveryAddress,
+      mailPurposeLabel,
+      code,
+    );
+
+    // D-133: record registration verification-email attempts only.
+    // Recording failure must not fail challenge issuance (see recordRegistrationEmailDeliveryAttempt).
+    // attempted_at is the post-send outcome time (immutable thereafter; retention clock).
+    if (scope.purpose === "registration_email_otp") {
+      const attemptedAt = new Date();
+      if (sendResult.delivered) {
+        await recordRegistrationEmailDeliveryAttempt({
+          challengeId,
+          registrationRequestId: scope.registrationRequestId ?? null,
+          recipientEmail: scope.deliveryAddress,
+          status: "smtp_accepted",
+          attemptedAt,
+        });
+      } else if (sendResult.reason === "smtp_unconfigured") {
+        await recordRegistrationEmailDeliveryAttempt({
+          challengeId,
+          registrationRequestId: scope.registrationRequestId ?? null,
+          recipientEmail: scope.deliveryAddress,
+          status: "smtp_unconfigured",
+          errorCode: "smtp_unconfigured",
+          errorDetail: "SMTP is not configured",
+          attemptedAt,
+        });
+      } else {
+        const sanitized = sanitizeSmtpFailure(sendResult.error);
+        await recordRegistrationEmailDeliveryAttempt({
+          challengeId,
+          registrationRequestId: scope.registrationRequestId ?? null,
+          recipientEmail: scope.deliveryAddress,
+          status: "smtp_send_failed",
+          errorCode: sanitized.errorCode,
+          errorDetail: sanitized.errorDetail,
+          attemptedAt,
+        });
+      }
+    }
+
     return { challengeId };
   }
 

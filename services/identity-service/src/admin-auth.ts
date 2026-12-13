@@ -159,6 +159,8 @@ export async function authenticateAdminBearer(token: string): Promise<AdminActor
       "fx:resolve_hold",
       "organizer:clear_under_review",
       "organizer:reset_self_cancel_count",
+      "smtp:manage",
+      "registration_email_delivery:view",
     );
   }
 

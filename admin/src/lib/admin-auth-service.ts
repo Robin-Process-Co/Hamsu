@@ -100,6 +100,7 @@ function deriveState(
 async function createSession(input: {
   keycloakUserId: string;
   state: SessionState;
+  username?: string | null;
   accessToken?: string | null;
   refreshToken?: string | null;
 }): Promise<string> {
@@ -108,8 +109,8 @@ async function createSession(input: {
   await query(
     `INSERT INTO admin_auth_session (
       session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at,
-      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext
-    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6)`,
+      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext, username
+    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6,$7)`,
     [
       sessionId,
       input.keycloakUserId,
@@ -117,9 +118,37 @@ async function createSession(input: {
       new Date(now.getTime() + SESSION_ABS_MS).toISOString(),
       input.refreshToken ? seal(input.refreshToken) : null,
       input.accessToken ? seal(input.accessToken) : null,
+      input.username ?? null,
     ],
   );
   return sessionId;
+}
+
+/**
+ * Insert an active session for a non-super-admin operator (grant recipient).
+ * Does not create/promote Super Admin. Used by integration tests and any future
+ * operator login path; day-one interactive login remains singleton Super Admin (D-130).
+ */
+export async function createOperatorSession(input: {
+  keycloakUserId: string;
+  username: string;
+}): Promise<string> {
+  const username = input.username.trim();
+  if (!username) throw new Error("USERNAME_REQUIRED");
+  // Refuse to mint operator sessions for the singleton Super Admin row.
+  const singleton = await query<{ keycloak_user_id: string }>(
+    `SELECT keycloak_user_id FROM admin_super_admin_singleton
+     WHERE singleton_key = 'super_admin' AND keycloak_user_id = $1`,
+    [input.keycloakUserId],
+  );
+  if (singleton.rows[0]) {
+    throw new Error("USE_SUPER_ADMIN_LOGIN_PATH");
+  }
+  return createSession({
+    keycloakUserId: input.keycloakUserId,
+    username,
+    state: "active",
+  });
 }
 
 export type LoginAdminResult =
@@ -325,6 +354,7 @@ async function finalizeLoginAfterGrant(input: {
 
   const sessionId = await createSession({
     keycloakUserId,
+    username,
     state,
     accessToken: input.accessToken,
     refreshToken: input.refreshToken || null,
@@ -538,9 +568,10 @@ export async function loadSession(
     last_activity_at: Date;
     revoked_at: Date | null;
     access_token_ciphertext: string | null;
+    username: string | null;
   }>(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
-            revoked_at, access_token_ciphertext
+            revoked_at, access_token_ciphertext, username
      FROM admin_auth_session WHERE session_id = $1`,
     [sessionId],
   );
@@ -561,14 +592,22 @@ export async function loadSession(
     [row.keycloak_user_id],
   );
   const s = singleton.rows[0];
-  if (!s) return null;
-  const expected = deriveState(s.password_changed_at, s.totp_verified_at);
-  if (expected !== row.state) {
-    await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
-      sessionId,
-      expected,
-    ]);
-    row.state = expected;
+  let username: string;
+  if (s) {
+    username = s.username;
+    const expected = deriveState(s.password_changed_at, s.totp_verified_at);
+    if (expected !== row.state) {
+      await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
+        sessionId,
+        expected,
+      ]);
+      row.state = expected;
+    }
+  } else {
+    // Non-super-admin operator: session carries username; authz is grant-based (D-129/D-133).
+    // Interactive login for operators remains separately incomplete — do not invent it here.
+    if (!row.username || row.state !== "active") return null;
+    username = row.username;
   }
 
   await query(
@@ -579,7 +618,7 @@ export async function loadSession(
   return {
     sessionId: row.session_id,
     keycloakUserId: row.keycloak_user_id,
-    username: s.username,
+    username,
     state: row.state,
     accessToken: row.access_token_ciphertext
       ? openSealed(row.access_token_ciphertext)

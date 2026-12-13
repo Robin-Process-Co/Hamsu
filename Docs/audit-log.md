@@ -290,6 +290,10 @@ The broader read-access logging requirements apply to authorized audit access. A
 
 When Admin Panel SMTP credential replacement or SMTP-management permission grant/revoke is implemented (**Decisions D-128 / D-129**; `admin-panel.md` Communications), audit records for those operations must identify **actor**, **operation**, **time**, and **outcome** only. Passwords, tokens, and other secret values must not appear in audit payloads, exports, or configuration history (aligns with `architecture.md` §8.4 / D-122 and identity secret-handling rules). D-128 / D-129 do not mark the capability implemented.
 
+### Registration verification-email delivery report (Decision D-133)
+
+The registration email **delivery report** is an operational monitoring surface distinct from the immutable Audit Log. When `registration_email_delivery:view` grant/revoke is recorded, audit those permission changes without secret values. Report rows themselves must **never** contain OTP values, verification tokens, message bodies, SMTP credentials, or other connection secrets; persist controlled sanitized errors only. **Delivery-report retention is 180 days** with automatic deletion (**D-133**); do not apply Audit Log retention as that policy. Whether viewing individual report rows requires additional audit events remains **OPEN**. Sending success in that report does **not** establish email verification.
+
 ## 10. Outstanding decisions
 
 The module cannot be described as fully reconciled until the owners resolve:

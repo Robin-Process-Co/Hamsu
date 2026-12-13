@@ -1,13 +1,104 @@
+import { readFileSync } from "fs";
 import nodemailer from "nodemailer";
 import { logInfo } from "@hamsu/shared";
+
+type SmtpResolved = {
+  host: string | undefined;
+  port: number;
+  user: string | undefined;
+  from: string;
+  password: string | undefined;
+};
+
+function readTrimmedFile(path: string | undefined): string | undefined {
+  if (!path) return undefined;
+  try {
+    const raw = readFileSync(path, "utf8").replace(/\r?\n$/, "");
+    return raw.length ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type SettingsOverlay = {
+  host?: string;
+  port?: number;
+  user?: string;
+  from?: string;
+};
+
+function readSettingsOverlay(): SettingsOverlay {
+  const path = process.env.SMTP_SETTINGS_PATH;
+  if (!path) return {};
+  try {
+    const raw = readFileSync(path, "utf8");
+    const parsed = JSON.parse(raw) as SettingsOverlay;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Resolve SMTP transport from approved file-backed store + env bring-up fallback (D-122 / §8.4).
+ * Password prefers SMTP_PASSWORD_FILE; never log resolved secrets.
+ */
+export function resolveSmtpTransportConfig(): SmtpResolved {
+  const overlay = readSettingsOverlay();
+  const hostRaw =
+    typeof overlay.host === "string" && overlay.host.trim()
+      ? overlay.host.trim()
+      : process.env.SMTP_HOST;
+  const port = Number(overlay.port ?? process.env.SMTP_PORT ?? 587);
+  const userRaw =
+    typeof overlay.user === "string" ? overlay.user : process.env.SMTP_USER;
+  const user = userRaw?.trim() ? userRaw.trim() : undefined;
+  const fromRaw =
+    typeof overlay.from === "string" && overlay.from.trim()
+      ? overlay.from.trim()
+      : process.env.SMTP_FROM;
+  const password =
+    readTrimmedFile(process.env.SMTP_PASSWORD_FILE) ??
+    (process.env.SMTP_PASSWORD || undefined);
+  return {
+    host: hostRaw?.trim() || undefined,
+    port: Number.isFinite(port) ? port : 587,
+    user,
+    from: fromRaw?.trim() || "noreply@hamsu.local",
+    password,
+  };
+}
+
+function createTransport(cfg: SmtpResolved) {
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: false,
+    auth: cfg.user
+      ? {
+          user: cfg.user,
+          pass: cfg.password,
+        }
+      : undefined,
+  });
+}
+
+export type OtpEmailSendResult =
+  | { delivered: true; reason?: undefined; error?: undefined }
+  | { delivered: false; reason: "smtp_unconfigured" | "smtp_send_failed"; error?: unknown };
 
 /**
  * SMTP delivery for OTP/purpose emails (D-122).
  * Never logs passwords, OTPs, tokens, or full message bodies (user-registration-authentication.md).
+ * `delivered: true` means the SMTP transport accepted the message — not inbox confirmation or email verification.
  */
-export async function sendOtpEmail(to: string, purpose: string, code: string) {
-  const host = process.env.SMTP_HOST;
-  if (!host) {
+export async function sendOtpEmail(
+  to: string,
+  purpose: string,
+  code: string,
+): Promise<OtpEmailSendResult> {
+  const cfg = resolveSmtpTransportConfig();
+  if (!cfg.host) {
     if (process.env.NODE_ENV !== "production") {
       logInfo("identity-service", "smtp_unconfigured_dev_otp", {
         purpose,
@@ -15,39 +106,37 @@ export async function sendOtpEmail(to: string, purpose: string, code: string) {
         // OTP code intentionally omitted from logs
       });
     }
-    return { delivered: false as const, reason: "smtp_unconfigured" };
+    return { delivered: false, reason: "smtp_unconfigured" };
   }
 
-  const transporter = nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: false,
-    auth: process.env.SMTP_USER
-      ? {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASSWORD,
-        }
-      : undefined,
-  });
-
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM || "noreply@hamsu.local",
-    to,
-    subject: `Hamsu ${purpose}`,
-    text: `Your verification code is ${code}. It is valid for a short time. Do not share it.`,
-    html: `<p>Your verification code: <strong>${code}</strong></p><p>Do not share this code.</p>`,
-  });
-  logInfo("identity-service", "otp_email_accepted_by_smtp", { purpose });
-  return { delivered: true as const };
+  try {
+    const transporter = createTransport(cfg);
+    await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject: `Hamsu ${purpose}`,
+      text: `Your verification code is ${code}. It is valid for a short time. Do not share it.`,
+      html: `<p>Your verification code: <strong>${code}</strong></p><p>Do not share this code.</p>`,
+    });
+    logInfo("identity-service", "otp_email_accepted_by_smtp", { purpose });
+    return { delivered: true };
+  } catch (err) {
+    logInfo("identity-service", "otp_email_smtp_send_failed", {
+      purpose,
+      // Controlled reason only — never log err.message (may contain secrets).
+      reason: "smtp_send_failed",
+    });
+    return { delivered: false, reason: "smtp_send_failed", error: err };
+  }
 }
 
 /**
  * §7.2 password-reset link email. Never logs the token or full URL query.
  */
 export async function sendPasswordResetLinkEmail(to: string, resetPathWithToken: string) {
-  const host = process.env.SMTP_HOST;
+  const cfg = resolveSmtpTransportConfig();
   const purpose = "password_reset_link";
-  if (!host) {
+  if (!cfg.host) {
     if (process.env.NODE_ENV !== "production") {
       logInfo("identity-service", "smtp_unconfigured_dev_reset_link", {
         purpose,
@@ -57,20 +146,9 @@ export async function sendPasswordResetLinkEmail(to: string, resetPathWithToken:
     return { delivered: false as const, reason: "smtp_unconfigured" };
   }
 
-  const transporter = nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: false,
-    auth: process.env.SMTP_USER
-      ? {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASSWORD,
-        }
-      : undefined,
-  });
-
+  const transporter = createTransport(cfg);
   await transporter.sendMail({
-    from: process.env.SMTP_FROM || "noreply@hamsu.local",
+    from: cfg.from,
     to,
     subject: "Hamsu password reset",
     text: `Open this single-use link to set a new password (expires in 15 minutes):\n${resetPathWithToken}\n\nIf you did not request this, ignore this message.`,

@@ -269,6 +269,21 @@ Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpos
 
 Code/link secrets stored hashed or in secure token store—not in audit. Numeric throttle parameters follow the specification (six-digit OTP rules, 15-minute links, etc.) as product requirements already stated in `user-registration-authentication.md` §5–7—not re-invented here.
 
+### 2.1F2 `registration_email_delivery_attempt` (Decision D-133)
+
+Operational Admin report rows for **registration verification-email** SMTP send attempts. Distinct from unimplemented `PG-notification.delivery_attempt` (§7.2). One row per send attempt (including resends); concurrent attempts must not overwrite each other.
+
+- `attempt_id` UUID PK
+- `challenge_id` UUID NULL (FK soft-link to `auth_challenge.challenge_id` when known)
+- `registration_request_id` UUID NULL
+- `recipient_email` TEXT NOT NULL (full address; authorized report viewers may see it unmasked)
+- `status` TEXT NOT NULL (e.g. `smtp_accepted` | `smtp_unconfigured` | `smtp_send_failed` — sending-mechanism outcome only; not inbox-confirmed / not email verified)
+- `error_code` TEXT NULL (controlled code; never raw provider secrets)
+- `error_detail` TEXT NULL (safe short description; sanitized; no OTP/token/body/credential material)
+- `attempted_at` TIMESTAMPTZ NOT NULL (retention clock starts here; **180-day** automatic deletion)
+
+Indexes: `(attempted_at DESC)` for listing; `(attempted_at)` for retention cleanup. **Never** store OTP, tokens, message bodies, or SMTP passwords in this table.
+
 ### 2.1G `auth_session`
 
 - `session_id` UUID PK

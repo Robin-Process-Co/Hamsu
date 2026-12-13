@@ -12,6 +12,8 @@ coverage/
 infra/secrets/*
 !infra/secrets/.gitkeep
 !infra/secrets/README.md
+infra/runtime/smtp/*
+!infra/runtime/smtp/.gitkeep
 infra/tls/certs/*
 !infra/tls/certs/.gitkeep
 !infra/tls/generate-dev-certs.sh

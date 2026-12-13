@@ -31,16 +31,16 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 
 #### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
 
-**Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** this environment interpolates Compose variables from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env` on the authorized VPS). Docker Secrets are used for selected database passwords; they are **not** currently wired for SMTP into `identity-service` / `notification-service`. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
+**Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** non-secret SMTP fields may still come from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env`). The SMTP **password** uses the approved secret file `infra/secrets/smtp_password` mounted into `identity-service` as `SMTP_PASSWORD_FILE`. Admin Panel **`smtp:manage`** replaces that password write-only and may publish non-secret connection settings for mail services. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
 
-**Owner entry interface (values entered only on the host; never in chat, git, PR comments, or CI logs):**
+**Owner entry interface (values entered only on the host or via Admin Panel; never in chat, git, PR comments, or CI logs):**
 
-1. On the authorized Linux VPS, as an operator with access to `/opt/hamsu`, edit the protected file **`/opt/hamsu/.env`** (create from `.env.example` if missing; keep file mode restricted, e.g. `600`, and ownership limited to ops accounts).
-2. Set the SMTP field names listed in §1.2.2. Leave secrets out of the repository; do not commit `.env`.
-3. Recreate containers that consume SMTP so they reload environment (at minimum `identity-service`; also `notification-service` when that service is in use for email): e.g. `docker compose -f docker-compose.dev.yml up -d --force-recreate identity-service`.
+1. Ensure `infra/secrets/smtp_password` exists (`infra/scripts/seed-dev-secrets.sh` for local placeholders) with restricted permissions; never commit real values.
+2. Optional bring-up: set non-secret SMTP field names in `/opt/hamsu/.env` (§1.2.2). Prefer Admin Panel SMTP settings under `smtp:manage` after Super Admin setup.
+3. Recreate `identity-service` after first wiring of secret mounts if containers were started without them.
 4. Confirm outbound mail by exercising an authorized non-production verification path; do not print credentials or OTP codes in logs.
 
-If `/opt/hamsu/.env` cannot be written securely, stop and choose among the approved §8.4 mechanisms (Docker Secrets, Vault, or approved external `.env` injection) before supplying credentials. Do not invent a fourth secret store.
+If neither the secret file nor approved `.env` injection can be written securely, stop and choose among the approved §8.4 mechanisms (Docker Secrets, Vault, or approved external `.env` injection) before supplying credentials. Do not invent a fourth secret store.
 
 #### 1.2.2 SMTP configuration field names (implementation-derived; no values)
 
@@ -49,7 +49,7 @@ If `/opt/hamsu/.env` cannot be written securely, stop and choose among the appro
 | `SMTP_HOST` | `identity-service` (`mail.ts`); Compose passes through to `notification-service` | Empty/unset → OTP email send skipped (`smtp_unconfigured`) |
 | `SMTP_PORT` | Same | Compose default `587` if unset |
 | `SMTP_USER` | Same | Optional; if set, password auth is used |
-| `SMTP_PASSWORD` | Same | Secret; Compose default placeholder must be replaced for real SMTP |
+| `SMTP_PASSWORD` / `SMTP_PASSWORD_FILE` | Same; file preferred | Secret; prefer `infra/secrets/smtp_password` via `SMTP_PASSWORD_FILE` (Admin write-only replace). Env fallback for bring-up only; never return via Admin APIs |
 | `SMTP_FROM` | `identity-service` `mail.ts` | Envelope/from address; code default `noreply@hamsu.local` if unset |
 
 Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) remain out of scope for this SMTP entry path.
@@ -57,7 +57,7 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
-2. Run **Flyway** migrations per service before marking the service ready (Decision D-084).
+2. Run **Flyway** migrations per service before marking the service ready (Decision D-084). **Authorized development Compose note:** `identity-service` currently applies the same `flyway/sql/V*__*.sql` files at process start via an in-process **`schema_bootstrap`** tracker (filename primary key; skip-if-already-applied). This is the **supported development path** on `/opt/hamsu` today. Stage/prod should still use a Flyway runner against those files; a database already bootstrapped only via `schema_bootstrap` is **not** automatically Flyway-baselined — do not assume a raw Flyway first run is a tested transition without an explicit baseline/repair plan.
 3. Validate `/health` and `/ready` over **HTTPS** on each service’s TLS listener (Decision D-067). Do not use plain-HTTP probe examples.
 4. Bring up the **Next.js standalone SSR** server (Decision D-068); Kong/nginx may reverse-proxy. Static export is not production mode.
 5. Smoke-check: Kong routes, Keycloak (main-app) reachability, Admin Panel separate domain/IdP path (Decisions D-054–D-060) without main-app access to Admin DB.
@@ -67,6 +67,25 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 1. Confirm Admin Panel is on a **separate domain**, **separate Admin DB**, **separate Admin IdP** (D-054–D-055).
 2. Confirm one-way Admin → main operational access and **service-mediated writes** (D-058–D-060); main has **zero** path to Admin DB.
 3. Confirm day-one permission defaults via Admin RBAC catalog (`rbac.md` Section 15).
+
+### 1.5 Registration verification-email delivery report retention (D-133)
+
+**Policy:** Each `registration_email_delivery_attempt` row is retained for **180 days** from its original `attempted_at` (server timestamptz). Report views and later status semantics do not extend retention.
+
+**Cleanup job (identity-service):**
+
+| Item | Behavior |
+|---|---|
+| Cadence | Periodic in-process timer (default every **60 minutes**; override with `REGISTRATION_EMAIL_DELIVERY_CLEANUP_INTERVAL_MS`) |
+| Expiration boundary | `attempted_at < now() - interval '180 days'` |
+| Batching | Each DELETE is bounded to **N=500** rows (override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_BATCH_SIZE`). Each scheduled tick runs **up to M batches** in a loop until a short batch or M is reached (default **M=20**; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_MAX_BATCHES_PER_RUN`, hard-capped at 100). Default per-run ceiling ≈ **10 000** expired rows; remaining backlog drains on later ticks |
+| Concurrency | Advisory lock / single-flight so overlapping ticks do not double-delete unsafely; safe to re-run after failure |
+| Failure visibility | Success: structured info log `registration_email_delivery_cleanup_ok` (includes `deleted`, `batches`). Failure: structured **error** log `registration_email_delivery_cleanup_failed` (no recipient PII dumps or secrets) so operators can detect a stopped cleanup without info-level filtering |
+| Scope | Deletes **only** expired registration email delivery-attempt rows. Does **not** delete user accounts, OTP/challenge rows’ verification meaning, financial, contract, or Audit Log data |
+
+**Backups:** Daily `pg_dump` (§2) may retain expired attempt rows until the dump ages out of the backup retention schedule. After restore, the cleanup job removes rows that are past the 180-day boundary again. Do **not** claim immediate deletion from all backup media.
+
+**Operator check:** Confirm identity-service is healthy; optionally inspect recent cleanup log lines; confirm Admin report under `registration_email_delivery:view` lists only non-expired attempts.
 
 ---
 

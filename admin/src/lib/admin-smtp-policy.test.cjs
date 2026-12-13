@@ -1,0 +1,172 @@
+const assert = require("assert");
+
+/** Mirrors admin-audit detail redaction for SMTP updates. */
+function redactAuditDetail(detail) {
+  if (!detail) return null;
+  return Object.fromEntries(
+    Object.entries(detail).filter(
+      ([k]) => !/password|secret|totp|token|credential/i.test(k),
+    ),
+  );
+}
+
+/** Write-only GET/PUT response shape — password must never appear. */
+function smtpPublicResponse(settings, passwordConfigured) {
+  return {
+    host: settings.host,
+    port: settings.port,
+    user: settings.user,
+    from: settings.from,
+    passwordConfigured: Boolean(passwordConfigured),
+  };
+}
+
+function assertNoSecretLeak(payload) {
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "password"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "smtp_password"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "pass"), false);
+  const json = JSON.stringify(payload);
+  assert.equal(json.includes("SHOULD_NOT"), false);
+  assert.equal(json.includes("change-me"), false);
+}
+
+const dayOne = new Set([
+  "kyc:decide",
+  "audit:view",
+  "audit:export",
+  "opportunity:cancel",
+  "fx:resolve_hold",
+  "organizer:clear_under_review",
+  "organizer:reset_self_cancel_count",
+  "smtp:manage",
+  "registration_email_delivery:view",
+]);
+
+function resolvePermissions({ isSuperAdmin, grants }) {
+  const out = new Set();
+  if (isSuperAdmin) {
+    for (const p of dayOne) out.add(p);
+  }
+  for (const g of grants || []) out.add(g);
+  return out;
+}
+
+assert.equal(resolvePermissions({ isSuperAdmin: true, grants: [] }).has("smtp:manage"), true);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: true, grants: [] }).has("registration_email_delivery:view"),
+  true,
+);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: false, grants: [] }).has("smtp:manage"),
+  false,
+);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: false, grants: [] }).has("registration_email_delivery:view"),
+  false,
+);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: false, grants: ["smtp:manage"] }).has(
+    "registration_email_delivery:view",
+  ),
+  false,
+);
+assert.equal(
+  resolvePermissions({
+    isSuperAdmin: false,
+    grants: ["registration_email_delivery:view"],
+  }).has("smtp:manage"),
+  false,
+);
+assert.equal(
+  resolvePermissions({
+    isSuperAdmin: false,
+    grants: ["registration_email_delivery:view"],
+  }).has("registration_email_delivery:view"),
+  true,
+);
+
+const audit = redactAuditDetail({
+  host: "smtp.example",
+  port: 587,
+  user: "mailer",
+  from: "noreply@example",
+  password: "SHOULD_NOT_PERSIST",
+  authMaterialUpdated: true,
+  smtp_password: "ALSO_BAD",
+  secret: "nope",
+});
+assert.deepEqual(audit, {
+  host: "smtp.example",
+  port: 587,
+  user: "mailer",
+  from: "noreply@example",
+  authMaterialUpdated: true,
+});
+assert.equal(Object.prototype.hasOwnProperty.call(audit, "password"), false);
+
+const publicBody = smtpPublicResponse(
+  { host: "smtp.example", port: 587, user: "u", from: "f@x" },
+  true,
+);
+assertNoSecretLeak(publicBody);
+assert.equal(publicBody.passwordConfigured, true);
+
+function publicSmtpError(code) {
+  if (code === "SMTP_HOST_REQUIRED") {
+    return { code, message: "SMTP host is required", status: 400 };
+  }
+  if (code === "SMTP_PASSWORD_SECRET_PATH_UNCONFIGURED") {
+    return {
+      code,
+      message: "Approved SMTP secret path is not configured; cannot replace credentials",
+      status: 503,
+    };
+  }
+  return { code: "SMTP_UPDATE_FAILED", message: "Unable to update SMTP settings", status: 500 };
+}
+
+const err = publicSmtpError("SMTP_PASSWORD_SECRET_PATH_UNCONFIGURED");
+assert.equal(err.status, 503);
+assert.equal(JSON.stringify(err).includes("dev-smtp"), false);
+assert.equal(JSON.stringify(err).includes("change-me"), false);
+
+/** Controlled SMTP failure sanitization (D-133) — prefer transport codes; never keep raw text. */
+function sanitizeSmtpFailure(err) {
+  const sysCode = String(err && err.code ? err.code : "").toUpperCase();
+  const responseCode = Number(err && err.responseCode);
+  if (sysCode === "EAUTH" || responseCode === 535 || responseCode === 534 || responseCode === 530) {
+    return { errorCode: "smtp_auth_failed", errorDetail: "SMTP authentication failed" };
+  }
+  if (
+    ["ECONNECTION", "ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "ESOCKET", "ECONNRESET"].includes(
+      sysCode,
+    )
+  ) {
+    return { errorCode: "smtp_connection_failed", errorDetail: "SMTP connection failed" };
+  }
+  return { errorCode: "smtp_send_failed", errorDetail: "SMTP send failed" };
+}
+
+const sanitized = sanitizeSmtpFailure({
+  code: "EAUTH",
+  responseCode: 535,
+  message: "Invalid login: password=super-secret-value",
+});
+assert.equal(sanitized.errorCode, "smtp_auth_failed");
+assert.equal(JSON.stringify(sanitized).includes("super-secret"), false);
+assert.equal(
+  sanitizeSmtpFailure({ message: "password=super-secret-value" }).errorDetail.includes("secret"),
+  false,
+);
+
+const retentionDays = 180;
+/** Mirrors SQL: attempted_at < now() - 180 days */
+function isExpired(attemptedAt, now) {
+  return now.getTime() - attemptedAt.getTime() > retentionDays * 24 * 60 * 60 * 1000;
+}
+const now = new Date("2026-12-13T12:00:00Z");
+const ms180 = retentionDays * 24 * 60 * 60 * 1000;
+assert.equal(isExpired(new Date(now.getTime() - ms180 + 60_000), now), false);
+assert.equal(isExpired(new Date(now.getTime() - ms180 - 60_000), now), true);
+
+console.log("admin-smtp-policy.test.cjs: ok");

@@ -14,6 +14,8 @@ import styles from "./AdminShell.module.css";
 type NavItem = {
   href: string;
   label: string;
+  /** When set, item is shown only if the session includes this catalog permission. */
+  permission?: string;
 };
 
 /** Only destinations that exist as implemented Admin routes (no unavailable placeholders). */
@@ -21,6 +23,21 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "نمای کلی" },
   { href: "/support/tickets", label: "اختلافات هویت" },
   { href: "/support/non-iranian-identity", label: "هویت غیرایرانی" },
+  {
+    href: "/communications/providers/smtp",
+    label: "پیکربندی SMTP",
+    permission: "smtp:manage",
+  },
+  {
+    href: "/communications/registration-email-delivery",
+    label: "گزارش تحویل ایمیل ثبت‌نام",
+    permission: "registration_email_delivery:view",
+  },
+  {
+    href: "/security/permissions",
+    label: "مدیریت مجوزها",
+    // No catalog key for "administer grants"; page/API enforce singleton super_admin.
+  },
 ];
 
 function MenuIcon() {
@@ -55,11 +72,15 @@ export function AdminShell(props: {
   title: string;
   support?: string;
   username?: string | null;
+  /** Effective catalog permissions for live-nav gating (server remains authoritative). */
+  permissions?: string[] | null;
   pageAction?: ReactNode;
   children: ReactNode;
 }) {
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
+  const [fetchedPermissions, setFetchedPermissions] = useState<string[]>([]);
+  const permissions = props.permissions ?? fetchedPermissions;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -68,6 +89,22 @@ export function AdminShell(props: {
     setNavOpen(false);
     window.requestAnimationFrame(() => menuButtonRef.current?.focus());
   }, []);
+
+  useEffect(() => {
+    if (props.permissions) return;
+    void (async () => {
+      try {
+        const res = await fetch("/api/auth/me");
+        if (!res.ok) return;
+        const me = await res.json();
+        if (Array.isArray(me.permissions)) {
+          setFetchedPermissions(me.permissions as string[]);
+        }
+      } catch {
+        /* nav stays without gated items */
+      }
+    })();
+  }, [props.permissions]);
 
   useEffect(() => {
     if (!navOpen) return;
@@ -154,7 +191,9 @@ export function AdminShell(props: {
           />
         </div>
         <nav className={styles.nav}>
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter(
+            (item) => !item.permission || permissions.includes(item.permission),
+          ).map((item) => {
             const active = isActive(item.href);
             return (
               <Link

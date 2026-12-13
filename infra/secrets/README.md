@@ -12,7 +12,7 @@ Expected filenames (create locally / on the Linux host):
 | `rabbitmq_password` | RabbitMQ |
 | `minio_root_password` | MinIO |
 | `keycloak_admin_password` | Main-plane Keycloak |
-| `smtp_password` | notification-service / identity SMTP (D-122) |
+| `smtp_password` | identity-service SMTP password via `SMTP_PASSWORD_FILE` (D-122). Admin Panel `smtp:manage` replaces this file write-only (D-128 / D-129). Never commit real values; never expose via API/UI/logs/audit. |
 | `kong_db_password` | Optional Kong DB if used |
 
 Dev helper: `../scripts/seed-dev-secrets.sh` writes **local-only** placeholders (not for production).

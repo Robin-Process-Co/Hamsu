@@ -1,0 +1,373 @@
+/**
+ * D-133 authenticated authorization against production handlers.
+ * Requires ADMIN_DB_URL + IDENTITY_DATABASE_URL (isolated disposable DBs).
+ * Does not create a second super_admin or talk to Keycloak.
+ */
+const assert = require("assert");
+const { randomUUID } = require("crypto");
+const path = require("path");
+
+if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL) {
+  console.error(
+    "d133-report-auth.integration.test.cjs: ADMIN_DB_URL and IDENTITY_DATABASE_URL required",
+  );
+  process.exit(1);
+}
+
+// Ensure ADMIN_SESSION_SECRET for any seal/open paths (sessions without tokens are fine).
+process.env.ADMIN_SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET || "d133-integration-test-session-secret-32b";
+
+const { register } = require("ts-node");
+register({
+  transpileOnly: true,
+  compilerOptions: {
+    module: "commonjs",
+    moduleResolution: "node",
+    esModuleInterop: true,
+    skipLibCheck: true,
+  },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+
+const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const {
+  createOperatorSession,
+  loadSession,
+  sessionCookieName,
+} = require("./admin-auth-service.ts");
+const {
+  grantPermission,
+  revokePermission,
+  REGISTRATION_EMAIL_DELIVERY_VIEW,
+  SMTP_MANAGE,
+} = require("./admin-rbac.ts");
+const { listRegistrationEmailDeliveryAttempts } = require("./registration-email-delivery.ts");
+
+const reportHandler = require("../pages/api/communications/registration-email-delivery.ts").default;
+const grantsHandler = require("../pages/api/rbac/grants.ts").default;
+const smtpHandler = require("../pages/api/communications/smtp.ts").default;
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+    setHeader() {},
+    getHeader() {
+      return undefined;
+    },
+  };
+}
+
+function mockReq({ sessionId, method = "GET", query = {}, body = {} } = {}) {
+  const cookie = sessionId
+    ? `${sessionCookieName()}=${encodeURIComponent(sessionId)}`
+    : "";
+  return {
+    method,
+    query,
+    body,
+    headers: cookie ? { cookie } : {},
+    socket: { remoteAddress: "127.0.0.1" },
+  };
+}
+
+async function resetAdminFixtures() {
+  await ensureAdminSchema();
+  await query(`DELETE FROM admin_panel_audit`);
+  await query(`DELETE FROM admin_permission_grant`);
+  await query(`DELETE FROM admin_auth_session`);
+  await query(`DELETE FROM admin_super_admin_singleton`);
+}
+
+async function seedSuperAdmin() {
+  const keycloakUserId = `sa-${randomUUID()}`;
+  const username = `superadmin_${randomUUID().slice(0, 8)}`;
+  await query(
+    `INSERT INTO admin_super_admin_singleton (
+       singleton_key, keycloak_user_id, username,
+       password_changed_at, totp_verified_at, created_at, updated_at
+     ) VALUES ('super_admin', $1, $2, NOW(), NOW(), NOW(), NOW())`,
+    [keycloakUserId, username],
+  );
+  const sessionId = randomUUID();
+  await query(
+    `INSERT INTO admin_auth_session (
+       session_id, keycloak_user_id, state, created_at, last_activity_at,
+       absolute_expires_at, revoked_at, username
+     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+    [sessionId, keycloakUserId, username],
+  );
+  return { keycloakUserId, username, sessionId };
+}
+
+async function seedIdentityAttempt() {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS registration_email_delivery_attempt (
+        attempt_id UUID PRIMARY KEY,
+        challenge_id UUID NULL,
+        registration_request_id UUID NULL,
+        recipient_email TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error_code TEXT NULL,
+        error_detail TEXT NULL,
+        attempted_at TIMESTAMPTZ NOT NULL
+      );
+    `);
+    await pool.query(`DELETE FROM registration_email_delivery_attempt`);
+    const attemptId = randomUUID();
+    await pool.query(
+      `INSERT INTO registration_email_delivery_attempt (
+         attempt_id, challenge_id, registration_request_id, recipient_email,
+         status, error_code, error_detail, attempted_at
+       ) VALUES ($1,NULL,NULL,'d133-authz@example.test','smtp_unconfigured',
+         'smtp_unconfigured','SMTP is not configured',NOW())`,
+      [attemptId],
+    );
+    return attemptId;
+  } finally {
+    await pool.end();
+  }
+}
+
+async function run() {
+  await resetAdminFixtures();
+  await seedIdentityAttempt();
+
+  // --- 401 unauthenticated ---
+  {
+    const res = mockRes();
+    await reportHandler(mockReq({}), res);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, "UNAUTHORIZED");
+  }
+
+  const sa = await seedSuperAdmin();
+  const loadedSa = await loadSession(sa.sessionId);
+  assert.ok(loadedSa);
+  assert.equal(loadedSa.state, "active");
+
+  // Operator without grants
+  const opId = `op-${randomUUID()}`;
+  const opSession = await createOperatorSession({
+    keycloakUserId: opId,
+    username: `operator_${randomUUID().slice(0, 8)}`,
+  });
+  assert.equal((await loadSession(opSession)).keycloakUserId, opId);
+
+  // Track list invocations via thin wrapper counter on the module used by tests;
+  // handler binds its own import — prove non-invocation via missing IDENTITY failure:
+  // temporarily break IDENTITY_DATABASE_URL for denied path.
+  const savedIdentityUrl = process.env.IDENTITY_DATABASE_URL;
+
+  // --- 403 without permission; must not reach identity list ---
+  // Reload handler+list with IDENTITY_DATABASE_URL unset: if list ran, response would be 503.
+  {
+    delete process.env.IDENTITY_DATABASE_URL;
+    for (const rel of [
+      "./registration-email-delivery.ts",
+      "../pages/api/communications/registration-email-delivery.ts",
+    ]) {
+      try {
+        delete require.cache[require.resolve(rel)];
+      } catch {
+        /* ignore */
+      }
+    }
+    const deniedHandler = require("../pages/api/communications/registration-email-delivery.ts")
+      .default;
+    const res = mockRes();
+    await deniedHandler(mockReq({ sessionId: opSession }), res);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.code, "FORBIDDEN");
+    process.env.IDENTITY_DATABASE_URL = savedIdentityUrl;
+    for (const rel of [
+      "./registration-email-delivery.ts",
+      "../pages/api/communications/registration-email-delivery.ts",
+    ]) {
+      try {
+        delete require.cache[require.resolve(rel)];
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // --- smtp:manage alone does not grant report ---
+  {
+    await grantPermission({
+      actor: loadedSa,
+      granteeKeycloakUserId: opId,
+      permissionKey: SMTP_MANAGE,
+      ipAddress: "127.0.0.1",
+    });
+    const res = mockRes();
+    await reportHandler(mockReq({ sessionId: opSession }), res);
+    assert.equal(res.statusCode, 403);
+
+    const smtpRes = mockRes();
+    await smtpHandler(mockReq({ sessionId: opSession, method: "GET" }), smtpRes);
+    assert.equal(smtpRes.statusCode, 200);
+  }
+
+  // Revoke smtp grant to isolate report grant next
+  {
+    const { rows } = await query(
+      `SELECT grant_id FROM admin_permission_grant
+       WHERE grantee_keycloak_user_id = $1 AND permission_key = $2 AND revoked_at IS NULL`,
+      [opId, SMTP_MANAGE],
+    );
+    await revokePermission({
+      actor: loadedSa,
+      grantId: rows[0].grant_id,
+      ipAddress: "127.0.0.1",
+    });
+  }
+
+  // --- Grant report via production grants handler ---
+  {
+    const res = mockRes();
+    await grantsHandler(
+      mockReq({
+        sessionId: sa.sessionId,
+        method: "POST",
+        body: {
+          permissionKey: REGISTRATION_EMAIL_DELIVERY_VIEW,
+          granteeKeycloakUserId: opId,
+        },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 201, JSON.stringify(res.body));
+    assert.equal(res.body.grant.permissionKey, REGISTRATION_EMAIL_DELIVERY_VIEW);
+
+    const { rows: audits } = await query(
+      `SELECT action, status FROM admin_panel_audit
+       WHERE action = 'admin.permission.grant' AND status = 'success'
+       ORDER BY timestamp DESC LIMIT 1`,
+    );
+    assert.equal(audits.length, 1);
+  }
+
+  // --- Authorized 200 + expected fields ---
+  {
+    // Force new identity pool by ending previous if any — list creates pool lazily.
+    const res = mockRes();
+    await reportHandler(
+      mockReq({ sessionId: opSession, query: { limit: "10", offset: "0" } }),
+      res,
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.ok(Array.isArray(res.body.items));
+    assert.ok(res.body.total >= 1);
+    const row = res.body.items[0];
+    assert.equal(row.recipientEmail, "d133-authz@example.test");
+    assert.ok(row.attemptedAt);
+    assert.ok(row.status);
+    assert.equal(Object.prototype.hasOwnProperty.call(row, "otp"), false);
+    assert.equal(JSON.stringify(row).includes("password"), false);
+
+    // Direct production list still works
+    const page = await listRegistrationEmailDeliveryAttempts({ limit: 10, offset: 0 });
+    assert.ok(page.total >= 1);
+  }
+
+  // --- report permission alone does not grant SMTP manage ---
+  {
+    const smtpRes = mockRes();
+    await smtpHandler(mockReq({ sessionId: opSession, method: "GET" }), smtpRes);
+    assert.equal(smtpRes.statusCode, 403);
+    assert.equal(smtpRes.body.code, "FORBIDDEN");
+  }
+
+  // --- Operator cannot grant themselves anything ---
+  {
+    const res = mockRes();
+    await grantsHandler(
+      mockReq({
+        sessionId: opSession,
+        method: "POST",
+        body: {
+          permissionKey: REGISTRATION_EMAIL_DELIVERY_VIEW,
+          granteeKeycloakUserId: `other-${randomUUID()}`,
+        },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 403);
+  }
+
+  // --- Revoke via production handler → subsequent report denied ---
+  {
+    const listRes = mockRes();
+    await grantsHandler(mockReq({ sessionId: sa.sessionId, method: "GET" }), listRes);
+    assert.equal(listRes.statusCode, 200);
+    const grant = listRes.body.grants.find(
+      (g) =>
+        g.permissionKey === REGISTRATION_EMAIL_DELIVERY_VIEW &&
+        g.granteeKeycloakUserId === opId,
+    );
+    assert.ok(grant);
+
+    const rev = mockRes();
+    await grantsHandler(
+      mockReq({
+        sessionId: sa.sessionId,
+        method: "DELETE",
+        body: { grantId: grant.grantId },
+      }),
+      rev,
+    );
+    assert.equal(rev.statusCode, 200, JSON.stringify(rev.body));
+
+    const { rows: audits } = await query(
+      `SELECT action, status FROM admin_panel_audit
+       WHERE action = 'admin.permission.revoke' AND status = 'success'
+       ORDER BY timestamp DESC LIMIT 1`,
+    );
+    assert.equal(audits.length, 1);
+
+    const denied = mockRes();
+    await reportHandler(mockReq({ sessionId: opSession }), denied);
+    assert.equal(denied.statusCode, 403);
+  }
+
+  // Super admin still has day-one report access without explicit grant row
+  {
+    const res = mockRes();
+    await reportHandler(mockReq({ sessionId: sa.sessionId }), res);
+    assert.equal(res.statusCode, 200);
+  }
+
+  // Only one super_admin row
+  {
+    const { rows } = await query(
+      `SELECT COUNT(*)::text AS c FROM admin_super_admin_singleton WHERE singleton_key='super_admin'`,
+    );
+    assert.equal(Number(rows[0].c), 1);
+  }
+
+  await getAdminPool().end();
+  console.log("d133-report-auth.integration.test.cjs: ok");
+}
+
+run().catch(async (err) => {
+  console.error(err);
+  try {
+    await getAdminPool().end();
+  } catch {
+    /* ignore */
+  }
+  process.exit(1);
+});

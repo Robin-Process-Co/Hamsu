@@ -282,7 +282,9 @@ Under Decision D-005, `super_admin` may finally confirm payment evidence when ac
 
 **Decision D-081:** Day-one exclusive holder of **`organizer:reset_self_cancel_count`** is `super_admin`. Decoupled from clearance; reset does not clear `Under Review`. See Section 15 Permission Catalog.
 
-**Decision D-129:** Day-one holder of the Admin Panel **SMTP connection-settings and credential-replacement** capability (Decision D-128) is built-in **`super_admin`**. Through the Admin Panel **permissions settings** page, `super_admin` may explicitly grant that capability to another authorized administrative user without assigning the full `super_admin` role. Holding the SMTP-management capability does **not** by itself authorize further delegation of that capability or administration of other users’ permissions. See the gateway/SMTP subsection and Section 15 note; exact catalog key remains OPEN.
+**Decision D-129:** Day-one holder of the Admin Panel **SMTP connection-settings and credential-replacement** capability (Decision D-128) is built-in **`super_admin`**. Through the Admin Panel **permissions settings** page, `super_admin` may explicitly grant that capability (`smtp:manage`) to another authorized administrative user without assigning the full `super_admin` role. Holding the SMTP-management capability does **not** by itself authorize further delegation of that capability or administration of other users’ permissions. See the gateway/SMTP subsection and Section 15 Permission Catalog key **`smtp:manage`**.
+
+**Decision D-133:** Day-one holder of the Admin Panel **registration verification-email delivery report** view capability is built-in **`super_admin`**. Through the Admin Panel **permissions settings** / permission-management page, `super_admin` may explicitly grant **`registration_email_delivery:view`** to another authorized administrative user without assigning the full `super_admin` role. This permission is **orthogonal** to `smtp:manage`: neither implies the other. See Section 15.
 
 This role alone does not establish authority to:
 
@@ -893,16 +895,29 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Prerequisites:** Mandatory Admin Panel justification. Reset does **not** implicitly clear `Under Review`.
 - **Audit:** Emit immutable event **`organizer.counter_reset`** with actor id, target organizer id, previous count, new count `0`, justification, timestamp.
 
-### SMTP connection settings and credential replacement (exact key OPEN — Decisions D-128 / D-129)
+### `smtp:manage` — SMTP connection settings and credential replacement (Decisions D-128 / D-129)
 
-- **Description:** Manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel (D-128). Secret values are never returned on read; password replacement is write-only.
+- **Description:** Manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel (D-128). Secret values are never returned on read; password replacement is write-only. Does not authorize registration OTP payload access, registration email delivery-report viewing (`registration_email_delivery:view`), or Admin verification/resend of registration challenges.
 - **Day-one default:** `super_admin` only (Decision **D-129**).
 - **Grantable:** Yes — `super_admin` explicitly grants via the Admin Panel permissions settings / custom-role permission-assignment model (D-129 / Section 12). Does **not** require assigning full `super_admin` to the recipient. Does **not** auto-grant to `admin`, `operator`, `finance`, support roles, or template administrators by title.
 - **Delegation:** Holding this capability does **not** by itself grant permission to grant/revoke it for others or to administer other users’ permissions; those remain role/permission-administration authorities.
-- **Exact catalog key:** **OPEN** — do not invent a key string here.
+- **Exact catalog key:** **`smtp:manage`**.
 - **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; secrets remain in the approved secret store (D-122 / `architecture.md` §8.4).
 - **Audit:** Permission grant/revoke; non-secret settings changes; credential-replacement outcome (no secret values).
-- **Status:** Documented capability — **not** marked implemented.
+- **Deferred / not implied:** dual-control, safe test-send destinations, rollback UX, TLS field catalog beyond documented non-secret settings (`admin-panel.md` §10). Does **not** imply `registration_email_delivery:view` (**D-133**).
+
+### `registration_email_delivery:view` — Registration verification-email delivery report (Decision D-133)
+
+- **Description:** View the Admin Panel report of **registration verification-email delivery attempts**. Authorized fields: delivery-attempt **status**, **timestamp**, **full recipient email address**, and **sanitized delivery error**. Does **not** authorize SMTP configuration or secret management (`smtp:manage`). Does **not** authorize Admin manual email verification, OTP resend, or exposure of OTP/token/message-body/SMTP-secret material.
+- **Day-one default:** `super_admin` only (Decision **D-133**).
+- **Grantable:** Yes — `super_admin` explicitly grants via the Admin Panel **permission-management** / permissions settings page (Section 12 model). Does **not** require assigning full `super_admin`. Does **not** auto-grant to `admin`, `operator`, `finance`, support roles, template administrators, or holders of `smtp:manage` by title or by SMTP capability alone.
+- **Delegation:** Holding this capability does **not** by itself grant permission to grant/revoke it for others or to administer other users’ permissions.
+- **Exact catalog key:** **`registration_email_delivery:view`**.
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation.
+- **Data restrictions:** Never expose or store for display OTP values, verification tokens, message bodies, SMTP credentials, or other connection secrets in report UI, details, search, exports, API responses, or error messages. Delivery error text must be sanitized to remove credentials, tokens, and other secrets.
+- **Semantics:** Delivery success means only that the delivery process reported success; it does **not** establish email verification. Verification occurs only after the user submits the correct OTP and the system accepts it (`user-registration-authentication.md`).
+- **Retention:** **180 days** from each attempt’s original `attempted_at` (automatic deletion; views/status updates do not extend retention). See `operations-runbooks.md` / identity cleanup job.
+- **OPEN / not implied:** export behavior; advanced search/filter; delivery-provider guarantees; broader non-registration dispatch monitoring; per-row view audit.
 
 ### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
 
@@ -919,22 +934,41 @@ Until exact keys are recorded, the following **capability boundaries** apply; dr
 
 Possession of a general support role, ticket access, or document view does **not** authorize these finals. Delegation and completed operations remain auditable.
 
-### Gateway / SMTP credential management (capability boundary — Decisions D-128 / D-129; key OPEN)
+### Gateway / SMTP credential management (capability boundary — Decisions D-128 / D-129; key `smtp:manage`)
 
 **Decision D-128** (`admin-panel.md` Communications; `notifications.md` §9): manage outbound SMTP connection settings and replace SMTP credentials via the Admin Panel.
 
 **Decision D-129 — day-one holder and grantability:**
 
-- **Day-one holder** of the SMTP-management capability: built-in **`super_admin`**.
+- **Day-one holder** of the SMTP-management capability (`smtp:manage`): built-in **`super_admin`**.
 - Through the Admin Panel **permissions settings** page, `super_admin` may **explicitly grant** this capability to another authorized administrative user.
 - Granting must **not** require assigning the full `super_admin` role to the recipient.
-- **Distinguish two authorities:** (1) permission to **manage** SMTP connection settings and **replace** credentials (the D-128 capability); (2) permission to **grant or revoke** that capability for others, which remains with documented **role/permission administration** (day-one: `super_admin` under Section 12 / Admin Panel RBAC workspace). Receiving (1) does **not**, by itself, grant (2) or authorize administering other users’ permissions.
+- **Distinguish two authorities:** (1) permission to **manage** SMTP connection settings and **replace** credentials (the D-128 capability / `smtp:manage`); (2) permission to **grant or revoke** that capability for others, which remains with documented **role/permission administration** (day-one: `super_admin` under Section 12 / Admin Panel RBAC workspace). Receiving (1) does **not**, by itself, grant (2) or authorize administering other users’ permissions.
 - Other roles do **not** receive the SMTP-management capability automatically from titles or from access to notification templates, support tools, or other administrative functions.
 
-**Boundary (no invented Permission Catalog key; capability not marked implemented):**
+**Boundary:**
 
-- Requires an **explicit** permission distinct from template editing, generic `operator` / support roles, and ordinary configuration publish rights.
-- Does **not** imply unrestricted notification-policy or recipient-data access.
-- Granting uses the **established** custom-role and permission-assignment model (Section 12); do not invent a separate per-user permission table or competing authorization architecture. Exact catalog **key string** remains **OPEN** (D-124-style).
+- Requires the explicit catalog permission **`smtp:manage`**, distinct from template editing, generic `operator` / support roles, and ordinary configuration publish rights.
+- Does **not** imply unrestricted notification-policy access, registration OTP payload access, or **`registration_email_delivery:view`** (**D-133**).
+- Granting uses the **established** custom-role and permission-assignment model (Section 12); do not invent a separate per-user permission table or competing authorization architecture.
 - Stored SMTP **passwords** must not be readable by `super_admin` or by delegated capability holders. Credential replacement is **write-only** for secret values. Non-secret connection settings may be displayed per `admin-panel.md` / owning Docs; do not treat all connection fields as write-only.
 - Access grants, revocations, non-secret settings changes, and credential-replacement outcomes are audited without secret values (`audit-log.md`).
+
+### Registration email delivery report (capability boundary — Decision D-133; key `registration_email_delivery:view`)
+
+**Decision D-133** (`admin-menu.md` §2.5; `admin-panel.md` Communications; `notifications.md` §9): authorized administrators may view registration verification-email **delivery** attempts in the Admin Panel.
+
+**Day-one holder and grantability:**
+
+- **Day-one holder:** built-in **`super_admin`**.
+- Through the Admin Panel **permission-management** page, `super_admin` may **explicitly grant** `registration_email_delivery:view` to another authorized administrative user without assigning full `super_admin`.
+- **Orthogonal to SMTP:** `registration_email_delivery:view` does **not** grant `smtp:manage` or secret management; `smtp:manage` does **not** grant `registration_email_delivery:view`.
+- Other roles do **not** receive this capability from titles, template access, support tools, or SMTP management alone.
+
+**Boundary:**
+
+- Authorized display fields: status, timestamp, full recipient email, sanitized delivery error.
+- Never OTP, verification tokens, message bodies, SMTP credentials, or connection secrets in report surfaces, search, exports, APIs, or errors.
+- Delivery process success ≠ email verification; verification requires accepted OTP in the main application.
+- Retention: **180-day** automatic deletion from original attempt timestamp (**D-133**).
+- Export, advanced filtering, provider guarantees, and per-row view audit remain **OPEN**.

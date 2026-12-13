@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { resolveAdminPermissions } from "../../../lib/admin-rbac";
 import { requireSession } from "../../../lib/http";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -11,9 +12,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(401).json({ code: "UNAUTHORIZED", message: "Admin session required" });
     return;
   }
+  const permissions =
+    session.state === "active" ? await resolveAdminPermissions(session) : [];
   res.status(200).json({
     username: session.username,
     state: session.state,
     setupComplete: session.state === "active",
+    permissions,
   });
 }

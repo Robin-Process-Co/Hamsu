@@ -106,6 +106,8 @@ Responsibilities:
 
 Database: `PG-notification`.
 
+**Decision D-133:** Authorized Admin Panel operators may view **registration verification-email delivery** attempt metadata (status, timestamp, full recipient email, sanitized error) under `registration_email_delivery:view`. Attempts are recorded in the identity data plane from the real SMTP send path; Admin reads via authorized Admin Panel APIs (Admin may use a controlled read path to main-plane data under D-054–D-060; main services must not read the Admin DB). Must not expose OTP values, tokens, message bodies, or SMTP/connection secrets. Sending-mechanism success ≠ inbox confirmed / read and ≠ email verification. **Retention: 180 days** from original attempt timestamp with automatic bounded cleanup in identity-service. Export and advanced filtering remain OPEN.
+
 ### 2.6 `audit-service`
 
 Responsibilities:
@@ -411,7 +413,7 @@ The deployment baseline also allows an external `.env` file injected through dep
 
 **Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
 
-**Bring-up observation (current Compose VPS stack):** SMTP variables are consumed from process environment supplied by Compose interpolation of the host **`.env`** file (approved external `.env` injection under this section). Database passwords additionally use Docker Secrets files under `infra/secrets/`. An unused `smtp_password` placeholder may be created by `seed-dev-secrets.sh`, but Compose does **not** currently mount that file as a Docker Secret into mail-sending services. Vault is not configured for this stack. Operational entry steps: `operations-runbooks.md` §1.2.1. Future Admin Panel replacement of SMTP credentials (**Decisions D-128 / D-129**) must keep secrets in the approved secret store and must not publish plaintext passwords into `PG-config` drafts (see `admin-panel.md` Communications). D-129 settles day-one `super_admin` holding and grantability via permissions settings; D-128 / D-129 do not mark that Admin capability implemented.
+**Bring-up observation (current Compose VPS stack):** Non-secret SMTP variables may still be supplied from process environment via Compose interpolation of the host **`.env`** file (approved external `.env` injection under this section). Database passwords use Docker Secrets files under `infra/secrets/`. SMTP **password** delivery for mail-sending services uses the approved file `infra/secrets/smtp_password` (seeded by `seed-dev-secrets.sh`; mounted read-only into identity as `SMTP_PASSWORD_FILE`). Admin Panel credential replacement (**D-128** / **D-129**, permission **`smtp:manage`**) writes that same secret file (write-only; never returned by APIs/UI/logs/audit) and must not publish plaintext passwords into Admin DB / `PG-config` drafts. Vault is not configured for this stack. Operational entry steps: `operations-runbooks.md` §1.2.
 
 Database passwords rotate **quarterly**.
 
@@ -698,6 +700,8 @@ No numerical throughput, ranking-latency, or load-test acceptance threshold is s
 **Decision D-084 — Flyway:** All services use **Flyway** versioned migrations. Liquibase is not the MVP migration tool.
 
 The baseline calls for backward-compatible evolution: additive changes first, with breaking changes introduced later. A complete supported-version window and migration coordination protocol are not specified beyond this tool selection.
+
+**Observed development Compose path (identity-service):** versioned SQL lives under `services/identity-service/flyway/sql/`. The running identity process applies pending files through an in-process **`schema_bootstrap`** table (skip-if-applied). That is the verified development applicator. Stage/production still target Flyway (D-084). Compatibility of a first Flyway CLI run against a database whose only history is `schema_bootstrap` is **not** claimed here and must be planned (baseline/repair) before use — see `operations-runbooks.md` §1.3.
 
 ### 15.3 Rollback and deployment continuity
 

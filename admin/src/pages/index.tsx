@@ -7,11 +7,12 @@ import { rejectMainTokenOnAdmin } from "../lib/token-guard";
 
 /**
  * Authenticated Admin landing shell after D-130 setup completes.
- * Does not invent metrics, SMTP UI, or unapproved business workflows.
+ * Landing shell after D-130 setup. SMTP lives under Communications when smtp:manage is granted.
  */
 export default function AdminHome() {
   const router = useRouter();
   const [username, setUsername] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export default function AdminHome() {
         return;
       }
       setUsername(me.username);
+      setPermissions(Array.isArray(me.permissions) ? me.permissions : []);
       setReady(true);
     })();
   }, [router]);
@@ -57,6 +59,7 @@ export default function AdminHome() {
         title="نمای کلی"
         support="پوستهٔ احراز هویت‌شده پنل ادمین پس از تکمیل راه‌اندازی. گردش‌کارهای تأییدنشده در این صفحه اختراع نمی‌شوند."
         username={username}
+        permissions={permissions}
       >
         <Panel title="وضعیت نشست">
           <p className={panelStyles.body}>
