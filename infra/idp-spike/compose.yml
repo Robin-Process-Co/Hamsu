@@ -1,0 +1,123 @@
+# Opt-in authentik lab for the Admin OIDC spike. Not referenced by deploy-vps.
+# Two instances, two databases, two secret keys. No Docker socket. No live VPS stack.
+# Image digest verified against GHCR tag 2026.11.0 linux/amd64 on 2026-12-14.
+
+services:
+  postgres-main:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    environment:
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${SPIKE_MAIN_DB_PASSWORD:?}
+      POSTGRES_DB: authentik
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [main]
+
+  postgres-admin:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    environment:
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${SPIKE_ADMIN_DB_PASSWORD:?}
+      POSTGRES_DB: authentik
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [admin]
+
+  admin-app-db:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    environment:
+      POSTGRES_USER: hamsu_admin
+      POSTGRES_PASSWORD: ${SPIKE_ADMIN_APP_DB_PASSWORD:?}
+      POSTGRES_DB: admin
+    ports:
+      - "127.0.0.1:54329:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hamsu_admin -d admin"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [admin]
+
+  authentik-main:
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+    command: server
+    environment:
+      AUTHENTIK_SECRET_KEY: ${SPIKE_MAIN_SECRET_KEY:?}
+      AUTHENTIK_POSTGRESQL__HOST: postgres-main
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${SPIKE_MAIN_DB_PASSWORD:?}
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9100
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    ports:
+      - "127.0.0.1:9100:9000"
+    depends_on:
+      postgres-main:
+        condition: service_healthy
+    networks: [main]
+
+  authentik-main-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+    command: worker
+    environment:
+      AUTHENTIK_SECRET_KEY: ${SPIKE_MAIN_SECRET_KEY:?}
+      AUTHENTIK_POSTGRESQL__HOST: postgres-main
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${SPIKE_MAIN_DB_PASSWORD:?}
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9100
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${SPIKE_MAIN_BOOTSTRAP_PASSWORD:?}
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${SPIKE_MAIN_BOOTSTRAP_TOKEN:?}
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin-main@example.test
+    depends_on:
+      postgres-main:
+        condition: service_healthy
+    networks: [main]
+
+  authentik-admin:
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+    command: server
+    environment:
+      AUTHENTIK_SECRET_KEY: ${SPIKE_ADMIN_SECRET_KEY:?}
+      AUTHENTIK_POSTGRESQL__HOST: postgres-admin
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${SPIKE_ADMIN_DB_PASSWORD:?}
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9101
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    ports:
+      - "127.0.0.1:9101:9000"
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+    networks: [admin]
+
+  authentik-admin-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+    command: worker
+    environment:
+      AUTHENTIK_SECRET_KEY: ${SPIKE_ADMIN_SECRET_KEY:?}
+      AUTHENTIK_POSTGRESQL__HOST: postgres-admin
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${SPIKE_ADMIN_DB_PASSWORD:?}
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9101
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${SPIKE_ADMIN_BOOTSTRAP_PASSWORD:?}
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${SPIKE_ADMIN_BOOTSTRAP_TOKEN:?}
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin-admin@example.test
+    depends_on:
+      postgres-admin:
+        condition: service_healthy
+    networks: [admin]
+
+networks:
+  main:
+  admin:

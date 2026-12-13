@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { query, withAdminTransaction } from "./admin-db";
 import { writeAdminAudit } from "./admin-audit";
+import { authentikVerifyCurrentPassword, findAuthentikUserById } from "./authentik-admin-api";
 import { openSealed, seal } from "./crypto-box";
 import {
   clearIdpRequiredActions,
@@ -14,6 +15,7 @@ import {
   putOtpCredential,
   resetUserPassword,
 } from "./admin-idp";
+import { rejectMainTokenOnAdmin } from "./token-guard";
 import { generateTotpSecret, totpOtpauthUrl, verifyTotp } from "./totp";
 
 export type SessionState = "setup_password" | "setup_totp" | "active";
@@ -278,11 +280,25 @@ async function healResidualIdpOtpForSetup(input: {
   });
 }
 
+function idpMfaSatisfied(payload: Record<string, unknown>): boolean {
+  const raw = payload.amr;
+  const values = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return values.some((value) => /otp|totp|mfa/i.test(String(value)));
+}
+
+function audienceMatches(aud: unknown, clientId: string): boolean {
+  if (!clientId) return false;
+  if (typeof aud === "string") return aud === clientId;
+  if (Array.isArray(aud)) return aud.some((value) => String(value) === clientId);
+  return false;
+}
+
 async function finalizeLoginAfterGrant(input: {
   accessToken: string;
   refreshToken?: string | null;
   fallbackUsername: string;
   totp?: string;
+  idpMfaSatisfied?: boolean;
   ipAddress?: string;
 }): Promise<LoginAdminResult> {
   const payload = decodeJwtPayload(input.accessToken);
@@ -309,7 +325,8 @@ async function finalizeLoginAfterGrant(input: {
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
 
   // Active accounts require a verified TOTP on each subsequent sign-in (D-130).
-  if (state === "active" && !input.totp) {
+  // OIDC may satisfy that only with an IdP amr signal. Password grant still passes `totp`.
+  if (state === "active" && !input.totp && !input.idpMfaSatisfied) {
     return {
       ok: false,
       code: "TOTP_REQUIRED_INTERNAL",
@@ -339,6 +356,83 @@ async function finalizeLoginAfterGrant(input: {
   });
 
   return { ok: true, sessionId, state, username };
+}
+
+/**
+ * Finish Admin login after Authorization Code + PKCE.
+ * Does not accept a main-plane issuer, audience, or client.
+ * Active sessions still require IdP MFA (`amr`) or they are refused.
+ * Setup password / TOTP gates stay in the Admin DB (D-130).
+ */
+export async function completeOidcAuthorizationLogin(input: {
+  accessToken: string;
+  refreshToken?: string | null;
+  idToken?: string | null;
+  ipAddress?: string;
+}): Promise<LoginAdminResult> {
+  if (process.env.ADMIN_OIDC_FLOW !== "authorization_code_pkce") {
+    return {
+      ok: false,
+      code: "OIDC_FLOW_DISABLED",
+      message: "Authorization code login is not enabled",
+    };
+  }
+  const payload = decodeJwtPayload(input.accessToken);
+  const expected = String(process.env.ADMIN_OIDC_ISSUER || "").replace(/\/$/, "");
+  const iss = String(payload.iss || "").replace(/\/$/, "");
+  if (!expected || iss !== expected) {
+    return {
+      ok: false,
+      code: "INVALID_TOKEN",
+      message: "Issuer is not the Admin identity provider",
+    };
+  }
+  if (
+    rejectMainTokenOnAdmin({
+      iss: typeof payload.iss === "string" ? payload.iss : undefined,
+      azp: typeof payload.azp === "string" ? payload.azp : undefined,
+      aud:
+        typeof payload.aud === "string" || Array.isArray(payload.aud)
+          ? (payload.aud as string | string[])
+          : undefined,
+    })
+  ) {
+    return {
+      ok: false,
+      code: "MAIN_PLANE_TOKEN",
+      message: "Main-plane tokens are rejected",
+    };
+  }
+  const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
+  const azp = typeof payload.azp === "string" ? payload.azp : "";
+  if (!audienceMatches(payload.aud, clientId) && azp !== clientId) {
+    return {
+      ok: false,
+      code: "INVALID_TOKEN",
+      message: "Token audience is not the Admin Panel",
+    };
+  }
+  const exp = Number(payload.exp || 0);
+  if (!Number.isFinite(exp) || exp * 1000 <= Date.now()) {
+    return { ok: false, code: "INVALID_TOKEN", message: "Token is expired" };
+  }
+  const subject = String(payload.sub || "");
+  if (process.env.ADMIN_IDP_VENDOR === "authentik") {
+    const user = await findAuthentikUserById(subject);
+    if (!user || !user.enabled) {
+      return { ok: false, code: "ACCOUNT_DISABLED", message: "Account is disabled" };
+    }
+  }
+  const idPayload = input.idToken ? decodeJwtPayload(input.idToken) : {};
+  return finalizeLoginAfterGrant({
+    accessToken: input.accessToken,
+    refreshToken: input.refreshToken || null,
+    fallbackUsername: String(
+      payload.preferred_username || payload.email || "admin",
+    ),
+    idpMfaSatisfied: idpMfaSatisfied(idPayload),
+    ipAddress: input.ipAddress,
+  });
 }
 
 /**
@@ -562,6 +656,17 @@ export async function loadSession(
   );
   const s = singleton.rows[0];
   if (!s) return null;
+  if (process.env.ADMIN_IDP_VENDOR === "authentik") {
+    const user = await findAuthentikUserById(row.keycloak_user_id);
+    if (!user || !user.enabled) {
+      await query(
+        `UPDATE admin_auth_session SET revoked_at = NOW()
+         WHERE session_id = $1 AND revoked_at IS NULL`,
+        [sessionId],
+      );
+      return null;
+    }
+  }
   const expected = deriveState(s.password_changed_at, s.totp_verified_at);
   if (expected !== row.state) {
     await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
@@ -617,12 +722,22 @@ export async function changePassword(input: {
     };
   }
 
-  const verify = await passwordGrant({
-    username: input.session.username,
-    password: input.currentPassword,
-  });
-  if (!verify.ok) {
-    return { ok: false, code: "INVALID_CREDENTIALS", message: "Current password is incorrect" };
+  if (process.env.ADMIN_IDP_VENDOR === "authentik") {
+    const ok = await authentikVerifyCurrentPassword(
+      input.session.username,
+      input.currentPassword,
+    );
+    if (!ok) {
+      return { ok: false, code: "INVALID_CREDENTIALS", message: "Current password is incorrect" };
+    }
+  } else {
+    const verify = await passwordGrant({
+      username: input.session.username,
+      password: input.currentPassword,
+    });
+    if (!verify.ok) {
+      return { ok: false, code: "INVALID_CREDENTIALS", message: "Current password is incorrect" };
+    }
   }
 
   await resetUserPassword(input.session.keycloakUserId, input.newPassword);

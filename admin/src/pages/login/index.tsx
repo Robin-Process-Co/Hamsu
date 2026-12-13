@@ -15,6 +15,14 @@ export default function AdminLoginPage() {
   const [totp, setTotp] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+
+  useEffect(() => {
+    void fetch("/api/auth/oidc/mode")
+      .then((res) => res.json())
+      .then((body) => setOidcEnabled(Boolean(body.enabled)))
+      .catch(() => setOidcEnabled(false));
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -107,7 +115,11 @@ export default function AdminLoginPage() {
       }
     >
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
-        {step === "credentials" ? (
+        {step === "credentials" && oidcEnabled ? (
+          <a data-testid="admin-oidc-start" href="/api/auth/oidc/start">
+            ورود با سامانه هویت ادمین
+          </a>
+        ) : step === "credentials" ? (
           <>
             <TextInput
               label="نام کاربری"

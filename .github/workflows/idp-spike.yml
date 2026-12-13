@@ -1,0 +1,177 @@
+name: idp-spike
+
+# Isolated authentik spike. Does not deploy, does not run on main, and does not
+# change the D-132 Trivy flags used by dependency-security.yml.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/authentik-admin-oidc]
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-authentik:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy image scan (fixable vulns fail the job)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy image report (including unfixed — informational, non-blocking)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/goauthentik/server:2026.11.0@sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+
+  admin-oidc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Generate synthetic spike secrets
+        run: |
+          set -euo pipefail
+          umask 077
+          gen() { openssl rand -hex 24; }
+          for name in \
+            SPIKE_MAIN_DB_PASSWORD SPIKE_ADMIN_DB_PASSWORD SPIKE_ADMIN_APP_DB_PASSWORD \
+            SPIKE_MAIN_SECRET_KEY SPIKE_ADMIN_SECRET_KEY \
+            SPIKE_MAIN_BOOTSTRAP_PASSWORD SPIKE_ADMIN_BOOTSTRAP_PASSWORD \
+            SPIKE_MAIN_BOOTSTRAP_TOKEN SPIKE_ADMIN_BOOTSTRAP_TOKEN \
+            SPIKE_MAIN_USER_PASSWORD SPIKE_ADMIN_USER_PASSWORD \
+            ADMIN_SESSION_SECRET
+          do
+            value="$(gen)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "$GITHUB_ENV"
+          done
+
+      - name: Start two authentik instances
+        run: |
+          set -euo pipefail
+          docker compose -f infra/idp-spike/compose.yml up -d
+          wait_api() {
+            local url="$1"
+            local token="$2"
+            local header
+            header="$(mktemp)"
+            printf 'Authorization: Bearer %s\n' "$token" > "$header"
+            for _ in $(seq 1 60); do
+              code="$(curl -s -o /dev/null -w '%{http_code}' -H @"$header" "${url}/api/v3/core/users/?page_size=1")"
+              echo "wait ${url} ${code}"
+              if [ "$code" = "200" ]; then
+                rm -f "$header"
+                return 0
+              fi
+              sleep 5
+            done
+            rm -f "$header"
+            return 1
+          }
+          wait_api http://127.0.0.1:9100 "$SPIKE_MAIN_BOOTSTRAP_TOKEN"
+          wait_api http://127.0.0.1:9101 "$SPIKE_ADMIN_BOOTSTRAP_TOKEN"
+
+      - name: Bootstrap synthetic clients
+        run: |
+          set -euo pipefail
+          SPIKE_ORIGIN=http://127.0.0.1:9100 \
+          SPIKE_API_TOKEN="$SPIKE_MAIN_BOOTSTRAP_TOKEN" \
+          SPIKE_USERNAME=spike-participant \
+          SPIKE_USER_PASSWORD="$SPIKE_MAIN_USER_PASSWORD" \
+          SPIKE_CLIENT_ID=hamsu-main \
+          SPIKE_REDIRECT=http://127.0.0.1:3100/oidc-lab/main-callback \
+          SPIKE_SLUG=hamsu-main \
+          node infra/idp-spike/bootstrap.mjs
+          SPIKE_ORIGIN=http://127.0.0.1:9101 \
+          SPIKE_API_TOKEN="$SPIKE_ADMIN_BOOTSTRAP_TOKEN" \
+          SPIKE_USERNAME=spike-superadmin \
+          SPIKE_USER_PASSWORD="$SPIKE_ADMIN_USER_PASSWORD" \
+          SPIKE_CLIENT_ID=hamsu-admin-panel \
+          SPIKE_REDIRECT=http://127.0.0.1:3100/api/auth/oidc/callback \
+          SPIKE_SLUG=hamsu-admin-panel \
+          node infra/idp-spike/bootstrap.mjs
+
+      - name: Prove separate issuers and signing keys
+        env:
+          MAIN_OIDC_ISSUER: http://127.0.0.1:9100/application/o/hamsu-main/
+          ADMIN_OIDC_ISSUER: http://127.0.0.1:9101/application/o/hamsu-admin-panel/
+        run: node infra/idp-spike/prove-isolation.mjs
+
+      - name: Admin unit tests and production build
+        working-directory: admin
+        run: |
+          set -euo pipefail
+          npm ci
+          npm test
+          npm run build
+
+      - name: Browser login and main-token rejection
+        env:
+          HAMSU_APP_ENV: development
+          ADMIN_COOKIE_SECURE: "false"
+          ADMIN_OIDC_FLOW: authorization_code_pkce
+          ADMIN_IDP_VENDOR: authentik
+          SPIKE_OIDC_PROBE: "1"
+          ADMIN_OIDC_ISSUER: http://127.0.0.1:9101/application/o/hamsu-admin-panel/
+          ADMIN_OIDC_CLIENT_ID: hamsu-admin-panel
+          ADMIN_OIDC_REDIRECT_URI: http://127.0.0.1:3100/api/auth/oidc/callback
+          MAIN_OIDC_ISSUER: http://127.0.0.1:9100/application/o/hamsu-main/
+          MAIN_OIDC_CLIENT_ID: hamsu-main
+          ADMIN_IDP_API_ORIGIN: http://127.0.0.1:9101
+          SPIKE_ADMIN_USERNAME: spike-superadmin
+        run: |
+          set -euo pipefail
+          export ADMIN_DB_URL="postgres://hamsu_admin:${SPIKE_ADMIN_APP_DB_PASSWORD}@127.0.0.1:54329/admin"
+          export ADMIN_IDP_API_TOKEN="$SPIKE_ADMIN_BOOTSTRAP_TOKEN"
+          export SPIKE_ADMIN_PASSWORD="$SPIKE_ADMIN_USER_PASSWORD"
+          npm run start --prefix admin > /tmp/admin-panel.log 2>&1 &
+          ready=0
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3100/api/auth/oidc/mode | grep -q '"enabled":true'; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "admin panel did not become ready"
+            tail -n 80 /tmp/admin-panel.log
+            exit 1
+          fi
+          cd infra/idp-spike
+          npm init -y >/dev/null
+          npm install --no-save --ignore-scripts playwright@1.66.0
+          npx playwright install --with-deps chromium
+          npx playwright test --config=playwright.config.mjs
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: idp-spike-browser
+          path: |
+            infra/idp-spike/test-results
+            /tmp/admin-panel.log
+          if-no-files-found: ignore

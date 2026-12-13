@@ -1,6 +1,17 @@
 /**
  * Admin Keycloak helpers (separate IdP — D-055). Credentials stay IdP-native (D-116).
+ * authentik branches run only when ADMIN_IDP_VENDOR=authentik (spike). Default stays Keycloak.
  */
+
+import {
+  authentikSetPassword,
+  logoutAuthentikSessions,
+  putAuthentikTotp,
+} from "./authentik-admin-api";
+
+function authentikVendor(): boolean {
+  return process.env.ADMIN_IDP_VENDOR === "authentik";
+}
 
 export type TokenResponse = {
   access_token: string;
@@ -218,6 +229,10 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
 }
 
 export async function resetUserPassword(userId: string, password: string): Promise<void> {
+  if (authentikVendor()) {
+    await authentikSetPassword(userId, password);
+    return;
+  }
   const token = await masterAdminToken();
   const res = await fetch(
     `${idpBase()}/admin/realms/${realm()}/users/${userId}/reset-password`,
@@ -236,6 +251,10 @@ export async function resetUserPassword(userId: string, password: string): Promi
 }
 
 export async function logoutAllUserSessions(userId: string): Promise<void> {
+  if (authentikVendor()) {
+    await logoutAuthentikSessions(userId);
+    return;
+  }
   const token = await masterAdminToken();
   await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}/logout`, {
     method: "POST",
@@ -298,6 +317,10 @@ export async function deleteOtpCredentials(userId: string): Promise<void> {
  * credentials import (with secretEncoding BASE32). Fail closed if unconfirmed.
  */
 export async function putOtpCredential(userId: string, secret: string): Promise<void> {
+  if (authentikVendor()) {
+    await putAuthentikTotp(userId, secret);
+    return;
+  }
   const token = await masterAdminToken();
   await deleteOtpCredentials(userId);
 
