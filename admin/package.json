@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3100",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node src/lib/totp.test.cjs && node src/lib/admin-auth-policy.test.cjs && node src/lib/admin-smtp-policy.test.cjs && node src/lib/d133-report-auth.integration.test.cjs"
+    "test": "node src/lib/totp.test.cjs && node src/lib/admin-auth-policy.test.cjs && node src/lib/admin-smtp-policy.test.cjs && node src/lib/d133-report-auth.integration.test.cjs && node src/lib/d133-session-gates.integration.test.cjs"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "5.3.1",

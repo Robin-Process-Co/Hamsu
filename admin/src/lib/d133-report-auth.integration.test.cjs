@@ -14,6 +14,8 @@ if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL) {
   process.exit(1);
 }
 
+// Disposable DB fixture mode — skips Admin IdP enablement probes in loadSession.
+process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE = "1";
 // Ensure ADMIN_SESSION_SECRET for any seal/open paths (sessions without tokens are fine).
 process.env.ADMIN_SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || "d133-integration-test-session-secret-32b";
@@ -31,11 +33,8 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
-const {
-  createOperatorSession,
-  loadSession,
-  sessionCookieName,
-} = require("./admin-auth-service.ts");
+const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
+const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const {
   grantPermission,
   revokePermission,
@@ -160,10 +159,10 @@ async function run() {
 
   // Operator without grants
   const opId = `op-${randomUUID()}`;
-  const opSession = await createOperatorSession({
-    keycloakUserId: opId,
-    username: `operator_${randomUUID().slice(0, 8)}`,
-  });
+  const opSession = await mintOperatorSessionForTests(
+    { query },
+    { keycloakUserId: opId, username: `operator_${randomUUID().slice(0, 8)}` },
+  );
   assert.equal((await loadSession(opSession)).keycloakUserId, opId);
 
   // Track list invocations via thin wrapper counter on the module used by tests;

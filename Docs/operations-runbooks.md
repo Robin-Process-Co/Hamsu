@@ -76,12 +76,13 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 | Item | Behavior |
 |---|---|
-| Cadence | Periodic in-process timer (default every **60 minutes**; override with `REGISTRATION_EMAIL_DELIVERY_CLEANUP_INTERVAL_MS`) |
-| Expiration boundary | `attempted_at < now() - interval '180 days'` |
-| Batching | Each DELETE is bounded to **N=500** rows (override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_BATCH_SIZE`). Each scheduled tick runs **up to M batches** in a loop until a short batch or M is reached (default **M=20**; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_MAX_BATCHES_PER_RUN`, hard-capped at 100). Default per-run ceiling ≈ **10 000** expired rows; remaining backlog drains on later ticks |
-| Concurrency | Advisory lock / single-flight so overlapping ticks do not double-delete unsafely; safe to re-run after failure |
-| Failure visibility | Success: structured info log `registration_email_delivery_cleanup_ok` (includes `deleted`, `batches`). Failure: structured **error** log `registration_email_delivery_cleanup_failed` (no recipient PII dumps or secrets) so operators can detect a stopped cleanup without info-level filtering |
-| Scope | Deletes **only** expired registration email delivery-attempt rows. Does **not** delete user accounts, OTP/challenge rows’ verification meaning, financial, contract, or Audit Log data |
+| Cadence | Process-local `setInterval` in `RegistrationEmailDeliveryCleanupService` (default every **60 minutes** / `3600000` ms; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_INTERVAL_MS`, minimum enforced 60 000 ms). Also runs one deferred startup tick ~15 s after boot. Not a distributed scheduler: each replica arms its own timer |
+| Expiration boundary | Strict `attempted_at < cutoff` where `cutoff = runNow - 180 days`. Rows **exactly** at cutoff are retained. Each tick freezes `runNow` once and reuses it for all batches in that tick |
+| Batching | Each DELETE is bounded to **N=500** rows (override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_BATCH_SIZE`, capped at 2000). Each tick runs **up to M batches** (default **M=20**; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_MAX_BATCHES_PER_RUN`, hard-capped at **100**). Default per-run ceiling ≈ **10 000** expired rows; remainder drains on later ticks |
+| Concurrency | PostgreSQL `pg_try_advisory_xact_lock` on the same connection/transaction as each batch DELETE (lock released on COMMIT/ROLLBACK). Process-local `running` flag skips overlapping ticks in one process. Safe to re-run after failure |
+| Failure visibility | Success: structured info log `registration_email_delivery_cleanup_ok` (`deleted`, `batches`, `cutoff`). Failure: structured **error** log `registration_email_delivery_cleanup_failed` (no recipient PII dumps or secrets) |
+| Scope | Deletes **only** expired registration email delivery-attempt rows. Does **not** delete user accounts, OTP/challenge verification material outside this table, financial, contract, or Audit Log data |
+| Monitoring fields | Persist/report only: recipient email, `attempted_at`, sending status (`smtp_accepted` / `smtp_unconfigured` / `smtp_send_failed`), controlled `error_code` / `error_detail`. Never OTP values, message bodies, tokens, SMTP passwords, or raw provider exception text |
 
 **Backups:** Daily `pg_dump` (§2) may retain expired attempt rows until the dump ages out of the backup retention schedule. After restore, the cleanup job removes rows that are past the 180-day boundary again. Do **not** claim immediate deletion from all backup media.
 

@@ -6,6 +6,7 @@ import {
   clearIdpRequiredActions,
   decodeJwtPayload,
   deleteOtpCredentials,
+  findUserById,
   findUserByUsername,
   listSuperAdminUsers,
   logoutAllUserSessions,
@@ -122,33 +123,6 @@ async function createSession(input: {
     ],
   );
   return sessionId;
-}
-
-/**
- * Insert an active session for a non-super-admin operator (grant recipient).
- * Does not create/promote Super Admin. Used by integration tests and any future
- * operator login path; day-one interactive login remains singleton Super Admin (D-130).
- */
-export async function createOperatorSession(input: {
-  keycloakUserId: string;
-  username: string;
-}): Promise<string> {
-  const username = input.username.trim();
-  if (!username) throw new Error("USERNAME_REQUIRED");
-  // Refuse to mint operator sessions for the singleton Super Admin row.
-  const singleton = await query<{ keycloak_user_id: string }>(
-    `SELECT keycloak_user_id FROM admin_super_admin_singleton
-     WHERE singleton_key = 'super_admin' AND keycloak_user_id = $1`,
-    [input.keycloakUserId],
-  );
-  if (singleton.rows[0]) {
-    throw new Error("USE_SUPER_ADMIN_LOGIN_PATH");
-  }
-  return createSession({
-    keycloakUserId: input.keycloakUserId,
-    username,
-    state: "active",
-  });
 }
 
 export type LoginAdminResult =
@@ -556,10 +530,38 @@ export async function loginAdmin(input: {
   });
 }
 
+const SESSION_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * When set to "1", skip Admin IdP enablement probes (disposable integration DBs only).
+ * Must never be enabled for deployed Admin Panel processes.
+ */
+function allowSessionTestFixture(): boolean {
+  return process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE === "1";
+}
+
+async function revokeSessionRow(sessionId: string): Promise<void> {
+  await query(
+    `UPDATE admin_auth_session SET revoked_at = NOW()
+     WHERE session_id = $1 AND revoked_at IS NULL`,
+    [sessionId],
+  );
+}
+
+/**
+ * Load a server-side Admin session from the HttpOnly session cookie value.
+ * Principal identity is `keycloak_user_id` from Admin DB — never trust a client-supplied username.
+ * Super Admin setup gates come from `admin_super_admin_singleton`.
+ * Non-super-admin principals must be enabled in Admin IdP (unless test fixture mode).
+ */
 export async function loadSession(
   sessionId: string | undefined,
 ): Promise<AdminSession | null> {
   if (!sessionId) return null;
+  const sid = String(sessionId).trim();
+  if (!SESSION_ID_RE.test(sid)) return null;
+
   const { rows } = await query<{
     session_id: string;
     keycloak_user_id: string;
@@ -573,7 +575,7 @@ export async function loadSession(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
             revoked_at, access_token_ciphertext, username
      FROM admin_auth_session WHERE session_id = $1`,
-    [sessionId],
+    [sid],
   );
   const row = rows[0];
   if (!row || row.revoked_at) return null;
@@ -594,25 +596,35 @@ export async function loadSession(
   const s = singleton.rows[0];
   let username: string;
   if (s) {
+    // Authoritative Super Admin account store (D-130).
     username = s.username;
     const expected = deriveState(s.password_changed_at, s.totp_verified_at);
     if (expected !== row.state) {
       await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
-        sessionId,
+        sid,
         expected,
       ]);
       row.state = expected;
     }
   } else {
-    // Non-super-admin operator: session carries username; authz is grant-based (D-129/D-133).
-    // Interactive login for operators remains separately incomplete — do not invent it here.
+    // Grant-recipient / non-super-admin principal.
+    // Interactive login remains incomplete (admin-panel.md); session minting is not a public API.
     if (!row.username || row.state !== "active") return null;
     username = row.username;
+    if (!allowSessionTestFixture()) {
+      const idpUser = await findUserById(row.keycloak_user_id);
+      if (!idpUser || !idpUser.enabled) {
+        await revokeSessionRow(sid);
+        return null;
+      }
+      // Prefer IdP username when present; never accept a client-posted username.
+      if (idpUser.username) username = idpUser.username;
+    }
   }
 
   await query(
     `UPDATE admin_auth_session SET last_activity_at = NOW() WHERE session_id = $1 AND revoked_at IS NULL`,
-    [sessionId],
+    [sid],
   );
 
   return {

@@ -152,6 +152,31 @@ export async function findUserByUsername(
   return rows[0] || null;
 }
 
+/** Resolve Admin IdP user by id (authoritative enablement / existence check). */
+export async function findUserById(
+  userId: string,
+): Promise<{ id: string; username: string; enabled: boolean } | null> {
+  const id = String(userId || "").trim();
+  if (!id) return null;
+  const token = await masterAdminToken();
+  const res = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) return null;
+  const user = (await res.json()) as {
+    id?: string;
+    username?: string;
+    enabled?: boolean;
+  };
+  if (!user.id) return null;
+  return {
+    id: user.id,
+    username: String(user.username || ""),
+    enabled: user.enabled !== false,
+  };
+}
+
 /**
  * Product setup (password change + TOTP) is enforced in the Admin DB (D-130/D-131).
  * Keycloak VERIFY_PROFILE / incomplete user-profile attributes block Resource Owner
