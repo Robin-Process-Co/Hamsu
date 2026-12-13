@@ -67,7 +67,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", pkce.challenge);
     url.searchParams.set("code_challenge_method", pkce.method);
-    res.redirect(302, url.toString());
+    // Set Location manually. Next.js res.redirect() can replace Set-Cookie.
+    res.statusCode = 302;
+    res.setHeader("Location", url.toString());
+    res.end();
   } catch {
     res.status(503).json({ code: "OIDC_DISCOVERY_FAILED" });
   }

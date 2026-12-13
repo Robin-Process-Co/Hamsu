@@ -153,7 +153,8 @@ jobs:
           npm run start --prefix admin > /tmp/admin-panel.log 2>&1 &
           ready=0
           for _ in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:3100/api/auth/oidc/mode | grep -q '"enabled":true'; then
+            code="$(curl -s -o /tmp/oidc-mode.json -w '%{http_code}' http://127.0.0.1:3100/api/auth/oidc/mode || true)"
+            if [ "$code" = "200" ] && grep -q '"enabled":true' /tmp/oidc-mode.json; then
               ready=1
               break
             fi

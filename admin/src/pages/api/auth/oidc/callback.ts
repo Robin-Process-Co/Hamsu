@@ -33,10 +33,16 @@ function clearOidcCookies(res: NextApiResponse): void {
   res.setHeader("Set-Cookie", [...existing, ...next]);
 }
 
+function redirectKeepCookies(res: NextApiResponse, location: string): void {
+  res.statusCode = 302;
+  res.setHeader("Location", location);
+  res.end();
+}
+
 function fail(res: NextApiResponse, code: string): void {
   clearOidcCookies(res);
   clearSessionCookie(res);
-  res.redirect(302, `/login?error=${encodeURIComponent(code)}`);
+  redirectKeepCookies(res, `/login?error=${encodeURIComponent(code)}`);
 }
 
 /** Authorization Code + PKCE callback. Tokens stay server-side. */
@@ -87,12 +93,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     clearOidcCookies(res);
     if (!result.ok) {
       clearSessionCookie(res);
-      res.redirect(302, `/login?error=${encodeURIComponent(result.code)}`);
+      redirectKeepCookies(res, `/login?error=${encodeURIComponent(result.code)}`);
       return;
     }
     if (!("sessionId" in result)) {
       clearSessionCookie(res);
-      res.redirect(302, "/login?error=OIDC_SESSION");
+      redirectKeepCookies(res, "/login?error=OIDC_SESSION");
       return;
     }
     setSessionCookie(res, result.sessionId);
@@ -102,7 +108,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         : result.state === "setup_totp"
           ? "/setup/totp"
           : "/";
-    res.redirect(302, next);
+    redirectKeepCookies(res, next);
   } catch {
     fail(res, "OIDC_CALLBACK");
   }

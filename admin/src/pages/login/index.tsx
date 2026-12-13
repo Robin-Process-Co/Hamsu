@@ -114,12 +114,13 @@ export default function AdminLoginPage() {
           : "ورود فقط از طریق حساب مدیر در سامانه هویت جداگانه ادمین انجام می‌شود."
       }
     >
+      {step === "credentials" && oidcEnabled ? (
+        <a data-testid="admin-oidc-start" href="/api/auth/oidc/start">
+          ورود با سامانه هویت ادمین
+        </a>
+      ) : null}
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
-        {step === "credentials" && oidcEnabled ? (
-          <a data-testid="admin-oidc-start" href="/api/auth/oidc/start">
-            ورود با سامانه هویت ادمین
-          </a>
-        ) : step === "credentials" ? (
+        {step === "credentials" && !oidcEnabled ? (
           <>
             <TextInput
               label="نام کاربری"
