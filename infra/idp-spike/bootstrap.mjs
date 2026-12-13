@@ -72,9 +72,11 @@ function rowsOf(body) {
 }
 
 let flow = null;
+let invalidationFlow = null;
 for (let attempt = 0; attempt < 6 && !flow; attempt += 1) {
   const listed = await api("/api/v3/flows/instances/?page_size=100");
   const rows = rowsOf(listed);
+  invalidationFlow = rows.find((row) => row.slug === "default-provider-invalidation-flow") || null;
   console.log(
     `flows=${rows.map((row) => `${row.slug}:${row.designation || ""}`).join(",")}`,
   );
@@ -88,8 +90,8 @@ for (let attempt = 0; attempt < 6 && !flow; attempt += 1) {
     rows.find((row) => String(row.designation || "") === "authorization");
   if (!flow) await new Promise((resolve) => setTimeout(resolve, 5000));
 }
-if (!flow) {
-  console.error("authorization flow missing");
+if (!flow || !invalidationFlow) {
+  console.error("authorization or invalidation flow missing");
   process.exit(1);
 }
 console.log(`authorization_flow=${flow.slug}`);
@@ -111,6 +113,7 @@ let provider = (providers.results || []).find((row) => row.name === slug);
 const providerBody = {
   name: slug,
   authorization_flow: flow.pk,
+  invalidation_flow: invalidationFlow.pk,
   client_type: "public",
   client_id: clientId,
   redirect_uris: [{ matching_mode: "strict", url: redirect }],
