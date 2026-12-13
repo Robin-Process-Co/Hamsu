@@ -115,9 +115,32 @@ export default function AdminLoginPage() {
       }
     >
       {step === "credentials" && oidcEnabled ? (
-        <a data-testid="admin-oidc-start" href="/api/auth/oidc/start">
+        <button
+          type="button"
+          data-testid="admin-oidc-start"
+          disabled={busy}
+          onClick={() => {
+            void (async () => {
+              setBusy(true);
+              setMessage(null);
+              try {
+                const res = await fetch("/api/auth/oidc/start");
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok || !body.authorizationUrl) {
+                  setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
+                  return;
+                }
+                window.location.assign(String(body.authorizationUrl));
+              } catch {
+                setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
+              } finally {
+                setBusy(false);
+              }
+            })();
+          }}
+        >
           ورود با سامانه هویت ادمین
-        </a>
+        </button>
       ) : null}
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
         {step === "credentials" && !oidcEnabled ? (

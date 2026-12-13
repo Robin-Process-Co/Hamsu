@@ -8,8 +8,10 @@ function unsignedJwt(payload) {
 test("admin authorization code login reaches password setup", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByTestId("admin-oidc-start")).toBeVisible();
-  await page.getByTestId("admin-oidc-start").click();
-  await page.waitForURL(/:9101\//, { timeout: 15_000 });
+  await Promise.all([
+    page.waitForURL(/:9101\//, { timeout: 30_000 }),
+    page.getByTestId("admin-oidc-start").click(),
+  ]);
 
   for (let step = 0; step < 6; step += 1) {
     if (!page.url().includes(":9101")) break;

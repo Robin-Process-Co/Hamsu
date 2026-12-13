@@ -10,26 +10,13 @@ import {
 
 const OIDC_COOKIE = "hamsu_oidc_pkce";
 
-function setOidcCookie(
-  res: NextApiResponse,
-  values: { state: string; verifier: string; nonce: string },
-): void {
-  const secure = cookieSecureAttr();
-  const value = encodeURIComponent(seal(JSON.stringify(values)));
-  // One cookie only — multiple Set-Cookie values are unreliable through Next redirects.
-  res.setHeader(
-    "Set-Cookie",
-    `${OIDC_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${5 * 60}${secure}`,
-  );
-}
-
 /**
  * Start Authorization Code + PKCE against the Admin IdP only.
- * Disabled unless ADMIN_OIDC_FLOW=authorization_code_pkce, so the Keycloak
- * password-grant login remains the default.
+ * Returns JSON with the authorization URL and sets one sealed PKCE cookie.
+ * The browser navigates separately so Set-Cookie is not lost on a cross-origin 302.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== "GET") {
+  if (req.method !== "GET" && req.method !== "POST") {
     res.status(405).json({ code: "METHOD_NOT_ALLOWED" });
     return;
   }
@@ -54,7 +41,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const pkce = createPkcePair();
     const state = randomOidcState();
     const nonce = randomOidcState();
-    setOidcCookie(res, { state, verifier: pkce.verifier, nonce });
+    const secure = cookieSecureAttr();
+    const cookieValue = encodeURIComponent(
+      seal(JSON.stringify({ state, verifier: pkce.verifier, nonce })),
+    );
+    res.setHeader(
+      "Set-Cookie",
+      `${OIDC_COOKIE}=${cookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${5 * 60}${secure}`,
+    );
     const url = new URL(discovery.authorization_endpoint);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", clientId);
@@ -64,10 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", pkce.challenge);
     url.searchParams.set("code_challenge_method", pkce.method);
-    // Set Location manually. Next.js res.redirect() can replace Set-Cookie.
-    res.statusCode = 302;
-    res.setHeader("Location", url.toString());
-    res.end();
+    res.status(200).json({ authorizationUrl: url.toString() });
   } catch {
     res.status(503).json({ code: "OIDC_DISCOVERY_FAILED" });
   }
