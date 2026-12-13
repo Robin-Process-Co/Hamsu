@@ -75,15 +75,54 @@ async function run() {
   assert.equal(dbJson.includes(CANARY_OTP), false);
   assert.equal(dbJson.includes(CANARY_BODY), false);
 
-  // Persistence failure isolation: recording must not throw to caller.
-  await query(`ALTER TABLE registration_email_delivery_attempt RENAME TO registration_email_delivery_attempt_gone`);
+  // Persistence failure isolation: recording must not throw; logs must omit canaries.
+  const chunks: string[] = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  console.log = (...args: unknown[]) => {
+    chunks.push(args.map(String).join(" "));
+  };
+  console.error = (...args: unknown[]) => {
+    chunks.push(args.map(String).join(" "));
+  };
+  try {
+    await query(
+      `ALTER TABLE registration_email_delivery_attempt RENAME TO registration_email_delivery_attempt_gone`,
+    );
+    await recordRegistrationEmailDeliveryAttempt({
+      challengeId: null,
+      registrationRequestId: null,
+      recipientEmail: "orphan@example.test",
+      status: "smtp_send_failed",
+      errorCode: sanitized.errorCode,
+      errorDetail: sanitized.errorDetail,
+    });
+    await query(
+      `ALTER TABLE registration_email_delivery_attempt_gone RENAME TO registration_email_delivery_attempt`,
+    );
+  } finally {
+    console.log = origLog;
+    console.error = origErr;
+  }
+  const logBlob = chunks.join("\n");
+  assert.equal(logBlob.includes(CANARY_PASSWORD), false);
+  assert.equal(logBlob.includes(CANARY_TOKEN), false);
+  assert.equal(logBlob.includes(CANARY_OTP), false);
+  assert.equal(logBlob.includes(CANARY_BODY), false);
+  assert.ok(logBlob.includes("registration_email_delivery_record_failed"));
+
+  // Successful acceptance path also stores no canaries.
   await recordRegistrationEmailDeliveryAttempt({
     challengeId: null,
     registrationRequestId: null,
-    recipientEmail: "orphan@example.test",
+    recipientEmail: "ok-recipient@example.test",
     status: "smtp_accepted",
   });
-  await query(`ALTER TABLE registration_email_delivery_attempt_gone RENAME TO registration_email_delivery_attempt`);
+  const { rows: okRows } = await query(
+    `SELECT * FROM registration_email_delivery_attempt WHERE recipient_email='ok-recipient@example.test'`,
+  );
+  assert.equal(okRows.length, 1);
+  assert.equal(JSON.stringify(okRows).includes(CANARY_PASSWORD), false);
 
   console.log("registration-email-delivery.secrets.test.ts: ok");
   await getPool().end();

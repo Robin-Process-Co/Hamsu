@@ -516,6 +516,13 @@ export async function loginAdmin(input: {
     });
   } catch (err) {
     const code = (err as { code?: string }).code || "SINGLETON_VIOLATED";
+    await writeAdminAudit({
+      adminActorId: keycloakUserId || username,
+      action: "admin.login",
+      status: "denied",
+      ipAddress: input.ipAddress,
+      detail: { code },
+    });
     return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
   }
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
@@ -544,10 +551,17 @@ const SESSION_ID_RE =
 
 /**
  * When set to "1", skip Admin IdP enablement probes (disposable integration DBs only).
- * Must never be enabled for deployed Admin Panel processes.
+ * Refused when NODE_ENV=production or HAMSU_APP_ENV is not development/test so an
+ * ordinary deployment cannot weaken loadSession by setting the fixture flag.
  */
-function allowSessionTestFixture(): boolean {
-  return process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE === "1";
+export function allowSessionTestFixture(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (env.HAMSU_ADMIN_SESSION_TEST_FIXTURE !== "1") return false;
+  if (String(env.NODE_ENV || "").toLowerCase() === "production") return false;
+  const appEnv = String(env.HAMSU_APP_ENV || "development").toLowerCase();
+  if (appEnv !== "development" && appEnv !== "test") return false;
+  return true;
 }
 
 async function revokeSessionRow(sessionId: string): Promise<void> {

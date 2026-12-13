@@ -168,23 +168,29 @@ export async function findUserById(
 ): Promise<{ id: string; username: string; enabled: boolean } | null> {
   const id = String(userId || "").trim();
   if (!id) return null;
-  const token = await masterAdminToken();
-  const res = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) return null;
-  const user = (await res.json()) as {
-    id?: string;
-    username?: string;
-    enabled?: boolean;
-  };
-  if (!user.id) return null;
-  return {
-    id: user.id,
-    username: String(user.username || ""),
-    enabled: user.enabled !== false,
-  };
+  try {
+    const token = await masterAdminToken();
+    const res = await fetch(
+      `${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (res.status === 404) return null;
+    // Transport/auth failures must not soft-succeed from session-stored identity alone.
+    if (!res.ok) return null;
+    const user = (await res.json()) as {
+      id?: string;
+      username?: string;
+      enabled?: boolean;
+    };
+    if (!user.id) return null;
+    return {
+      id: user.id,
+      username: String(user.username || ""),
+      enabled: user.enabled !== false,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
