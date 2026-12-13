@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { seal } from "../../../../lib/crypto-box";
-import { cookieSecureAttr } from "../../../../lib/http";
+import { ensureAdminSchema, query } from "../../../../lib/admin-db";
 import {
   createPkcePair,
   fetchOidcDiscovery,
@@ -8,12 +7,10 @@ import {
   randomOidcState,
 } from "../../../../lib/oidc-pkce";
 
-const OIDC_COOKIE = "hamsu_oidc_pkce";
-
 /**
  * Start Authorization Code + PKCE against the Admin IdP only.
- * Returns JSON with the authorization URL and sets one sealed PKCE cookie.
- * The browser navigates separately so Set-Cookie is not lost on a cross-origin 302.
+ * PKCE material is stored in Admin DB so the authentik redirect does not depend
+ * on browser cookies surviving a cross-origin hop.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -32,6 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   try {
+    await ensureAdminSchema();
     const discovery = await fetchOidcDiscovery(issuer);
     const expected = issuer.replace(/\/$/, "");
     if (discovery.issuer.replace(/\/$/, "") !== expected) {
@@ -41,13 +39,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const pkce = createPkcePair();
     const state = randomOidcState();
     const nonce = randomOidcState();
-    const secure = cookieSecureAttr();
-    const cookieValue = encodeURIComponent(
-      seal(JSON.stringify({ state, verifier: pkce.verifier, nonce })),
-    );
-    res.setHeader(
-      "Set-Cookie",
-      `${OIDC_COOKIE}=${cookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${5 * 60}${secure}`,
+    await query(
+      `INSERT INTO admin_oidc_pkce (state, code_verifier, nonce, created_at, expires_at)
+       VALUES ($1,$2,$3,NOW(),NOW() + INTERVAL '5 minutes')`,
+      [state, pkce.verifier, nonce],
     );
     const url = new URL(discovery.authorization_endpoint);
     url.searchParams.set("response_type", "code");

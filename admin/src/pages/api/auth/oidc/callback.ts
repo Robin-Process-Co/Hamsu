@@ -1,13 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { completeOidcAuthorizationLogin } from "../../../../lib/admin-auth-service";
-import { ensureAdminSchema } from "../../../../lib/admin-db";
+import { ensureAdminSchema, query } from "../../../../lib/admin-db";
 import { decodeJwtPayload } from "../../../../lib/admin-idp";
-import { openSealed } from "../../../../lib/crypto-box";
 import {
   clearSessionCookie,
   clientIp,
-  cookieSecureAttr,
-  readCookie,
   setSessionCookie,
 } from "../../../../lib/http";
 import {
@@ -16,54 +13,16 @@ import {
   oidcAuthorizationCodeEnabled,
 } from "../../../../lib/oidc-pkce";
 
-const OIDC_COOKIE = "hamsu_oidc_pkce";
-
-function clearOidcCookie(res: NextApiResponse): void {
-  const secure = cookieSecureAttr();
-  const blank = `${OIDC_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
-  const prev = res.getHeader("Set-Cookie");
-  if (!prev) {
-    res.setHeader("Set-Cookie", blank);
-    return;
-  }
-  const existing = Array.isArray(prev) ? prev.map(String) : [String(prev)];
-  res.setHeader("Set-Cookie", [...existing, blank]);
-}
-
-function redirectKeepCookies(res: NextApiResponse, location: string): void {
+/** Preserve any Set-Cookie already written (session cookie on success). */
+function redirect(res: NextApiResponse, location: string): void {
   res.statusCode = 302;
   res.setHeader("Location", location);
   res.end();
 }
 
 function fail(res: NextApiResponse, code: string): void {
-  clearOidcCookie(res);
   clearSessionCookie(res);
-  redirectKeepCookies(res, `/login?error=${encodeURIComponent(code)}`);
-}
-
-function readPkceCookie(req: NextApiRequest): {
-  state: string;
-  verifier: string;
-  nonce: string;
-} | null {
-  const raw = readCookie(req, OIDC_COOKIE);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(openSealed(raw)) as {
-      state?: string;
-      verifier?: string;
-      nonce?: string;
-    };
-    if (!parsed.state || !parsed.verifier || !parsed.nonce) return null;
-    return {
-      state: parsed.state,
-      verifier: parsed.verifier,
-      nonce: parsed.nonce,
-    };
-  } catch {
-    return null;
-  }
+  redirect(res, `/login?error=${encodeURIComponent(code)}`);
 }
 
 /** Authorization Code + PKCE callback. Tokens stay server-side. */
@@ -78,17 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const code = String(req.query.code || "");
   const state = String(req.query.state || "");
-  const pkce = readPkceCookie(req);
   if (!code || !state) {
     fail(res, "OIDC_STATE");
-    return;
-  }
-  if (!pkce) {
-    fail(res, "OIDC_COOKIE_MISSING");
-    return;
-  }
-  if (state !== pkce.state) {
-    fail(res, "OIDC_STATE_MISMATCH");
     return;
   }
   const issuer = process.env.ADMIN_OIDC_ISSUER || "";
@@ -96,13 +46,41 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const redirectUri = process.env.ADMIN_OIDC_REDIRECT_URI || "";
   try {
     await ensureAdminSchema();
+    const { rows } = await query<{
+      code_verifier: string;
+      nonce: string;
+      expires_at: Date;
+      consumed_at: Date | null;
+    }>(
+      `SELECT code_verifier, nonce, expires_at, consumed_at
+       FROM admin_oidc_pkce WHERE state = $1`,
+      [state],
+    );
+    const pkce = rows[0];
+    if (!pkce) {
+      fail(res, "OIDC_STATE_UNKNOWN");
+      return;
+    }
+    if (pkce.consumed_at) {
+      fail(res, "OIDC_STATE_REUSED");
+      return;
+    }
+    if (new Date(pkce.expires_at).getTime() <= Date.now()) {
+      fail(res, "OIDC_STATE_EXPIRED");
+      return;
+    }
+    await query(
+      `UPDATE admin_oidc_pkce SET consumed_at = NOW()
+       WHERE state = $1 AND consumed_at IS NULL`,
+      [state],
+    );
     const discovery = await fetchOidcDiscovery(issuer);
     const tokens = await exchangeAuthorizationCode({
       tokenEndpoint: discovery.token_endpoint,
       clientId,
       redirectUri,
       code,
-      codeVerifier: pkce.verifier,
+      codeVerifier: pkce.code_verifier,
     });
     if (tokens.id_token) {
       const idPayload = decodeJwtPayload(tokens.id_token);
@@ -117,15 +95,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       idToken: tokens.id_token,
       ipAddress: clientIp(req) || undefined,
     });
-    clearOidcCookie(res);
     if (!result.ok) {
-      clearSessionCookie(res);
-      redirectKeepCookies(res, `/login?error=${encodeURIComponent(result.code)}`);
+      fail(res, result.code);
       return;
     }
     if (!("sessionId" in result)) {
-      clearSessionCookie(res);
-      redirectKeepCookies(res, "/login?error=OIDC_SESSION");
+      fail(res, "OIDC_SESSION");
       return;
     }
     setSessionCookie(res, result.sessionId);
@@ -135,7 +110,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         : result.state === "setup_totp"
           ? "/setup/totp"
           : "/";
-    redirectKeepCookies(res, next);
+    redirect(res, next);
   } catch {
     fail(res, "OIDC_CALLBACK");
   }

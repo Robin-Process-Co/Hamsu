@@ -96,6 +96,17 @@ export async function ensureAdminSchema(): Promise<void> {
         );
         CREATE INDEX IF NOT EXISTS admin_login_challenge_expiry_idx
           ON admin_login_challenge (expires_at);
+
+        CREATE TABLE IF NOT EXISTS admin_oidc_pkce (
+          state TEXT PRIMARY KEY,
+          code_verifier TEXT NOT NULL,
+          nonce TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          consumed_at TIMESTAMPTZ NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_oidc_pkce_expiry_idx
+          ON admin_oidc_pkce (expires_at);
       `);
     })().catch((err) => {
       schemaReady = null;
