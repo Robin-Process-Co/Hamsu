@@ -35,6 +35,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(404).json({ code: "OIDC_FLOW_DISABLED" });
     return;
   }
+  const idpError = String(req.query.error || "");
+  if (idpError) {
+    fail(res, `OIDC_IDP_${idpError}`.slice(0, 64));
+    return;
+  }
   const code = String(req.query.code || "");
   const state = String(req.query.state || "");
   if (!code || !state) {
