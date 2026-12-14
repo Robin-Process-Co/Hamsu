@@ -279,6 +279,7 @@ In **development**, the temporary password is the known development bootstrap va
    - `npm audit` on root workspaces, `frontend/`, and `admin/` (fails when npm reports a fixable issue at any severity).
    - Trivy filesystem scan of the repository (fails on findings **with** an available fix).
    - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
+   - Keycloak only: after printing the fixable Trivy table, CI enforces a digest-bound CVE allowlist from `infra/security/keycloak-trivy-exception.json` when an owner-approved exception is active (`Docs/security-exceptions.md`). New CVEs, digest changes, expiry, unapproved status, or scan failure still fail the job. No job skip / no blanket `continue-on-error`.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
 3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.
