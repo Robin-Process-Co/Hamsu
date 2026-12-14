@@ -97,14 +97,24 @@ if (exception.schema_version !== 1) {
 if (exception.status !== "approved") {
   fail(
     `exception status is "${exception.status}" (must be "approved"). ` +
-      "Owner approval, approved_at, expires_at, and remediation_ticket are required before this gate can pass. " +
       `Observed: ${observed.map((o) => `${o.cve}@${o.pkg}`).join(", ")}`,
   );
 }
 
-for (const field of ["owner_approval", "approved_at", "expires_at", "remediation_ticket"]) {
+for (const field of ["expires_at", "remediation_ticket", "activated_at"]) {
   if (!exception[field] || String(exception[field]).trim() === "") {
-    fail(`exception field "${field}" is missing — cannot invent owner approval or expiry`);
+    fail(`exception field "${field}" is missing`);
+  }
+}
+
+// Approver name/role/approval-date are optional when approval_metadata_required === false
+// (Keycloak SE-132 activated under owner instruction 2026-12-14). Other exceptions default to required.
+const requireApproverMetadata = exception.approval_metadata_required !== false;
+if (requireApproverMetadata) {
+  for (const field of ["owner_approval", "approved_at"]) {
+    if (!exception[field] || String(exception[field]).trim() === "") {
+      fail(`exception field "${field}" is missing`);
+    }
   }
 }
 
@@ -114,6 +124,11 @@ if (Number.isNaN(expiresAt)) {
 }
 if (Date.now() > expiresAt) {
   fail(`exception expired at ${exception.expires_at}`);
+}
+
+const activatedAt = Date.parse(exception.activated_at);
+if (Number.isNaN(activatedAt)) {
+  fail(`activated_at is not a valid ISO date: ${exception.activated_at}`);
 }
 
 const expectedDigest = expectedImageRef.includes("@")
@@ -173,16 +188,17 @@ console.log(
       verdict: "passed_with_temporary_d132_exception",
       exception_id: exception.exception_id,
       digest: exception.digest,
+      activated_at: exception.activated_at,
       expires_at: exception.expires_at,
-      owner_approval: exception.owner_approval,
       remediation_ticket: exception.remediation_ticket,
+      approval_metadata_required: requireApproverMetadata,
       observed_finding_count: observed.length,
       observed: observed.map((o) => ({
         cve: o.cve,
         pkg: o.pkg,
         targetClass: o.targetClass,
       })),
-      note: "Not a clean scan. Temporary D-132 exception applied to exact package+CVE allowlist only.",
+      note: "Not a clean scan. Temporary D-132 exception applied to exact package+CVE+target allowlist only.",
     },
     null,
     2,

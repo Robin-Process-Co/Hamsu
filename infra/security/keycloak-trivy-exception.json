@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
   "exception_id": "SE-132-KEYCLOAK-26.8.2-410dba71",
-  "status": "proposed",
+  "status": "approved",
+  "approval_metadata_required": false,
   "component": "Keycloak (main + admin IdP container images)",
   "image_ref": "quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
   "digest": "sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
@@ -86,9 +87,8 @@
     "Package+target mismatch, new finding, digest change, expiry, or scan failure still fail the job",
     "No automatic renewal"
   ],
-  "owner_approval": null,
-  "approved_at": null,
-  "expires_at": null,
+  "activated_at": "2026-12-14T12:59:46Z",
+  "expires_at": "2027-01-13T23:59:59Z",
   "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/4",
-  "notes": "status remains proposed until owner_approval and approved_at are supplied as real values (not placeholders). expires_at = approved_at + 30 calendar days. Agents must not invent owner identity or approval date."
+  "notes": "Owner instructed 2026-12-14: no approver full name/role/approval-date metadata for this exception. Lifetime is 30 calendar days from activated_at (technical activation timestamp). Does not cover Vault or other images."
 }
