@@ -41,3 +41,13 @@ packages/*/dist/
 .tmp-walkthrough.tgz
 Docs/artifacts/
 
+
+# Development Vault host state (keys, AppRole) — never commit
+/var/vault/
+/var/smtp-readiness/
+
+
+.tmp-walk-tour*
+Docs v5.*.zip
+frontend/public/marketing/
+

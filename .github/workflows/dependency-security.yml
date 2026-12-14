@@ -91,7 +91,8 @@ jobs:
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
-            d132_exception: ""
+            # Separate temporary D-132 allowlist; never reuse Keycloak exception.
+            d132_exception: vault
     steps:
       - uses: actions/checkout@v4
       - name: Build hardened image (when applicable)
@@ -99,7 +100,7 @@ jobs:
         run: docker build -t "${{ matrix.image_tag }}" "${{ matrix.build_context }}"
 
       - name: Trivy image scan (fixable vulns fail the job)
-        if: matrix.d132_exception != 'keycloak'
+        if: matrix.d132_exception == ''
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -109,10 +110,10 @@ jobs:
           exit-code: "1"
           format: table
 
-      # Keycloak: always print the fixable table, then enforce digest-bound allowlist.
+      # Exception path: always print the fixable table, then enforce digest-bound allowlist.
       # New CVEs, digest change, expired/unapproved exception, or scan failure still fail.
       - name: Trivy image scan (fixable — report always visible)
-        if: matrix.d132_exception == 'keycloak'
+        if: matrix.d132_exception != ''
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -123,7 +124,7 @@ jobs:
           format: table
 
       - name: Trivy image scan JSON (fixable — for exception enforcement)
-        if: matrix.d132_exception == 'keycloak'
+        if: matrix.d132_exception != ''
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -132,7 +133,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "0"
           format: json
-          output: /tmp/trivy-keycloak-fixable.json
+          output: /tmp/trivy-${{ matrix.d132_exception }}-fixable.json
 
       - name: Enforce D-132 Keycloak exception allowlist
         if: matrix.d132_exception == 'keycloak'
@@ -144,6 +145,18 @@ jobs:
           node infra/security/enforce-keycloak-trivy-exception.mjs \
             /tmp/trivy-keycloak-fixable.json \
             infra/security/keycloak-trivy-exception.json \
+            "${{ matrix.image_tag }}"
+
+      - name: Enforce D-132 Vault exception allowlist
+        if: matrix.d132_exception == 'vault'
+        run: |
+          set -euo pipefail
+          test -f infra/security/vault-trivy-exception.json
+          test -f infra/security/enforce-vault-trivy-exception.mjs
+          test -f /tmp/trivy-vault-fixable.json
+          node infra/security/enforce-vault-trivy-exception.mjs \
+            /tmp/trivy-vault-fixable.json \
+            infra/security/vault-trivy-exception.json \
             "${{ matrix.image_tag }}"
 
       - name: Trivy image report (including unfixed — informational, non-blocking)
@@ -167,6 +180,8 @@ jobs:
           test -f Docs/security-exceptions.md
           test -f infra/security/keycloak-trivy-exception.json
           test -f infra/security/enforce-keycloak-trivy-exception.mjs
+          test -f infra/security/vault-trivy-exception.json
+          test -f infra/security/enforce-vault-trivy-exception.mjs
           test -f infra/docker/nginx-edge/Dockerfile
           test -f infra/docker/node26-runtime/Dockerfile
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
@@ -174,4 +189,7 @@ jobs:
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
           grep -q 'keycloak:26.8.2@sha256:' docker-compose.dev.yml
           grep -q 'sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51' infra/security/keycloak-trivy-exception.json
+          grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
+          grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml
+          ! grep -E 'image:.*:latest($|[^@])' docker-compose.vault.yml

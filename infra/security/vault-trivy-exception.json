@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "exception_id": "SE-132-VAULT-2.2.2-18c03dcc",
+  "status": "approved",
+  "approval_metadata_required": false,
+  "component": "HashiCorp Vault (SMTP overlay container image)",
+  "image_ref": "hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4",
+  "digest": "sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4",
+  "evidence": {
+    "ci_run": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610",
+    "ci_job": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610/job/151665102720",
+    "captured_at": "2026-12-14T13:06:09Z",
+    "policy": "trivy ignore-unfixed=true (fixable findings only)",
+    "upstream_latest_stable_checked_at": "2026-12-14",
+    "upstream_latest_stable": "2.2.2",
+    "upstream_sources": [
+      "https://releases.hashicorp.com/vault/",
+      "https://github.com/hashicorp/vault/releases/tag/v2.2.2",
+      "https://developer.hashicorp.com/vault/docs/updates/release-notes"
+    ]
+  },
+  "allowed_findings": [
+    {
+      "cve": "CVE-2026-140044",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r32"
+    },
+    {
+      "cve": "CVE-2026-107494",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.10-r0"
+    },
+    {
+      "cve": "CVE-2026-124709",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.9-r2"
+    },
+    {
+      "cve": "CVE-2026-107496",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.9-r1"
+    },
+    {
+      "cve": "CVE-2026-121482",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.10-r0"
+    },
+    {
+      "cve": "CVE-2026-84786",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "3.5.9-r0",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-95691",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.9-r1"
+    },
+    {
+      "cve": "CVE-2026-95692",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "3.5.9-r0",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-107493",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.9-r2"
+    },
+    {
+      "cve": "CVE-2026-120666",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.10-r0"
+    },
+    {
+      "cve": "CVE-2026-84785",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "3.5.9-r0",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-88822",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "3.5.9-r0",
+      "fixed_version": "3.5.9-r1"
+    },
+    {
+      "cve": "CVE-2026-88823",
+      "packages": ["libcrypto3", "libssl3"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "3.5.9-r0",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-128085",
+      "packages": ["go.opentelemetry.io/otel/sdk", "go.opentelemetry.io/otel/trace"],
+      "target_class": "gobinary",
+      "severity": "MEDIUM",
+      "installed": "v1.45.0 / v1.46.0",
+      "fixed_version": "1.47.0"
+    },
+    {
+      "cve": "GO-2026-5932",
+      "packages": ["golang.org/x/crypto"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v0.58.0",
+      "fixed_version": "0.58.1-0.20261009181718-2f1f834330b2"
+    },
+    {
+      "cve": "CVE-2026-97044",
+      "packages": ["golang.org/x/net", "stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v0.62.0 / v1.27.4",
+      "fixed_version": "0.64.0 / 1.26.12, 1.27.5"
+    },
+    {
+      "cve": "CVE-2026-97047",
+      "packages": ["golang.org/x/net", "stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v0.62.0 / v1.27.4",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-97048",
+      "packages": ["stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v1.27.4",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-97049",
+      "packages": ["stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v1.27.4",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-97050",
+      "packages": ["stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v1.27.4",
+      "fixed_version": "1.27.5"
+    },
+    {
+      "cve": "CVE-2026-97053",
+      "packages": ["stdlib"],
+      "target_class": "gobinary",
+      "severity": "UNKNOWN",
+      "installed": "v1.27.4",
+      "fixed_version": "1.26.12, 1.27.5"
+    }
+  ],
+  "justification": "Official HashiCorp Vault 2.2.2 is the latest supported stable Community release (verified 2026-12-14). Fixable Alpine OS and gobinary findings remain in the vendor image; rebuilding Vault from source is out of scope. Exception is digest-bound and CVE+package+target_class scoped. Separate from SE-132-KEYCLOAK. No automatic renewal.",
+  "compensating_controls": [
+    "Vault used only for development SMTP secret path via docker-compose.vault.yml overlay",
+    "SMTP password write-only from Admin; Identity consumes Agent-rendered file; no SMTP_PASSWORD env fallback in Vault mode",
+    "Trivy job remains mandatory; unfiltered report always printed",
+    "Package+target mismatch, new finding, digest change, expiry, or scan failure still fail the job",
+    "Daily monitor workflow checks newer official releases and re-scans the pinned digest without renewing this exception",
+    "No automatic renewal; expiry closes the gate"
+  ],
+  "activated_at": "2026-12-14T18:22:16Z",
+  "expires_at": "2027-01-13T18:22:16Z",
+  "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/6",
+  "notes": "Owner accepted a separate temporary Vault D-132 exception 2026-12-14 (equivalent lifecycle to Keycloak). Approver full name/role/approval-date metadata not required for this exception. Lifetime is exactly 30 calendar days from activated_at. Does not cover Keycloak or other images."
+}

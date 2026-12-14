@@ -119,15 +119,44 @@ export function isVaultSmtpBackend(): boolean {
 
 /**
  * Credential submission is allowed only when secure Vault SMTP storage is ready.
- * A bare SMTP_SECURE_STORAGE_READY=1 flag is **not** enough: Vault backend, VAULT_ADDR,
- * and a non-empty SMTP_SECURE_STORAGE_EVIDENCE reference (lab/host verification record)
- * are required. Until then Admin must show “Secure SMTP storage is not ready.”
+ *
+ * A bare SMTP_SECURE_STORAGE_READY=1 flag is **not** enough. Required together:
+ * - SMTP_SECRET_BACKEND=vault
+ * - VAULT_ADDR
+ * - SMTP_SECURE_STORAGE_REVISION matching HAMSU_DEPLOYED_REVISION (or GIT_COMMIT)
+ * - SMTP_SECURE_STORAGE_EVIDENCE as a reviewed GitHub Actions/issue URL for this repo
+ *   or an absolute readiness record under /opt/hamsu/var/smtp-readiness/
+ *
+ * Arbitrary non-empty evidence text does not establish readiness.
+ * Until ready, Admin must show “Secure SMTP storage is not ready.”
  */
+export function smtpSecureStorageEvidenceAccepted(evidence: string): boolean {
+  const value = evidence.trim();
+  if (!value) return false;
+  if (
+    /^https:\/\/github\.com\/Robin-Process-Co\/Hamsu\/(actions\/runs|issues)\/\d+(\/.*)?$/i.test(
+      value,
+    )
+  ) {
+    return true;
+  }
+  return /^\/opt\/hamsu\/var\/smtp-readiness\/[A-Za-z0-9._-]+\.md$/.test(value);
+}
+
 export function smtpSecureStorageReady(): boolean {
   if (process.env.SMTP_SECURE_STORAGE_READY !== "1") return false;
   if (!isVaultSmtpBackend()) return false;
   if (!process.env.VAULT_ADDR?.trim()) return false;
-  const evidence = process.env.SMTP_SECURE_STORAGE_EVIDENCE?.trim();
-  if (!evidence) return false;
+
+  const evidence = process.env.SMTP_SECURE_STORAGE_EVIDENCE?.trim() || "";
+  if (!smtpSecureStorageEvidenceAccepted(evidence)) return false;
+
+  const revision = process.env.SMTP_SECURE_STORAGE_REVISION?.trim() || "";
+  const deployed =
+    process.env.HAMSU_DEPLOYED_REVISION?.trim() ||
+    process.env.GIT_COMMIT?.trim() ||
+    "";
+  if (!revision || !deployed || revision !== deployed) return false;
+
   return true;
 }

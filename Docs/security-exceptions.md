@@ -3,29 +3,31 @@
 **Authority:** Decision **D-132** / `agent.md` §9.5.  
 **Purpose:** Owner-approved, time-bounded exceptions to the latest-stable / fix-available promotion rules.
 
-Agents must **not** grant exceptions. An empty **Active exceptions** section means **no** approved exceptions. Machine-readable Keycloak allowlist: `infra/security/keycloak-trivy-exception.json` (enforced by `dependency-security.yml`). Matching is **CVE + package + target class** from the raw scan — a CVE ID alone does not waive a new occurrence.
+Machine-readable allowlists:
+
+- Keycloak: `infra/security/keycloak-trivy-exception.json` (enforced by `dependency-security.yml`)
+- Vault: `infra/security/vault-trivy-exception.json` (enforced by `dependency-security.yml`; **separate** from Keycloak)
+
+Matching is **vulnerability ID + package + target class** from the raw scan — an ID alone does not waive a new occurrence.
 
 ## Active exceptions
 
-_None approved._ CI fails the Keycloak Trivy gate until the proposed exception is activated with a real owner name, approval date, and computed expiry.
-
-## Proposed (awaiting owner name + approval date)
+### SE-132-KEYCLOAK-26.8.2-410dba71
 
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.2-410dba71` |
+| Status | **approved** (active) |
 | Component | Keycloak (main + admin IdP container images) |
-| Exact digest covered | `quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51` |
+| Exact digest | `quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51` |
 | Evidence (raw CI scan) | [dependency-security run 49154432304](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304) / [keycloak job 151208547459](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304/job/151208547459) (2026-12-13). Policy: Trivy `ignore-unfixed: true`. Unfiltered report remains visible in CI. |
-| Remediation ticket | [Hamsu#4](https://github.com/Robin-Process-Co/Hamsu/issues/4) — track upstream fixed image, rescan replacement digest, remove exception when clean |
-| Owner approval | **MISSING** — reply with authorized risk owner’s **full name and role** (bracket placeholders are not accepted) |
-| Approved date | **MISSING** — reply with **YYYY-MM-DD** |
-| Expiration | **30 calendar days after approval**, exact date recorded on activation; **no automatic renewal** |
-| Status | **proposed** (not active; not binding) |
+| Remediation ticket | [Hamsu#4](https://github.com/Robin-Process-Co/Hamsu/issues/4) |
+| Activated at (technical) | `2026-12-14T12:59:46Z` |
+| Expires at | `2027-01-13T12:59:46Z` (exactly 30 calendar days after activation; **no automatic renewal**) |
+| Approver metadata | **Not collected** for this exception — project owner instruction 2026-12-14. Unrelated exceptions still use the template fields below unless similarly waived. |
+| Scope | Eight distinct CVE IDs; all documented package/target rows (see tables). Does **not** cover Vault or any other image. |
 
-### Blocking findings from raw scan (fixable) — allowlist scope
-
-OS target class — Trivy Total **6** (H3 / M3):
+#### Allowlist — OS target class (fixable)
 
 | Package | CVE | Severity | Installed | Fixed version (scanner) |
 |---|---|---|---|---|
@@ -36,7 +38,7 @@ OS target class — Trivy Total **6** (H3 / M3):
 | `glibc-langpack-en` | CVE-2026-136270 | HIGH | | |
 | `glibc-langpack-en` | CVE-2026-84243 | MEDIUM | | |
 
-Java target class — Trivy Total **6**:
+#### Allowlist — Java target class (fixable)
 
 | Package | CVE | Severity | Installed | Fixed version (scanner) |
 |---|---|---|---|---|
@@ -47,14 +49,66 @@ Java target class — Trivy Total **6**:
 | `org.mariadb.jdbc:mariadb-java-client` | CVE-2026-119281 | (blank in table) | 3.5.10 | |
 | `org.mariadb.jdbc:mariadb-java-client` | CVE-2026-119280 | LOW | 3.5.10 | |
 
-**Eight distinct CVE IDs** as listed above. Upstream: [keycloak#54855](https://github.com/keycloak/keycloak/issues/54855), [keycloak#55644](https://github.com/keycloak/keycloak/issues/55644).
+**Eight distinct CVE IDs:** `CVE-2026-136270`, `CVE-2026-84243`, `CVE-2026-102554`, `CVE-2026-118259`, `CVE-2026-119210`, `CVE-2026-119276`, `CVE-2026-119281`, `CVE-2026-119280`.
 
-### Activation checklist (after owner name + date)
+**Gate behavior:** Trivy remains mandatory. Digest mismatch, expiry, scanner failure, or any fixable finding outside this package+CVE+target allowlist **fails** CI. A green Keycloak job under this exception is **passed with a temporary D-132 exception**, not a clean scan.
 
-1. Set `owner_approval`, `approved_at`, `expires_at` (= approved_at + 30 calendar days), `status: approved` in this file and in `infra/security/keycloak-trivy-exception.json`.
-2. Move row under **Active exceptions**.
-3. Re-run `dependency-security`. Report result as **passed with a temporary D-132 exception**, not a clean scan.
-4. When [#4](https://github.com/Robin-Process-Co/Hamsu/issues/4) lands a clean digest: update pin, remove exception, re-scan.
+---
+
+### SE-132-VAULT-2.2.2-18c03dcc
+
+| Field | Value |
+|---|---|
+| Exception ID | `SE-132-VAULT-2.2.2-18c03dcc` |
+| Status | **approved** (active) |
+| Component | HashiCorp Vault (SMTP overlay container image) |
+| Exact digest | `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` |
+| Evidence (raw CI scan) | [dependency-security run 49293026610](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610) / [vault job 151665102720](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49293026610/job/151665102720) (2026-12-14). Policy: Trivy `ignore-unfixed: true`. |
+| Remediation ticket | [Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6) |
+| Activated at (technical) | `2026-12-14T18:22:16Z` |
+| Expires at | `2027-01-13T18:22:16Z` (exactly 30 calendar days after activation; **no automatic renewal**) |
+| Approver metadata | **Not collected** for this exception — project owner instruction 2026-12-14 (same waiver as Keycloak for this exception only). |
+| Upstream check | Latest supported stable **2.2.2** as of 2026-12-14 ([releases.hashicorp.com/vault](https://releases.hashicorp.com/vault/), [GitHub v2.2.2](https://github.com/hashicorp/vault/releases/tag/v2.2.2)). |
+| Scope | Exact OS + gobinary package/target occurrences for the vulnerability IDs listed below. Does **not** cover Keycloak or any other image. |
+
+#### Allowlist — OS target class (Alpine, fixable)
+
+| Packages | Vulnerability | Severity | Installed | Fixed version (scanner) |
+|---|---|---|---|---|
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2026-140044 | HIGH | 1.37.0-r31 | 1.37.0-r32 |
+| `libcrypto3`, `libssl3` | CVE-2026-107494 | HIGH | 3.5.9-r0 | 3.5.10-r0 |
+| `libcrypto3`, `libssl3` | CVE-2026-124709 | HIGH | 3.5.9-r0 | 3.5.9-r2 |
+| `libcrypto3`, `libssl3` | CVE-2026-107496 | MEDIUM | 3.5.9-r0 | 3.5.9-r1 |
+| `libcrypto3`, `libssl3` | CVE-2026-121482 | MEDIUM | 3.5.9-r0 | 3.5.10-r0 |
+| `libcrypto3`, `libssl3` | CVE-2026-84786 | MEDIUM | 3.5.9-r0 | (blank in table) |
+| `libcrypto3`, `libssl3` | CVE-2026-95691 | MEDIUM | 3.5.9-r0 | 3.5.9-r1 |
+| `libcrypto3`, `libssl3` | CVE-2026-95692 | MEDIUM | 3.5.9-r0 | (blank in table) |
+| `libcrypto3`, `libssl3` | CVE-2026-107493 | LOW | 3.5.9-r0 | 3.5.9-r2 |
+| `libcrypto3`, `libssl3` | CVE-2026-120666 | LOW | 3.5.9-r0 | 3.5.10-r0 |
+| `libcrypto3`, `libssl3` | CVE-2026-84785 | LOW | 3.5.9-r0 | (blank in table) |
+| `libcrypto3`, `libssl3` | CVE-2026-88822 | LOW | 3.5.9-r0 | 3.5.9-r1 |
+| `libcrypto3`, `libssl3` | CVE-2026-88823 | LOW | 3.5.9-r0 | (blank in table) |
+
+#### Allowlist — gobinary target class (fixable)
+
+| Packages | Vulnerability | Severity | Installed | Fixed version (scanner) |
+|---|---|---|---|---|
+| `go.opentelemetry.io/otel/sdk`, `go.opentelemetry.io/otel/trace` | CVE-2026-128085 | MEDIUM | v1.45.0 / v1.46.0 | 1.47.0 |
+| `golang.org/x/crypto` | GO-2026-5932 | UNKNOWN | v0.58.0 | 0.58.1-0.20261009181718-2f1f834330b2 |
+| `golang.org/x/net`, `stdlib` | CVE-2026-97044 | UNKNOWN | v0.62.0 / v1.27.4 | 0.64.0 / 1.26.12, 1.27.5 |
+| `golang.org/x/net`, `stdlib` | CVE-2026-97047 | UNKNOWN | v0.62.0 / v1.27.4 | |
+| `stdlib` | CVE-2026-97048 | UNKNOWN | v1.27.4 | |
+| `stdlib` | CVE-2026-97049 | UNKNOWN | v1.27.4 | |
+| `stdlib` | CVE-2026-97050 | UNKNOWN | v1.27.4 | 1.27.5 |
+| `stdlib` | CVE-2026-97053 | UNKNOWN | v1.27.4 | 1.26.12, 1.27.5 |
+
+**Occurrence counts from activation evidence:** Alpine OS **27** package-level fixable rows + gobinary **11** = **38** matched occurrences (not an allowlist of “27”). Machine allowlist rows are the CVE+package+target entries in `infra/security/vault-trivy-exception.json`.
+
+**Gate behavior:** Trivy remains mandatory. Digest mismatch, expiry, scanner failure, or any fixable finding outside this allowlist **fails** CI. A green Vault job under this exception is **passed with a temporary Vault D-132 exception**, not a clean scan. Daily monitoring (`vault-d132-monitor.yml`) must not renew this exception or auto-deploy an untested image.
+
+## Proposed
+
+_None._
 
 ## Template (copy for each exception)
 
@@ -65,8 +119,9 @@ Java target class — Trivy Total **6**:
 | Advisory IDs | |
 | Justification | |
 | Compensating controls | |
-| Owner approval | |
+| Owner approval | (default required unless `approval_metadata_required: false` is explicitly recorded) |
 | Approved date | |
+| Activated at | |
 | Expiration / review date | |
 | Remediation ticket | |
 | Status | proposed / approved / expired |

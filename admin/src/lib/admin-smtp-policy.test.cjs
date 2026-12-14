@@ -170,3 +170,60 @@ assert.equal(isExpired(new Date(now.getTime() - ms180 + 60_000), now), false);
 assert.equal(isExpired(new Date(now.getTime() - ms180 - 60_000), now), true);
 
 console.log("admin-smtp-policy.test.cjs: ok");
+
+/** Readiness evidence acceptance (mirrors vault-smtp.ts rules). */
+function smtpSecureStorageEvidenceAccepted(evidence) {
+  const value = String(evidence || "").trim();
+  if (!value) return false;
+  if (/^https:\/\/github\.com\/Robin-Process-Co\/Hamsu\/(actions\/runs|issues)\/\d+(\/.*)?$/i.test(value)) {
+    return true;
+  }
+  return /^\/opt\/hamsu\/var\/smtp-readiness\/[A-Za-z0-9._-]+\.md$/.test(value);
+}
+function smtpSecureStorageReady(env) {
+  if (env.SMTP_SECURE_STORAGE_READY !== "1") return false;
+  if ((env.SMTP_SECRET_BACKEND || "").toLowerCase() !== "vault") return false;
+  if (!(env.VAULT_ADDR || "").trim()) return false;
+  if (!smtpSecureStorageEvidenceAccepted(env.SMTP_SECURE_STORAGE_EVIDENCE || "")) return false;
+  const revision = (env.SMTP_SECURE_STORAGE_REVISION || "").trim();
+  const deployed = (env.HAMSU_DEPLOYED_REVISION || env.GIT_COMMIT || "").trim();
+  if (!revision || !deployed || revision !== deployed) return false;
+  return true;
+}
+assert.equal(smtpSecureStorageEvidenceAccepted("arbitrary text"), false);
+assert.equal(smtpSecureStorageEvidenceAccepted("https://github.com/Robin-Process-Co/Hamsu/actions/runs/1"), true);
+assert.equal(smtpSecureStorageEvidenceAccepted("/opt/hamsu/var/smtp-readiness/dev-host-verify.md"), true);
+assert.equal(
+  smtpSecureStorageReady({
+    SMTP_SECURE_STORAGE_READY: "1",
+    SMTP_SECRET_BACKEND: "vault",
+    VAULT_ADDR: "http://vault:8200",
+    SMTP_SECURE_STORAGE_EVIDENCE: "yes",
+    SMTP_SECURE_STORAGE_REVISION: "abc",
+    HAMSU_DEPLOYED_REVISION: "abc",
+  }),
+  false,
+);
+assert.equal(
+  smtpSecureStorageReady({
+    SMTP_SECURE_STORAGE_READY: "1",
+    SMTP_SECRET_BACKEND: "vault",
+    VAULT_ADDR: "http://vault:8200",
+    SMTP_SECURE_STORAGE_EVIDENCE: "/opt/hamsu/var/smtp-readiness/dev-host-verify.md",
+    SMTP_SECURE_STORAGE_REVISION: "abc",
+    HAMSU_DEPLOYED_REVISION: "abc",
+  }),
+  true,
+);
+assert.equal(
+  smtpSecureStorageReady({
+    SMTP_SECURE_STORAGE_READY: "1",
+    SMTP_SECRET_BACKEND: "vault",
+    VAULT_ADDR: "http://vault:8200",
+    SMTP_SECURE_STORAGE_EVIDENCE: "/opt/hamsu/var/smtp-readiness/dev-host-verify.md",
+    SMTP_SECURE_STORAGE_REVISION: "abc",
+    HAMSU_DEPLOYED_REVISION: "def",
+  }),
+  false,
+);
+console.log("admin-smtp-policy + readiness gate tests passed");
