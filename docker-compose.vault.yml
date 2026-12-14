@@ -7,6 +7,8 @@
 services:
   vault:
     image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    # Development overlay only: avoid file-volume ownership races with image uid 100.
+    user: "0:0"
     cap_add:
       - IPC_LOCK
     environment:
