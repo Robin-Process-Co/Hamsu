@@ -318,7 +318,36 @@ Under Decision D-091, truncated notification baseline fragments are excised and 
 - Actual secrets remain in the **approved secret store** selected under `architecture.md` §8.4 / D-122. Configuration drafts (`admin_config_draft`), publication events, and general configuration stores (`PG-config` / `published_config_entry`) must **not** become plaintext credential stores. Drafts may hold non-secret connection metadata and **secret references** only—never password values—once a reference model is decided.
 - Audit records identify the actor, operation, time, and outcome for grants, revocations, settings changes, and credential replacement **without** recording secret values (`audit-log.md`).
 
-**Not settled by D-128 / D-129 (do not invent):** exact Permission Catalog key string; dual-control/approval for credential changes; connection field/TLS catalog beyond current runtime env names; secret-reference shape in drafts/publish; effective-time / restart-or-refresh behavior; safe connection test / controlled test-email behavior; failure handling and rollback. D-128 / D-129 do **not** mark the capability implemented.
+**Permission Catalog key:** **`smtp:manage`** (`rbac.md` §15). Day-one holder `super_admin`; grantable per D-129. Not implied by `admin`, `operator`, finance, or support titles. Does **not** grant registration email delivery-report access (**D-133** / `registration_email_delivery:view`).
+
+**Not settled by D-128 / D-129 (do not invent):** dual-control/approval for credential changes; connection field/TLS catalog beyond current runtime env names (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`); secret-reference shape in drafts/publish; safe connection test / controlled test-email behavior; failure handling and rollback. File-backed secret delivery under `architecture.md` §8.4 (`infra/secrets/smtp_password`) remains an approved bring-up store; **Vault-backed SMTP** (KV write from Admin + Agent-rendered `SMTP_PASSWORD_FILE` for identity-service) is the target path documented in `Docs/proposals/B-vault-secrets-design.md` and tracked as release blocker **[Hamsu#3](https://github.com/Robin-Process-Co/Hamsu/issues/3)**. Non-secret settings may be mirrored for mail services without storing passwords in Admin DB / `PG-config`.
+
+**Acceptance gate (Vault SMTP — release blocker [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3)):** Until Vault-backed SMTP is **deployed and verified** in the named development environment with **synthetic** credentials (Admin browser save, test sink delivery, rotation, restart, sealed/unreachable behavior), the Admin Panel must **disable SMTP credential submission** and show **“Secure SMTP storage is not ready.”** Readiness requires `SMTP_SECURE_STORAGE_READY=1` **plus** matching deployed revision and a reviewed evidence URL/path — a bare READY flag or arbitrary evidence text is insufficient (`admin/src/lib/vault-smtp.ts`). Real SMTP credentials must not be entered in chat, tickets, screenshots, or CI; enter them only through Admin after enable-ready. Vault image gate uses separate exception **`SE-132-VAULT`** ([#6](https://github.com/Robin-Process-Co/Hamsu/issues/6)), not the Keycloak exception. Host procedure: `infra/vault/lab/HOST_CHANGES_REQUIRING_AUTH.md` and `infra/scripts/vault-smtp-dev-*.sh`.
+
+#### Owner-approved requirement — Registration verification-email delivery report
+
+**Decision D-133 — Owner requirement (formal Decision Log identifier):** Authorized administrators may view a report of **registration verification-email delivery attempts** through the separate Admin Panel.
+
+**Access assignment:**
+
+- Day-one / initial holder: built-in **`super_admin`** only.
+- Through the Admin Panel **permission-management** page, `super_admin` may explicitly grant catalog permission **`registration_email_delivery:view`** to other administrators without assigning full `super_admin`.
+- **Session validation (Admin Panel):** Protected handlers resolve the principal only from the server-side `admin_auth_session` row keyed by the HttpOnly session cookie (UUID). Unknown, malformed, expired, and revoked sessions are rejected (**401**). Super Admin setup state is derived from `admin_super_admin_singleton` (password change + TOTP gates); incomplete setup yields **403** `SETUP_INCOMPLETE` on report/SMTP/grants APIs. Non-super-admin principals are checked against Admin IdP enablement (`findUserById`); disabled/missing IdP users cause session revocation and **401**. Username is never accepted from the client as proof of identity. Permission grants are re-resolved from Admin DB on each request (revocation applies to already-issued sessions). Main-app cookies are not Admin sessions.
+- **Operator interactive login — BLOCKED / incomplete:** Day-one **interactive login** remains the singleton Super Admin journey (D-130). A full non-super-admin Admin IdP login → password/TOTP → session product path for grant recipients is **not** approved in authoritative docs (`admin-panel.md` § OPEN operator scenarios; “Admin operator user scenarios remain unwritten”). Do **not** invent provisioning UI or a public “mint session by username” API. Disposable integration tests may insert operator session rows under `HAMSU_ADMIN_SESSION_TEST_FIXTURE=1` via `admin/src/lib/test-fixtures/mint-operator-session.cjs` only — that is **not** an interactive-login acceptance substitute.
+- Viewing this report does **not** grant SMTP configuration or secret-management permissions (`smtp:manage`). SMTP permissions do **not** grant access to this report.
+
+**Authorized report fields:** delivery-attempt **status**; **timestamp**; **full recipient email address**; **delivery error** (after sanitization).
+
+**Delivery vs verification:**
+
+- Delivery **success** means only that the email delivery process **reported success**. It does **not** mean the user’s email address is verified.
+- The email address is verified **only** after the user enters the correct OTP and the system accepts it (main-application registration flow; `user-registration-authentication.md`).
+
+**Data prohibitions:** Never expose or store for display in this report the OTP, verification tokens, message body, SMTP credentials, or other connection secrets. The same prohibition applies to report details, search, exports, API responses, and error messages. Error details must be sanitized to remove credentials, tokens, and other secrets.
+
+**Retention:** **180 days** from each delivery attempt’s original server-side timestamp; automatic bounded deletion; views do not extend retention. Must not delete accounts, verification state, financial/contract data, or Audit Log rows.
+
+**OPEN (do not invent):** export behavior; advanced search/filter; delivery-provider guarantees/SLAs; a new per-row view audit requirement. Live navigation requires implemented page + backend + authorization.
 
 ### BI and operational reports
 
@@ -358,7 +387,8 @@ The following remain open or require reconciliation:
 - ~~Administrative cancellation paths versus Decision D-024…~~ **Settled by Decisions D-024 / D-075 / D-079 / D-081** (self-cancel vs `opportunity:cancel` vs Under Review clearance vs counter reset).
 - ~~First-valid-offer versus opportunity-start lock trigger.~~ **Settled by Decision D-069** (`Active` + config-version binding). **Still open:** post-lock exceptional correction/amendment authority and procedure catalog (not resolved by D-069 alone).
 - Configuration **rollback** and **concurrent publish** procedures (draft→publish and Active binding settled by D-057 / D-103 / D-104 / D-069; rollback/concurrency not fully specified).
-- Admin Panel SMTP credential management: **D-128** records the owner requirement; **D-129** settles day-one `super_admin` holder and grantability via permissions settings; **OPEN** for Permission Catalog key, secret-reference model in draft/publish, TLS/field catalog, effective-time/restart behavior, safe test-send, and rollback (must not bypass D-057 / §8.4).
+- Admin Panel SMTP credential management: **D-128** / **D-129**; catalog key **`smtp:manage`**. **OPEN** for secret-reference model in draft/publish, TLS/field catalog beyond runtime env names, safe test-send, and rollback (must not bypass D-057 / §8.4).
+- Registration verification-email delivery report: **D-133**; catalog key **`registration_email_delivery:view`**. Orthogonal to `smtp:manage`. **180-day** automatic retention settled. **OPEN** for export, advanced filtering, and provider guarantees.
 - The one-hour reminder's start event, repetition, and reassignment behavior (Decision D-021: no hard deadline or auto state change from this timer).
 - Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
 - Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys). Until those keys and eligibility integrations exist, incomplete-registration deactivation must stay unavailable (not an interim `super_admin`-only execute path).

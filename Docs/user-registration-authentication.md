@@ -756,7 +756,7 @@ The following purposes and destinations shall be distinguished:
 
 A delivery for one purpose shall not be accepted for another.
 
-Delivery failure shall not establish verification or complete an operation.
+Delivery failure shall not establish verification or complete an operation. Delivery **success** (the sending mechanism reported success, e.g. SMTP acceptance) likewise shall **not** establish email verification, confirmed inbox delivery, or that the message was read. Email verification is established only after the user enters the correct purpose-bound OTP and the system accepts it. Admin Panel visibility of registration verification-email delivery attempts under Decision **D-133** / `registration_email_delivery:view` does not change this rule, must not expose OTP values, tokens, message bodies, or SMTP secrets, and retains attempt rows for **180 days** before automatic deletion (`admin-menu.md` §2.5; `rbac.md` §15).
 
 Additional notifications not already specified shall be reconciled with the authoritative notification policy rather than assumed.
 

@@ -80,10 +80,14 @@ export async function ensureAdminSchema(): Promise<void> {
           revoked_at TIMESTAMPTZ NULL,
           pending_totp_secret_ciphertext TEXT NULL,
           refresh_token_ciphertext TEXT NULL,
-          access_token_ciphertext TEXT NULL
+          access_token_ciphertext TEXT NULL,
+          username TEXT NULL
         );
         CREATE INDEX IF NOT EXISTS admin_auth_session_user_idx
           ON admin_auth_session (keycloak_user_id, revoked_at);
+
+        -- Additive for existing Admin DBs created before operator-session username support (D-129/D-133).
+        ALTER TABLE admin_auth_session ADD COLUMN IF NOT EXISTS username TEXT;
 
         CREATE TABLE IF NOT EXISTS admin_login_challenge (
           challenge_id UUID PRIMARY KEY,
@@ -96,6 +100,30 @@ export async function ensureAdminSchema(): Promise<void> {
         );
         CREATE INDEX IF NOT EXISTS admin_login_challenge_expiry_idx
           ON admin_login_challenge (expires_at);
+
+        -- Non-secret SMTP connection settings only (D-128). Passwords live in approved secret file.
+        CREATE TABLE IF NOT EXISTS admin_smtp_settings (
+          settings_key TEXT PRIMARY KEY CHECK (settings_key = 'default'),
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          username TEXT NOT NULL DEFAULT '',
+          from_address TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMPTZ NOT NULL,
+          updated_by TEXT NOT NULL
+        );
+
+        -- Explicit D-129 grants (and future catalog keys). Holding a grant ≠ right to grant onward.
+        CREATE TABLE IF NOT EXISTS admin_permission_grant (
+          grant_id UUID PRIMARY KEY,
+          grantee_keycloak_user_id TEXT NOT NULL,
+          permission_key TEXT NOT NULL,
+          granted_by_keycloak_user_id TEXT NOT NULL,
+          granted_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_permission_grant_active_idx
+          ON admin_permission_grant (grantee_keycloak_user_id, permission_key)
+          WHERE revoked_at IS NULL;
       `);
     })().catch((err) => {
       schemaReady = null;

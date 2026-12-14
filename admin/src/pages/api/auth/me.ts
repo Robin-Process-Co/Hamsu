@@ -1,4 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import {
+  resolveAdminPermissions,
+  sessionIsSuperAdminSingleton,
+} from "../../../lib/admin-rbac";
 import { requireSession } from "../../../lib/http";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -11,9 +15,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(401).json({ code: "UNAUTHORIZED", message: "Admin session required" });
     return;
   }
+  const active = session.state === "active";
+  const permissions = active ? await resolveAdminPermissions(session) : [];
+  const isSuperAdmin = active ? await sessionIsSuperAdminSingleton(session) : false;
   res.status(200).json({
     username: session.username,
     state: session.state,
-    setupComplete: session.state === "active",
+    setupComplete: active,
+    permissions,
+    isSuperAdmin,
   });
 }

@@ -37,7 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const status =
       result.code === "VALIDATION"
         ? 400
-        : result.code === "SINGLETON_VIOLATED"
+        : result.code === "SINGLETON_VIOLATED" ||
+            result.code === "IDP_SUPER_ADMIN_LIST_FAILED"
           ? 403
           : 401;
     res.status(status).json(result);

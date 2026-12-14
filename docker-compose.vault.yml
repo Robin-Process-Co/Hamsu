@@ -1,0 +1,73 @@
+# Optional Vault overlay for SMTP secrets (development).
+# Usage (authorized remote Linux only):
+#   docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d
+# Do not enable SMTP_SECURE_STORAGE_READY until synthetic verification + enable-ready.
+# Image pin + separate D-132 exception: SE-132-VAULT-2.2.2-18c03dcc
+
+services:
+  vault:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    cap_add:
+      - IPC_LOCK
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_API_ADDR: http://vault:8200
+    command: server -config=/vault/config/config.hcl
+    volumes:
+      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
+      - vault-data:/vault/data
+    ports:
+      - "127.0.0.1:8200:8200"
+    networks:
+      - backend-net
+
+  vault-agent-identity:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-identity: waiting for AppRole files from bootstrap"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-identity.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle:/vault/approle:ro
+      - hamsu-smtp-secret:/run/secrets
+    networks:
+      - backend-net
+
+  identity-service:
+    environment:
+      SMTP_SECRET_BACKEND: ${SMTP_SECRET_BACKEND:-vault}
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
+      # Agent-rendered file on dedicated volume (avoids clashing with file-secret mount).
+      SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
+      # Explicit empty default discourages env fallback when backend=vault.
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes:
+      - hamsu-smtp-secret:/run/vault-secrets:ro
+
+  admin-panel:
+    environment:
+      SMTP_SECRET_BACKEND: ${SMTP_SECRET_BACKEND:-vault}
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
+      VAULT_SMTP_SECRET_PATH: ${VAULT_SMTP_SECRET_PATH:-secret/data/dev/main/smtp}
+      VAULT_ADMIN_ROLE_ID_FILE: /vault/approle/admin_role_id
+      VAULT_ADMIN_SECRET_ID_FILE: /vault/approle/admin_secret_id
+      SMTP_SECURE_STORAGE_READY: ${SMTP_SECURE_STORAGE_READY:-0}
+      SMTP_SECURE_STORAGE_EVIDENCE: ${SMTP_SECURE_STORAGE_EVIDENCE:-}
+      SMTP_SECURE_STORAGE_REVISION: ${SMTP_SECURE_STORAGE_REVISION:-}
+      HAMSU_DEPLOYED_REVISION: ${HAMSU_DEPLOYED_REVISION:-}
+    volumes:
+      - ./var/vault/approle:/vault/approle:ro
+
+volumes:
+  vault-data:
+  hamsu-smtp-secret:

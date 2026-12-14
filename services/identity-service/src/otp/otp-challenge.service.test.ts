@@ -341,6 +341,128 @@ async function run() {
     assert.equal(Number(rows[0].c), 1);
   }
 
+  // --- D-133: registration send records a delivery attempt (SMTP typically unconfigured in CI) ---
+  {
+    const { registrationRequestId } = await seedRegistrationRequest("deliv");
+    const issued = await otp.issueNewChallenge(
+      {
+        purpose: PURPOSE,
+        registrationRequestId,
+        deliveryAddress: "deliv@example.test",
+      },
+      "registration email verification",
+    );
+    const { rows } = await query<{
+      recipient_email: string;
+      status: string;
+      error_code: string | null;
+      error_detail: string | null;
+    }>(
+      `SELECT recipient_email, status, error_code, error_detail
+       FROM registration_email_delivery_attempt
+       WHERE challenge_id = $1`,
+      [issued.challengeId],
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].recipient_email, "deliv@example.test");
+    assert.ok(
+      rows[0].status === "smtp_unconfigured" ||
+        rows[0].status === "smtp_accepted" ||
+        rows[0].status === "smtp_send_failed",
+    );
+    const payload = JSON.stringify(rows[0]);
+    assert.equal(payload.includes("111111"), false);
+    assert.equal(/password|secret|token=/i.test(payload), false);
+
+    // Sign-in OTP must not write registration delivery rows.
+    const before = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM registration_email_delivery_attempt`,
+    );
+    const { userAccountId } = await seedUserAccount("nosignindeliv");
+    await otp.issueNewChallenge(
+      {
+        purpose: SIGN_IN,
+        userAccountId,
+        deliveryAddress: "nosignindeliv@example.test",
+      },
+      "sign-in",
+    );
+    const after = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM registration_email_delivery_attempt`,
+    );
+    assert.equal(Number(after.rows[0].c), Number(before.rows[0].c));
+  }
+
+  // --- D-133: retention cleanup removes only expired rows ---
+  {
+    const { cleanupExpiredRegistrationEmailDeliveryAttempts } = await import(
+      "../registration-email-delivery"
+    );
+    // Freeze the cleanup clock so exact-equality boundary is not raced by wall time.
+    const frozenNow = new Date("2026-12-13T12:00:00.000Z");
+    const msDay = 24 * 60 * 60 * 1000;
+    const at = (daysAgo: number, extraMs = 0) =>
+      new Date(frozenNow.getTime() - daysAgo * msDay + extraMs).toISOString();
+    await query(
+      `INSERT INTO registration_email_delivery_attempt (
+         attempt_id, challenge_id, registration_request_id, recipient_email,
+         status, error_code, error_detail, attempted_at
+       ) VALUES
+       (gen_random_uuid(), NULL, NULL, 'old@example.test', 'smtp_accepted', NULL, NULL, $1),
+       (gen_random_uuid(), NULL, NULL, 'just-expired@example.test', 'smtp_accepted', NULL, NULL, $2),
+       (gen_random_uuid(), NULL, NULL, 'boundary@example.test', 'smtp_accepted', NULL, NULL, $3),
+       (gen_random_uuid(), NULL, NULL, 'inside@example.test', 'smtp_accepted', NULL, NULL, $4),
+       (gen_random_uuid(), NULL, NULL, 'new@example.test', 'smtp_accepted', NULL, NULL, $5)`,
+      [
+        at(181),
+        at(180, -1000), // 180 days + 1s ago → deleted (strict <)
+        at(180, 0), // exactly 180 days ago → retained
+        at(179),
+        frozenNow.toISOString(),
+      ],
+    );
+    const cleaned = await cleanupExpiredRegistrationEmailDeliveryAttempts(
+      100,
+      frozenNow,
+    );
+    assert.ok(cleaned.deleted >= 2);
+    const leftover = await query<{ recipient_email: string }>(
+      `SELECT recipient_email FROM registration_email_delivery_attempt
+       WHERE recipient_email IN (
+         'old@example.test', 'just-expired@example.test', 'boundary@example.test',
+         'inside@example.test', 'new@example.test'
+       )`,
+    );
+    const emails = new Set(leftover.rows.map((r) => r.recipient_email));
+    assert.equal(emails.has("old@example.test"), false);
+    assert.equal(emails.has("just-expired@example.test"), false);
+    assert.equal(emails.has("boundary@example.test"), true);
+    assert.equal(emails.has("inside@example.test"), true);
+    assert.equal(emails.has("new@example.test"), true);
+
+    const cleanedAgain = await cleanupExpiredRegistrationEmailDeliveryAttempts(
+      100,
+      frozenNow,
+    );
+    assert.equal(cleanedAgain.deleted, 0);
+
+    const usersBefore = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM user_account`,
+    );
+    const challengesBefore = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM auth_challenge`,
+    );
+    await cleanupExpiredRegistrationEmailDeliveryAttempts(100, frozenNow);
+    const usersAfter = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM user_account`,
+    );
+    const challengesAfter = await query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM auth_challenge`,
+    );
+    assert.equal(usersAfter.rows[0].c, usersBefore.rows[0].c);
+    assert.equal(challengesAfter.rows[0].c, challengesBefore.rows[0].c);
+  }
+
   // eslint-disable-next-line no-console
   console.log("identity-service otp-challenge.service (§5.2 persistence) tests passed");
   await closePool();

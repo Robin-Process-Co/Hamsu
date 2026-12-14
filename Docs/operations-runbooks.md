@@ -31,16 +31,16 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 
 #### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
 
-**Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** this environment interpolates Compose variables from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env` on the authorized VPS). Docker Secrets are used for selected database passwords; they are **not** currently wired for SMTP into `identity-service` / `notification-service`. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
+**Observed for the authorized Linux Compose host (do not treat as a new secret-product selection):** non-secret SMTP fields may still come from the **host project `.env` file** at the deploy root (`/opt/hamsu/.env`). The SMTP **password** uses the approved secret file `infra/secrets/smtp_password` mounted into `identity-service` as `SMTP_PASSWORD_FILE`. Admin Panel **`smtp:manage`** replaces that password write-only and may publish non-secret connection settings for mail services. Vault and GitHub Actions environment secrets are **not** the configured SMTP delivery path for this stack.
 
-**Owner entry interface (values entered only on the host; never in chat, git, PR comments, or CI logs):**
+**Owner entry interface (values entered only on the host or via Admin Panel; never in chat, git, PR comments, or CI logs):**
 
-1. On the authorized Linux VPS, as an operator with access to `/opt/hamsu`, edit the protected file **`/opt/hamsu/.env`** (create from `.env.example` if missing; keep file mode restricted, e.g. `600`, and ownership limited to ops accounts).
-2. Set the SMTP field names listed in §1.2.2. Leave secrets out of the repository; do not commit `.env`.
-3. Recreate containers that consume SMTP so they reload environment (at minimum `identity-service`; also `notification-service` when that service is in use for email): e.g. `docker compose -f docker-compose.dev.yml up -d --force-recreate identity-service`.
+1. Ensure `infra/secrets/smtp_password` exists (`infra/scripts/seed-dev-secrets.sh` for local placeholders) with restricted permissions; never commit real values.
+2. Optional bring-up: set non-secret SMTP field names in `/opt/hamsu/.env` (§1.2.2). Prefer Admin Panel SMTP settings under `smtp:manage` after Super Admin setup.
+3. Recreate `identity-service` after first wiring of secret mounts if containers were started without them.
 4. Confirm outbound mail by exercising an authorized non-production verification path; do not print credentials or OTP codes in logs.
 
-If `/opt/hamsu/.env` cannot be written securely, stop and choose among the approved §8.4 mechanisms (Docker Secrets, Vault, or approved external `.env` injection) before supplying credentials. Do not invent a fourth secret store.
+If neither the secret file nor approved `.env` injection can be written securely, stop and choose among the approved §8.4 mechanisms (Docker Secrets, Vault, or approved external `.env` injection) before supplying credentials. Do not invent a fourth secret store.
 
 #### 1.2.2 SMTP configuration field names (implementation-derived; no values)
 
@@ -49,15 +49,37 @@ If `/opt/hamsu/.env` cannot be written securely, stop and choose among the appro
 | `SMTP_HOST` | `identity-service` (`mail.ts`); Compose passes through to `notification-service` | Empty/unset → OTP email send skipped (`smtp_unconfigured`) |
 | `SMTP_PORT` | Same | Compose default `587` if unset |
 | `SMTP_USER` | Same | Optional; if set, password auth is used |
-| `SMTP_PASSWORD` | Same | Secret; Compose default placeholder must be replaced for real SMTP |
+| `SMTP_PASSWORD` / `SMTP_PASSWORD_FILE` | Same; file preferred | Secret; prefer `infra/secrets/smtp_password` via `SMTP_PASSWORD_FILE` (Admin write-only replace). Env fallback for bring-up only; never return via Admin APIs |
 | `SMTP_FROM` | `identity-service` `mail.ts` | Envelope/from address; code default `noreply@hamsu.local` if unset |
 
 Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) remain out of scope for this SMTP entry path.
 
+#### 1.2.3 Vault-backed SMTP (target path — release blocker [Hamsu#3](https://github.com/Robin-Process-Co/Hamsu/issues/3))
+
+**Authority:** `architecture.md` §8.4 / D-122; design `Docs/proposals/B-vault-secrets-design.md`. **Do not** enter real SMTP credentials until this path is verified with **synthetic** values in the named development environment.
+
+| Topic | Procedure / contract |
+|---|---|
+| Image pin | `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` in `docker-compose.vault.yml`. Re-scan with unchanged Trivy before promotion. |
+| Bring-up | On authorized Linux host only: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml …`. Init + Shamir unseal out-of-band; store recovery keys offline. Lab `config.hcl` may disable TLS; stage/prod must use TLS and forbid `VAULT_SKIP_VERIFY`. |
+| Policies | `infra/vault/policies/admin-smtp-write.hcl` (create/update); `identity-smtp-read.hcl` (read). AppRole `role_id` / `secret_id` via host files **outside** git. |
+| Admin write | `SMTP_SECRET_BACKEND=vault`, Admin AppRole env/files, `VAULT_ADDR`. Password write-only to KV; audit without secret. |
+| Identity read | Vault Agent renders `infra/vault/agent/smtp-password.ctmpl` → `SMTP_PASSWORD_FILE`. With Vault backend, **`SMTP_PASSWORD` env fallback is disabled**. |
+| Ready gate | Credential submission requires **all** of: `SMTP_SECRET_BACKEND=vault`, `VAULT_ADDR`, `SMTP_SECURE_STORAGE_READY=1`, `SMTP_SECURE_STORAGE_REVISION` equal to `HAMSU_DEPLOYED_REVISION` (or `GIT_COMMIT`), and `SMTP_SECURE_STORAGE_EVIDENCE` as a reviewed GitHub Actions/issue URL for this repo **or** `/opt/hamsu/var/smtp-readiness/*.md`. Arbitrary non-empty evidence text is rejected. Enable via `infra/scripts/vault-smtp-dev-enable-ready.sh` after verify. |
+| Rotation | Admin replaces password (synthetic in dev) → Vault KV new version → Agent refreshes file → identity uses new value without password in DB/Compose/.env/logs. |
+| Sealed / unreachable | Mail send fails closed when `SMTP_PASSWORD_FILE` empty/missing. **No** silent env fallback on Vault path. Any in-memory nodemailer transport is process-local and dies on restart; do not claim a durable cache window unless measured and Decision-recorded. **Planned / NOT VERIFIED** until seal drill evidence on [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3). |
+| Shared host risk | Vault on the same Docker host as apps: host reboot seals Vault and stops mail until unseal; disk compromise can expose Agent tokens and rendered files. |
+| Backup / restore | File storage: consistent volume snapshot while sealed/idle; test restore on a second lab container. Raft snapshot commands do **not** apply to file backend. |
+| Rollback | Stop Agent; remount `infra/secrets/smtp_password`; clear Vault-backed env flags; confirm no dual Vault+env password active. |
+| Real credentials | Separate owner approval after [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3) acceptance. Never paste secrets into chat, tickets, screenshots, or CI. |
+| Isolated synthetic lab | `infra/vault/lab/` + workflow `vault-smtp-lab.yml` (Vault -dev + Mailpit). Evidence [49271483536](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49271483536) @ `83c34ce`. **Lab PASS** only — distinct from development-host verification. |
+| Host scripts | `vault-smtp-dev-bootstrap.sh`, `vault-smtp-dev-verify.sh`, `vault-smtp-dev-enable-ready.sh`, `vault-smtp-dev-rollback.sh` under `infra/scripts/`. |
+| Vault image Trivy | Pinned `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` under temporary exception **`SE-132-VAULT-2.2.2-18c03dcc`** ([Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6); expires `2027-01-13T18:22:16Z`). Daily monitor: `vault-d132-monitor.yml`. A green Vault job is **passed with a temporary Vault D-132 exception**, not a clean scan. |
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
-2. Run **Flyway** migrations per service before marking the service ready (Decision D-084).
+2. Run **Flyway** migrations per service before marking the service ready (Decision D-084). **Authorized development Compose note:** `identity-service` currently applies the same `flyway/sql/V*__*.sql` files at process start via an in-process **`schema_bootstrap`** tracker (filename primary key; skip-if-already-applied). This is the **supported development path** on `/opt/hamsu` today. Stage/prod should still use a Flyway runner against those files; a database already bootstrapped only via `schema_bootstrap` is **not** automatically Flyway-baselined — do not assume a raw Flyway first run is a tested transition without an explicit baseline/repair plan.
 3. Validate `/health` and `/ready` over **HTTPS** on each service’s TLS listener (Decision D-067). Do not use plain-HTTP probe examples.
 4. Bring up the **Next.js standalone SSR** server (Decision D-068); Kong/nginx may reverse-proxy. Static export is not production mode.
 5. Smoke-check: Kong routes, Keycloak (main-app) reachability, Admin Panel separate domain/IdP path (Decisions D-054–D-060) without main-app access to Admin DB.
@@ -67,6 +89,28 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 1. Confirm Admin Panel is on a **separate domain**, **separate Admin DB**, **separate Admin IdP** (D-054–D-055).
 2. Confirm one-way Admin → main operational access and **service-mediated writes** (D-058–D-060); main has **zero** path to Admin DB.
 3. Confirm day-one permission defaults via Admin RBAC catalog (`rbac.md` Section 15).
+
+### 1.5 Registration verification-email delivery report retention (D-133)
+
+**Policy:** Each `registration_email_delivery_attempt` row is retained for **180 days** from its original `attempted_at` (server timestamptz). Report views and later status semantics do not extend retention.
+
+**Cleanup job (identity-service):**
+
+| Item | Behavior |
+|---|---|
+| Cadence | Process-local `setInterval` in `RegistrationEmailDeliveryCleanupService` (default every **60 minutes** / `3600000` ms; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_INTERVAL_MS`, minimum enforced 60 000 ms). Also runs one deferred startup tick ~15 s after boot. Not a distributed scheduler: each replica arms its own timer |
+| Expiration boundary | Strict `attempted_at < cutoff` where `cutoff = runNow - 180 days`. Rows **exactly** at cutoff are retained. Each tick freezes `runNow` once and reuses it for all batches in that tick |
+| Batching | Each DELETE is bounded to **N=500** rows (override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_BATCH_SIZE`, capped at 2000). Each tick runs **up to M batches** (default **M=20**; override `REGISTRATION_EMAIL_DELIVERY_CLEANUP_MAX_BATCHES_PER_RUN`, hard-capped at **100**). Default per-run ceiling ≈ **10 000** expired rows; remainder drains on later ticks |
+| Concurrency | **Per-batch** PostgreSQL `pg_try_advisory_xact_lock(hashtext('registration_email_delivery_cleanup'))` on the **same client connection and transaction** as that batch’s DELETE (acquired after `BEGIN`; released on `COMMIT`/`ROLLBACK`, including error rollback). A multi-batch tick acquires and releases the lock **once per batch**, not once for the whole tick. Process-local `running` flag skips overlapping ticks in one process. Multiple replicas each arm independent timers; the advisory lock serializes competing **batches** only — it does **not** prove exactly one cluster-wide execution per hour. Safe to re-run after failure |
+| Failure visibility | Success: structured info log `registration_email_delivery_cleanup_ok` (`deleted`, `batches`, `cutoff`). Failure: structured **error** log `registration_email_delivery_cleanup_failed` (no recipient PII dumps or secrets) |
+| Scope | Deletes **only** expired registration email delivery-attempt rows. Does **not** delete user accounts, OTP/challenge verification material outside this table, financial, contract, or Audit Log data |
+| Monitoring fields | Persist/report only: recipient email, `attempted_at`, sending status (`smtp_accepted` / `smtp_unconfigured` / `smtp_send_failed`), controlled `error_code` / `error_detail`. Never OTP values, message bodies, tokens, SMTP passwords, or raw provider exception text |
+
+**Backups:** Daily `pg_dump` (§2) may retain expired attempt rows until the dump ages out of the backup retention schedule. After restore, the cleanup job removes rows that are past the 180-day boundary again. Do **not** claim immediate deletion from all backup media.
+
+**Operator check:** Confirm identity-service is healthy; optionally inspect recent cleanup log lines; confirm Admin report under `registration_email_delivery:view` lists only non-expired attempts.
+
+**Governance note:** Living Markdown under `Docs/` records D-133 **180-day** retention as owner-approved (Decision Log). An archived `Docs v4.2.zip` snapshot that still listed retention as OPEN is historical only and is **not** the authoritative baseline.
 
 ---
 
@@ -257,6 +301,7 @@ In **development**, the temporary password is the known development bootstrap va
    - `npm audit` on root workspaces, `frontend/`, and `admin/` (fails when npm reports a fixable issue at any severity).
    - Trivy filesystem scan of the repository (fails on findings **with** an available fix).
    - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
+   - Keycloak only: after printing the fixable Trivy table, CI enforces a digest-bound **CVE + package + target class** allowlist from `infra/security/keycloak-trivy-exception.json` when exception status is `approved` (`Docs/security-exceptions.md` active `SE-132-KEYCLOAK-26.8.2-410dba71`, expires 2027-01-13). New findings outside the allowlist, digest changes, expiry, unapproved status, or scan failure still fail the job. No job skip / no blanket `continue-on-error`. A pass under this allowlist is **passed with a temporary D-132 exception**, not a clean scan.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
 3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.

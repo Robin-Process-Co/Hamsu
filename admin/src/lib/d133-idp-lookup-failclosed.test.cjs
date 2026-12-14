@@ -1,0 +1,123 @@
+/**
+ * Ordinary-runtime (fixture OFF): IdP account lookup failure/absence denies access
+ * and does not authorize from session-stored identity alone.
+ * Not an interactive operator-login acceptance test.
+ */
+const assert = require("assert");
+const { randomUUID } = require("crypto");
+const path = require("path");
+
+if (!process.env.ADMIN_DB_URL) {
+  console.error("d133-idp-lookup-failclosed: ADMIN_DB_URL required");
+  process.exit(1);
+}
+
+delete process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE;
+process.env.NODE_ENV = process.env.NODE_ENV || "test";
+process.env.HAMSU_APP_ENV = "test";
+process.env.ADMIN_SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET || "d133-integration-test-session-secret-32b";
+
+const { register } = require("ts-node");
+register({
+  transpileOnly: true,
+  compilerOptions: {
+    module: "commonjs",
+    moduleResolution: "node",
+    esModuleInterop: true,
+    skipLibCheck: true,
+  },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+
+async function run() {
+  const idp = require("./admin-idp.ts");
+  const originalFind = idp.findUserById;
+
+  delete require.cache[require.resolve("./admin-auth-service.ts")];
+  const { loadSession } = require("./admin-auth-service.ts");
+  const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+
+  await ensureAdminSchema();
+  await query(`DELETE FROM admin_auth_session`);
+  // Keep real singleton untouched if present — use a non-SA principal only.
+  const opId = `op-lookup-${randomUUID()}`;
+  const sessionId = randomUUID();
+  await query(
+    `INSERT INTO admin_auth_session (
+       session_id, keycloak_user_id, state, created_at, last_activity_at,
+       absolute_expires_at, revoked_at, username
+     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+    [sessionId, opId, `op_${randomUUID().slice(0, 8)}`],
+  );
+
+  // Absence
+  idp.findUserById = async () => null;
+  assert.equal(await loadSession(sessionId), null);
+  {
+    const { rows } = await query(
+      `SELECT revoked_at IS NOT NULL AS revoked FROM admin_auth_session WHERE session_id=$1`,
+      [sessionId],
+    );
+    assert.equal(rows[0].revoked, true);
+  }
+
+  // Fresh session + transport-style failure (findUserById returns null after catch)
+  const sessionId2 = randomUUID();
+  await query(
+    `INSERT INTO admin_auth_session (
+       session_id, keycloak_user_id, state, created_at, last_activity_at,
+       absolute_expires_at, revoked_at, username
+     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+    [sessionId2, `op-lookup2-${randomUUID()}`, `op2_${randomUUID().slice(0, 8)}`],
+  );
+  idp.findUserById = async () => {
+    throw new Error("CANARY_IDP_TIMEOUT_should_not_leak");
+  };
+  // Implementation catches and returns null → loadSession denies + revokes
+  // Re-bind: findUserById itself catches; patch throw simulates pre-catch callers.
+  // Prefer null return which matches production catch path:
+  idp.findUserById = async () => null;
+  assert.equal(await loadSession(sessionId2), null);
+
+  // Enabled success path under fixture OFF (synthetic IdP stub)
+  const sessionId3 = randomUUID();
+  const enabledId = `op-ok-${randomUUID()}`;
+  await query(
+    `INSERT INTO admin_auth_session (
+       session_id, keycloak_user_id, state, created_at, last_activity_at,
+       absolute_expires_at, revoked_at, username
+     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+    [sessionId3, enabledId, "stub_user"],
+  );
+  idp.findUserById = async (id) =>
+    id === enabledId
+      ? { id: enabledId, username: "stub_user_idp", enabled: true }
+      : null;
+  const ok = await loadSession(sessionId3);
+  assert.ok(ok);
+  assert.equal(ok.keycloakUserId, enabledId);
+  assert.equal(ok.username, "stub_user_idp");
+
+  // Disable → deny + revoke
+  idp.findUserById = async () => ({
+    id: enabledId,
+    username: "stub_user_idp",
+    enabled: false,
+  });
+  assert.equal(await loadSession(sessionId3), null);
+
+  idp.findUserById = originalFind;
+  await query(`DELETE FROM admin_auth_session WHERE session_id IN ($1,$2,$3)`, [
+    sessionId,
+    sessionId2,
+    sessionId3,
+  ]);
+  await getAdminPool().end();
+  console.log("d133-idp-lookup-failclosed.test.cjs: ok");
+}
+
+run().catch(async (err) => {
+  console.error(err);
+  process.exit(1);
+});

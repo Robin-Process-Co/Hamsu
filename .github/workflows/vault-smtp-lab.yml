@@ -1,0 +1,51 @@
+name: vault-smtp-lab
+
+# Isolated synthetic Vault + Mailpit prove. Does not deploy to VPS.
+# Does not set SMTP_SECURE_STORAGE_READY. Separate from PR #2 / D-132 Keycloak exception.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - infra/vault/**
+      - docker-compose.vault.yml
+      - services/identity-service/src/mail.ts
+      - admin/src/lib/vault-smtp.ts
+      - admin/src/lib/admin-smtp.ts
+      - .github/workflows/vault-smtp-lab.yml
+  push:
+    branches: [feature/vault-smtp]
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Install workspace deps (identity mail prove)
+        run: |
+          set -euo pipefail
+          # Root lockfile covers workspaces (identity has no package-lock).
+          npm ci
+          npm run build:shared
+      - name: Run isolated Vault SMTP lab (synthetic)
+        run: |
+          set -euo pipefail
+          chmod +x infra/vault/lab/run-e2e.sh
+          # Skip nested npm ci inside the script — deps already installed.
+          export SKIP_LAB_NPM_CI=1
+          infra/vault/lab/run-e2e.sh | tee /tmp/vault-smtp-lab.out
+          grep -q 'LAB_RESULT=PASS' /tmp/vault-smtp-lab.out
+      - name: Upload lab evidence log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vault-smtp-lab-evidence
+          path: /tmp/vault-smtp-lab.out
+          if-no-files-found: ignore

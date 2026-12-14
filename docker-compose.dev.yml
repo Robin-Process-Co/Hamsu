@@ -239,7 +239,9 @@ services:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-dev-smtp-change-me}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
@@ -262,6 +264,9 @@ services:
       timeout: 5s
       retries: 36
       start_period: 90s
+    volumes:
+      - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
+      - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -342,10 +347,15 @@ services:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-dev-smtp-change-me}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
       # SMS provider mapping OPEN (D-121); resolve dynamically when SMS capability is built (D-127)
       SMS_PROVIDER: ${SMS_PROVIDER:-}
+    volumes:
+      - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
+      - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     ports:
       - "3005:3005"
     depends_on:
@@ -436,6 +446,14 @@ services:
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
+      # Controlled Admin read of identity PG for D-133 delivery report (D-054 Admin→main access).
+      IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
+      SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
+      SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
+    volumes:
+      # Writable approved secret file (D-122 / D-128); never store SMTP password in Admin DB.
+      - ./infra/secrets/smtp_password:/var/run/hamsu-secrets/smtp_password
+      - ./infra/runtime/smtp:/var/run/hamsu-smtp
     # Published only via edge-proxy :3100 (not through main Kong JWT routes)
     expose:
       - "3100"

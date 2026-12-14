@@ -1,0 +1,28 @@
+# Isolated Vault + Mailpit SMTP lab (synthetic only). Not the live VPS stack.
+# Run on CI or an authorized Linux host — never with real SMTP credentials.
+#
+#   docker compose -f infra/vault/lab/docker-compose.vault-smtp-lab.yml up -d
+#   bash infra/vault/lab/run-e2e.sh
+
+services:
+  vault:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: lab-root-not-for-prod
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
+    command: server -dev -dev-root-token-id=lab-root-not-for-prod
+    ports:
+      - "18200:8200"
+    healthcheck:
+      test: ["CMD", "vault", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:c77114b22db59fa1ce39612a85f000fd078fc518d8f75283310b7b08a54ade77
+    ports:
+      - "11025:1025"
+      - "18025:8025"

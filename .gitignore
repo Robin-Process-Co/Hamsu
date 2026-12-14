@@ -12,6 +12,8 @@ coverage/
 infra/secrets/*
 !infra/secrets/.gitkeep
 !infra/secrets/README.md
+infra/runtime/smtp/*
+!infra/runtime/smtp/.gitkeep
 infra/tls/certs/*
 !infra/tls/certs/.gitkeep
 !infra/tls/generate-dev-certs.sh
@@ -34,3 +36,18 @@ services/*/node_modules/
 services/*/dist/
 packages/*/node_modules/
 packages/*/dist/
+
+.tmp-walkthrough-chunks/
+.tmp-walkthrough.tgz
+Docs/artifacts/
+
+
+# Development Vault host state (keys, AppRole) — never commit
+/var/vault/
+/var/smtp-readiness/
+
+
+.tmp-walk-tour*
+Docs v5.*.zip
+frontend/public/marketing/
+

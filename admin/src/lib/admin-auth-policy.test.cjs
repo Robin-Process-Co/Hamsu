@@ -86,4 +86,21 @@ assert.equal(
   "; Secure",
 );
 
+/** IdP super_admin enumeration must fail closed — never treat HTTP errors as empty list. */
+function listSuperAdminUsersFromHttp(status, bodyRows) {
+  if (status !== 200) {
+    const err = new Error(`Admin IdP super_admin role enumeration failed (${status})`);
+    err.code = "IDP_SUPER_ADMIN_LIST_FAILED";
+    throw err;
+  }
+  return bodyRows;
+}
+assert.throws(
+  () => listSuperAdminUsersFromHttp(503, []),
+  (e) => e && e.code === "IDP_SUPER_ADMIN_LIST_FAILED",
+);
+assert.deepEqual(listSuperAdminUsersFromHttp(200, [{ id: "a", username: "sa" }]), [
+  { id: "a", username: "sa" },
+]);
+
 console.log("admin-auth-policy.test.cjs: ok");

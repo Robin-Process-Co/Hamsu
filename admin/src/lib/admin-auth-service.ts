@@ -6,6 +6,7 @@ import {
   clearIdpRequiredActions,
   decodeJwtPayload,
   deleteOtpCredentials,
+  findUserById,
   findUserByUsername,
   listSuperAdminUsers,
   logoutAllUserSessions,
@@ -47,7 +48,16 @@ export async function ensureSingletonRow(input: {
   passwordChangedAt: Date | null;
   totpVerifiedAt: Date | null;
 }> {
-  const supers = await listSuperAdminUsers();
+  let supers: Array<{ id: string; username: string }>;
+  try {
+    supers = await listSuperAdminUsers();
+  } catch (err) {
+    const code = (err as { code?: string }).code || "IDP_SUPER_ADMIN_LIST_FAILED";
+    throw Object.assign(
+      new Error("Unable to verify Super Admin singleton against Admin IdP"),
+      { code },
+    );
+  }
   if (supers.length > 1) {
     throw Object.assign(new Error("Singleton Super Admin violated"), {
       code: "SINGLETON_VIOLATED",
@@ -100,6 +110,7 @@ function deriveState(
 async function createSession(input: {
   keycloakUserId: string;
   state: SessionState;
+  username?: string | null;
   accessToken?: string | null;
   refreshToken?: string | null;
 }): Promise<string> {
@@ -108,8 +119,8 @@ async function createSession(input: {
   await query(
     `INSERT INTO admin_auth_session (
       session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at,
-      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext
-    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6)`,
+      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext, username
+    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6,$7)`,
     [
       sessionId,
       input.keycloakUserId,
@@ -117,6 +128,7 @@ async function createSession(input: {
       new Date(now.getTime() + SESSION_ABS_MS).toISOString(),
       input.refreshToken ? seal(input.refreshToken) : null,
       input.accessToken ? seal(input.accessToken) : null,
+      input.username ?? null,
     ],
   );
   return sessionId;
@@ -325,6 +337,7 @@ async function finalizeLoginAfterGrant(input: {
 
   const sessionId = await createSession({
     keycloakUserId,
+    username,
     state,
     accessToken: input.accessToken,
     refreshToken: input.refreshToken || null,
@@ -503,6 +516,13 @@ export async function loginAdmin(input: {
     });
   } catch (err) {
     const code = (err as { code?: string }).code || "SINGLETON_VIOLATED";
+    await writeAdminAudit({
+      adminActorId: keycloakUserId || username,
+      action: "admin.login",
+      status: "denied",
+      ipAddress: input.ipAddress,
+      detail: { code },
+    });
     return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
   }
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
@@ -526,10 +546,45 @@ export async function loginAdmin(input: {
   });
 }
 
+const SESSION_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * When set to "1", skip Admin IdP enablement probes (disposable integration DBs only).
+ * Refused when NODE_ENV=production or HAMSU_APP_ENV is not development/test so an
+ * ordinary deployment cannot weaken loadSession by setting the fixture flag.
+ */
+export function allowSessionTestFixture(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (env.HAMSU_ADMIN_SESSION_TEST_FIXTURE !== "1") return false;
+  if (String(env.NODE_ENV || "").toLowerCase() === "production") return false;
+  const appEnv = String(env.HAMSU_APP_ENV || "development").toLowerCase();
+  if (appEnv !== "development" && appEnv !== "test") return false;
+  return true;
+}
+
+async function revokeSessionRow(sessionId: string): Promise<void> {
+  await query(
+    `UPDATE admin_auth_session SET revoked_at = NOW()
+     WHERE session_id = $1 AND revoked_at IS NULL`,
+    [sessionId],
+  );
+}
+
+/**
+ * Load a server-side Admin session from the HttpOnly session cookie value.
+ * Principal identity is `keycloak_user_id` from Admin DB — never trust a client-supplied username.
+ * Super Admin setup gates come from `admin_super_admin_singleton`.
+ * Non-super-admin principals must be enabled in Admin IdP (unless test fixture mode).
+ */
 export async function loadSession(
   sessionId: string | undefined,
 ): Promise<AdminSession | null> {
   if (!sessionId) return null;
+  const sid = String(sessionId).trim();
+  if (!SESSION_ID_RE.test(sid)) return null;
+
   const { rows } = await query<{
     session_id: string;
     keycloak_user_id: string;
@@ -538,11 +593,12 @@ export async function loadSession(
     last_activity_at: Date;
     revoked_at: Date | null;
     access_token_ciphertext: string | null;
+    username: string | null;
   }>(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
-            revoked_at, access_token_ciphertext
+            revoked_at, access_token_ciphertext, username
      FROM admin_auth_session WHERE session_id = $1`,
-    [sessionId],
+    [sid],
   );
   const row = rows[0];
   if (!row || row.revoked_at) return null;
@@ -561,25 +617,43 @@ export async function loadSession(
     [row.keycloak_user_id],
   );
   const s = singleton.rows[0];
-  if (!s) return null;
-  const expected = deriveState(s.password_changed_at, s.totp_verified_at);
-  if (expected !== row.state) {
-    await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
-      sessionId,
-      expected,
-    ]);
-    row.state = expected;
+  let username: string;
+  if (s) {
+    // Authoritative Super Admin account store (D-130).
+    username = s.username;
+    const expected = deriveState(s.password_changed_at, s.totp_verified_at);
+    if (expected !== row.state) {
+      await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
+        sid,
+        expected,
+      ]);
+      row.state = expected;
+    }
+  } else {
+    // Grant-recipient / non-super-admin principal.
+    // Interactive login remains incomplete (admin-panel.md); session minting is not a public API.
+    if (!row.username || row.state !== "active") return null;
+    username = row.username;
+    if (!allowSessionTestFixture()) {
+      const idpUser = await findUserById(row.keycloak_user_id);
+      if (!idpUser || !idpUser.enabled) {
+        await revokeSessionRow(sid);
+        return null;
+      }
+      // Prefer IdP username when present; never accept a client-posted username.
+      if (idpUser.username) username = idpUser.username;
+    }
   }
 
   await query(
     `UPDATE admin_auth_session SET last_activity_at = NOW() WHERE session_id = $1 AND revoked_at IS NULL`,
-    [sessionId],
+    [sid],
   );
 
   return {
     sessionId: row.session_id,
     keycloakUserId: row.keycloak_user_id,
-    username: s.username,
+    username,
     state: row.state,
     accessToken: row.access_token_ciphertext
       ? openSealed(row.access_token_ciphertext)

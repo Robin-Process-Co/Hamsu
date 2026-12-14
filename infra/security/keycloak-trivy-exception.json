@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "exception_id": "SE-132-KEYCLOAK-26.8.2-410dba71",
+  "status": "approved",
+  "approval_metadata_required": false,
+  "component": "Keycloak (main + admin IdP container images)",
+  "image_ref": "quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
+  "digest": "sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
+  "evidence": {
+    "ci_run": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304",
+    "ci_job": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304/job/151208547459",
+    "captured_at": "2026-12-13T19:38:34Z",
+    "policy": "trivy ignore-unfixed=true (fixable findings only)"
+  },
+  "allowed_findings": [
+    {
+      "cve": "CVE-2026-136270",
+      "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "2.34-290.el9_9",
+      "fixed_version": "2.34-290.el9_9.2"
+    },
+    {
+      "cve": "CVE-2026-84243",
+      "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "2.34-290.el9_9",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-102554",
+      "packages": ["com.google.guava:guava"],
+      "target_class": "java",
+      "severity": "HIGH",
+      "installed": "33.6.0-jre",
+      "fixed_version": "33.7.2-android"
+    },
+    {
+      "cve": "CVE-2026-118259",
+      "packages": ["io.opentelemetry:opentelemetry-api"],
+      "target_class": "java",
+      "severity": "MEDIUM",
+      "installed": "1.62.0",
+      "fixed_version": "1.67.0"
+    },
+    {
+      "cve": "CVE-2026-119210",
+      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
+      "severity": null,
+      "installed": "3.5.10",
+      "fixed_version": "3.3.7, 3.4.5, 3.5.11"
+    },
+    {
+      "cve": "CVE-2026-119276",
+      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
+      "severity": null,
+      "installed": "3.5.10",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-119281",
+      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
+      "severity": null,
+      "installed": "3.5.10",
+      "fixed_version": null
+    },
+    {
+      "cve": "CVE-2026-119280",
+      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
+      "severity": "LOW",
+      "installed": "3.5.10",
+      "fixed_version": null
+    }
+  ],
+  "justification": "Vendor-managed Quay image; transitive JARs and OS RPMs cannot be patched in-repo without an unsupported Keycloak rebuild. Guava path assessed not-vulnerable by upstream Keycloak (#54855). Deployment uses PostgreSQL, not MariaDB. Planes isolated per D-054–D-060. Allowlist is CVE+package+target_class; CVE ID alone does not waive a new occurrence.",
+  "compensating_controls": [
+    "Separate Admin vs Main IdP/realms/DBs",
+    "Admin not on Kong JWT routes",
+    "Admin edge isolation on :3100",
+    "Trivy job remains mandatory; unfiltered report always printed",
+    "Package+target mismatch, new finding, digest change, expiry, or scan failure still fail the job",
+    "No automatic renewal"
+  ],
+  "activated_at": "2026-12-14T12:59:46Z",
+  "expires_at": "2027-01-13T12:59:46Z",
+  "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/4",
+  "notes": "Owner instructed 2026-12-14: no approver full name/role/approval-date metadata for this exception. Lifetime is exactly 30 calendar days from activated_at (expires_at = activated_at + 30d) (technical activation timestamp). Does not cover Vault or other images."
+}
+

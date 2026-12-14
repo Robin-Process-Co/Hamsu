@@ -1,0 +1,159 @@
+name: vault-d132-monitor
+
+# Daily D-132 monitoring for the pinned Vault image and official stable releases.
+# Does NOT renew SE-132-VAULT, does NOT auto-deploy, does NOT create duplicate issues.
+# Comments on remediation issue #6 when status changes; uploads dated scan artifacts.
+
+on:
+  schedule:
+    - cron: "15 5 * * *" # daily 05:15 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: vault-d132-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned exception metadata
+        id: pin
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("fs");
+          const ex = JSON.parse(fs.readFileSync("infra/security/vault-trivy-exception.json", "utf8"));
+          const digest = ex.digest;
+          const image = ex.image_ref;
+          const expires = ex.expires_at;
+          const activated = ex.activated_at;
+          const status = ex.status;
+          const expired = Date.now() > Date.parse(expires);
+          console.log(`image=${image}`);
+          console.log(`digest=${digest}`);
+          console.log(`activated_at=${activated}`);
+          console.log(`expires_at=${expires}`);
+          console.log(`status=${status}`);
+          console.log(`expired=${expired}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `image=${image}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `expires_at=${expires}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `activated_at=${activated}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `exception_status=${status}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `expired=${expired}\n`);
+          NODE
+
+      - name: Check official Vault stable releases
+        id: upstream
+        run: |
+          set -euo pipefail
+          # Authoritative HTML index from HashiCorp releases; parse vault_X.Y.Z directory names.
+          curl -fsS "https://releases.hashicorp.com/vault/" -o /tmp/vault-releases.html
+          python3 <<'PY'
+          import os, re, pathlib
+          html = pathlib.Path("/tmp/vault-releases.html").read_text(encoding="utf-8", errors="replace")
+          versions = sorted(set(re.findall(r"vault_(\d+\.\d+\.\d+)/", html)), key=lambda v: tuple(map(int, v.split("."))))
+          latest = versions[-1] if versions else "unknown"
+          pinned = "2.2.2"
+          newer = latest != pinned and latest != "unknown" and tuple(map(int, latest.split("."))) > tuple(map(int, pinned.split(".")))
+          print(f"latest_stable={latest}")
+          print(f"pinned={pinned}")
+          print(f"newer_available={newer}")
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as f:
+              f.write(f"latest_stable={latest}\n")
+              f.write(f"pinned={pinned}\n")
+              f.write(f"newer_available={str(newer).lower()}\n")
+          pathlib.Path("/tmp/vault-upstream-summary.txt").write_text(
+              f"checked_at_utc={os.environ.get('GITHUB_RUN_ID')}\nlatest_stable={latest}\npinned={pinned}\nnewer_available={newer}\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Trivy rescan pinned Vault digest (fixable)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          format: json
+          output: /tmp/trivy-vault-monitor-fixable.json
+
+      - name: Trivy table (fixable — always visible)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+
+      - name: Enforce exception (must still pass while active; fail when expired/out-of-scope)
+        id: enforce
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          node infra/security/enforce-vault-trivy-exception.mjs \
+            /tmp/trivy-vault-monitor-fixable.json \
+            infra/security/vault-trivy-exception.json \
+            "hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4" \
+            | tee /tmp/vault-enforce-verdict.json
+          echo "enforce_ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload dated artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vault-d132-monitor-${{ github.run_id }}
+          path: |
+            /tmp/trivy-vault-monitor-fixable.json
+            /tmp/vault-enforce-verdict.json
+            /tmp/vault-upstream-summary.txt
+            /tmp/vault-releases.html
+          if-no-files-found: warn
+
+      - name: Comment remediation issue #6 (no duplicate issues)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ENFORCE_OK="${{ steps.enforce.outcome }}"
+          EXPIRED="${{ steps.pin.outputs.expired }}"
+          NEWER="${{ steps.upstream.outputs.newer_available }}"
+          LATEST="${{ steps.upstream.outputs.latest_stable }}"
+          BODY=$(cat <<EOF
+          ## Vault D-132 daily monitor — run ${{ github.run_id }}
+
+          | Field | Value |
+          |---|---|
+          | Pinned image | \`hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4\` |
+          | Exception status (repo) | \`${{ steps.pin.outputs.exception_status }}\` |
+          | Activated at | \`${{ steps.pin.outputs.activated_at }}\` |
+          | Expires at | \`${{ steps.pin.outputs.expires_at }}\` |
+          | Expired by clock? | \`${EXPIRED}\` |
+          | Upstream latest stable | \`${LATEST}\` |
+          | Newer than pin? | \`${NEWER}\` |
+          | Enforce outcome | \`${ENFORCE_OK}\` |
+          | Artifacts | [vault-d132-monitor-${{ github.run_id }}](https://github.com/Robin-Process-Co/Hamsu/actions/runs/${{ github.run_id }}) |
+
+          This monitor **does not** renew the exception or deploy images. When a cleaner official digest exists, prepare a pin update PR and retire SE-132-VAULT after verified deploy.
+          EOF
+          )
+          gh issue comment 6 --repo Robin-Process-Co/Hamsu --body "$BODY"
+
+      - name: Fail job when exception expired or enforce failed
+        if: steps.pin.outputs.expired == 'true' || steps.enforce.outcome != 'success'
+        run: |
+          echo "Monitor detected expired exception or allowlist/enforce failure."
+          echo "This does not renew the exception. Open/update remediation on issue #6."
+          exit 1
