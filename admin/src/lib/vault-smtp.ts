@@ -1,9 +1,12 @@
-import { logInfo } from "@hamsu/shared";
-
 /**
  * Vault KV write for SMTP password (D-122 / §8.4 Vault path).
  * Never logs secret values. AppRole credentials come from env/files only.
  */
+
+function logVaultEvent(event: string, detail: Record<string, unknown>): void {
+  // Structured ops signal only — never include tokens, secret_id, or passwords.
+  console.info(JSON.stringify({ service: "admin-panel", event, ...detail }));
+}
 
 type VaultLoginResponse = {
   auth?: { client_token?: string; lease_duration?: number };
@@ -62,7 +65,7 @@ async function approleLogin(): Promise<string> {
   });
   const json = (await res.json().catch(() => ({}))) as VaultLoginResponse;
   if (!res.ok || !json.auth?.client_token) {
-    logInfo("admin-panel", "vault_approle_login_failed", { status: res.status });
+    logVaultEvent("vault_approle_login_failed", { status: res.status });
     throw new Error("VAULT_LOGIN_FAILED");
   }
   return json.auth.client_token;
@@ -84,13 +87,13 @@ export async function writeSmtpPasswordToVault(password: string): Promise<VaultW
       body: JSON.stringify({ data: { password } }),
     });
     if (!res.ok) {
-      logInfo("admin-panel", "vault_smtp_write_failed", { status: res.status });
+      logVaultEvent("vault_smtp_write_failed", { status: res.status });
       return { ok: false, reason: "VAULT_SMTP_WRITE_FAILED" };
     }
     return { ok: true };
   } catch (err) {
     const reason = err instanceof Error ? err.message : "VAULT_SMTP_WRITE_FAILED";
-    logInfo("admin-panel", "vault_smtp_write_error", { reason });
+    logVaultEvent("vault_smtp_write_error", { reason });
     return { ok: false, reason };
   }
 }
