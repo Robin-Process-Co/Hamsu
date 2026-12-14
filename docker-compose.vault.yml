@@ -12,15 +12,14 @@ services:
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
       VAULT_API_ADDR: http://vault:8200
-    command: server -config=/vault/config/config.hcl
+    # Bypass image entrypoint (avoids double-start / bind races on :8200).
+    entrypoint: ["vault"]
+    command: ["server", "-config=/vault/config/config.hcl"]
     volumes:
       - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
       - vault-data:/vault/data
     ports:
-      # Host loopback mapping (container still listens on 8200).
       - "127.0.0.1:8200:8200"
-    # Prefer host-config disable_mlock; this env is a belt-and-suspenders for official image entrypoints.
-    # (Ignored by `vault server -config=...` when config already sets disable_mlock.)
     networks:
       - backend-net
 
