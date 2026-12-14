@@ -1,6 +1,7 @@
 # SPDX: project config — file storage, TLS required in non-lab; placeholders only.
 ui = true
-disable_mlock = false
+# Docker development overlay: mlock often unavailable even with IPC_LOCK.
+disable_mlock = true
 
 storage "file" {
   path = "/vault/data"
