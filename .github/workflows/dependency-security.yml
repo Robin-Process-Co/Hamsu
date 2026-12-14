@@ -88,6 +88,10 @@ jobs:
             image_tag: quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51
             # Time-bounded D-132 allowlist only; never skip Trivy or continue-on-error.
             d132_exception: keycloak
+          - name: vault
+            build_context: ""
+            image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+            d132_exception: ""
     steps:
       - uses: actions/checkout@v4
       - name: Build hardened image (when applicable)

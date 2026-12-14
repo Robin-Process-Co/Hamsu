@@ -413,7 +413,18 @@ The deployment baseline also allows an external `.env` file injected through dep
 
 **Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
 
-**Bring-up observation (current Compose VPS stack):** Non-secret SMTP variables may still be supplied from process environment via Compose interpolation of the host **`.env`** file (approved external `.env` injection under this section). Database passwords use Docker Secrets files under `infra/secrets/`. SMTP **password** delivery for mail-sending services uses the approved file `infra/secrets/smtp_password` (seeded by `seed-dev-secrets.sh`; mounted read-only into identity as `SMTP_PASSWORD_FILE`). Admin Panel credential replacement (**D-128** / **D-129**, permission **`smtp:manage`**) writes that same secret file (write-only; never returned by APIs/UI/logs/audit) and must not publish plaintext passwords into Admin DB / `PG-config` drafts. Vault is not configured for this stack. Operational entry steps: `operations-runbooks.md` §1.2.
+**Bring-up observation (current Compose VPS stack):** Non-secret SMTP variables may still be supplied from process environment via Compose interpolation of the host **`.env`** file (approved external `.env` injection under this section). Database passwords use Docker Secrets files under `infra/secrets/`. SMTP **password** delivery for mail-sending services uses the approved file `infra/secrets/smtp_password` (seeded by `seed-dev-secrets.sh`; mounted read-only into identity as `SMTP_PASSWORD_FILE`). Admin Panel credential replacement (**D-128** / **D-129**, permission **`smtp:manage`**) historically writes that same secret file (write-only; never returned by APIs/UI/logs/audit) and must not publish plaintext passwords into Admin DB / `PG-config` drafts. Operational entry steps: `operations-runbooks.md` §1.2.
+
+**Vault-backed SMTP (target path — D-122 allows Vault; design `Docs/proposals/B-vault-secrets-design.md`; release blocker [Hamsu#3](https://github.com/Robin-Process-Co/Hamsu/issues/3)):**
+
+| Flow | Trust boundary |
+|---|---|
+| Write | Admin UI → Admin backend → Vault KV (`secret/data/…/smtp`) — password only; AppRole create/update; never returned to browser |
+| Read / deliver | identity-service ← Vault Agent template → `SMTP_PASSWORD_FILE` ← Vault → SMTP provider — Identity AppRole **read** only |
+| Non-secrets | host/port/user/from in Admin DB (+ optional overlay JSON) — not in Vault |
+| IdP | **Keycloak** remains both identity planes; Vault manages secrets only |
+
+**Code status (`feature/vault-smtp`):** Vault write adapter; `SMTP_SECRET_BACKEND=vault` disables legacy `SMTP_PASSWORD` env fallback in identity-service; Admin blocks credential submission until `SMTP_SECURE_STORAGE_READY=1` (“Secure SMTP storage is not ready.”); overlay `docker-compose.vault.yml` pins `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4`. **Environment verification:** **NOT VERIFIED** until synthetic E2E evidence is attached to [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3). Same-host Vault shares failure domain with the app stack (seal/reboot stops mail until unseal).
 
 Database passwords rotate **quarterly**.
 

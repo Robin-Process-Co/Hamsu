@@ -2,6 +2,12 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname } from "path";
 import { query } from "./admin-db";
 import { writeAdminAudit } from "./admin-audit";
+import {
+  isVaultSmtpBackend,
+  smtpSecureStorageReady,
+  vaultSmtpPasswordConfigured,
+  writeSmtpPasswordToVault,
+} from "./vault-smtp";
 
 export type SmtpPublicSettings = {
   host: string;
@@ -9,6 +15,9 @@ export type SmtpPublicSettings = {
   user: string;
   from: string;
   passwordConfigured: boolean;
+  /** When false, Admin must not accept credential submission. */
+  secureStorageReady: boolean;
+  secureStorageMessage?: string;
 };
 
 export type SmtpUpdateInput = {
@@ -76,6 +85,21 @@ async function publishSettingsOverlay(settings: {
   await rename(tmp, path);
 }
 
+function storageFlags(passwordConfigured: boolean): Pick<
+  SmtpPublicSettings,
+  "secureStorageReady" | "secureStorageMessage"
+> {
+  const ready = smtpSecureStorageReady();
+  if (ready) {
+    return { secureStorageReady: true };
+  }
+  return {
+    secureStorageReady: false,
+    secureStorageMessage: "Secure SMTP storage is not ready.",
+    // passwordConfigured still reported for operators; credential writes remain blocked.
+  };
+}
+
 export async function getSmtpPublicSettings(): Promise<SmtpPublicSettings> {
   const { rows } = await query<{
     host: string;
@@ -87,23 +111,25 @@ export async function getSmtpPublicSettings(): Promise<SmtpPublicSettings> {
      FROM admin_smtp_settings WHERE settings_key = 'default'`,
   );
   const row = rows[0];
-  const passwordConfigured = await passwordFileConfigured(secretPath());
-  if (!row) {
-    return {
-      host: process.env.SMTP_HOST || "",
-      port: Number(process.env.SMTP_PORT || 587),
-      user: process.env.SMTP_USER || "",
-      from: process.env.SMTP_FROM || "",
-      passwordConfigured,
-    };
-  }
-  return {
-    host: row.host || "",
-    port: Number(row.port) || 587,
-    user: row.username || "",
-    from: row.from_address || "",
-    passwordConfigured,
-  };
+  const passwordConfigured = isVaultSmtpBackend()
+    ? await vaultSmtpPasswordConfigured()
+    : await passwordFileConfigured(secretPath());
+  const base = !row
+    ? {
+        host: process.env.SMTP_HOST || "",
+        port: Number(process.env.SMTP_PORT || 587),
+        user: process.env.SMTP_USER || "",
+        from: process.env.SMTP_FROM || "",
+        passwordConfigured,
+      }
+    : {
+        host: row.host || "",
+        port: Number(row.port) || 587,
+        user: row.username || "",
+        from: row.from_address || "",
+        passwordConfigured,
+      };
+  return { ...base, ...storageFlags(passwordConfigured) };
 }
 
 export async function updateSmtpSettings(input: {
@@ -126,11 +152,22 @@ export async function updateSmtpSettings(input: {
     typeof input.update.password === "string" ? input.update.password : "";
   const replacePassword = password.length > 0;
 
+  if (replacePassword && !smtpSecureStorageReady()) {
+    throw new Error("SMTP_SECURE_STORAGE_NOT_READY");
+  }
+
   if (replacePassword) {
-    await writePasswordSecret(password);
+    if (isVaultSmtpBackend()) {
+      const result = await writeSmtpPasswordToVault(password);
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+    } else {
+      await writePasswordSecret(password);
+    }
   } else if (!(await passwordFileConfigured(secretPath())) && secretPath()) {
     // Allow non-secret updates when a password file already exists or env bring-up covers it.
-  } else if (!secretPath() && replacePassword) {
+  } else if (!isVaultSmtpBackend() && !secretPath() && replacePassword) {
     throw new Error("SMTP_PASSWORD_SECRET_PATH_UNCONFIGURED");
   }
 
@@ -187,6 +224,25 @@ export function publicSmtpError(err: unknown): {
       code,
       message:
         "Approved SMTP secret path is not configured; cannot replace credentials",
+      status: 503,
+    };
+  }
+  if (code === "SMTP_SECURE_STORAGE_NOT_READY") {
+    return {
+      code,
+      message: "Secure SMTP storage is not ready.",
+      status: 503,
+    };
+  }
+  if (
+    code === "VAULT_ADDR_UNCONFIGURED" ||
+    code === "VAULT_APPROLE_UNCONFIGURED" ||
+    code === "VAULT_LOGIN_FAILED" ||
+    code === "VAULT_SMTP_WRITE_FAILED"
+  ) {
+    return {
+      code,
+      message: "Secure SMTP storage is unavailable; credential was not stored.",
       status: 503,
     };
   }

@@ -40,8 +40,11 @@ function readSettingsOverlay(): SettingsOverlay {
 }
 
 /**
- * Resolve SMTP transport from approved file-backed store + env bring-up fallback (D-122 / §8.4).
- * Password prefers SMTP_PASSWORD_FILE; never log resolved secrets.
+ * Resolve SMTP transport from approved secret store (D-122 / §8.4).
+ * Vault-backed path (`SMTP_SECRET_BACKEND=vault`): password from SMTP_PASSWORD_FILE only
+ * (Vault Agent template). Legacy SMTP_PASSWORD env fallback is **disabled**.
+ * File/bring-up path: prefers SMTP_PASSWORD_FILE, then SMTP_PASSWORD for non-Vault stacks.
+ * Never log resolved secrets.
  */
 export function resolveSmtpTransportConfig(): SmtpResolved {
   const overlay = readSettingsOverlay();
@@ -57,9 +60,12 @@ export function resolveSmtpTransportConfig(): SmtpResolved {
     typeof overlay.from === "string" && overlay.from.trim()
       ? overlay.from.trim()
       : process.env.SMTP_FROM;
-  const password =
-    readTrimmedFile(process.env.SMTP_PASSWORD_FILE) ??
-    (process.env.SMTP_PASSWORD || undefined);
+  const vaultBacked =
+    (process.env.SMTP_SECRET_BACKEND || "").trim().toLowerCase() === "vault";
+  const filePassword = readTrimmedFile(process.env.SMTP_PASSWORD_FILE);
+  const password = vaultBacked
+    ? filePassword
+    : filePassword ?? (process.env.SMTP_PASSWORD || undefined);
   return {
     host: hostRaw?.trim() || undefined,
     port: Number.isFinite(port) ? port : 587,

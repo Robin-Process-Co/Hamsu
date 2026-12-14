@@ -1,0 +1,46 @@
+# Optional Vault overlay for SMTP secrets (development / lab).
+# Usage (authorized remote Linux only):
+#   docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d vault vault-agent-identity
+# Do not enable SMTP_SECURE_STORAGE_READY=1 until synthetic verification evidence exists ([Hamsu#3](https://github.com/Robin-Process-Co/Hamsu/issues/3)).
+# Separate from PR #2 / D-132. Placeholders only — no real credentials.
+
+services:
+  vault:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    cap_add:
+      - IPC_LOCK
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_API_ADDR: http://vault:8200
+    command: server -config=/vault/config/config.hcl
+    volumes:
+      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
+      - vault-data:/vault/data
+    networks:
+      - default
+    # Lab: no published host port by default (internal Docker DNS only).
+
+  vault-agent-identity:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+      # Operator supplies role_id/secret_id via host files outside git (see ops runbook).
+      VAULT_ROLE_ID_FILE: /vault/approle/role_id
+      VAULT_SECRET_ID_FILE: /vault/approle/secret_id
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        echo "vault-agent-identity: configure AppRole files and agent HCL per Docs/operations-runbooks.md before enabling SMTP_SECURE_STORAGE_READY"
+        sleep infinity
+    volumes:
+      - hamsu-smtp-secret:/run/secrets
+      - ./infra/vault/agent:/vault/agent:ro
+    networks:
+      - default
+
+volumes:
+  vault-data:
+  hamsu-smtp-secret:

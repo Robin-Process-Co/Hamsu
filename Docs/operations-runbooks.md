@@ -54,6 +54,25 @@ If neither the secret file nor approved `.env` injection can be written securely
 
 Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) remain out of scope for this SMTP entry path.
 
+#### 1.2.3 Vault-backed SMTP (target path — release blocker [Hamsu#3](https://github.com/Robin-Process-Co/Hamsu/issues/3))
+
+**Authority:** `architecture.md` §8.4 / D-122; design `Docs/proposals/B-vault-secrets-design.md`. **Do not** enter real SMTP credentials until this path is verified with **synthetic** values in the named development environment.
+
+| Topic | Procedure / contract |
+|---|---|
+| Image pin | `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` in `docker-compose.vault.yml`. Re-scan with unchanged Trivy before promotion. |
+| Bring-up | On authorized Linux host only: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml …`. Init + Shamir unseal out-of-band; store recovery keys offline. Lab `config.hcl` may disable TLS; stage/prod must use TLS and forbid `VAULT_SKIP_VERIFY`. |
+| Policies | `infra/vault/policies/admin-smtp-write.hcl` (create/update); `identity-smtp-read.hcl` (read). AppRole `role_id` / `secret_id` via host files **outside** git. |
+| Admin write | `SMTP_SECRET_BACKEND=vault`, Admin AppRole env/files, `VAULT_ADDR`. Password write-only to KV; audit without secret. |
+| Identity read | Vault Agent renders `infra/vault/agent/smtp-password.ctmpl` → `SMTP_PASSWORD_FILE`. With Vault backend, **`SMTP_PASSWORD` env fallback is disabled**. |
+| Ready gate | Keep `SMTP_SECURE_STORAGE_READY` unset/`0` until synthetic verification passes. Admin shows **“Secure SMTP storage is not ready.”** and rejects credential submission. |
+| Rotation | Admin replaces password (synthetic in dev) → Vault KV new version → Agent refreshes file → identity uses new value without password in DB/Compose/.env/logs. |
+| Sealed / unreachable | Mail send fails closed when `SMTP_PASSWORD_FILE` empty/missing. **No** silent env fallback on Vault path. Any in-memory nodemailer transport is process-local and dies on restart; do not claim a durable cache window unless measured and Decision-recorded. **Planned / NOT VERIFIED** until seal drill evidence on [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3). |
+| Shared host risk | Vault on the same Docker host as apps: host reboot seals Vault and stops mail until unseal; disk compromise can expose Agent tokens and rendered files. |
+| Backup / restore | File storage: consistent volume snapshot while sealed/idle; test restore on a second lab container. Raft snapshot commands do **not** apply to file backend. |
+| Rollback | Stop Agent; remount `infra/secrets/smtp_password`; clear Vault-backed env flags; confirm no dual Vault+env password active. |
+| Real credentials | Separate owner approval after [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3) acceptance. Never paste secrets into chat, tickets, screenshots, or CI. |
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.

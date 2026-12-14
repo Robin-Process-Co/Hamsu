@@ -50,6 +50,17 @@ try {
   assert.equal(envOnly.host, "env-host.example");
   assert.equal(envOnly.password, "env-password-should-lose");
 
+  // Vault-backed path: SMTP_PASSWORD env must not be used.
+  process.env.SMTP_SECRET_BACKEND = "vault";
+  process.env.SMTP_PASSWORD = "must-not-use-env";
+  delete process.env.SMTP_PASSWORD_FILE;
+  const vaultNoFile = resolveSmtpTransportConfig();
+  assert.equal(vaultNoFile.password, undefined);
+  process.env.SMTP_PASSWORD_FILE = passwordFile;
+  writeFileSync(passwordFile, "agent-rendered", "utf8");
+  const vaultFile = resolveSmtpTransportConfig();
+  assert.equal(vaultFile.password, "agent-rendered");
+
   console.log("mail.resolve.test.ts: ok");
 } finally {
   rmSync(dir, { recursive: true, force: true });
@@ -60,4 +71,5 @@ try {
   delete process.env.SMTP_FROM;
   delete process.env.SMTP_PASSWORD_FILE;
   delete process.env.SMTP_SETTINGS_PATH;
+  delete process.env.SMTP_SECRET_BACKEND;
 }

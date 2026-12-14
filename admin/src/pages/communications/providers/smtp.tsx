@@ -13,6 +13,8 @@ type SmtpSettings = {
   user: string;
   from: string;
   passwordConfigured: boolean;
+  secureStorageReady?: boolean;
+  secureStorageMessage?: string;
 };
 
 /**
@@ -29,6 +31,10 @@ export default function SmtpSettingsPage() {
   const [from, setFrom] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [secureStorageReady, setSecureStorageReady] = useState(false);
+  const [secureStorageMessage, setSecureStorageMessage] = useState<string | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,6 +72,12 @@ export default function SmtpSettingsPage() {
       setUser(smtp.user || "");
       setFrom(smtp.from || "");
       setPasswordConfigured(Boolean(smtp.passwordConfigured));
+      setSecureStorageReady(Boolean(smtp.secureStorageReady));
+      setSecureStorageMessage(
+        typeof smtp.secureStorageMessage === "string"
+          ? smtp.secureStorageMessage
+          : null,
+      );
       setLoading(false);
     })();
   }, [router]);
@@ -74,6 +86,10 @@ export default function SmtpSettingsPage() {
     event.preventDefault();
     setError(null);
     setSuccess(null);
+    if (password.trim() && !secureStorageReady) {
+      setError(secureStorageMessage || "Secure SMTP storage is not ready.");
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch("/api/communications/smtp", {
@@ -84,7 +100,9 @@ export default function SmtpSettingsPage() {
           port: Number(port),
           user,
           from,
-          ...(password.trim() ? { password: password.trim() } : {}),
+          ...(password.trim() && secureStorageReady
+            ? { password: password.trim() }
+            : {}),
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -102,6 +120,12 @@ export default function SmtpSettingsPage() {
       setUser(smtp.user || "");
       setFrom(smtp.from || "");
       setPasswordConfigured(Boolean(smtp.passwordConfigured));
+      setSecureStorageReady(Boolean(smtp.secureStorageReady));
+      setSecureStorageMessage(
+        typeof smtp.secureStorageMessage === "string"
+          ? smtp.secureStorageMessage
+          : null,
+      );
       setPassword("");
       setSuccess("تنظیمات SMTP ذخیره شد. رمز عبور هرگز نمایش داده نمی‌شود.");
     } catch {
@@ -128,6 +152,11 @@ export default function SmtpSettingsPage() {
           <Panel title="اتصال SMTP">
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
             {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
+            {!secureStorageReady ? (
+              <StatusBanner tone="error">
+                {secureStorageMessage || "Secure SMTP storage is not ready."}
+              </StatusBanner>
+            ) : null}
             <p className={panelStyles.muted}>
               وضعیت رمز:{" "}
               {passwordConfigured ? "پیکربندی‌شده (مخفی)" : "پیکربندی نشده"}
@@ -169,9 +198,14 @@ export default function SmtpSettingsPage() {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                hint="خالی بگذارید تا رمز فعلی تغییر نکند. مقدار ذخیره‌شده هرگز نمایش داده نمی‌شود."
+                hint={
+                  secureStorageReady
+                    ? "خالی بگذارید تا رمز فعلی تغییر نکند. مقدار ذخیره‌شده هرگز نمایش داده نمی‌شود."
+                    : "Secure SMTP storage is not ready. Credential submission is disabled."
+                }
                 ltr
                 autoComplete="new-password"
+                disabled={!secureStorageReady}
               />
               <Button
                 type="submit"
