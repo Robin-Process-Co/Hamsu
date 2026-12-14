@@ -1,0 +1,78 @@
+name: idp-image-gate
+
+# Bounded IdP image gate only. Unchanged Trivy policy from dependency-security.yml.
+# Does not deploy, does not merge, does not alter Keycloak pins.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/authentik-admin-oidc]
+    paths:
+      - .github/workflows/idp-image-gate.yml
+      - Docs/proposals/A-authentik-spike-evidence.md
+      - Docs/proposals/A-idp-image-gate-round2.md
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-authentik-candidates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: authentik-2026.11.0-distroless
+            image_tag: ghcr.io/goauthentik/server:2026.11.0-distroless@sha256:e24c0de0d82f8f9c541069cf03ffabf81dfa64e98281fff7a18ff8f1483d293c
+          - name: authentik-2026.5.10
+            image_tag: ghcr.io/goauthentik/server:2026.5.10@sha256:3f75a43dd120fbe3445cb19761acd999723b4fdb6d394b59782775075e3e8619
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy image scan (fixable vulns fail the job)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image_tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy image report (including unfixed — informational, non-blocking)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image_tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+
+  trivy-zitadel-candidate:
+    # Runs when authentik candidates are scanned; used if authentik fails this round.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy image scan (fixable vulns fail the job)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/zitadel/zitadel:v4.22.0@sha256:2fb7a51dae3234574acffd8c1d2aa8418712c0750ddb82e24248a7a58d60295d
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy image report (including unfixed — informational, non-blocking)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/zitadel/zitadel:v4.22.0@sha256:2fb7a51dae3234574acffd8c1d2aa8418712c0750ddb82e24248a7a58d60295d
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
