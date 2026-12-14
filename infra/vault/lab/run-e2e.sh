@@ -14,7 +14,10 @@ SYNTHETIC_PASSWORD='lab-synthetic-smtp-password-not-real'
 ROTATED_PASSWORD='lab-rotated-smtp-password-not-real'
 VAULT_IMAGE='hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4'
 
-log() { echo "$*" | tee -a "$EVIDENCE" >&2; }
+log() {
+  # stdout for CI capture; also append evidence file
+  echo "$*" | tee -a "$EVIDENCE"
+}
 pass() { log "PASS: $*"; }
 fail() { log "FAIL: $*"; exit 1; }
 
