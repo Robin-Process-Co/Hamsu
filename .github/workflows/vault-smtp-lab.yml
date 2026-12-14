@@ -33,6 +33,7 @@ jobs:
           set -euo pipefail
           # Root lockfile covers workspaces (identity has no package-lock).
           npm ci
+          npm run build:shared
       - name: Run isolated Vault SMTP lab (synthetic)
         run: |
           set -euo pipefail
