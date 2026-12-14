@@ -27,12 +27,16 @@ function normalizePkg(name) {
     .toLowerCase();
 }
 
-function classifyTarget(target, className) {
-  const t = `${target || ""} ${className || ""}`.toLowerCase();
-  if (t.includes("gobinary") || t.includes("go module")) return "gobinary";
+function classifyTarget(target, className, typeName) {
+  const t = `${target || ""} ${className || ""} ${typeName || ""}`.toLowerCase();
+  // Trivy JSON often uses Target "bin/vault" with Type "gobinary" (Class may be lang-pkgs).
+  if (t.includes("gobinary") || t.includes("go-module") || t.includes("go module")) {
+    return "gobinary";
+  }
   if (
     t.includes("alpine") ||
     t.includes("redhat") ||
+    t.includes("os-pkgs") ||
     t.includes("os package") ||
     t.includes("ubuntu") ||
     t.includes("debian") ||
@@ -42,6 +46,8 @@ function classifyTarget(target, className) {
     return "os";
   }
   if (t.includes("java") || t.includes(".jar")) return "java";
+  // Heuristic: Vault binary path without type metadata still maps to gobinary allowlist.
+  if (/(^|[\\/])bin[\\/]vault\b/.test(t) || t.trim() === "bin/vault") return "gobinary";
   return "other";
 }
 
@@ -61,7 +67,7 @@ const scan = loadJson(scanPath, "trivy scan");
 const observed = [];
 const results = Array.isArray(scan.Results) ? scan.Results : [];
 for (const result of results) {
-  const targetClass = classifyTarget(result.Target, result.Class);
+  const targetClass = classifyTarget(result.Target, result.Class, result.Type);
   const vulns = Array.isArray(result.Vulnerabilities) ? result.Vulnerabilities : [];
   for (const vuln of vulns) {
     const cve = String(vuln.VulnerabilityID || "").toUpperCase();
