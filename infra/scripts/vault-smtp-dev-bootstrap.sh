@@ -31,7 +31,10 @@ print("\n".join(p.read_text(encoding="utf-8").splitlines()[:8]))
 PY
 
 echo "vault_smtp_bootstrap: bringing up vault overlay (force-recreate)"
-"${COMPOSE[@]}" rm -fs vault >/dev/null 2>&1 || true
+"${COMPOSE[@]}" stop vault-agent-identity vault >/dev/null 2>&1 || true
+"${COMPOSE[@]}" rm -fs vault-agent-identity vault >/dev/null 2>&1 || true
+# Remove any leftover containers from prior compose project names that may still hold :8200.
+docker ps -aq --filter "name=vault" | xargs -r docker rm -f >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --force-recreate --no-deps vault
 
 vault_exec() {
