@@ -15,6 +15,7 @@
     {
       "cve": "CVE-2026-136270",
       "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
+      "target_class": "os",
       "severity": "HIGH",
       "installed": "2.34-290.el9_9",
       "fixed_version": "2.34-290.el9_9.2"
@@ -22,6 +23,7 @@
     {
       "cve": "CVE-2026-84243",
       "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
+      "target_class": "os",
       "severity": "MEDIUM",
       "installed": "2.34-290.el9_9",
       "fixed_version": null
@@ -29,6 +31,7 @@
     {
       "cve": "CVE-2026-102554",
       "packages": ["com.google.guava:guava"],
+      "target_class": "java",
       "severity": "HIGH",
       "installed": "33.6.0-jre",
       "fixed_version": "33.7.2-android"
@@ -36,6 +39,7 @@
     {
       "cve": "CVE-2026-118259",
       "packages": ["io.opentelemetry:opentelemetry-api"],
+      "target_class": "java",
       "severity": "MEDIUM",
       "installed": "1.62.0",
       "fixed_version": "1.67.0"
@@ -43,6 +47,7 @@
     {
       "cve": "CVE-2026-119210",
       "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
       "severity": null,
       "installed": "3.5.10",
       "fixed_version": "3.3.7, 3.4.5, 3.5.11"
@@ -50,6 +55,7 @@
     {
       "cve": "CVE-2026-119276",
       "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
       "severity": null,
       "installed": "3.5.10",
       "fixed_version": null
@@ -57,6 +63,7 @@
     {
       "cve": "CVE-2026-119281",
       "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
       "severity": null,
       "installed": "3.5.10",
       "fixed_version": null
@@ -64,32 +71,24 @@
     {
       "cve": "CVE-2026-119280",
       "packages": ["org.mariadb.jdbc:mariadb-java-client"],
+      "target_class": "java",
       "severity": "LOW",
       "installed": "3.5.10",
       "fixed_version": null
     }
   ],
-  "allowed_cves": [
-    "CVE-2026-136270",
-    "CVE-2026-84243",
-    "CVE-2026-102554",
-    "CVE-2026-118259",
-    "CVE-2026-119210",
-    "CVE-2026-119276",
-    "CVE-2026-119281",
-    "CVE-2026-119280"
-  ],
-  "justification": "Vendor-managed Quay image; transitive JARs and OS RPMs cannot be patched in-repo without an unsupported Keycloak rebuild. Guava path assessed not-vulnerable by upstream Keycloak (#54855). Deployment uses PostgreSQL, not MariaDB. Planes isolated per D-054–D-060.",
+  "justification": "Vendor-managed Quay image; transitive JARs and OS RPMs cannot be patched in-repo without an unsupported Keycloak rebuild. Guava path assessed not-vulnerable by upstream Keycloak (#54855). Deployment uses PostgreSQL, not MariaDB. Planes isolated per D-054–D-060. Allowlist is CVE+package+target_class; CVE ID alone does not waive a new occurrence.",
   "compensating_controls": [
     "Separate Admin vs Main IdP/realms/DBs",
     "Admin not on Kong JWT routes",
     "Admin edge isolation on :3100",
-    "Trivy job remains mandatory; report always printed",
-    "New CVE IDs, digest change, expiry, or scan failure still fail the job"
+    "Trivy job remains mandatory; unfiltered report always printed",
+    "Package+target mismatch, new finding, digest change, expiry, or scan failure still fail the job",
+    "No automatic renewal"
   ],
   "owner_approval": null,
   "approved_at": null,
   "expires_at": null,
-  "remediation_ticket": null,
-  "notes": "status remains proposed until owner_approval, approved_at, expires_at, and remediation_ticket are explicitly confirmed. Agents must not invent these fields."
+  "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/4",
+  "notes": "status remains proposed until owner_approval and approved_at are supplied as real values (not placeholders). expires_at = approved_at + 30 calendar days. Agents must not invent owner identity or approval date."
 }

@@ -3,7 +3,9 @@
  * D-132 Keycloak Trivy exception enforcer.
  *
  * Keeps the scan mandatory: any scan failure, missing JSON, digest mismatch,
- * expired/unapproved exception, or CVE not on the allowlist fails the job.
+ * expired/unapproved exception, or finding not on the package+CVE allowlist
+ * fails the job. CVE ID alone is not enough — package (and target class when
+ * recorded) must match the approved occurrence.
  * Does not skip Trivy and does not use continue-on-error.
  */
 import { readFileSync } from "node:fs";
@@ -21,6 +23,27 @@ function loadJson(path, label) {
   }
 }
 
+function normalizePkg(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.jar$/i, "");
+}
+
+function classifyTarget(target, className) {
+  const t = `${target || ""} ${className || ""}`.toLowerCase();
+  if (t.includes("java") || t.includes(".jar") || t.includes("gobinary")) return "java";
+  if (t.includes("redhat") || t.includes("os package") || t.includes("alma") || t.includes("centos")) {
+    return "os";
+  }
+  if (t.includes("ubuntu") || t.includes("debian") || t.includes("alpine")) return "os";
+  return "other";
+}
+
+function findingKey(cve, pkg, targetClass) {
+  return `${String(cve).toUpperCase()}|${normalizePkg(pkg)}|${targetClass || "*"}`;
+}
+
 const [, , scanPath, exceptionPath, expectedImageRef] = process.argv;
 if (!scanPath || !exceptionPath || !expectedImageRef) {
   fail(
@@ -30,25 +53,33 @@ if (!scanPath || !exceptionPath || !expectedImageRef) {
 
 const scan = loadJson(scanPath, "trivy scan");
 
-const found = new Set();
+const observed = [];
 const results = Array.isArray(scan.Results) ? scan.Results : [];
 for (const result of results) {
+  const targetClass = classifyTarget(result.Target, result.Class);
   const vulns = Array.isArray(result.Vulnerabilities) ? result.Vulnerabilities : [];
   for (const vuln of vulns) {
-    const id = String(vuln.VulnerabilityID || "").toUpperCase();
-    if (!id) continue;
-    found.add(id);
+    const cve = String(vuln.VulnerabilityID || "").toUpperCase();
+    if (!cve) continue;
+    const pkg = vuln.PkgName || vuln.PkgID || "";
+    observed.push({
+      cve,
+      pkg,
+      target: result.Target || "",
+      targetClass,
+      severity: vuln.Severity || null,
+    });
   }
 }
 
-// Clean fixable scan: no exception required.
-if (found.size === 0) {
+if (observed.length === 0) {
   console.log(
     JSON.stringify(
       {
         keycloak_trivy_exception: "PASS",
         reason: "no_fixable_findings",
         expected_image_ref: expectedImageRef,
+        verdict: "clean_fixable_scan",
       },
       null,
       2,
@@ -67,7 +98,7 @@ if (exception.status !== "approved") {
   fail(
     `exception status is "${exception.status}" (must be "approved"). ` +
       "Owner approval, approved_at, expires_at, and remediation_ticket are required before this gate can pass. " +
-      `Observed fixable CVEs: ${[...found].sort().join(", ")}`,
+      `Observed: ${observed.map((o) => `${o.cve}@${o.pkg}`).join(", ")}`,
   );
 }
 
@@ -102,34 +133,56 @@ if (exception.image_ref !== expectedImageRef) {
   );
 }
 
-const allowed = new Set(
-  (exception.allowed_cves || []).map((c) => String(c).toUpperCase()),
-);
-if (allowed.size === 0) {
-  fail("exception allowed_cves is empty");
+const allowedFindings = Array.isArray(exception.allowed_findings)
+  ? exception.allowed_findings
+  : [];
+if (allowedFindings.length === 0) {
+  fail("exception allowed_findings is empty");
 }
 
-for (const id of found) {
-  if (!allowed.has(id)) {
-    fail(`new fixable finding not on exception allowlist: ${id}`);
+/** @type {Set<string>} */
+const allowedKeys = new Set();
+for (const row of allowedFindings) {
+  const cve = String(row.cve || "").toUpperCase();
+  const targetClass = row.target_class || "*";
+  const packages = Array.isArray(row.packages) ? row.packages : [];
+  if (!cve || packages.length === 0) {
+    fail(`invalid allowed_findings row: ${JSON.stringify(row)}`);
+  }
+  for (const pkg of packages) {
+    allowedKeys.add(findingKey(cve, pkg, targetClass));
   }
 }
 
-const missingFromScan = [...allowed].filter((cve) => !found.has(cve));
+for (const o of observed) {
+  const exact = findingKey(o.cve, o.pkg, o.targetClass);
+  const wildcard = findingKey(o.cve, o.pkg, "*");
+  if (!allowedKeys.has(exact) && !allowedKeys.has(wildcard)) {
+    fail(
+      `out-of-scope or unmatched finding (CVE+package+target must match allowlist): ` +
+        `${o.cve} pkg=${o.pkg || "?"} target=${o.target || "?"} class=${o.targetClass}. ` +
+        `CVE ID alone is not sufficient.`,
+    );
+  }
+}
+
 console.log(
   JSON.stringify(
     {
       keycloak_trivy_exception: "PASS",
+      verdict: "passed_with_temporary_d132_exception",
       exception_id: exception.exception_id,
       digest: exception.digest,
       expires_at: exception.expires_at,
       owner_approval: exception.owner_approval,
       remediation_ticket: exception.remediation_ticket,
-      allowed_cve_count: allowed.size,
-      observed_cve_count: found.size,
-      observed_cves: [...found].sort(),
-      allowlisted_but_absent_this_scan: missingFromScan.sort(),
-      note: "Absent allowlisted CVEs are OK (scanner/DB drift cleared a finding); new CVEs are not.",
+      observed_finding_count: observed.length,
+      observed: observed.map((o) => ({
+        cve: o.cve,
+        pkg: o.pkg,
+        targetClass: o.targetClass,
+      })),
+      note: "Not a clean scan. Temporary D-132 exception applied to exact package+CVE allowlist only.",
     },
     null,
     2,
