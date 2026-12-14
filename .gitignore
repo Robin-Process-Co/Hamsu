@@ -36,3 +36,8 @@ services/*/node_modules/
 services/*/dist/
 packages/*/node_modules/
 packages/*/dist/
+
+.tmp-walkthrough-chunks/
+.tmp-walkthrough.tgz
+Docs/artifacts/
+
