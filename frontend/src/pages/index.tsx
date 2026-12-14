@@ -1,15 +1,18 @@
-import type { GetServerSideProps } from "next";
+import type { GetStaticProps } from "next";
+import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
+import { HomePage } from "@/components/home/HomePage";
 
-/** Default entry sends users to the main-plane auth login for the active locale. */
-export const getServerSideProps: GetServerSideProps = async () => {
-  return {
-    redirect: {
-      destination: "/auth/login",
-      permanent: false,
-    },
-  };
-};
-
+/**
+ * Public marketing homepage for unauthenticated visitors.
+ * Does not redirect to login. Authenticated users may still view `/`
+ * and use the header account action when a client session exists.
+ */
 export default function Home() {
-  return null;
+  return <HomePage />;
 }
+
+export const getStaticProps: GetStaticProps = async ({ locale }) => ({
+  props: {
+    ...(await serverSideTranslations(locale ?? "fa", ["common", "home"])),
+  },
+});
