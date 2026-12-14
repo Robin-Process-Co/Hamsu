@@ -118,9 +118,16 @@ export function isVaultSmtpBackend(): boolean {
 }
 
 /**
- * Credential submission is allowed only when secure storage is explicitly ready.
- * Until then Admin must show “Secure SMTP storage is not ready.”
+ * Credential submission is allowed only when secure Vault SMTP storage is ready.
+ * A bare SMTP_SECURE_STORAGE_READY=1 flag is **not** enough: Vault backend, VAULT_ADDR,
+ * and a non-empty SMTP_SECURE_STORAGE_EVIDENCE reference (lab/host verification record)
+ * are required. Until then Admin must show “Secure SMTP storage is not ready.”
  */
 export function smtpSecureStorageReady(): boolean {
-  return process.env.SMTP_SECURE_STORAGE_READY === "1";
+  if (process.env.SMTP_SECURE_STORAGE_READY !== "1") return false;
+  if (!isVaultSmtpBackend()) return false;
+  if (!process.env.VAULT_ADDR?.trim()) return false;
+  const evidence = process.env.SMTP_SECURE_STORAGE_EVIDENCE?.trim();
+  if (!evidence) return false;
+  return true;
 }
