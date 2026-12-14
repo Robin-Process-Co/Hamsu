@@ -16,8 +16,23 @@ export VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
 mkdir -p "$APPROLE_DIR" "$KEYS_DIR" "$READINESS_DIR"
 chmod 700 "$STATE_DIR" "$KEYS_DIR" "$APPROLE_DIR"
 
-echo "vault_smtp_bootstrap: bringing up vault overlay"
-"${COMPOSE[@]}" up -d vault
+echo "vault_smtp_bootstrap: ensuring disable_mlock=true in host config"
+python3 - <<'PY'
+from pathlib import Path
+p = Path("infra/vault/config.hcl")
+text = p.read_text(encoding="utf-8")
+if "disable_mlock = true" not in text:
+    text = text.replace("disable_mlock = false", "disable_mlock = true")
+if "disable_mlock = true" not in text:
+    text = "ui = true\ndisable_mlock = true\n" + text
+p.write_text(text, encoding="utf-8")
+print("vault_config_head=")
+print("\n".join(p.read_text(encoding="utf-8").splitlines()[:8]))
+PY
+
+echo "vault_smtp_bootstrap: bringing up vault overlay (force-recreate)"
+"${COMPOSE[@]}" rm -fs vault >/dev/null 2>&1 || true
+"${COMPOSE[@]}" up -d --force-recreate --no-deps vault
 
 vault_exec() {
   "${COMPOSE[@]}" exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault vault "$@"
