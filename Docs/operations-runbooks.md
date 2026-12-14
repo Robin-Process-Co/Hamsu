@@ -72,6 +72,8 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 | Backup / restore | File storage: consistent volume snapshot while sealed/idle; test restore on a second lab container. Raft snapshot commands do **not** apply to file backend. |
 | Rollback | Stop Agent; remount `infra/secrets/smtp_password`; clear Vault-backed env flags; confirm no dual Vault+env password active. |
 | Real credentials | Separate owner approval after [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3) acceptance. Never paste secrets into chat, tickets, screenshots, or CI. |
+| Isolated synthetic lab | `infra/vault/lab/` + workflow `vault-smtp-lab.yml` (Vault -dev + Mailpit). Proves KV write, file render, delivery, rotation, no `SMTP_PASSWORD` fallback, sealed KV deny. **Does not** replace Admin browser / VPS overlay verification. Host changes for that path: `infra/vault/lab/HOST_CHANGES_REQUIRING_AUTH.md` (require separate authorization). |
+| Vault image Trivy | `hashicorp/vault:2.2.2@sha256:18c03dcc…` currently **fails** unchanged policy (~27 fixable). Blocks enabling ready gate / promotion until clean rebuild or owner exception. |
 
 ### 1.3 Service ordering and health
 
