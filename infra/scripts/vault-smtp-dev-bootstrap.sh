@@ -35,14 +35,14 @@ echo "vault_smtp_bootstrap: bringing up vault overlay (force-recreate)"
 "${COMPOSE[@]}" rm -fs vault-agent-identity vault >/dev/null 2>&1 || true
 # Remove any leftover containers from prior compose project names that may still hold :8200.
 docker ps -aq --filter "name=vault" | xargs -r docker rm -f >/dev/null 2>&1 || true
-# Ensure the file-storage volume is writable by the image vault user (uid 100).
-vol="$("${COMPOSE[@]}" config --volumes 2>/dev/null | grep -E 'vault-data|vault_data' | head -n1 || true)"
-if [[ -z "${vol:-}" ]]; then vol="hamsu-dev_vault-data"; fi
+# Ensure project-prefixed volume exists and is writable (compose project name = hamsu-dev).
+project="$("${COMPOSE[@]}" config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name") or "hamsu-dev")' 2>/dev/null || echo hamsu-dev)"
+vol="${project}_vault-data"
 docker volume create "$vol" >/dev/null 2>&1 || true
 docker run --rm -v "${vol}:/vault/data" alpine:3.22 \
-  sh -c "mkdir -p /vault/data && chown -R 100:100 /vault/data && chmod -R u+rwX /vault/data" \
+  sh -c "mkdir -p /vault/data && chmod -R a+rwX /vault/data" \
   >/dev/null
-echo "vault_smtp_bootstrap: vault-data volume ownership set for uid 100 ($vol)"
+echo "vault_smtp_bootstrap: vault-data volume prepared ($vol)"
 "${COMPOSE[@]}" up -d --force-recreate --no-deps vault
 
 vault_exec() {
