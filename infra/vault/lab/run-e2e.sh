@@ -51,12 +51,11 @@ export SMTP_PORT=11025
 export SMTP_FROM='lab@hamsu.test'
 cd "$ROOT"
 
-# identity-service needs its deps for nodemailer/ts-node
-if [[ ! -d "$ROOT/node_modules" ]]; then
-  (cd "$ROOT" && npm ci)
-fi
-if [[ ! -d "$ROOT/services/identity-service/node_modules" ]]; then
-  (cd "$ROOT/services/identity-service" && npm ci)
+# identity-service deps come from the root workspace lockfile.
+if [[ "${SKIP_LAB_NPM_CI:-}" != "1" ]]; then
+  if [[ ! -d "$ROOT/node_modules" ]]; then
+    (cd "$ROOT" && npm ci)
+  fi
 fi
 
 EXPECTED_PASSWORD="$SYNTHETIC_PASSWORD" node "$ROOT/infra/vault/lab/prove-smtp-resolve.cjs" || fail "resolve"

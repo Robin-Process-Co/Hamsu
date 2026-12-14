@@ -31,12 +31,14 @@ jobs:
       - name: Install workspace deps (identity mail prove)
         run: |
           set -euo pipefail
+          # Root lockfile covers workspaces (identity has no package-lock).
           npm ci
-          npm ci --prefix services/identity-service
       - name: Run isolated Vault SMTP lab (synthetic)
         run: |
           set -euo pipefail
           chmod +x infra/vault/lab/run-e2e.sh
+          # Skip nested npm ci inside the script — deps already installed.
+          export SKIP_LAB_NPM_CI=1
           infra/vault/lab/run-e2e.sh | tee /tmp/vault-smtp-lab.out
           grep -q 'LAB_RESULT=PASS' /tmp/vault-smtp-lab.out
       - name: Upload lab evidence log
