@@ -1,18 +1,25 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import {
+  isCompleteTotpCode,
+  normalizeOtpInput,
+} from "../../lib/otp-digits";
 
 type LoginStep = "credentials" | "totp";
 
 const AUTH_FETCH: RequestInit = { credentials: "same-origin" };
 
-function loginErrorMessage(body: {
-  code?: string;
-  message?: string;
-}, step: LoginStep): string {
+function loginErrorMessage(
+  body: {
+    code?: string;
+    message?: string;
+  },
+  step: LoginStep,
+): string {
   if (typeof body.message === "string" && body.message.trim()) {
     return body.message;
   }
@@ -29,6 +36,8 @@ function loginErrorMessage(body: {
       return "نام کاربری یا کلمه عبور نادرست است.";
     case "SETUP_REQUIRED":
       return "راه‌اندازی حساب در سامانه هویت ادمین ناقص است.";
+    case "IDP_UNAVAILABLE":
+      return "سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.";
     case "VALIDATION":
       return step === "totp"
         ? "کد تایید دو مرحله‌ای الزامی است."
@@ -47,36 +56,58 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [messageTone, setMessageTone] = useState<"error" | "info">("error");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const pathname = router.pathname;
 
   function showCredentials(error?: string) {
     setStep("credentials");
     setTotp("");
     setPassword("");
+    setMessageTone("error");
     setMessage(error || null);
   }
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      const res = await fetch("/api/auth/challenge", AUTH_FETCH);
-      const body = await res.json().catch(() => ({}));
-      if (body.active) {
-        setStep("totp");
-        if (body.username) setUsername(String(body.username));
-        if (router.pathname !== "/login/totp") {
-          void router.replace("/login/totp", undefined, { shallow: true });
+      try {
+        const res = await fetch("/api/auth/challenge", AUTH_FETCH);
+        const body = await res.json().catch(() => ({}));
+        if (cancelled || busyRef.current) return;
+        if (body.active) {
+          setStep("totp");
+          if (body.username) setUsername(String(body.username));
+          if (pathname !== "/login/totp") {
+            void router.replace("/login/totp", undefined, { shallow: true });
+          }
+          return;
         }
-        return;
-      }
-      if (router.pathname === "/login/totp") {
-        showCredentials();
-        void router.replace("/login");
+        if (pathname === "/login/totp") {
+          showCredentials(
+            "مهلت یا اعتبار تأیید دو مرحله‌ای به پایان رسیده است. دوباره وارد شوید.",
+          );
+          void router.replace("/login");
+        }
+      } catch {
+        if (!cancelled) {
+          setMessageTone("error");
+          setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
+        }
       }
     })();
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, router]);
 
   async function resumeCredentialsStep() {
-    await fetch("/api/auth/challenge", { ...AUTH_FETCH, method: "DELETE" });
+    try {
+      await fetch("/api/auth/challenge", { ...AUTH_FETCH, method: "DELETE" });
+    } catch {
+      /* still return to credentials */
+    }
     showCredentials();
   }
 
@@ -90,15 +121,46 @@ export default function AdminLoginPage() {
     return false;
   }
 
+  async function confirmSessionActive(): Promise<boolean> {
+    const res = await fetch("/api/auth/me", AUTH_FETCH);
+    if (!res.ok) return false;
+    const body = await res.json().catch(() => ({}));
+    return Boolean(body && (body.username || body.state));
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (busyRef.current) return;
+
+    if (step === "totp") {
+      const normalized = normalizeOtpInput(totp);
+      if (normalized !== totp) setTotp(normalized);
+      if (!isCompleteTotpCode(normalized)) {
+        setMessageTone("error");
+        setMessage("کد تایید دو مرحله‌ای باید دقیقاً شش رقم باشد.");
+        return;
+      }
+    } else {
+      if (!username.trim() || !password) {
+        setMessageTone("error");
+        setMessage("نام کاربری و کلمه عبور الزامی است.");
+        return;
+      }
+    }
+
+    busyRef.current = true;
     setBusy(true);
     setMessage(null);
+    setMessageTone("info");
+    setMessage(
+      step === "totp" ? "در حال تأیید کد…" : "در حال بررسی اطلاعات ورود…",
+    );
+
     try {
       const payload =
         step === "credentials"
           ? { username, password }
-          : { totp };
+          : { totp: normalizeOtpInput(totp) };
 
       const res = await fetch("/api/auth/login", {
         ...AUTH_FETCH,
@@ -120,14 +182,22 @@ export default function AdminLoginPage() {
           void router.replace("/login");
           return;
         }
+        setMessageTone("error");
         setMessage(loginErrorMessage(body, step));
+        if (step === "totp") setTotp("");
         return;
       }
 
       if (body.require_totp) {
+        // Already on TOTP: empty/missing code must not silently re-render the same step.
+        if (step === "totp") {
+          setMessageTone("error");
+          setMessage("کد تایید دو مرحله‌ای الزامی است.");
+          setTotp("");
+          return;
+        }
         setPassword("");
         setTotp("");
-        // Cookie must be readable before the TOTP step; otherwise UI and server diverge.
         const active = await confirmChallengeActive();
         if (!active) {
           showCredentials(
@@ -136,12 +206,23 @@ export default function AdminLoginPage() {
           void router.replace("/login");
           return;
         }
+        setMessage(null);
         setStep("totp");
         if (body.username) setUsername(String(body.username));
         void router.replace("/login/totp", undefined, { shallow: true });
         return;
       }
 
+      const sessionOk = await confirmSessionActive();
+      if (!sessionOk) {
+        setMessageTone("error");
+        setMessage(
+          "ورود تأیید شد اما نشست برقرار نشد. لطفاً دوباره تلاش کنید یا از مرورگر دیگری استفاده کنید.",
+        );
+        return;
+      }
+
+      setMessage(null);
       if (body.state === "setup_password") {
         await router.replace("/setup/password");
         return;
@@ -152,13 +233,15 @@ export default function AdminLoginPage() {
       }
       await router.replace("/");
     } catch {
+      setMessageTone("error");
       setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
-  const onTotpRoute = router.pathname === "/login/totp" || step === "totp";
+  const onTotpRoute = pathname === "/login/totp" || step === "totp";
 
   return (
     <AuthLayout
@@ -170,7 +253,11 @@ export default function AdminLoginPage() {
           : "ورود فقط از طریق حساب مدیر در سامانه هویت جداگانه ادمین انجام می‌شود."
       }
     >
-      <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
+      <form
+        onSubmit={(e) => void onSubmit(e)}
+        noValidate
+        style={{ display: "grid", gap: "var(--space-4)" }}
+      >
         {step === "credentials" ? (
           <>
             <TextInput
@@ -184,6 +271,7 @@ export default function AdminLoginPage() {
               autoCorrect="off"
               spellCheck={false}
               ltr
+              disabled={busy}
             />
             <TextInput
               label="کلمه عبور"
@@ -193,6 +281,7 @@ export default function AdminLoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
               autoComplete="current-password"
+              disabled={busy}
             />
             <Button type="submit" variant="primary" block disabled={busy}>
               {busy ? "در حال بررسی…" : "ادامه"}
@@ -201,7 +290,15 @@ export default function AdminLoginPage() {
         ) : (
           <>
             {username ? (
-              <p className="ltr-isolate" style={{ margin: 0, color: "var(--text-secondary)", font: "var(--font-support)" }} dir="ltr">
+              <p
+                className="ltr-isolate"
+                style={{
+                  margin: 0,
+                  color: "var(--text-secondary)",
+                  font: "var(--font-support)",
+                }}
+                dir="ltr"
+              >
                 {username}
               </p>
             ) : null}
@@ -209,15 +306,21 @@ export default function AdminLoginPage() {
               label="کد تایید دو مرحله‌ای"
               name="totp"
               value={totp}
-              onChange={(e) => setTotp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onChange={(e) => setTotp(normalizeOtpInput(e.target.value))}
               inputMode="numeric"
-              pattern="\d{6}"
               required
               autoComplete="one-time-code"
               autoFocus
               ltr
+              disabled={busy}
+              hint="ارقام فارسی یا عربی نیز پذیرفته می‌شوند و به صورت خودکار یکسان‌سازی می‌شوند."
             />
-            <Button type="submit" variant="primary" block disabled={busy || totp.length !== 6}>
+            <Button
+              type="submit"
+              variant="primary"
+              block
+              disabled={busy || !isCompleteTotpCode(totp)}
+            >
               {busy ? "در حال تأیید…" : "تأیید و ورود"}
             </Button>
             <Button
@@ -225,13 +328,15 @@ export default function AdminLoginPage() {
               variant="secondary"
               block
               disabled={busy}
-              onClick={() => void resumeCredentialsStep().then(() => router.replace("/login"))}
+              onClick={() =>
+                void resumeCredentialsStep().then(() => router.replace("/login"))
+              }
             >
               بازگشت به مرحله قبل
             </Button>
           </>
         )}
-        {message ? <StatusBanner tone="error">{message}</StatusBanner> : null}
+        {message ? <StatusBanner tone={messageTone}>{message}</StatusBanner> : null}
       </form>
     </AuthLayout>
   );

@@ -12,6 +12,7 @@ import {
   setSessionCookie,
 } from "../../../lib/http";
 import { ensureAdminSchema } from "../../../lib/admin-db";
+import { normalizeOtpDigits } from "../../../lib/otp-digits";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -22,8 +23,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const username = String(req.body?.username || "").trim();
   const password = String(req.body?.password || "");
-  const totp = req.body?.totp ? String(req.body.totp).trim() : undefined;
+  const totpRaw =
+    req.body?.totp === undefined || req.body?.totp === null
+      ? ""
+      : normalizeOtpDigits(String(req.body.totp));
+  const totp = totpRaw.length > 0 ? totpRaw : undefined;
   const challengeId = readCookie(req, loginChallengeCookieName());
+
+  // Empty TOTP submit with an active challenge must not return require_totp success
+  // (that left the browser on the TOTP step with no error).
+  if (challengeId && !totp && !username && !password) {
+    res.status(400).json({
+      ok: false,
+      code: "VALIDATION",
+      message: "کد تایید دو مرحله‌ای الزامی است.",
+    });
+    return;
+  }
 
   const result = await loginAdmin({
     username: username || undefined,
