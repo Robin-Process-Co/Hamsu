@@ -131,10 +131,13 @@ vault_cli read -field=role_id auth/approle/role/admin-smtp/role-id >"$APPROLE_DI
 vault_cli write -field=secret_id -f auth/approle/role/admin-smtp/secret-id >"$APPROLE_DIR/admin_secret_id"
 vault_cli read -field=role_id auth/approle/role/identity-smtp/role-id >"$APPROLE_DIR/identity_role_id"
 vault_cli write -field=secret_id -f auth/approle/role/identity-smtp/secret-id >"$APPROLE_DIR/identity_secret_id"
-chmod 600 "$APPROLE_DIR"/*
 
 cp "$APPROLE_DIR/identity_role_id" "$APPROLE_DIR/role_id"
 cp "$APPROLE_DIR/identity_secret_id" "$APPROLE_DIR/secret_id"
+# Agent / Admin containers must be able to read AppRole files (dir traversable, files readable).
+# Do not world-write. Values are role identifiers, not SMTP passwords.
+chmod 755 "$APPROLE_DIR"
+chmod 644 "$APPROLE_DIR"/*
 
 "${COMPOSE[@]}" up -d vault-agent-identity
 
