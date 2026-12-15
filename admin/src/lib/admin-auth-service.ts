@@ -469,14 +469,17 @@ export async function loginAdmin(input: {
 
   // TOTP without a usable challenge and without credentials — stage-specific error.
   if (totp && !hasCredentials) {
+    const failedStatus =
+      challengeLookup.status === "valid" ? "missing" : challengeLookup.status;
+    const failure = challengeStepFailure(failedStatus);
     await writeAdminAudit({
       adminActorId: "unknown",
       action: "admin.login",
       status: "failure",
       ipAddress: input.ipAddress,
-      detail: { code: challengeStepFailure(challengeLookup.status).code, step: "totp" },
+      detail: { code: failure.code, step: "totp" },
     });
-    return challengeStepFailure(challengeLookup.status);
+    return failure;
   }
 
   // Challenge cookie without TOTP — restate step-up when still valid (GET /api/auth/challenge).
