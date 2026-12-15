@@ -103,6 +103,22 @@ assert.deepEqual(listSuperAdminUsersFromHttp(200, [{ id: "a", username: "sa" }])
   { id: "a", username: "sa" },
 ]);
 
+/**
+ * Challenge issuance policy: only after password verification (or explicit IdP TOTP_REQUIRED).
+ * Never issue a challenge on bare INVALID_CREDENTIALS — Keycloak conflates wrong password
+ * with missing OTP on the full direct-grant client.
+ */
+function mayIssueTotpChallengeFromIdp(passwordVerified, idpCode, enrolled) {
+  if (passwordVerified) return true;
+  if (idpCode === "TOTP_REQUIRED") return true;
+  if (idpCode === "INVALID_CREDENTIALS" && enrolled) return false;
+  return false;
+}
+assert.equal(mayIssueTotpChallengeFromIdp(true, "INVALID_CREDENTIALS", true), true);
+assert.equal(mayIssueTotpChallengeFromIdp(false, "TOTP_REQUIRED", true), true);
+assert.equal(mayIssueTotpChallengeFromIdp(false, "INVALID_CREDENTIALS", true), false);
+assert.equal(mayIssueTotpChallengeFromIdp(false, "INVALID_CREDENTIALS", false), false);
+
 /** TOTP step must never surface username/password validation when the challenge is absent. */
 function challengeStepFailure(status) {
   if (status === "expired") {

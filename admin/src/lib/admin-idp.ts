@@ -88,6 +88,64 @@ export async function passwordGrant(input: {
   return { ok: true, tokens: json as unknown as TokenResponse };
 }
 
+/**
+ * Password-only check against Admin IdP (dedicated direct-grant flow without OTP).
+ * Success means the submitted password was accepted by the IdP before any TOTP step.
+ * Issued tokens are discarded immediately and must never become an Admin session.
+ */
+export async function verifyAdminPassword(input: {
+  username: string;
+  password: string;
+}): Promise<{ ok: true } | { ok: false; code: "INVALID_CREDENTIALS" | "IDP_UNAVAILABLE" }> {
+  const clientId =
+    process.env.ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID || "hamsu-admin-password-check";
+  const clientSecret =
+    process.env.ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ||
+    process.env.ADMIN_OIDC_CLIENT_SECRET ||
+    "";
+  const body = new URLSearchParams({
+    grant_type: "password",
+    client_id: clientId,
+    client_secret: clientSecret,
+    username: input.username,
+    password: input.password,
+  });
+  let res: Response;
+  try {
+    res = await fetch(
+      `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      },
+    );
+  } catch {
+    return { ok: false, code: "IDP_UNAVAILABLE" };
+  }
+  const json = (await res.json().catch(() => ({}))) as TokenResponse & {
+    error?: string;
+    error_description?: string;
+  };
+  if (!res.ok) {
+    return { ok: false, code: "INVALID_CREDENTIALS" };
+  }
+  // Discard short-lived tokens from the password-check client immediately.
+  if (json.refresh_token) {
+    const logoutBody = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: json.refresh_token,
+    });
+    await fetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: logoutBody,
+    }).catch(() => undefined);
+  }
+  return { ok: true };
+}
+
 export async function refreshGrant(refreshToken: string): Promise<TokenResponse | null> {
   const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
   const clientSecret = process.env.ADMIN_OIDC_CLIENT_SECRET || "";

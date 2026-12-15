@@ -74,6 +74,8 @@ jobs:
               ADMIN_IDP_INTERNAL_URL="http://127.0.0.1:8081" \
               KEYCLOAK_ADMIN_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}" \
               ADMIN_BOOTSTRAP_DEV_CREDENTIALS="${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}" \
+              ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}" \
+              ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}" \
               bash infra/scripts/admin-idp-bootstrap.sh
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             $COMPOSE up -d --build identity-service

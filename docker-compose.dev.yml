@@ -441,6 +441,8 @@ services:
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
       ADMIN_OIDC_CLIENT_ID: hamsu-admin-panel
       ADMIN_OIDC_CLIENT_SECRET: ${ADMIN_OIDC_CLIENT_SECRET:-change-me-admin-panel-client-secret}
+      ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID: ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}
+      ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET: ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}
       ADMIN_BOOTSTRAP_CLIENT_ID: admin-bootstrap
       ADMIN_BOOTSTRAP_CLIENT_SECRET: ${ADMIN_BOOTSTRAP_CLIENT_SECRET:-change-me-admin-bootstrap-client-secret}
       KEYCLOAK_ADMIN_ADMIN_USER: admin

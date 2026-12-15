@@ -14,6 +14,7 @@ import {
   passwordGrant,
   putOtpCredential,
   resetUserPassword,
+  verifyAdminPassword,
 } from "./admin-idp";
 import { generateTotpSecret, totpOtpauthUrl, verifyTotp } from "./totp";
 
@@ -503,12 +504,37 @@ export async function loginAdmin(input: {
     };
   }
 
-  // Credentials step, or one-shot username + password + totp for API clients.
-  let grant = await passwordGrant({
-    username,
-    password,
-    totp,
-  });
+  // Credentials step: IdP must accept the password before any TOTP challenge is issued.
+  // Keycloak's full direct-grant (password+OTP) returns the same invalid_grant for a wrong
+  // password and for a missing OTP, so never treat INVALID_CREDENTIALS as proof of password OK.
+  const passwordCheck = await verifyAdminPassword({ username, password });
+  if (!passwordCheck.ok) {
+    await writeAdminAudit({
+      adminActorId: username,
+      action: "admin.login",
+      status: "failure",
+      ipAddress: input.ipAddress,
+      detail: {
+        code:
+          passwordCheck.code === "IDP_UNAVAILABLE"
+            ? "IDP_UNAVAILABLE"
+            : "INVALID_CREDENTIALS",
+        step: "password",
+      },
+    });
+    if (passwordCheck.code === "IDP_UNAVAILABLE") {
+      return {
+        ok: false,
+        code: "IDP_UNAVAILABLE",
+        message: "سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.",
+      };
+    }
+    return {
+      ok: false,
+      code: "INVALID_CREDENTIALS",
+      message: "نام کاربری یا کلمه عبور نادرست است.",
+    };
+  }
 
   const idpUser = await findUserByUsername(username);
   const setupMarkers = idpUser?.id ? await loadSetupMarkers(idpUser.id) : null;
@@ -516,6 +542,23 @@ export async function loginAdmin(input: {
     !setupMarkers ||
     !setupMarkers.passwordChangedAt ||
     !setupMarkers.totpVerifiedAt;
+
+  // Active accounts: password already verified → issue TOTP challenge (no session yet).
+  if (!totp && !pendingSetup) {
+    return issueTotpChallenge({
+      username,
+      password,
+      keycloakUserId: idpUser?.id,
+      ipAddress: input.ipAddress,
+    });
+  }
+
+  // Setup journey or one-shot username+password+totp: use the full Admin panel client.
+  let grant = await passwordGrant({
+    username,
+    password,
+    totp,
+  });
 
   if (!grant.ok && grant.code === "SETUP_REQUIRED") {
     if (idpUser?.id) {
@@ -535,19 +578,6 @@ export async function loginAdmin(input: {
       password,
       userId: idpUser.id,
     });
-  }
-
-  // Step-up TOTP only for accounts that completed setup (ACTIVE). Never for PENDING_SETUP.
-  if (!grant.ok && !totp && !pendingSetup) {
-    const enrolled = Boolean(setupMarkers?.totpVerifiedAt);
-    if (grant.code === "TOTP_REQUIRED" || (grant.code === "INVALID_CREDENTIALS" && enrolled)) {
-      return issueTotpChallenge({
-        username,
-        password,
-        keycloakUserId: idpUser?.id,
-        ipAddress: input.ipAddress,
-      });
-    }
   }
 
   if (!grant.ok) {
@@ -595,7 +625,7 @@ export async function loginAdmin(input: {
   }
   const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
 
-  // ACTIVE only — setup states get an ephemeral setup session, never require_totp.
+  // Defense in depth: active + password verified + no totp must never create a session here.
   if (state === "active" && !totp) {
     return issueTotpChallenge({
       username,

@@ -100,6 +100,119 @@ if [ "${ROLE_CODE}" != "201" ] && [ "${ROLE_CODE}" != "409" ]; then
   exit 1
 fi
 
+# Password-only direct-grant flow + client for Admin login step 1 (D-130).
+# Full panel client keeps Conditional OTP; this client must never include OTP so a
+# wrong password cannot be mistaken for "OTP missing" when issuing TOTP challenges.
+PASSWORD_CHECK_CLIENT_ID="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}"
+PASSWORD_CHECK_CLIENT_SECRET="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}"
+PASSWORD_CHECK_FLOW_ALIAS="direct grant password only"
+
+ensure_password_check_flow_and_client() {
+  FLOWS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/authentication/flows")
+  if [ "${FLOWS_CODE}" != "200" ]; then
+    echo "admin-idp-bootstrap: list flows HTTP ${FLOWS_CODE}" >&2
+    return 1
+  fi
+  if ! grep -q "\"alias\":\"${PASSWORD_CHECK_FLOW_ALIAS}\"" /tmp/admin-idp-body.json; then
+    FLOW_CREATE=$(auth_post "${KC_URL}/admin/realms/${REALM}/authentication/flows" \
+      -d "{\"alias\":\"${PASSWORD_CHECK_FLOW_ALIAS}\",\"description\":\"Password-only ROPC for Admin login step 1\",\"providerId\":\"basic-flow\",\"topLevel\":true,\"builtIn\":false}")
+    if [ "${FLOW_CREATE}" != "201" ] && [ "${FLOW_CREATE}" != "409" ]; then
+      echo "admin-idp-bootstrap: create password-check flow HTTP ${FLOW_CREATE}" >&2
+      cat /tmp/admin-idp-body.json >&2 || true
+      return 1
+    fi
+    for provider in direct-grant-validate-username direct-grant-validate-password; do
+      EXEC_ADD=$(auth_post "${KC_URL}/admin/realms/${REALM}/authentication/flows/${PASSWORD_CHECK_FLOW_ALIAS}/executions/execution" \
+        -d "{\"provider\":\"${provider}\"}")
+      if [ "${EXEC_ADD}" != "201" ] && [ "${EXEC_ADD}" != "204" ] && [ "${EXEC_ADD}" != "200" ]; then
+        echo "admin-idp-bootstrap: add ${provider} HTTP ${EXEC_ADD}" >&2
+        cat /tmp/admin-idp-body.json >&2 || true
+        return 1
+      fi
+    done
+  fi
+
+  EXEC_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/authentication/flows/${PASSWORD_CHECK_FLOW_ALIAS}/executions")
+  if [ "${EXEC_CODE}" != "200" ]; then
+    echo "admin-idp-bootstrap: list password-check executions HTTP ${EXEC_CODE}" >&2
+    return 1
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    ADMIN_IDP_BOOTSTRAP_TOKEN="${TOKEN}" ADMIN_IDP_INTERNAL_URL="${KC_URL}" PASSWORD_CHECK_FLOW_ALIAS="${PASSWORD_CHECK_FLOW_ALIAS}" python3 - <<'PY'
+import json, os, urllib.parse, urllib.request
+execs = json.load(open("/tmp/admin-idp-body.json"))
+token = os.environ["ADMIN_IDP_BOOTSTRAP_TOKEN"]
+base = os.environ["ADMIN_IDP_INTERNAL_URL"].rstrip("/")
+realm = "hamsu-admin"
+flow = os.environ["PASSWORD_CHECK_FLOW_ALIAS"]
+for e in execs:
+    if e.get("requirement") == "REQUIRED" or not e.get("id"):
+        continue
+    body = json.dumps({"id": e["id"], "requirement": "REQUIRED"}).encode()
+    req = urllib.request.Request(
+        f"{base}/admin/realms/{realm}/authentication/flows/{urllib.parse.quote(flow)}/executions",
+        data=body,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="PUT",
+    )
+    urllib.request.urlopen(req).read()
+PY
+  fi
+
+  FLOWS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/authentication/flows")
+  if [ "${FLOWS_CODE}" != "200" ]; then
+    echo "admin-idp-bootstrap: re-list flows HTTP ${FLOWS_CODE}" >&2
+    return 1
+  fi
+  FLOW_ID=""
+  if command -v python3 >/dev/null 2>&1; then
+    FLOW_ID=$(PASSWORD_CHECK_FLOW_ALIAS="${PASSWORD_CHECK_FLOW_ALIAS}" python3 - <<'PY'
+import json, os
+alias = os.environ["PASSWORD_CHECK_FLOW_ALIAS"]
+for f in json.load(open("/tmp/admin-idp-body.json")):
+    if f.get("alias") == alias:
+        print(f.get("id") or "")
+        break
+PY
+)
+  fi
+  if [ -z "${FLOW_ID}" ]; then
+    echo "admin-idp-bootstrap: password-check flow id missing" >&2
+    return 1
+  fi
+
+  CLIENTS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/clients?clientId=${PASSWORD_CHECK_CLIENT_ID}&max=1")
+  if [ "${CLIENTS_CODE}" != "200" ]; then
+    echo "admin-idp-bootstrap: lookup password-check client HTTP ${CLIENTS_CODE}" >&2
+    return 1
+  fi
+  CLIENT_UUID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json | head -n1)
+  if [ -z "${CLIENT_UUID}" ]; then
+    CREATE_CLIENT=$(auth_post "${KC_URL}/admin/realms/${REALM}/clients" \
+      -d "{\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}")
+    if [ "${CREATE_CLIENT}" != "201" ]; then
+      echo "admin-idp-bootstrap: create password-check client HTTP ${CREATE_CLIENT}" >&2
+      cat /tmp/admin-idp-body.json >&2 || true
+      return 1
+    fi
+    CLIENTS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/clients?clientId=${PASSWORD_CHECK_CLIENT_ID}&max=1")
+    CLIENT_UUID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json | head -n1)
+  fi
+  if [ -n "${CLIENT_UUID}" ]; then
+    # Keep secret + flow binding aligned on redeploy (idempotent).
+    auth_put "${KC_URL}/admin/realms/${REALM}/clients/${CLIENT_UUID}" \
+      -d "{\"id\":\"${CLIENT_UUID}\",\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}" >/dev/null || true
+  fi
+  echo "admin-idp-bootstrap: password-check client=${PASSWORD_CHECK_CLIENT_ID} flow=${PASSWORD_CHECK_FLOW_ALIAS}"
+}
+
+export ADMIN_IDP_BOOTSTRAP_TOKEN="${TOKEN}"
+export ADMIN_IDP_INTERNAL_URL="${KC_URL}"
+ensure_password_check_flow_and_client || {
+  echo "admin-idp-bootstrap: password-check flow/client ensure failed" >&2
+  exit 1
+}
+
 ROLE_USERS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/roles/super_admin/users")
 if [ "${ROLE_USERS_CODE}" != "200" ]; then
   echo "admin-idp-bootstrap: list role users HTTP ${ROLE_USERS_CODE}" >&2

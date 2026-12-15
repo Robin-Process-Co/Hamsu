@@ -72,6 +72,20 @@
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": false,
       "fullScopeAllowed": true
+    },
+    {
+      "clientId": "hamsu-admin-password-check",
+      "name": "Admin password check (login step 1)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "change-me-admin-password-check-client-secret",
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "attributes": {
+        "access.token.lifespan": "60"
+      }
     }
   ]
 }
