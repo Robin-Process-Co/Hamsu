@@ -112,6 +112,31 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 **Governance note:** Living Markdown under `Docs/` records D-133 **180-day** retention as owner-approved (Decision Log). An archived `Docs v4.2.zip` snapshot that still listed retention as OPEN is historical only and is **not** the authoritative baseline.
 
+### 1.6 Secure Admin Panel browser access (development VPS)
+
+**Observed (development host):** The edge Admin listener is bound to **`127.0.0.1:3100` only** (Compose `edge-proxy`). There is **no** public HTTPS endpoint on ports 443/8443 for Admin. Public plain HTTP to Admin is **not** an approved authentication path.
+
+Admin login posts username/password/TOTP to same-origin Admin APIs; the Admin IdP is contacted **server-side**. An SSH local-forward of port **3100** is therefore sufficient for an encrypted browser path (SSH provides the transport encryption).
+
+#### Operator steps (Windows IDE → remote Linux)
+
+1. Ensure `.env.vps` exists locally (from `.env.vps.example`) with `VPS_HOST`, `VPS_USER`, and SSH auth (key preferred).
+2. Open the tunnel and **keep the terminal open**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\admin-ssh-tunnel.ps1
+   ```
+   Equivalent manual command (substitute host/user/port):
+   ```bash
+   ssh -N -L 3100:127.0.0.1:3100 -p 22 USER@HOST
+   ```
+3. In your own browser only, open **`http://127.0.0.1:3100/login`**.
+4. Complete Super Admin password + mandatory TOTP (and first-login password/TOTP setup if still required) **in the browser**. Never paste passwords, TOTP codes, recovery codes, or authenticator secrets into chat, CI, or tickets.
+5. After a full active Super Admin session exists, operators may run host `vault-smtp-dev-enable-ready.sh` (gate still closed until then), then synthetic Admin SMTP save/test, then real SMTP entry **only in the Admin UI**.
+
+**Rollback of localhost bind:** restore Compose publish `"3100:3100"` (public bind) only with owner approval; recreate `edge-proxy`. Prefer keeping localhost-only + tunnel until TLS termination for Admin is provisioned.
+
+**Do not** use `http://<public-VPS-IP>:3100` for credentials while the public Admin port is closed or while transport is unencrypted.
+
 ---
 
 ## 2. Backup and restore

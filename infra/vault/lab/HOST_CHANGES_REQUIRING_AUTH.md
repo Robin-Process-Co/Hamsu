@@ -13,6 +13,8 @@
 
 Deploy workflow (`deploy-vps.yml`) syncs `docker-compose.vault.yml`, runs bootstrap + verify, and **keeps** `SMTP_SECURE_STORAGE_READY` closed until `enable-ready` after browser checks.
 
+**Admin access:** development `edge-proxy` publishes Admin as `127.0.0.1:3100` only. Operators reach the panel through an SSH local-forward (`scripts/admin-ssh-tunnel.ps1` / `operations-runbooks.md` §1.6). Do not enable the credential gate until a full Super Admin session is completed in that browser path.
+
 ## Rollback
 
 1. `bash infra/scripts/vault-smtp-dev-rollback.sh`

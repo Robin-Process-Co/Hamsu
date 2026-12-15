@@ -208,7 +208,9 @@ services:
       - ./infra/nginx/edge.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "80:80"
-      - "3100:3100"
+      # Admin plane: localhost-only on the VPS. Browser access uses an SSH tunnel
+      # (operations-runbooks.md §1.6). Do not publish Admin on the public interface.
+      - "127.0.0.1:3100:3100"
     networks:
       - frontend-net
       - backend-net
@@ -442,7 +444,7 @@ services:
       KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
       ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-dev-admin-session-secret-change-me}
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
-      ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://149.33.57.212:3100}
+      ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://127.0.0.1:3100}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
