@@ -71,10 +71,10 @@ export default function AdminHome() {
   return (
     <>
       <Head>
-        <title>صفحه اصلی پنل · همسو ادمین</title>
+        <title>داشبورد · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="صفحه اصلی پنل"
+        title="داشبورد"
         support="ورود به فضاهای کاری تأییدشده پس از تکمیل راه‌اندازی. ویجت‌های شاخص عملکرد هنوز تصویب نشده‌اند."
         username={username}
         permissions={permissions}

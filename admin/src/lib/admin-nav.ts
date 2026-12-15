@@ -1,13 +1,16 @@
 /**
  * Live Admin sidebar destinations (Docs/admin-menu.md live-sidebar rule).
- * Eight IA groups always appear for orientation. Only Approved-and-implementable
- * + implemented routes are actionable links. Empty groups show an honest
- * non-actionable planned note (not a fake operational page).
+ * Filter authorized implemented routes first, then omit any IA group with zero
+ * remaining links — no empty headings, placeholders, or planned-note filler.
+ * The eight IA groups remain documented in admin-menu.md for planning only.
  */
 
 export type AdminNavItem = {
   href: string;
+  /** Concise Persian label shown in the RTL sidebar. */
   label: string;
+  /** Equivalent English label (title / accessibility; not a second visible row). */
+  labelEn: string;
   groupId: string;
   groupLabel: string;
   /** Catalog permission required to show the item. */
@@ -26,7 +29,11 @@ export type AdminNavSession = {
   isSuperAdmin: boolean;
 };
 
-/** Owner-accepted eight top-level groups (admin-menu.md §3.1). */
+/**
+ * Owner-accepted eight top-level groups (admin-menu.md §3.1).
+ * Catalog for IA orientation in docs/tests — live shell only renders groups
+ * that still have visible items after permission filtering.
+ */
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   { groupId: "overview", groupLabel: "نمای کلی و هوش تجاری" },
   { groupId: "identity", groupLabel: "هویت، احراز و پشتیبانی" },
@@ -41,13 +48,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   {
     href: "/",
-    label: "صفحه اصلی پنل",
+    label: "داشبورد",
+    labelEn: "Dashboard",
     groupId: "overview",
     groupLabel: "نمای کلی و هوش تجاری",
   },
   {
     href: "/communications/providers/smtp",
-    label: "پیکربندی SMTP",
+    label: "تنظیمات SMTP",
+    labelEn: "SMTP settings",
     groupId: "communications",
     groupLabel: "ارتباطات و ارائه‌دهندگان",
     permission: "smtp:manage",
@@ -55,6 +64,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   {
     href: "/communications/registration-email-delivery",
     label: "گزارش تحویل ایمیل ثبت‌نام",
+    labelEn: "Registration email delivery report",
     groupId: "communications",
     groupLabel: "ارتباطات و ارائه‌دهندگان",
     permission: "registration_email_delivery:view",
@@ -62,6 +72,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   {
     href: "/security/permissions",
     label: "مدیریت مجوزها",
+    labelEn: "Permission management",
     groupId: "security",
     groupLabel: "امنیت، RBAC و ممیزی",
     superAdminOnly: true,
@@ -83,36 +94,29 @@ export function visibleAdminNavItems(session: AdminNavSession): AdminNavItem[] {
   return ADMIN_NAV_ITEMS.filter((item) => isNavItemVisible(item, session));
 }
 
+/**
+ * Live shell groups: filter links first, then drop empty groups entirely.
+ */
 export function groupedAdminNavShell(
   session: AdminNavSession,
 ): Array<{
   groupId: string;
   groupLabel: string;
   items: AdminNavItem[];
-  plannedNote: string | null;
 }> {
   const visible = visibleAdminNavItems(session);
-  return ADMIN_NAV_GROUPS.map((group) => {
-    const items = visible.filter((item) => item.groupId === group.groupId);
-    return {
-      groupId: group.groupId,
-      groupLabel: group.groupLabel,
-      items,
-      plannedNote:
-        items.length === 0
-          ? "هنوز مقصد زنده‌ای در این گروه فعال نیست (موارد پیشنهادی در ناوبری زنده نیستند)."
-          : null,
-    };
-  });
+  return ADMIN_NAV_GROUPS.map((group) => ({
+    groupId: group.groupId,
+    groupLabel: group.groupLabel,
+    items: visible.filter((item) => item.groupId === group.groupId),
+  })).filter((group) => group.items.length > 0);
 }
 
-/** @deprecated Prefer groupedAdminNavShell — retained for tests that expect non-empty groups only. */
+/** @deprecated Prefer groupedAdminNavShell (same empty-group omission). */
 export function groupedVisibleAdminNav(
   session: AdminNavSession,
 ): Array<{ groupId: string; groupLabel: string; items: AdminNavItem[] }> {
-  return groupedAdminNavShell(session)
-    .filter((g) => g.items.length > 0)
-    .map(({ groupId, groupLabel, items }) => ({ groupId, groupLabel, items }));
+  return groupedAdminNavShell(session);
 }
 
 export function isAdminNavActive(pathname: string, href: string): boolean {

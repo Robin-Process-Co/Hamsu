@@ -58,6 +58,16 @@ assert.deepEqual(
     "/security/permissions",
   ],
 );
+assert.equal(sa.find((i) => i.href === "/").label, "داشبورد");
+assert.equal(sa.find((i) => i.href === "/").labelEn, "Dashboard");
+assert.equal(
+  sa.find((i) => i.href === "/communications/providers/smtp").label,
+  "تنظیمات SMTP",
+);
+assert.equal(
+  sa.find((i) => i.href === "/communications/providers/smtp").labelEn,
+  "SMTP settings",
+);
 
 const grantOnly = visibleAdminNavItems({
   permissions: ["smtp:manage"],
@@ -93,16 +103,45 @@ const shellGroups = groupedAdminNavShell({
   permissions: ["smtp:manage"],
   isSuperAdmin: true,
 });
-assert.equal(shellGroups.length, 8);
-assert.ok(shellGroups.some((g) => g.groupId === "identity" && g.plannedNote));
+// Live shell omits empty IA groups (no planned-note filler).
+assert.ok(shellGroups.length < ADMIN_NAV_GROUPS.length);
+assert.equal(
+  shellGroups.every((g) => g.items.length > 0),
+  true,
+);
+assert.equal(
+  shellGroups.some((g) => g.groupId === "identity"),
+  false,
+);
 assert.ok(
   shellGroups.some(
     (g) => g.groupId === "communications" && g.items.some((i) => i.href.includes("smtp")),
   ),
 );
+assert.equal("plannedNote" in shellGroups[0], false);
+
+const homeOnly = groupedAdminNavShell({
+  permissions: [],
+  isSuperAdmin: false,
+});
+assert.deepEqual(
+  homeOnly.map((g) => g.groupId),
+  ["overview"],
+);
+assert.deepEqual(
+  homeOnly[0].items.map((i) => i.href),
+  ["/"],
+);
 
 assert.equal(isAdminNavActive("/", "/"), true);
 assert.equal(isAdminNavActive("/communications/providers/smtp", "/"), false);
+assert.equal(
+  isAdminNavActive(
+    "/communications/providers/smtp",
+    "/communications/providers/smtp",
+  ),
+  true,
+);
 assert.equal(
   isAdminNavActive(
     "/communications/registration-email-delivery",
@@ -114,5 +153,13 @@ assert.equal(
 const shell = fs.readFileSync(path.join(__dirname, "../components/AdminShell.tsx"), "utf8");
 assert.equal(shell.includes("/support/tickets"), false);
 assert.equal(shell.includes("اختلافات هویت"), false);
+assert.equal(shell.includes("plannedNote"), false);
+assert.equal(shell.includes("هنوز مقصد زنده‌ای"), false);
+
+const navCss = fs.readFileSync(
+  path.join(__dirname, "../components/AdminShell.module.css"),
+  "utf8",
+);
+assert.equal(navCss.includes("navPlanned"), false);
 
 console.log("admin-nav.test.cjs: ok");

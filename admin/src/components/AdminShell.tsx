@@ -167,8 +167,8 @@ export function AdminShell(props: {
             className={styles.brandLogo}
             src="/brand/Hamsu-H-Logo-FA-8192.png"
             alt="همسو"
-            width={168}
-            height={58}
+            width={120}
+            height={41}
           />
         </div>
         <nav className={styles.nav}>
@@ -184,15 +184,15 @@ export function AdminShell(props: {
                     className={[styles.navLink, active ? styles.navLinkActive : ""]
                       .filter(Boolean)
                       .join(" ")}
+                    title={item.labelEn}
+                    lang="fa"
+                    aria-label={`${item.label} (${item.labelEn})`}
                     aria-current={active ? "page" : undefined}
                   >
                     {item.label}
                   </Link>
                 );
               })}
-              {group.plannedNote ? (
-                <p className={styles.navPlanned}>{group.plannedNote}</p>
-              ) : null}
             </div>
           ))}
         </nav>

@@ -140,10 +140,10 @@ export default function SmtpSettingsPage() {
   return (
     <>
       <Head>
-        <title>پیکربندی SMTP · همسو ادمین</title>
+        <title>تنظیمات SMTP · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="پیکربندی SMTP"
+        title="تنظیمات SMTP"
         support="حمل‌ونقل ایمیل خروجی. رمز عبور فقط نوشتنی است و هرگز بازخوانی نمی‌شود. پایش ارسال و OTP ثبت‌نام در این صفحه نیست."
         username={username}
         permissions={permissions}
