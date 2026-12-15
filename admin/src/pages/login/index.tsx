@@ -256,6 +256,23 @@ export default function AdminLoginPage() {
       }
 
       clearChallengeMemory();
+
+      // Setup journey: navigate from login JSON state. Do not require a second
+      // /api/auth/me round-trip before leaving /login (middleware must allow /setup/*).
+      if (
+        body.setup_required ||
+        body.state === "setup_password" ||
+        body.state === "setup_totp"
+      ) {
+        setMessage(null);
+        if (body.state === "setup_totp" || body.step === "totp") {
+          await router.replace("/setup/totp");
+          return;
+        }
+        await router.replace("/setup/password");
+        return;
+      }
+
       const sessionOk = await confirmSessionActive();
       if (!sessionOk) {
         setMessageTone("error");
@@ -266,14 +283,6 @@ export default function AdminLoginPage() {
       }
 
       setMessage(null);
-      if (body.state === "setup_password") {
-        await router.replace("/setup/password");
-        return;
-      }
-      if (body.state === "setup_totp") {
-        await router.replace("/setup/totp");
-        return;
-      }
       await router.replace("/");
     } catch {
       setMessageTone("error");

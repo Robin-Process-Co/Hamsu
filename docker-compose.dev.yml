@@ -450,6 +450,8 @@ services:
       ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-dev-admin-session-secret-change-me}
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://127.0.0.1:3100}
+      # Middleware session probes must loop back in-container (not public TLS hairpin).
+      ADMIN_MIDDLEWARE_ORIGIN: ${ADMIN_MIDDLEWARE_ORIGIN:-http://127.0.0.1:3100}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
       ADMIN_PUBLIC_HOST: ${ADMIN_PUBLIC_HOST:-}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"

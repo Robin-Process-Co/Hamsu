@@ -18,28 +18,35 @@ export default function SetupTotpPage() {
 
   useEffect(() => {
     void (async () => {
-      const meRes = await fetch("/api/auth/me");
-      if (!meRes.ok) {
-        void router.replace("/login");
-        return;
+      try {
+        const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
+        if (!meRes.ok) {
+          void router.replace("/login");
+          return;
+        }
+        const me = await meRes.json();
+        if (me.state === "setup_password") {
+          void router.replace("/setup/password");
+          return;
+        }
+        if (me.state === "active") {
+          void router.replace("/");
+          return;
+        }
+        const start = await fetch("/api/auth/setup/totp/start", {
+          method: "POST",
+          credentials: "same-origin",
+        });
+        const body = await start.json().catch(() => ({}));
+        if (!start.ok) {
+          setMessage(body.message || "شروع ثبت کد یک‌بارمصرف ناموفق بود.");
+          return;
+        }
+        setSecret(body.secret);
+        setOtpauthUrl(body.otpauthUrl);
+      } catch {
+        setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
       }
-      const me = await meRes.json();
-      if (me.state === "setup_password") {
-        void router.replace("/setup/password");
-        return;
-      }
-      if (me.state === "active") {
-        void router.replace("/");
-        return;
-      }
-      const start = await fetch("/api/auth/setup/totp/start", { method: "POST" });
-      const body = await start.json().catch(() => ({}));
-      if (!start.ok) {
-        setMessage(body.message || "شروع ثبت کد یک‌بارمصرف ناموفق بود.");
-        return;
-      }
-      setSecret(body.secret);
-      setOtpauthUrl(body.otpauthUrl);
     })();
   }, [router]);
 
@@ -61,6 +68,7 @@ export default function SetupTotpPage() {
     try {
       const res = await fetch("/api/auth/setup/totp/verify", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
@@ -70,6 +78,8 @@ export default function SetupTotpPage() {
         return;
       }
       await router.replace("/");
+    } catch {
+      setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
     } finally {
       setBusy(false);
     }

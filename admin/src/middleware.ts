@@ -24,12 +24,34 @@ function isAuthApi(pathname: string): boolean {
   return pathname === "/api/health" || pathname.startsWith("/api/auth/");
 }
 
+/**
+ * Origin used by middleware to call /api/auth/me.
+ * Must NOT hairpin through the public HTTPS reverse-proxy hostname: from inside
+ * the Admin container that fetch often fails closed (null state) and bounces
+ * setup users back to /login even though the browser can call /api/auth/me.
+ */
+export function middlewareMeOrigin(
+  request: NextRequest,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const configured = (env.ADMIN_MIDDLEWARE_ORIGIN || "").trim().replace(/\/$/, "");
+  if (configured) return configured;
+  const port = (env.PORT || "3100").trim() || "3100";
+  return `http://127.0.0.1:${port}`;
+}
+
 async function readSessionState(request: NextRequest): Promise<SetupState | null> {
-  const meUrl = new URL("/api/auth/me", request.nextUrl.origin);
+  const meUrl = new URL("/api/auth/me", middlewareMeOrigin(request));
   try {
     const res = await fetch(meUrl, {
       headers: {
         cookie: request.headers.get("cookie") || "",
+        // Preserve forwarding hints when present; loopback still serves the same app.
+        "x-forwarded-proto": request.headers.get("x-forwarded-proto") || "https",
+        "x-forwarded-host":
+          request.headers.get("x-forwarded-host") ||
+          request.headers.get("host") ||
+          "",
       },
       cache: "no-store",
     });

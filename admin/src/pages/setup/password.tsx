@@ -15,14 +15,18 @@ export default function SetupPasswordPage() {
 
   useEffect(() => {
     void (async () => {
-      const res = await fetch("/api/auth/me");
-      if (!res.ok) {
-        void router.replace("/login");
-        return;
+      try {
+        const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+        if (!res.ok) {
+          void router.replace("/login");
+          return;
+        }
+        const me = await res.json();
+        if (me.state === "setup_totp") void router.replace("/setup/totp");
+        if (me.state === "active") void router.replace("/");
+      } catch {
+        setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
       }
-      const me = await res.json();
-      if (me.state === "setup_totp") void router.replace("/setup/totp");
-      if (me.state === "active") void router.replace("/");
     })();
   }, [router]);
 
@@ -37,6 +41,7 @@ export default function SetupPasswordPage() {
     try {
       const res = await fetch("/api/auth/setup/password", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
@@ -46,6 +51,8 @@ export default function SetupPasswordPage() {
         return;
       }
       await router.replace("/setup/totp");
+    } catch {
+      setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
     } finally {
       setBusy(false);
     }
