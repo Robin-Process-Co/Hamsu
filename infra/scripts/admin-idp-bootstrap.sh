@@ -105,7 +105,7 @@ fi
 # wrong password cannot be mistaken for "OTP missing" when issuing TOTP challenges.
 PASSWORD_CHECK_CLIENT_ID="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}"
 PASSWORD_CHECK_CLIENT_SECRET="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}"
-PASSWORD_CHECK_FLOW_ALIAS="direct grant password only"
+PASSWORD_CHECK_FLOW_ALIAS="direct-grant-password-only"
 
 ensure_password_check_flow_and_client() {
   FLOWS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/authentication/flows")
