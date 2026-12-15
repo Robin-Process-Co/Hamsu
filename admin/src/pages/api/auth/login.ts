@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import {
   loginAdmin,
   loginChallengeCookieName,
+  sessionCookieName,
 } from "../../../lib/admin-auth-service";
 import {
   clearLoginChallengeCookie,
@@ -13,6 +14,7 @@ import {
 } from "../../../lib/http";
 import { ensureAdminSchema } from "../../../lib/admin-db";
 import { normalizeOtpDigits } from "../../../lib/otp-digits";
+import { resolveLoginChallengeId } from "../../../lib/login-challenge-id";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -28,7 +30,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ? ""
       : normalizeOtpDigits(String(req.body.totp));
   const totp = totpRaw.length > 0 ? totpRaw : undefined;
-  const challengeId = readCookie(req, loginChallengeCookieName());
+  const resolved = resolveLoginChallengeId({
+    cookieValue: readCookie(req, loginChallengeCookieName()),
+    bodyValue: req.body?.challengeId ?? req.body?.challenge_id,
+  });
+  const challengeId = resolved.challengeId;
 
   // Empty TOTP submit with an active challenge must not return require_totp success
   // (that left the browser on the TOTP step with no error).
@@ -64,17 +70,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             result.code === "IDP_SUPER_ADMIN_LIST_FAILED"
           ? 403
           : 401;
-    res.status(status).json(result);
+    res.status(status).json({
+      ...result,
+      // Non-secret diagnostics for operators / support (no ticket values).
+      challenge_source: resolved.source,
+    });
     return;
   }
 
   if (result.requireTotp) {
-    clearSessionCookie(res);
+    // Avoid an unnecessary Max-Age=0 session clear when no session cookie exists;
+    // some browsers mishandle multiple Set-Cookie headers on one response.
+    if (readCookie(req, sessionCookieName())) {
+      clearSessionCookie(res);
+    }
     setLoginChallengeCookie(res, result.challengeId);
     res.status(200).json({
       ok: true,
       require_totp: true,
       username: result.username,
+      // Continuity fallback if the HttpOnly cookie is dropped before TOTP POST.
+      challenge_id: result.challengeId,
     });
     return;
   }

@@ -8,6 +8,7 @@ import {
   isCompleteTotpCode,
   normalizeOtpInput,
 } from "../../lib/otp-digits";
+import { parseLoginChallengeId } from "../../lib/login-challenge-id";
 
 type LoginStep = "credentials" | "totp";
 
@@ -49,6 +50,11 @@ function loginErrorMessage(
   }
 }
 
+function challengeContinuityHeaders(challengeId: string | null): HeadersInit {
+  if (!challengeId) return {};
+  return { "X-Hamsu-Login-Challenge": challengeId };
+}
+
 export default function AdminLoginPage() {
   const router = useRouter();
   const [step, setStep] = useState<LoginStep>("credentials");
@@ -59,12 +65,28 @@ export default function AdminLoginPage() {
   const [messageTone, setMessageTone] = useState<"error" | "info">("error");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  /** Password-step ticket kept in memory when the HttpOnly cookie is dropped. */
+  const challengeIdRef = useRef<string | null>(null);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
   const pathname = router.pathname;
+
+  function rememberChallengeId(raw: unknown): string | null {
+    const parsed = parseLoginChallengeId(raw) ?? null;
+    challengeIdRef.current = parsed;
+    setChallengeId(parsed);
+    return parsed;
+  }
+
+  function clearChallengeMemory() {
+    challengeIdRef.current = null;
+    setChallengeId(null);
+  }
 
   function showCredentials(error?: string) {
     setStep("credentials");
     setTotp("");
     setPassword("");
+    clearChallengeMemory();
     setMessageTone("error");
     setMessage(error || null);
   }
@@ -73,10 +95,14 @@ export default function AdminLoginPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/auth/challenge", AUTH_FETCH);
+        const res = await fetch("/api/auth/challenge", {
+          ...AUTH_FETCH,
+          headers: challengeContinuityHeaders(challengeIdRef.current),
+        });
         const body = await res.json().catch(() => ({}));
         if (cancelled || busyRef.current) return;
         if (body.active) {
+          rememberChallengeId(body.challenge_id);
           setStep("totp");
           if (body.username) setUsername(String(body.username));
           if (pathname !== "/login/totp") {
@@ -84,7 +110,7 @@ export default function AdminLoginPage() {
           }
           return;
         }
-        if (pathname === "/login/totp") {
+        if (pathname === "/login/totp" && !challengeIdRef.current) {
           showCredentials(
             "مهلت یا اعتبار تأیید دو مرحله‌ای به پایان رسیده است. دوباره وارد شوید.",
           );
@@ -104,17 +130,25 @@ export default function AdminLoginPage() {
 
   async function resumeCredentialsStep() {
     try {
-      await fetch("/api/auth/challenge", { ...AUTH_FETCH, method: "DELETE" });
+      await fetch("/api/auth/challenge", {
+        ...AUTH_FETCH,
+        method: "DELETE",
+        headers: challengeContinuityHeaders(challengeIdRef.current),
+      });
     } catch {
       /* still return to credentials */
     }
     showCredentials();
   }
 
-  async function confirmChallengeActive(): Promise<boolean> {
-    const res = await fetch("/api/auth/challenge", AUTH_FETCH);
+  async function confirmChallengeActive(ticket: string | null): Promise<boolean> {
+    const res = await fetch("/api/auth/challenge", {
+      ...AUTH_FETCH,
+      headers: challengeContinuityHeaders(ticket),
+    });
     const body = await res.json().catch(() => ({}));
     if (body.active) {
+      rememberChallengeId(body.challenge_id || ticket);
       if (body.username) setUsername(String(body.username));
       return true;
     }
@@ -157,10 +191,14 @@ export default function AdminLoginPage() {
     );
 
     try {
+      const ticket = challengeIdRef.current || challengeId;
       const payload =
         step === "credentials"
           ? { username, password }
-          : { totp: normalizeOtpInput(totp) };
+          : {
+              totp: normalizeOtpInput(totp),
+              ...(ticket ? { challenge_id: ticket } : {}),
+            };
 
       const res = await fetch("/api/auth/login", {
         ...AUTH_FETCH,
@@ -198,8 +236,12 @@ export default function AdminLoginPage() {
         }
         setPassword("");
         setTotp("");
-        const active = await confirmChallengeActive();
-        if (!active) {
+        const issued = rememberChallengeId(body.challenge_id);
+        // Cookie may be missing; body/header continuity is enough to stay on TOTP.
+        const active = issued
+          ? await confirmChallengeActive(issued)
+          : await confirmChallengeActive(null);
+        if (!active && !issued) {
           showCredentials(
             "نشست تأیید دو مرحله‌ای برقرار نشد. دوباره وارد شوید و در صورت تکرار از مرورگر دیگری استفاده کنید.",
           );
@@ -213,6 +255,7 @@ export default function AdminLoginPage() {
         return;
       }
 
+      clearChallengeMemory();
       const sessionOk = await confirmSessionActive();
       if (!sessionOk) {
         setMessageTone("error");
