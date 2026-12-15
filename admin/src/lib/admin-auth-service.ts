@@ -172,13 +172,28 @@ async function createLoginChallenge(input: {
   return challengeId;
 }
 
-async function loadLoginChallenge(challengeId: string | undefined): Promise<{
+type LoginChallengeRecord = {
   challengeId: string;
   username: string;
   password: string;
   keycloakUserId: string | null;
-} | null> {
-  if (!challengeId) return null;
+};
+
+type LoginChallengeLookup =
+  | { status: "missing" }
+  | { status: "expired" }
+  | { status: "consumed" }
+  | { status: "valid"; challenge: LoginChallengeRecord };
+
+/**
+ * Resolve the short-lived login step-up ticket.
+ * Distinguishes missing / expired / consumed so TOTP submissions never fall through
+ * to username/password validation errors.
+ */
+async function lookupLoginChallenge(
+  challengeId: string | undefined,
+): Promise<LoginChallengeLookup> {
+  if (!challengeId) return { status: "missing" };
   const { rows } = await query<{
     challenge_id: string;
     username: string;
@@ -192,13 +207,41 @@ async function loadLoginChallenge(challengeId: string | undefined): Promise<{
     [challengeId],
   );
   const row = rows[0];
-  if (!row || row.consumed_at) return null;
-  if (new Date(row.expires_at).getTime() <= Date.now()) return null;
+  if (!row) return { status: "missing" };
+  if (row.consumed_at) return { status: "consumed" };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { status: "expired" };
   return {
-    challengeId: row.challenge_id,
-    username: row.username,
-    password: openSealed(row.password_ciphertext),
-    keycloakUserId: row.keycloak_user_id,
+    status: "valid",
+    challenge: {
+      challengeId: row.challenge_id,
+      username: row.username,
+      password: openSealed(row.password_ciphertext),
+      keycloakUserId: row.keycloak_user_id,
+    },
+  };
+}
+
+function challengeStepFailure(
+  status: "missing" | "expired" | "consumed",
+): { ok: false; code: string; message: string } {
+  if (status === "expired") {
+    return {
+      ok: false,
+      code: "CHALLENGE_EXPIRED",
+      message: "مهلت تأیید دو مرحله‌ای به پایان رسیده است. دوباره وارد شوید.",
+    };
+  }
+  if (status === "consumed") {
+    return {
+      ok: false,
+      code: "CHALLENGE_CONSUMED",
+      message: "این مرحله ورود دیگر معتبر نیست. دوباره وارد شوید.",
+    };
+  }
+  return {
+    ok: false,
+    code: "CHALLENGE_REQUIRED",
+    message: "جلسه تأیید دو مرحله‌ای یافت نشد. دوباره از مرحله نام کاربری شروع کنید.",
   };
 }
 
@@ -366,11 +409,15 @@ export async function loginAdmin(input: {
   challengeId?: string;
   ipAddress?: string;
 }): Promise<LoginAdminResult> {
-  const challenge = await loadLoginChallenge(input.challengeId);
+  const challengeLookup = await lookupLoginChallenge(input.challengeId);
   const totp = input.totp?.trim() || undefined;
+  const username = String(input.username || "").trim();
+  const password = String(input.password || "");
+  const hasCredentials = Boolean(username && password);
 
-  // Step 2 — complete TOTP challenge.
-  if (challenge && totp) {
+  // Step 2 — browser TOTP step: challenge cookie + TOTP only (no password resend).
+  if (totp && challengeLookup.status === "valid") {
+    const challenge = challengeLookup.challenge;
     let grant = await passwordGrant({
       username: challenge.username,
       password: challenge.password,
@@ -405,7 +452,9 @@ export async function loginAdmin(input: {
         message:
           grant.code === "INVALID_CREDENTIALS"
             ? "کد تایید دو مرحله‌ای نادرست است."
-            : grant.message,
+            : grant.code === "TOTP_REQUIRED"
+              ? "کد تایید دو مرحله‌ای نادرست یا منقضی است."
+              : grant.message,
       };
     }
     await consumeLoginChallenge(challenge.challengeId);
@@ -418,18 +467,32 @@ export async function loginAdmin(input: {
     });
   }
 
-  if (challenge && !totp) {
-    return {
-      ok: true,
-      requireTotp: true,
-      challengeId: challenge.challengeId,
-      username: challenge.username,
-    };
+  // TOTP without a usable challenge and without credentials — stage-specific error.
+  if (totp && !hasCredentials) {
+    await writeAdminAudit({
+      adminActorId: "unknown",
+      action: "admin.login",
+      status: "failure",
+      ipAddress: input.ipAddress,
+      detail: { code: challengeStepFailure(challengeLookup.status).code, step: "totp" },
+    });
+    return challengeStepFailure(challengeLookup.status);
   }
 
-  const username = String(input.username || "").trim();
-  const password = String(input.password || "");
-  if (!username || !password) {
+  // Challenge cookie without TOTP — restate step-up when still valid (GET /api/auth/challenge).
+  // A stale cookie must not block a fresh username/password attempt.
+  if (!hasCredentials) {
+    if (challengeLookup.status === "valid") {
+      return {
+        ok: true,
+        requireTotp: true,
+        challengeId: challengeLookup.challenge.challengeId,
+        username: challengeLookup.challenge.username,
+      };
+    }
+    if (input.challengeId) {
+      return challengeStepFailure(challengeLookup.status);
+    }
     return {
       ok: false,
       code: "VALIDATION",
@@ -437,7 +500,7 @@ export async function loginAdmin(input: {
     };
   }
 
-  // One-shot login (username + password + totp) still supported for API clients.
+  // Credentials step, or one-shot username + password + totp for API clients.
   let grant = await passwordGrant({
     username,
     password,
@@ -500,9 +563,11 @@ export async function loginAdmin(input: {
           ? "راه‌اندازی حساب در سامانه هویت ادمین ناقص است."
           : grant.code === "INVALID_CREDENTIALS"
             ? "نام کاربری یا کلمه عبور نادرست است."
-            : grant.code === "IDP_OTP_RESIDUAL"
-              ? grant.message
-              : grant.message,
+            : grant.code === "TOTP_REQUIRED"
+              ? "کد تایید دو مرحله‌ای لازم است."
+              : grant.code === "IDP_OTP_RESIDUAL"
+                ? grant.message
+                : "ورود انجام نشد. لطفاً دوباره تلاش کنید.",
     };
   }
 

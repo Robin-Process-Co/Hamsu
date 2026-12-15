@@ -73,7 +73,8 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 | Rollback | Stop Agent; remount `infra/secrets/smtp_password`; clear Vault-backed env flags; confirm no dual Vault+env password active. |
 | Real credentials | Separate owner approval after [#3](https://github.com/Robin-Process-Co/Hamsu/issues/3) acceptance. Never paste secrets into chat, tickets, screenshots, or CI. |
 | Isolated synthetic lab | `infra/vault/lab/` + workflow `vault-smtp-lab.yml` (Vault -dev + Mailpit). Evidence [49271483536](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49271483536) @ `83c34ce`. **Lab PASS** only — distinct from development-host verification. |
-| Host scripts | `vault-smtp-dev-bootstrap.sh`, `vault-smtp-dev-verify.sh`, `vault-smtp-dev-enable-ready.sh`, `vault-smtp-dev-rollback.sh` under `infra/scripts/`. |
+| Host scripts | `vault-smtp-dev-bootstrap.sh`, `vault-smtp-dev-verify.sh`, `vault-smtp-dev-enable-ready.sh`, `vault-smtp-dev-rollback.sh`, `vault-smtp-dev-mailpit-smoke.sh`, `vault-smtp-admin-ui-verify-check.sh` under `infra/scripts/`. |
+| Evidence layers | **Host verify** (`/opt/hamsu/var/smtp-readiness/dev-host-verify.md`) + matching `SMTP_SECURE_STORAGE_READY=1` / revision opens the Admin credential gate only. **Admin UI verify** (`dev-admin-ui-smtp-verify.md` via `vault-smtp-admin-ui-verify-check.sh`) requires authenticated save + test-email + controlled sink **receipt**. Transport acceptance alone is not sink receipt; neither is registration OTP proof. |
 | Vault image Trivy | Pinned `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` under temporary exception **`SE-132-VAULT-2.2.2-18c03dcc`** ([Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6); expires `2027-01-13T18:22:16Z`). Daily monitor: `vault-d132-monitor.yml`. A green Vault job is **passed with a temporary Vault D-132 exception**, not a clean scan. |
 
 ### 1.3 Service ordering and health
@@ -122,10 +123,11 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 #### Owner browser steps
 
-1. Open the deployed `ADMIN_PUBLIC_URL` + `/login` (recorded in host `/opt/hamsu/.env` after TLS script / deploy).
-2. Complete Super Admin password + mandatory TOTP (and any remaining setup) **in the browser**. Never paste secrets into chat, CI, or tickets.
-3. Navigate **ارتباطات و ارائه‌دهندگان → پیکربندی SMTP** (`/communications/providers/smtp`).
-4. After readiness is enabled, enter real SMTP settings and password in the panel, save, and send a controlled test email to a recipient you choose.
+1. Open `https://admin.149-33-57-212.sslip.io/login` (or the recorded `ADMIN_PUBLIC_URL` + `/login`). Prefer a normal desktop browser (Edge/Chrome/Firefox); some embedded browsers do not persist HttpOnly Secure cookies needed for the TOTP step-up ticket.
+2. Complete Super Admin password + mandatory TOTP (and any remaining setup) **in the browser**. Never paste secrets into chat, CI, or tickets. After password acceptance the panel sets a short-lived HttpOnly challenge cookie (`hamsu_admin_login_challenge`); the TOTP step submits **only** that cookie + the code — it must not ask again for the password. Missing/expired/consumed challenge messages are distinct from invalid username/password.
+3. Navigate **ارتباطات و ارائه‌دهندگان → پیکربندی SMTP** (`/communications/providers/smtp`). Confirm the page does **not** show “Secure SMTP storage is not ready.”
+4. **Synthetic check (before real credentials):** with the controlled sink `hamsu-admin-smtp-sink` on the Docker backend network, save host `hamsu-admin-smtp-sink`, port `1025`, a synthetic non-production username/from, and a synthetic password; leave the password field empty on a follow-up GET/reload to confirm write-only behavior; send test-email to `smtp-ui-verify@hamsu.test`. UI success text means **transport acceptance** only until host Mailpit API shows the message (run `infra/scripts/vault-smtp-admin-ui-verify-check.sh` on the VPS).
+5. After Admin UI verify evidence exists, remove the ephemeral sink, clear temporary non-secret overlay settings if used, and enter **real** SMTP settings/password only in this page. Saving real settings must not return or display the password. Registration email E2E remains a separate owner-requested step.
 
 #### Retained SSH tunnel (optional / break-glass)
 

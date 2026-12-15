@@ -7,6 +7,39 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
 
 type LoginStep = "credentials" | "totp";
 
+const AUTH_FETCH: RequestInit = { credentials: "same-origin" };
+
+function loginErrorMessage(body: {
+  code?: string;
+  message?: string;
+}, step: LoginStep): string {
+  if (typeof body.message === "string" && body.message.trim()) {
+    return body.message;
+  }
+  switch (body.code) {
+    case "CHALLENGE_REQUIRED":
+      return "جلسه تأیید دو مرحله‌ای یافت نشد. دوباره از مرحله نام کاربری شروع کنید.";
+    case "CHALLENGE_EXPIRED":
+      return "مهلت تأیید دو مرحله‌ای به پایان رسیده است. دوباره وارد شوید.";
+    case "CHALLENGE_CONSUMED":
+      return "این مرحله ورود دیگر معتبر نیست. دوباره وارد شوید.";
+    case "INVALID_TOTP":
+      return "کد تایید دو مرحله‌ای نادرست است.";
+    case "INVALID_CREDENTIALS":
+      return "نام کاربری یا کلمه عبور نادرست است.";
+    case "SETUP_REQUIRED":
+      return "راه‌اندازی حساب در سامانه هویت ادمین ناقص است.";
+    case "VALIDATION":
+      return step === "totp"
+        ? "کد تایید دو مرحله‌ای الزامی است."
+        : "نام کاربری و کلمه عبور الزامی است.";
+    default:
+      return step === "totp"
+        ? "کد تایید دو مرحله‌ای پذیرفته نشد."
+        : "ورود انجام نشد. لطفاً اطلاعات را بررسی کنید.";
+  }
+}
+
 export default function AdminLoginPage() {
   const router = useRouter();
   const [step, setStep] = useState<LoginStep>("credentials");
@@ -16,9 +49,16 @@ export default function AdminLoginPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  function showCredentials(error?: string) {
+    setStep("credentials");
+    setTotp("");
+    setPassword("");
+    setMessage(error || null);
+  }
+
   useEffect(() => {
     void (async () => {
-      const res = await fetch("/api/auth/challenge");
+      const res = await fetch("/api/auth/challenge", AUTH_FETCH);
       const body = await res.json().catch(() => ({}));
       if (body.active) {
         setStep("totp");
@@ -29,17 +69,25 @@ export default function AdminLoginPage() {
         return;
       }
       if (router.pathname === "/login/totp") {
+        showCredentials();
         void router.replace("/login");
       }
     })();
   }, [router]);
 
   async function resumeCredentialsStep() {
-    setMessage(null);
-    setTotp("");
-    await fetch("/api/auth/challenge", { method: "DELETE" });
-    setStep("credentials");
-    setPassword("");
+    await fetch("/api/auth/challenge", { ...AUTH_FETCH, method: "DELETE" });
+    showCredentials();
+  }
+
+  async function confirmChallengeActive(): Promise<boolean> {
+    const res = await fetch("/api/auth/challenge", AUTH_FETCH);
+    const body = await res.json().catch(() => ({}));
+    if (body.active) {
+      if (body.username) setUsername(String(body.username));
+      return true;
+    }
+    return false;
   }
 
   async function onSubmit(event: FormEvent) {
@@ -53,6 +101,7 @@ export default function AdminLoginPage() {
           : { totp };
 
       const res = await fetch("/api/auth/login", {
+        ...AUTH_FETCH,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -60,19 +109,34 @@ export default function AdminLoginPage() {
       const body = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setMessage(
-          body.message ||
-            (step === "totp"
-              ? "کد تایید دو مرحله‌ای پذیرفته نشد."
-              : "ورود انجام نشد. لطفاً اطلاعات را بررسی کنید."),
-        );
+        const code = typeof body.code === "string" ? body.code : "";
+        if (
+          step === "totp" &&
+          (code === "CHALLENGE_REQUIRED" ||
+            code === "CHALLENGE_EXPIRED" ||
+            code === "CHALLENGE_CONSUMED")
+        ) {
+          showCredentials(loginErrorMessage(body, step));
+          void router.replace("/login");
+          return;
+        }
+        setMessage(loginErrorMessage(body, step));
         return;
       }
 
       if (body.require_totp) {
-        setStep("totp");
-        setTotp("");
         setPassword("");
+        setTotp("");
+        // Cookie must be readable before the TOTP step; otherwise UI and server diverge.
+        const active = await confirmChallengeActive();
+        if (!active) {
+          showCredentials(
+            "نشست تأیید دو مرحله‌ای برقرار نشد. دوباره وارد شوید و در صورت تکرار از مرورگر دیگری استفاده کنید.",
+          );
+          void router.replace("/login");
+          return;
+        }
+        setStep("totp");
         if (body.username) setUsername(String(body.username));
         void router.replace("/login/totp", undefined, { shallow: true });
         return;

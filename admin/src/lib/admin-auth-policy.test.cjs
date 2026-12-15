@@ -103,4 +103,44 @@ assert.deepEqual(listSuperAdminUsersFromHttp(200, [{ id: "a", username: "sa" }])
   { id: "a", username: "sa" },
 ]);
 
+/** TOTP step must never surface username/password validation when the challenge is absent. */
+function challengeStepFailure(status) {
+  if (status === "expired") {
+    return {
+      ok: false,
+      code: "CHALLENGE_EXPIRED",
+      message: "مهلت تأیید دو مرحله‌ای به پایان رسیده است. دوباره وارد شوید.",
+    };
+  }
+  if (status === "consumed") {
+    return {
+      ok: false,
+      code: "CHALLENGE_CONSUMED",
+      message: "این مرحله ورود دیگر معتبر نیست. دوباره وارد شوید.",
+    };
+  }
+  return {
+    ok: false,
+    code: "CHALLENGE_REQUIRED",
+    message: "جلسه تأیید دو مرحله‌ای یافت نشد. دوباره از مرحله نام کاربری شروع کنید.",
+  };
+}
+assert.equal(challengeStepFailure("missing").code, "CHALLENGE_REQUIRED");
+assert.equal(challengeStepFailure("expired").code, "CHALLENGE_EXPIRED");
+assert.equal(challengeStepFailure("consumed").code, "CHALLENGE_CONSUMED");
+assert.equal(
+  /نام کاربری و کلمه عبور/.test(challengeStepFailure("missing").message),
+  false,
+);
+
+/** Fresh credentials must ignore a stale challenge cookie (no TOTP yet). */
+function shouldUseCredentials(hasCredentials, challengeStatus) {
+  if (hasCredentials) return true;
+  return challengeStatus === "valid";
+}
+assert.equal(shouldUseCredentials(true, "missing"), true);
+assert.equal(shouldUseCredentials(true, "expired"), true);
+assert.equal(shouldUseCredentials(false, "valid"), true);
+assert.equal(shouldUseCredentials(false, "missing"), false);
+
 console.log("admin-auth-policy.test.cjs: ok");

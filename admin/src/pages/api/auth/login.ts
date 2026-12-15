@@ -34,6 +34,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   });
 
   if (!result.ok) {
+    if (
+      result.code === "CHALLENGE_REQUIRED" ||
+      result.code === "CHALLENGE_EXPIRED" ||
+      result.code === "CHALLENGE_CONSUMED"
+    ) {
+      clearLoginChallengeCookie(res);
+    }
     const status =
       result.code === "VALIDATION"
         ? 400
