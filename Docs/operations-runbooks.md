@@ -112,30 +112,26 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 **Governance note:** Living Markdown under `Docs/` records D-133 **180-day** retention as owner-approved (Decision Log). An archived `Docs v4.2.zip` snapshot that still listed retention as OPEN is historical only and is **not** the authoritative baseline.
 
-### 1.6 Secure Admin Panel browser access (development VPS)
+### 1.6 Public development Admin Panel access (HTTPS)
 
-**Observed (development host):** The edge Admin listener is bound to **`127.0.0.1:3100` only** (Compose `edge-proxy`). There is **no** public HTTPS endpoint on ports 443/8443 for Admin. Public plain HTTP to Admin is **not** an approved authentication path.
+**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). Default development hostname embeds the VPS IPv4 via **sslip.io** (for example `https://admin.149-33-57-212.sslip.io`) when no custom DNS zone is configured. Main PWA remains on the default `:80` server block. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
 
-Admin login posts username/password/TOTP to same-origin Admin APIs; the Admin IdP is contacted **server-side**. An SSH local-forward of port **3100** is therefore sufficient for an encrypted browser path (SSH provides the transport encryption).
+Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COOKIE_SECURE=true` so session cookies use the `Secure` attribute. Login posts to same-origin Admin APIs; the Admin IdP remains server-side.
 
-#### Operator steps (Windows IDE → remote Linux)
+**Never** enter Admin passwords or SMTP credentials over plain HTTP. HTTP requests to the Admin hostname redirect to HTTPS.
 
-1. Ensure `.env.vps` exists locally (from `.env.vps.example`) with `VPS_HOST`, `VPS_USER`, and SSH auth (key preferred).
-2. Open the tunnel and **keep the terminal open**:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\admin-ssh-tunnel.ps1
-   ```
-   Equivalent manual command (substitute host/user/port):
-   ```bash
-   ssh -N -L 3100:127.0.0.1:3100 -p 22 USER@HOST
-   ```
-3. In your own browser only, open **`http://127.0.0.1:3100/login`**.
-4. Complete Super Admin password + mandatory TOTP (and first-login password/TOTP setup if still required) **in the browser**. Never paste passwords, TOTP codes, recovery codes, or authenticator secrets into chat, CI, or tickets.
-5. After a full active Super Admin session exists, operators may run host `vault-smtp-dev-enable-ready.sh` (gate still closed until then), then synthetic Admin SMTP save/test, then real SMTP entry **only in the Admin UI**.
+#### Owner browser steps
 
-**Rollback of localhost bind:** restore Compose publish `"3100:3100"` (public bind) only with owner approval; recreate `edge-proxy`. Prefer keeping localhost-only + tunnel until TLS termination for Admin is provisioned.
+1. Open the deployed `ADMIN_PUBLIC_URL` + `/login` (recorded in host `/opt/hamsu/.env` after TLS script / deploy).
+2. Complete Super Admin password + mandatory TOTP (and any remaining setup) **in the browser**. Never paste secrets into chat, CI, or tickets.
+3. Navigate **ارتباطات و ارائه‌دهندگان → پیکربندی SMTP** (`/communications/providers/smtp`).
+4. After readiness is enabled, enter real SMTP settings and password in the panel, save, and send a controlled test email to a recipient you choose.
 
-**Do not** use `http://<public-VPS-IP>:3100` for credentials while the public Admin port is closed or while transport is unencrypted.
+#### Retained SSH tunnel (optional / break-glass)
+
+`127.0.0.1:3100` remains published for tunnel tooling (`scripts/admin-ssh-tunnel.ps1`) for restricted or future production access. Tunnel is **not** a prerequisite for development Admin use once HTTPS is live.
+
+**Rollback:** stop publishing `:443`, restore prior `edge.conf` / remove Admin HTTPS include, clear `ADMIN_PUBLIC_*` env, recreate `edge-proxy`. Certificate material under `/opt/hamsu/var/certbot/conf` can be retained or deleted intentionally.
 
 ---
 

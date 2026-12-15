@@ -69,8 +69,12 @@ services:
       SMTP_SECURE_STORAGE_EVIDENCE: ${SMTP_SECURE_STORAGE_EVIDENCE:-}
       SMTP_SECURE_STORAGE_REVISION: ${SMTP_SECURE_STORAGE_REVISION:-}
       HAMSU_DEPLOYED_REVISION: ${HAMSU_DEPLOYED_REVISION:-}
+      # Agent-rendered password for controlled Admin test-email (write-only UI remains).
+      SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     volumes:
       - ./var/vault/approle:/vault/approle:ro
+      - hamsu-smtp-secret:/run/vault-secrets:ro
 
 volumes:
   vault-data:

@@ -37,6 +37,8 @@ COPY --from=build /app/node_modules/postgres-date /app/node_modules/postgres-dat
 COPY --from=build /app/node_modules/postgres-interval /app/node_modules/postgres-interval
 COPY --from=build /app/node_modules/split2 /app/node_modules/split2
 COPY --from=build /app/node_modules/xtend /app/node_modules/xtend
+# SMTP test-email transport (D-128 controlled test send).
+COPY --from=build /app/node_modules/nodemailer /app/node_modules/nodemailer
 COPY scripts/admin-recover.mjs ./scripts/admin-recover.mjs
 EXPOSE 3100
 CMD ["node", "server.js"]

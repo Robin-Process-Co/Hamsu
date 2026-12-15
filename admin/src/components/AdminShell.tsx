@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
-  groupedVisibleAdminNav,
+  groupedAdminNavShell,
   isAdminNavActive,
 } from "../lib/admin-nav";
 import { Button } from "./ui/Button";
@@ -127,7 +127,7 @@ export function AdminShell(props: {
     void router.replace("/login");
   }
 
-  const navGroups = groupedVisibleAdminNav({
+  const navGroups = groupedAdminNavShell({
     permissions,
     isSuperAdmin,
   });
@@ -190,6 +190,9 @@ export function AdminShell(props: {
                   </Link>
                 );
               })}
+              {group.plannedNote ? (
+                <p className={styles.navPlanned}>{group.plannedNote}</p>
+              ) : null}
             </div>
           ))}
         </nav>

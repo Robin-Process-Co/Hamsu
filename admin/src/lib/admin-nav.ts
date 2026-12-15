@@ -1,6 +1,8 @@
 /**
  * Live Admin sidebar destinations (Docs/admin-menu.md live-sidebar rule).
- * Only Approved-and-implementable + implemented routes. Proposed items stay out.
+ * Eight IA groups always appear for orientation. Only Approved-and-implementable
+ * + implemented routes are actionable links. Empty groups show an honest
+ * non-actionable planned note (not a fake operational page).
  */
 
 export type AdminNavItem = {
@@ -14,10 +16,27 @@ export type AdminNavItem = {
   superAdminOnly?: boolean;
 };
 
+export type AdminNavGroup = {
+  groupId: string;
+  groupLabel: string;
+};
+
 export type AdminNavSession = {
   permissions: string[];
   isSuperAdmin: boolean;
 };
+
+/** Owner-accepted eight top-level groups (admin-menu.md §3.1). */
+export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  { groupId: "overview", groupLabel: "نمای کلی و هوش تجاری" },
+  { groupId: "identity", groupLabel: "هویت، احراز و پشتیبانی" },
+  { groupId: "marketplace", groupLabel: "بازار و کاتالوگ" },
+  { groupId: "finance", groupLabel: "مالی و ارز" },
+  { groupId: "commitments", groupLabel: "تعهدات و قراردادها" },
+  { groupId: "communications", groupLabel: "ارتباطات و ارائه‌دهندگان" },
+  { groupId: "security", groupLabel: "امنیت، RBAC و ممیزی" },
+  { groupId: "system", groupLabel: "پیکربندی سامانه" },
+];
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   {
@@ -64,27 +83,36 @@ export function visibleAdminNavItems(session: AdminNavSession): AdminNavItem[] {
   return ADMIN_NAV_ITEMS.filter((item) => isNavItemVisible(item, session));
 }
 
+export function groupedAdminNavShell(
+  session: AdminNavSession,
+): Array<{
+  groupId: string;
+  groupLabel: string;
+  items: AdminNavItem[];
+  plannedNote: string | null;
+}> {
+  const visible = visibleAdminNavItems(session);
+  return ADMIN_NAV_GROUPS.map((group) => {
+    const items = visible.filter((item) => item.groupId === group.groupId);
+    return {
+      groupId: group.groupId,
+      groupLabel: group.groupLabel,
+      items,
+      plannedNote:
+        items.length === 0
+          ? "هنوز مقصد زنده‌ای در این گروه فعال نیست (موارد پیشنهادی در ناوبری زنده نیستند)."
+          : null,
+    };
+  });
+}
+
+/** @deprecated Prefer groupedAdminNavShell — retained for tests that expect non-empty groups only. */
 export function groupedVisibleAdminNav(
   session: AdminNavSession,
 ): Array<{ groupId: string; groupLabel: string; items: AdminNavItem[] }> {
-  const groups: Array<{
-    groupId: string;
-    groupLabel: string;
-    items: AdminNavItem[];
-  }> = [];
-  for (const item of visibleAdminNavItems(session)) {
-    const last = groups[groups.length - 1];
-    if (last && last.groupId === item.groupId) {
-      last.items.push(item);
-    } else {
-      groups.push({
-        groupId: item.groupId,
-        groupLabel: item.groupLabel,
-        items: [item],
-      });
-    }
-  }
-  return groups;
+  return groupedAdminNavShell(session)
+    .filter((g) => g.items.length > 0)
+    .map(({ groupId, groupLabel, items }) => ({ groupId, groupLabel, items }));
 }
 
 export function isAdminNavActive(pathname: string, href: string): boolean {

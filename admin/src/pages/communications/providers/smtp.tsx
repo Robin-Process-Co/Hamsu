@@ -39,6 +39,8 @@ export default function SmtpSettingsPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testTo, setTestTo] = useState("");
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -217,6 +219,68 @@ export default function SmtpSettingsPage() {
             </form>
           </Panel>
         )}
+        {!loading && permissions.includes("smtp:manage") ? (
+          <Panel title="ایمیل آزمایشی کنترل‌شده">
+            <p className={panelStyles.muted}>
+              پذیرش توسط سرور SMTP به‌معنای تأیید صندوق ورودی یا صحت‌سنجی ایمیل نیست.
+              گیرنده را صریحاً وارد کنید. رمز عبور ذخیره‌شده هرگز نمایش داده نمی‌شود.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void (async () => {
+                  setError(null);
+                  setSuccess(null);
+                  setTesting(true);
+                  try {
+                    const res = await fetch("/api/communications/smtp/test", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ to: testTo.trim() }),
+                    });
+                    const body = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      setError(
+                        typeof body.message === "string"
+                          ? body.message
+                          : `ارسال آزمایشی ناموفق بود (${res.status})`,
+                      );
+                      return;
+                    }
+                    setSuccess(
+                      typeof body.message === "string"
+                        ? body.message
+                        : "پیام آزمایشی توسط حمل‌ونقل SMTP پذیرفته شد.",
+                    );
+                  } catch {
+                    setError("ارسال ایمیل آزمایشی ممکن نشد.");
+                  } finally {
+                    setTesting(false);
+                  }
+                })();
+              }}
+            >
+              <TextInput
+                label="گیرنده آزمایشی"
+                value={testTo}
+                onChange={(e) => setTestTo(e.target.value)}
+                required
+                ltr
+                autoComplete="off"
+                hint="آدرس کنترل‌شده خودتان را وارد کنید. این مقدار در چت یا تیکت قرار نگیرد اگر حساس است."
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={
+                  testing || !secureStorageReady || !permissions.includes("smtp:manage")
+                }
+              >
+                {testing ? "در حال ارسال…" : "ارسال ایمیل آزمایشی"}
+              </Button>
+            </form>
+          </Panel>
+        ) : null}
       </AdminShell>
     </>
   );

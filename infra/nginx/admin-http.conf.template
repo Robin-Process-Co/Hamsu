@@ -1,0 +1,17 @@
+# Generated/templated Admin HTTP server (ACME + HTTPS redirect).
+# Placeholders: __ADMIN_PUBLIC_HOST__
+
+server {
+    listen 80;
+    server_name __ADMIN_PUBLIC_HOST__;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

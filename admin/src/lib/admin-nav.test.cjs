@@ -16,8 +16,10 @@ register({
 
 const {
   ADMIN_NAV_ITEMS,
+  ADMIN_NAV_GROUPS,
   visibleAdminNavItems,
   groupedVisibleAdminNav,
+  groupedAdminNavShell,
   isAdminNavActive,
 } = require("./admin-nav.ts");
 
@@ -74,6 +76,8 @@ assert.equal(
   false,
 );
 
+assert.equal(ADMIN_NAV_GROUPS.length, 8);
+
 const groups = groupedVisibleAdminNav({
   permissions: ["smtp:manage"],
   isSuperAdmin: true,
@@ -83,6 +87,18 @@ assert.ok(groups.some((g) => g.groupId === "security"));
 assert.equal(
   groups.some((g) => g.items.length === 0),
   false,
+);
+
+const shellGroups = groupedAdminNavShell({
+  permissions: ["smtp:manage"],
+  isSuperAdmin: true,
+});
+assert.equal(shellGroups.length, 8);
+assert.ok(shellGroups.some((g) => g.groupId === "identity" && g.plannedNote));
+assert.ok(
+  shellGroups.some(
+    (g) => g.groupId === "communications" && g.items.some((i) => i.href.includes("smtp")),
+  ),
 );
 
 assert.equal(isAdminNavActive("/", "/"), true);

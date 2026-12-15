@@ -55,6 +55,14 @@
   color: rgb(255 255 255 / 64%);
 }
 
+.navPlanned {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font: var(--font-caption);
+  color: rgb(255 255 255 / 48%);
+  line-height: 1.5;
+}
+
 .navLink {
   display: flex;
   align-items: center;

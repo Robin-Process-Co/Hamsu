@@ -18,6 +18,7 @@ Floating `latest` / unpinned minor tags must not be the sole version reference. 
 | RabbitMQ | `rabbitmq:3.13-management-alpine` | `rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281` | Patch pin on 3.13 management alpine. |
 | Kong | `kong:3.8` | `kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c` | Docker Hub **3.9.1** at verification. |
 | curl (bootstrap helper) | `curlimages/curl:8.11.1` | `curlimages/curl:8.12.1@sha256:94e9e444bcba979c2ea12e27ae39bee4cd10bc7041a472c4727a558e213744e6` | Patch bump. |
+| Certbot (Admin LE) | _(none)_ | `certbot/certbot:v5.11.0@sha256:4f127fb6dd85678252f90895a50ff724508d0623f159c8c846fb4203a012b430` | GitHub release **v5.11.0** (latest stable 2026-12-15); used by `infra/scripts/admin-public-tls-dev.sh`. |
 | alpine (minio helper Dockerfile) | `alpine:3.20` | `alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f` | Current alpine stable minor pulled. |
 
 **Limitations:** Digests are architecture-specific (verified on the VPS `linux/amd64` pull). Re-pull and re-record digests when revalidating. Scanner/DB results are recorded separately in CI (`dependency-security` workflow), not in this table alone.
@@ -31,7 +32,7 @@ Floating `latest` / unpinned minor tags must not be the sole version reference. 
 | Next.js (admin + frontend) | 14.2.18 | **16.5.1** | npm `dist-tag latest` = 16.5.1; GHSA advisories on 14.x EOL line require ≥15.5.29 / ≥16.4.5. |
 | React / react-dom | 18.x | **19.2.9** | Required peer for Next 16; npm latest patch on React 19 at verification. |
 | NestJS (shared + services) | 10.4.x / swagger 7.x | **12.6.3** / swagger **12.1.3** | npm `@nestjs/core` latest = 12.6.3; clean `npm audit` after upgrade. |
-| nodemailer (identity) | ^6.9.16 | **10.6.6** | npm latest; addresses GHSA family on ≤10.1.3. |
+| nodemailer (identity + admin test-email) | ^6.9.16 / none | **10.6.7** | npm latest 2026-12-15; Admin Panel controlled SMTP test-email uses the same major. |
 | i18next / react-i18next | 23.x / 15.x | **27.2.12** / **18.0.3** | npm latest; GHSA-6jcc-5g8w-32mx fixed ≥26.3.4. Pages Router imports via `next-i18next/pages`. |
 | next-i18next | 15.4.2 | **16.5.3** | npm latest; pages-router entrypoints under `./pages`. |
 | zod (frontend) | ^3.24.1 | **4.6.7** | npm latest; GHSA-mrhx-c7xc-m3w5 fixed ≥4.6.6. |

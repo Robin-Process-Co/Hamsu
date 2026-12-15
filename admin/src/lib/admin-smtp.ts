@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname } from "path";
+import nodemailer from "nodemailer";
 import { query } from "./admin-db";
 import { writeAdminAudit } from "./admin-audit";
 import {
@@ -206,6 +207,101 @@ export async function updateSmtpSettings(input: {
   return getSmtpPublicSettings();
 }
 
+async function readPasswordForTransport(): Promise<string | undefined> {
+  // Prefer Agent-rendered Vault file (same delivery path as identity-service).
+  const vaultFile =
+    process.env.SMTP_PASSWORD_FILE?.trim() ||
+    process.env.SMTP_PASSWORD_SECRET_PATH?.trim();
+  if (vaultFile) {
+    try {
+      const raw = await readFile(vaultFile, "utf8");
+      const value = raw.replace(/\r?\n$/, "");
+      if (value.length) return value;
+    } catch {
+      /* fall through */
+    }
+  }
+  if (isVaultSmtpBackend()) {
+    // Vault mode never falls back to SMTP_PASSWORD env.
+    return undefined;
+  }
+  const envPassword = process.env.SMTP_PASSWORD?.trim();
+  return envPassword || undefined;
+}
+
+/**
+ * Send a controlled test email using saved non-secret settings + approved secret file.
+ * Acceptance = SMTP transport accepted the message (not inbox confirmation).
+ * Never logs password, message body beyond a fixed subject, or recipient secrets beyond the address.
+ */
+export async function sendSmtpTestEmail(input: {
+  actorId: string;
+  ipAddress?: string | null;
+  to: string;
+}): Promise<{ accepted: true } | { accepted: false; reason: string }> {
+  const to = input.to.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return { accepted: false, reason: "SMTP_TEST_RECIPIENT_INVALID" };
+  }
+  if (!smtpSecureStorageReady()) {
+    return { accepted: false, reason: "SMTP_SECURE_STORAGE_NOT_READY" };
+  }
+
+  const settings = await getSmtpPublicSettings();
+  if (!settings.host) {
+    return { accepted: false, reason: "SMTP_HOST_REQUIRED" };
+  }
+  const password = await readPasswordForTransport();
+  if (settings.user && !password) {
+    return { accepted: false, reason: "SMTP_PASSWORD_UNAVAILABLE" };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: settings.host,
+      port: settings.port,
+      // Match identity-service mail.ts: STARTTLS path (secure false). Port 465
+      // providers may require a future Decision to expand the TLS catalog.
+      secure: false,
+      auth: settings.user
+        ? {
+            user: settings.user,
+            pass: password,
+          }
+        : undefined,
+    });
+    await transporter.sendMail({
+      from: settings.from || settings.user || "noreply@hamsu.local",
+      to,
+      subject: "Hamsu Admin SMTP test",
+      text: "Controlled Admin Panel SMTP test message. Delivery acceptance is not inbox confirmation.",
+    });
+    await writeAdminAudit({
+      adminActorId: input.actorId,
+      action: "admin.smtp.test",
+      status: "success",
+      targetResourceId: "smtp:default",
+      ipAddress: input.ipAddress,
+      detail: {
+        toDomain: to.includes("@") ? to.split("@")[1] : "unknown",
+        host: settings.host,
+        port: settings.port,
+      },
+    });
+    return { accepted: true };
+  } catch {
+    await writeAdminAudit({
+      adminActorId: input.actorId,
+      action: "admin.smtp.test",
+      status: "failure",
+      targetResourceId: "smtp:default",
+      ipAddress: input.ipAddress,
+      detail: { reason: "SMTP_TEST_SEND_FAILED" },
+    });
+    return { accepted: false, reason: "SMTP_TEST_SEND_FAILED" };
+  }
+}
+
 /** Redact accidental secret fields from API error payloads. */
 export function publicSmtpError(err: unknown): {
   code: string;
@@ -232,6 +328,23 @@ export function publicSmtpError(err: unknown): {
       code,
       message: "Secure SMTP storage is not ready.",
       status: 503,
+    };
+  }
+  if (code === "SMTP_TEST_RECIPIENT_INVALID") {
+    return { code, message: "A valid test recipient email is required", status: 400 };
+  }
+  if (code === "SMTP_PASSWORD_UNAVAILABLE") {
+    return {
+      code,
+      message: "SMTP password is not available from secure storage for the test send.",
+      status: 503,
+    };
+  }
+  if (code === "SMTP_TEST_SEND_FAILED") {
+    return {
+      code,
+      message: "SMTP test send failed. Acceptance is not confirmed.",
+      status: 502,
     };
   }
   if (

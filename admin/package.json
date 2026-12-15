@@ -13,6 +13,7 @@
   "dependencies": {
     "@fontsource/vazirmatn": "5.3.1",
     "next": "16.5.1",
+    "nodemailer": "10.6.7",
     "pg": "^8.13.1",
     "qrcode.react": "4.2.0",
     "react": "19.2.9",

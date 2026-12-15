@@ -34,7 +34,7 @@ jobs:
           password: ${{ secrets.VPS_SSH_PASSWORD }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          source: "docker-compose.dev.yml,docker-compose.vault.yml,docker-compose.stage.yml,docker-compose.prod.yml,frontend/*,admin/*,services/*,packages/*,infra/*,scripts/*,.env.example,.github/*,package.json,package-lock.json,README.md,agent.md"
+          source: "docker-compose.dev.yml,docker-compose.vault.yml,docker-compose.stage.yml,docker-compose.prod.yml,frontend/*,admin/*,services/*,packages/*,infra/*,scripts/*,var/nginx/hamsu/*,var/certbot/www/.gitkeep,var/certbot/conf/.gitkeep,.env.example,.github/*,package.json,package-lock.json,README.md,agent.md"
           target: /opt/hamsu
           overwrite: true
 
@@ -83,12 +83,18 @@ jobs:
             $COMPOSE up -d --build frontend admin-panel kong
             # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
-            # Vault SMTP bootstrap (synthetic only). Does not enable SMTP_SECURE_STORAGE_READY.
-            mkdir -p /opt/hamsu/var/vault/approle /opt/hamsu/var/smtp-readiness
+            # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
+            mkdir -p /opt/hamsu/var/vault/approle /opt/hamsu/var/smtp-readiness /opt/hamsu/var/nginx/hamsu /opt/hamsu/var/certbot/www /opt/hamsu/var/certbot/conf
             bash infra/scripts/vault-smtp-dev-bootstrap.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
+            bash infra/scripts/vault-smtp-dev-enable-ready.sh
+            # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
+            bash infra/scripts/admin-public-tls-dev.sh
+            # Ephemeral Mailpit synthetic delivery smoke (removes temporary overlay afterward).
+            bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh || echo "MAILPIT_SMOKE=SKIPPED_OR_FAILED"
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
-            $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity
+            $COMPOSE up -d --force-recreate --no-deps edge-proxy
+            $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
             # Explicit final probes (no || true). Print status fields only.
             echo "FINAL_PROBE_HEALTH=$(curl -fsS --max-time 5 http://127.0.0.1:3001/health)"
             echo "FINAL_PROBE_READY=$(curl -fsS --max-time 5 http://127.0.0.1:3001/ready)"
@@ -99,7 +105,14 @@ jobs:
               sleep 2
             done
             echo "FINAL_PROBE_ADMIN_HEALTH=$(cat /tmp/admin-health.json 2>/dev/null || echo unavailable)"
+            ADMIN_PUBLIC_URL="$(grep -E '^ADMIN_PUBLIC_URL=' .env 2>/dev/null | cut -d= -f2- || true)"
+            if [[ -n "$ADMIN_PUBLIC_URL" ]]; then
+              echo "FINAL_PROBE_ADMIN_HTTPS_HEALTH=$(curl -fsS --max-time 10 "${ADMIN_PUBLIC_URL}/api/health" || echo unavailable)"
+              echo "FINAL_PROBE_ADMIN_HTTPS_LOGIN=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 10 "${ADMIN_PUBLIC_URL}/login" || echo fail)"
+            fi
             echo "FINAL_PROBE_NGINX_VERSION=$(docker exec hamsu-dev-edge-proxy-1 nginx -v 2>&1 || echo unavailable)"
             echo "FINAL_PROBE_NGINX_IMAGE=$(docker inspect hamsu-dev-edge-proxy-1 --format '{{.Config.Image}}' 2>/dev/null || echo unavailable)"
             echo "DEPLOYED_COMMIT=${{ github.sha }}"
-            echo "VAULT_SMTP_BOOTSTRAP=completed_gate_closed_until_enable_ready"
+            echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
+            echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"
+            echo "VAULT_SMTP_BOOTSTRAP=completed_gate_enabled_after_verify"
