@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname } from "path";
 import nodemailer from "nodemailer";
@@ -229,6 +230,58 @@ async function readPasswordForTransport(): Promise<string | undefined> {
   return envPassword || undefined;
 }
 
+export type SmtpTestResult =
+  | { accepted: true; referenceId: string }
+  | { accepted: false; reason: string; referenceId: string };
+
+/**
+ * Map transport failures to safe reason codes (no provider raw text, no secrets).
+ */
+export function classifySmtpTransportFailure(err: unknown): string {
+  const e = err as {
+    code?: string;
+    responseCode?: number;
+    message?: string;
+  };
+  const code = String(e?.code || "").toUpperCase();
+  const responseCode = Number(e?.responseCode || 0);
+  const msg = String(e?.message || "").toLowerCase();
+
+  if (
+    code === "EAUTH" ||
+    responseCode === 535 ||
+    responseCode === 534 ||
+    responseCode === 530 ||
+    /authentication|invalid login|auth failed|credentials/.test(msg)
+  ) {
+    return "SMTP_AUTH_FAILED";
+  }
+  if (
+    code === "ETIMEDOUT" ||
+    code === "ESOCKETTIMEDOUT" ||
+    code === "ETIME" ||
+    /timed out|timeout/.test(msg)
+  ) {
+    return "SMTP_TIMEOUT";
+  }
+  if (
+    code === "ECONNECTION" ||
+    code === "ECONNREFUSED" ||
+    code === "ENOTFOUND" ||
+    code === "EDNS" ||
+    code === "EHOSTUNREACH" ||
+    code === "ENETUNREACH" ||
+    /getaddrinfo|connect econnrefused|connection/.test(msg)
+  ) {
+    return "SMTP_CONNECTION_FAILED";
+  }
+  return "SMTP_TEST_SEND_FAILED";
+}
+
+function newSmtpTestReferenceId(): string {
+  return `smtp-test-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+}
+
 /**
  * Send a controlled test email using saved non-secret settings + approved secret file.
  * Acceptance = SMTP transport accepted the message (not inbox confirmation).
@@ -238,22 +291,35 @@ export async function sendSmtpTestEmail(input: {
   actorId: string;
   ipAddress?: string | null;
   to: string;
-}): Promise<{ accepted: true } | { accepted: false; reason: string }> {
+}): Promise<SmtpTestResult> {
+  const referenceId = newSmtpTestReferenceId();
   const to = input.to.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-    return { accepted: false, reason: "SMTP_TEST_RECIPIENT_INVALID" };
+    return {
+      accepted: false,
+      reason: "SMTP_TEST_RECIPIENT_INVALID",
+      referenceId,
+    };
   }
   if (!smtpSecureStorageReady()) {
-    return { accepted: false, reason: "SMTP_SECURE_STORAGE_NOT_READY" };
+    return {
+      accepted: false,
+      reason: "SMTP_SECURE_STORAGE_NOT_READY",
+      referenceId,
+    };
   }
 
   const settings = await getSmtpPublicSettings();
   if (!settings.host) {
-    return { accepted: false, reason: "SMTP_HOST_REQUIRED" };
+    return { accepted: false, reason: "SMTP_HOST_REQUIRED", referenceId };
   }
   const password = await readPasswordForTransport();
   if (settings.user && !password) {
-    return { accepted: false, reason: "SMTP_PASSWORD_UNAVAILABLE" };
+    return {
+      accepted: false,
+      reason: "SMTP_PASSWORD_UNAVAILABLE",
+      referenceId,
+    };
   }
 
   try {
@@ -263,6 +329,9 @@ export async function sendSmtpTestEmail(input: {
       // Match identity-service mail.ts: STARTTLS path (secure false). Port 465
       // providers may require a future Decision to expand the TLS catalog.
       secure: false,
+      connectionTimeout: 20_000,
+      greetingTimeout: 20_000,
+      socketTimeout: 30_000,
       auth: settings.user
         ? {
             user: settings.user,
@@ -275,6 +344,9 @@ export async function sendSmtpTestEmail(input: {
       to,
       subject: "Hamsu Admin SMTP test",
       text: "Controlled Admin Panel SMTP test message. Delivery acceptance is not inbox confirmation.",
+      headers: {
+        "X-Hamsu-Smtp-Test-Id": referenceId,
+      },
     });
     await writeAdminAudit({
       adminActorId: input.actorId,
@@ -286,23 +358,25 @@ export async function sendSmtpTestEmail(input: {
         toDomain: to.includes("@") ? to.split("@")[1] : "unknown",
         host: settings.host,
         port: settings.port,
+        referenceId,
       },
     });
-    return { accepted: true };
-  } catch {
+    return { accepted: true, referenceId };
+  } catch (err) {
+    const reason = classifySmtpTransportFailure(err);
     await writeAdminAudit({
       adminActorId: input.actorId,
       action: "admin.smtp.test",
       status: "failure",
       targetResourceId: "smtp:default",
       ipAddress: input.ipAddress,
-      detail: { reason: "SMTP_TEST_SEND_FAILED" },
+      detail: { reason, referenceId },
     });
-    return { accepted: false, reason: "SMTP_TEST_SEND_FAILED" };
+    return { accepted: false, reason, referenceId };
   }
 }
 
-/** Redact accidental secret fields from API error payloads. */
+/** Redact accidental secret fields from API error payloads (Persian operator UI). */
 export function publicSmtpError(err: unknown): {
   code: string;
   message: string;
@@ -310,40 +384,73 @@ export function publicSmtpError(err: unknown): {
 } {
   const code = err instanceof Error ? err.message : "SMTP_UPDATE_FAILED";
   if (code === "SMTP_HOST_REQUIRED") {
-    return { code, message: "SMTP host is required", status: 400 };
+    return { code, message: "میزبان SMTP الزامی است.", status: 400 };
   }
   if (code === "SMTP_PORT_INVALID") {
-    return { code, message: "SMTP port must be an integer from 1 to 65535", status: 400 };
+    return {
+      code,
+      message: "درگاه SMTP باید عدد صحیح بین ۱ تا ۶۵۵۳۵ باشد.",
+      status: 400,
+    };
   }
   if (code === "SMTP_PASSWORD_SECRET_PATH_UNCONFIGURED") {
     return {
       code,
-      message:
-        "Approved SMTP secret path is not configured; cannot replace credentials",
+      message: "مسیر تأییدشدهٔ رمز SMTP پیکربندی نشده است؛ جایگزینی رمز ممکن نیست.",
       status: 503,
     };
   }
   if (code === "SMTP_SECURE_STORAGE_NOT_READY") {
     return {
       code,
-      message: "Secure SMTP storage is not ready.",
+      message: "ذخیره‌سازی امن SMTP آماده نیست.",
       status: 503,
     };
   }
   if (code === "SMTP_TEST_RECIPIENT_INVALID") {
-    return { code, message: "A valid test recipient email is required", status: 400 };
+    return {
+      code,
+      message: "آدرس گیرندهٔ آزمایشی معتبر الزامی است.",
+      status: 400,
+    };
   }
   if (code === "SMTP_PASSWORD_UNAVAILABLE") {
     return {
       code,
-      message: "SMTP password is not available from secure storage for the test send.",
+      message:
+        "رمز SMTP از ذخیره‌سازی امن در دسترس نیست. وضعیت Vault/Agent و فایل رمز را بررسی کنید.",
       status: 503,
+    };
+  }
+  if (code === "SMTP_AUTH_FAILED") {
+    return {
+      code,
+      message:
+        "احراز هویت SMTP پذیرفته نشد. نام کاربری یا رمز ذخیره‌شده را بررسی کنید (رمز در رابط نمایش داده نمی‌شود).",
+      status: 502,
+    };
+  }
+  if (code === "SMTP_CONNECTION_FAILED") {
+    return {
+      code,
+      message:
+        "اتصال به میزبان SMTP برقرار نشد. میزبان، درگاه و دسترسی شبکهٔ سرور را بررسی کنید.",
+      status: 502,
+    };
+  }
+  if (code === "SMTP_TIMEOUT") {
+    return {
+      code,
+      message:
+        "پاسخ سرور SMTP به‌موقع نرسید. بعداً دوباره تلاش کنید یا میزبان/فایروال را بررسی کنید.",
+      status: 504,
     };
   }
   if (code === "SMTP_TEST_SEND_FAILED") {
     return {
       code,
-      message: "SMTP test send failed. Acceptance is not confirmed.",
+      message:
+        "ارسال آزمایشی SMTP ناموفق بود. پذیرش حمل‌ونقل تأیید نشد. با شناسهٔ مرجع پیگیری کنید.",
       status: 502,
     };
   }
@@ -355,13 +462,13 @@ export function publicSmtpError(err: unknown): {
   ) {
     return {
       code,
-      message: "Secure SMTP storage is unavailable; credential was not stored.",
+      message: "ذخیره‌سازی امن SMTP در دسترس نیست؛ رمز ذخیره نشد.",
       status: 503,
     };
   }
   return {
     code: "SMTP_UPDATE_FAILED",
-    message: "Unable to update SMTP settings",
+    message: "به‌روزرسانی تنظیمات SMTP ممکن نشد.",
     status: 500,
   };
 }
