@@ -87,7 +87,11 @@ async function main() {
     page.getByRole("button", { name: "ادامه" }).click(),
   ]);
   await page.waitForTimeout(800);
-  const wrongBanner = await page.locator("[class*='StatusBanner'], [role='status'], text=/نادرست|انجام نشد|خطا/").first().isVisible().catch(() => false);
+  await page.waitForTimeout(500);
+  const wrongText = await page.locator("body").innerText();
+  const wrongBanner =
+    /نادرست|انجام نشد|اطلاعات را بررسی کنید/.test(wrongText) &&
+    !page.url().includes("/setup/");
   const stillLogin = page.url().includes("/login");
   const meAfterWrong = await page.evaluate(async () => {
     const res = await fetch("/api/auth/me", { credentials: "same-origin" });
@@ -124,9 +128,9 @@ async function main() {
   const startWait = page.waitForResponse(
     (r) => r.url().includes("/api/auth/setup/totp/start") && r.request().method() === "POST",
   );
-  await page.getByLabel("کلمه عبور فعلی").fill(tempPassword);
-  await page.getByLabel("کلمه عبور جدید").fill(newPassword);
-  await page.getByLabel("تکرار کلمه عبور جدید").fill(newPassword);
+  await page.getByLabel("کلمه عبور فعلی", { exact: true }).fill(tempPassword);
+  await page.getByLabel("کلمه عبور جدید", { exact: true }).fill(newPassword);
+  await page.getByLabel("تکرار کلمه عبور جدید", { exact: true }).fill(newPassword);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/setup/password") && r.request().method() === "POST"),
     page.getByRole("button", { name: "ادامه" }).click(),
@@ -142,14 +146,37 @@ async function main() {
   );
 
   // 4) Invalid TOTP
+  const invalidVerify = page.waitForResponse(
+    (r) => r.url().includes("/api/auth/setup/totp/verify") && r.request().method() === "POST",
+  );
   await page.getByLabel("کد تایید دو مرحله‌ای").fill("000000");
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/auth/setup/totp/verify") && r.request().method() === "POST"),
-    page.getByRole("button", { name: /تأیید و تکمیل راه‌اندازی/ }).click(),
-  ]);
-  await page.waitForTimeout(800);
-  const invalidVisible = await page.locator("text=/نامعتبر|کامل نشد|نادرست/").first().isVisible().catch(() => false);
-  record("invalid_totp_message", invalidVisible && page.url().includes("/setup/totp"), page.url());
+  await page.getByRole("button", { name: /تأیید و تکمیل راه‌اندازی/ }).click();
+  const invalidRes = await invalidVerify;
+  let invalidBody = {};
+  try {
+    invalidBody = await invalidRes.json();
+  } catch {
+    /* ignore */
+  }
+  await page.waitForTimeout(500);
+  const bodyText = await page.locator("body").innerText();
+  const invalidVisible =
+    /نامعتبر|کامل نشد|نادرست|پذیرفته نشد/.test(bodyText) ||
+    (typeof invalidBody.message === "string" && invalidBody.message.length > 0);
+  const stillSetupTotp = page.url().includes("/setup/totp");
+  const meStillSetup = await page.evaluate(async () => {
+    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    const body = await res.json().catch(() => ({}));
+    return body.state;
+  });
+  record(
+    "invalid_totp_message",
+    invalidRes.status() >= 400 &&
+      invalidVisible &&
+      stillSetupTotp &&
+      meStillSetup === "setup_totp",
+    `http=${invalidRes.status()} state=${meStillSetup} ui=${invalidVisible}`,
+  );
 
   // 5) Valid TOTP
   if (!totpSecret) throw new Error("MISSING_TOTP_SECRET");
