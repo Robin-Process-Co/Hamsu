@@ -1,6 +1,9 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -17,7 +20,8 @@ type CaseKind =
   | "non_iranian_mobile"
   | "ceo_kyc"
   | "company_kyb"
-  | "authority";
+  | "authority"
+  | "representative_change";
 
 /**
  * Product KYC/KYB orchestration for the main plane.
@@ -659,6 +663,109 @@ export class KycService {
 
   async evaluateEligibility(userAccountId: string) {
     return this.eligibilityService.evaluate(userAccountId);
+  }
+
+  /**
+   * Representative-change request (kyc-eligibility.md §6).
+   * Distinct from initial `authority` verification. The active representative stays
+   * active until a later `kyc:decide` approval. Document codes are opaque refs;
+   * jurisdiction checklists stay unpublished and are not invented here.
+   */
+  async submitRepresentativeChange(
+    actorUserId: string,
+    input: {
+      organizationId: string;
+      proposedUserAccountId: string;
+      documents: Array<{ documentCode: string; objectKey: string }>;
+    },
+  ) {
+    const documents = (input.documents || []).filter(
+      (d) => d.documentCode?.trim() && d.objectKey?.trim(),
+    );
+    if (!input.organizationId || !input.proposedUserAccountId || documents.length === 0) {
+      throw new BadRequestException({
+        code: "VALIDATION",
+        message: "Organization, proposed representative, and at least one document reference are required",
+      });
+    }
+    if (input.proposedUserAccountId === actorUserId) {
+      throw new BadRequestException({
+        code: "VALIDATION",
+        message: "Proposed representative must be a different account",
+      });
+    }
+
+    const active = await query<{ representative_authority_id: string }>(
+      `SELECT representative_authority_id FROM representative_authority
+       WHERE organization_id = $1 AND user_account_id = $2
+         AND status = 'active' AND is_active_v1 = TRUE
+       LIMIT 1`,
+      [input.organizationId, actorUserId],
+    );
+    if (!active.rows[0]) {
+      throw new ForbiddenException({
+        code: "NOT_ACTIVE_REPRESENTATIVE",
+        message: "Only the active representative can submit a representative change",
+      });
+    }
+
+    const proposed = await query<{ user_account_id: string }>(
+      `SELECT user_account_id FROM user_account WHERE user_account_id = $1`,
+      [input.proposedUserAccountId],
+    );
+    if (!proposed.rows[0]) {
+      throw new NotFoundException({ code: "NOT_FOUND", message: "Proposed representative not found" });
+    }
+
+    const open = await query<{ verification_case_id: string }>(
+      `SELECT c.verification_case_id
+       FROM verification_case c
+       INNER JOIN representative_authority r
+         ON r.representative_authority_id = c.party_id
+       WHERE c.case_kind = 'representative_change'
+         AND r.organization_id = $1
+         AND c.status NOT IN ('approved', 'rejected')
+       LIMIT 1`,
+      [input.organizationId],
+    );
+    if (open.rows[0]) {
+      throw new ConflictException({
+        code: "OPEN_REPRESENTATIVE_CHANGE",
+        message: "A representative change is already under review",
+      });
+    }
+
+    const authorityId = randomUUID();
+    const caseId = randomUUID();
+    const now = new Date().toISOString();
+    await query(
+      `INSERT INTO representative_authority (
+         representative_authority_id, organization_id, user_account_id, status,
+         is_active_v1, signing_authority_status, created_at, updated_at
+       ) VALUES ($1,$2,$3,'pending',FALSE,'pending',$4,$4)`,
+      [authorityId, input.organizationId, input.proposedUserAccountId, now],
+    );
+    await query(
+      `INSERT INTO verification_case (
+         verification_case_id, party_type, party_id, user_account_id, case_kind,
+         status, created_at, updated_at
+       ) VALUES ($1,'representative_authority',$2,$3,'representative_change','under_review',$4,$4)`,
+      [caseId, authorityId, actorUserId, now],
+    );
+    for (const doc of documents) {
+      await query(
+        `INSERT INTO verification_document (
+           verification_document_id, verification_case_id, document_code, object_key, content_type, uploaded_at
+         ) VALUES ($1,$2,$3,$4,NULL,$5)`,
+        [randomUUID(), caseId, doc.documentCode.trim(), doc.objectKey.trim(), now],
+      );
+    }
+    return {
+      verificationCaseId: caseId,
+      representativeAuthorityId: authorityId,
+      status: "under_review" as const,
+      documentCount: documents.length,
+    };
   }
 
   /**

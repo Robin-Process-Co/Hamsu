@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Post } from "@nestjs/common";
+import { Type } from "class-transformer";
 import {
   ApiBadRequestResponse,
   ApiHeader,
@@ -8,7 +9,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { IsArray, IsOptional, IsString, IsUUID, MinLength, ValidateNested } from "class-validator";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { KycService } from "./kyc.service";
 
@@ -60,6 +61,34 @@ class PassportSubmitDto {
   @IsOptional()
   @IsString()
   objectKey?: string;
+}
+
+class RepresentativeDocumentDto {
+  @ApiProperty({ description: "Opaque configured document code. Not a jurisdiction catalog." })
+  @IsString()
+  @MinLength(1)
+  documentCode!: string;
+
+  @ApiProperty({ description: "Opaque storage reference. Bytes are not accepted here." })
+  @IsString()
+  @MinLength(1)
+  objectKey!: string;
+}
+
+class RepresentativeChangeDto {
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  organizationId!: string;
+
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  proposedUserAccountId!: string;
+
+  @ApiProperty({ type: [RepresentativeDocumentDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RepresentativeDocumentDto)
+  documents!: RepresentativeDocumentDto[];
 }
 
 class FixtureCheckDto {
@@ -153,6 +182,21 @@ export class VerificationController {
   async companyKyb(@Headers("x-session-id") sessionId?: string) {
     const userId = await this.kyc.requireSessionUser(sessionId);
     return this.kyc.startCompanyKyb(userId);
+  }
+
+  @Post("representative-change")
+  @ApiOperation({
+    summary: "Submit an authorized representative change",
+    description:
+      "kyc-eligibility.md §6. Distinct from initial authority verification. The current representative stays active until kyc:decide approval. Account-management screen routing is not specified; this is the server write.",
+  })
+  @ApiHeader({ name: "x-session-id", required: true })
+  async representativeChange(
+    @Headers("x-session-id") sessionId: string | undefined,
+    @Body() body: RepresentativeChangeDto,
+  ) {
+    const userId = await this.kyc.requireSessionUser(sessionId);
+    return this.kyc.submitRepresentativeChange(userId, body);
   }
 
   @Get("eligibility")

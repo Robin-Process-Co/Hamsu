@@ -375,7 +375,7 @@ Case container for review/decision; **not** a substitute for granular `verificat
 - `party_type` TEXT NOT NULL CHECK (`natural_person` | `legal_entity` | `representative_authority`)
 - `party_id` UUID NOT NULL
 - `user_account_id` UUID NULL FK → `user_account.user_account_id`
-- `case_kind` TEXT NOT NULL (e.g. `iranian_individual_kyc` | `non_iranian_identity` | `non_iranian_mobile` | `ceo_kyc` | `company_kyb` | `authority`)
+- `case_kind` TEXT NOT NULL (e.g. `iranian_individual_kyc` | `non_iranian_identity` | `non_iranian_mobile` | `ceo_kyc` | `company_kyb` | `authority` | `representative_change`)
 - `provider` TEXT NULL (`finnotech` when applicable—selection confirmed; activation **OPEN**)
 - `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure`)
 - `checklist_codes` JSONB NULL
@@ -395,7 +395,7 @@ Separate purposes: ownership match, SMS access, visual KYC, KYB company info, au
 
 - `verification_check_id` UUID PK
 - `verification_case_id` UUID NOT NULL FK → `verification_case.verification_case_id`
-- `check_purpose` TEXT NOT NULL (e.g. `national_id_mobile_ownership` | `sms_access` | `visual_kyc` | `company_info` | `ceo_relationship` | `signing_authority` | `support_identity_review` | `support_mobile_review`)
+- `check_purpose` TEXT NOT NULL (e.g. `national_id_mobile_ownership` | `sms_access` | `visual_kyc` | `company_info` | `ceo_relationship` | `signing_authority` | `support_identity_review` | `support_mobile_review` | `representative_change`)
 - `provider_operation` TEXT NULL
 - `result` TEXT NOT NULL CHECK (`pending` | `matched` | `mismatched` | `passed` | `failed` | `indeterminate` | `technical_failure` | `approved` | `rejected`)
 - `provider_payload_ref` TEXT NULL (no OTP/secrets)

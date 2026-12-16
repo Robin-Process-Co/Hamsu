@@ -443,8 +443,9 @@ export class SupportService {
       case_kind: string;
       status: string;
       user_account_id: string | null;
+      party_id: string;
     }>(
-      `SELECT verification_case_id, case_kind, status, user_account_id
+      `SELECT verification_case_id, case_kind, status, user_account_id, party_id
        FROM verification_case WHERE verification_case_id = $1`,
       [input.verificationCaseId],
     );
@@ -454,6 +455,9 @@ export class SupportService {
     }
     if (c.status === "approved" || c.status === "rejected") {
       throw new BadRequestException({ code: "VALIDATION", message: "Case already decided" });
+    }
+    if (c.case_kind === "representative_change") {
+      await this.applyRepresentativeDecision(c.party_id, input.outcome, actor.actorId);
     }
     const previous = c.status;
     const now = new Date().toISOString();
@@ -497,10 +501,6 @@ export class SupportService {
       newStatus: input.outcome,
     });
 
-    if (c.case_kind === "representative_change" && c.user_account_id) {
-      await this.applyRepresentativeDecision(c.user_account_id, input.outcome, actor.actorId);
-    }
-
     let eligibility = null;
     if (c.user_account_id) {
       eligibility = await this.eligibility.evaluate(c.user_account_id);
@@ -513,21 +513,56 @@ export class SupportService {
     };
   }
 
+  /**
+   * Applies the decision to the authority row linked by verification_case.party_id.
+   * Does not sweep every pending row for a user. Existing active representative
+   * stays active until this approval supersedes them (kyc-eligibility.md §6).
+   */
   private async applyRepresentativeDecision(
-    userAccountId: string,
+    representativeAuthorityId: string,
     outcome: "approved" | "rejected",
     actorId: string,
   ) {
-    const status = outcome === "approved" ? "active" : "rejected";
+    const { rows } = await query<{
+      representative_authority_id: string;
+      organization_id: string;
+      status: string;
+    }>(
+      `SELECT representative_authority_id, organization_id, status
+       FROM representative_authority WHERE representative_authority_id = $1`,
+      [representativeAuthorityId],
+    );
+    const row = rows[0];
+    if (!row || row.status !== "pending") {
+      throw new BadRequestException({
+        code: "REPRESENTATIVE_CASE_UNLINKED",
+        message: "Representative change is not linked to a pending authority row",
+      });
+    }
+    if (outcome === "rejected") {
+      await query(
+        `UPDATE representative_authority
+         SET status = 'rejected', is_active_v1 = FALSE,
+             decided_by_actor_id = $2, decided_at = NOW(), updated_at = NOW()
+         WHERE representative_authority_id = $1`,
+        [row.representative_authority_id, actorId],
+      );
+      return;
+    }
     await query(
       `UPDATE representative_authority
-       SET status = $1,
-           is_active_v1 = CASE WHEN $1 = 'active' THEN TRUE ELSE FALSE END,
-           decided_by_actor_id = $2,
-           decided_at = NOW(),
-           updated_at = NOW()
-       WHERE user_account_id = $3 AND status = 'pending'`,
-      [status, actorId, userAccountId],
+       SET status = 'superseded', is_active_v1 = FALSE, updated_at = NOW()
+       WHERE organization_id = $1 AND is_active_v1 = TRUE
+         AND representative_authority_id <> $2`,
+      [row.organization_id, row.representative_authority_id],
+    );
+    await query(
+      `UPDATE representative_authority
+       SET status = 'active', is_active_v1 = TRUE,
+           signing_authority_status = 'established',
+           decided_by_actor_id = $2, decided_at = NOW(), updated_at = NOW()
+       WHERE representative_authority_id = $1`,
+      [row.representative_authority_id, actorId],
     );
   }
 
