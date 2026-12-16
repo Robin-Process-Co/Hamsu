@@ -18,8 +18,14 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     DROP TABLE IF EXISTS registration_email_delivery_attempt CASCADE;
     DROP TABLE IF EXISTS incomplete_registration_deactivation CASCADE;
     DROP TABLE IF EXISTS support_decision CASCADE;
+    DROP TABLE IF EXISTS verification_document CASCADE;
+    DROP TABLE IF EXISTS verification_check CASCADE;
     DROP TABLE IF EXISTS verification_case CASCADE;
     DROP TABLE IF EXISTS support_ticket CASCADE;
+    DROP TABLE IF EXISTS representative_authority CASCADE;
+    DROP TABLE IF EXISTS organization_ceo_link CASCADE;
+    DROP TABLE IF EXISTS organization_membership CASCADE;
+    DROP TABLE IF EXISTS passport_document CASCADE;
     DROP TABLE IF EXISTS auth_challenge CASCADE;
     DROP TABLE IF EXISTS auth_session CASCADE;
     DROP TABLE IF EXISTS auth_method_setting CASCADE;

@@ -4,11 +4,15 @@ import { AuthController } from "./auth.controller";
 import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
 import { SupportController } from "./support.controller";
+import { VerificationController } from "./kyc/verification.controller";
 import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
 import { RecoveryService } from "./recovery.service";
 import { SupportService } from "./support.service";
 import { VerificationStatusService } from "./verification-status.service";
+import { KycService } from "./kyc/kyc.service";
+import { EligibilityService } from "./kyc/eligibility.service";
+import { FinnotechClient } from "./finnotech/finnotech.client";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
@@ -24,6 +28,7 @@ import { pingDb } from "./db";
     RegisterController,
     RegistrationController,
     AuthController,
+    VerificationController,
     SupportController,
   ],
   providers: [
@@ -32,6 +37,9 @@ import { pingDb } from "./db";
     RecoveryService,
     SupportService,
     VerificationStatusService,
+    KycService,
+    EligibilityService,
+    FinnotechClient,
     KeycloakService,
     SessionService,
     UniquenessService,

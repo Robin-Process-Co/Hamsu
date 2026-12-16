@@ -1,5 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
+import { EligibilityService } from "./kyc/eligibility.service";
+import { FinnotechClient } from "./finnotech/finnotech.client";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -11,6 +13,12 @@ export type MobileVerificationStatus = {
   usableForRecovery: boolean;
 };
 
+export type GranularCheckStatus = {
+  purpose: string;
+  result: string;
+  recordedAt: string | null;
+};
+
 export type AccountVerificationStatus = {
   userAccountId: string;
   email: string;
@@ -19,27 +27,36 @@ export type AccountVerificationStatus = {
   emailVerified: boolean;
   passwordSet: boolean;
   limitedDashboard: true;
-  verificationRequired: true;
-  participationBlocked: true;
+  verificationRequired: boolean;
+  participationBlocked: boolean;
+  participationAllowed: boolean;
+  blockedReasons: string[];
   mobile: MobileVerificationStatus;
+  checks: GranularCheckStatus[];
   verificationCases: Array<{
     caseKind: string;
     status: string;
   }>;
   nextSteps: string[];
   providerNotes: {
-    finnotechOwnershipMatch: "not_configured" | "awaiting_enablement";
-    outboundSms: "open_d121";
-    visualKyc: "direct_api_d118_not_wired";
+    finnotechMode: string;
+    finnotechOwnershipMatch: "mock" | "not_configured" | "awaiting_enablement" | "live_unavailable";
+    outboundSms: "open_d121" | "mock_fixture";
+    visualKyc: "mock_or_direct_api" | "d120_window" | "live_unavailable";
   };
 };
 
 /**
- * Read-model for limited-dashboard verification handoff (RA1–RA3 / RA9).
- * Does not invent Finnotech success or SMS delivery.
+ * Read-model for limited-dashboard verification handoff (RA1–RA3 / RA9 / §11).
+ * Granular checks remain distinguishable; eligibility is computed server-side.
  */
 @Injectable()
 export class VerificationStatusService {
+  constructor(
+    private readonly eligibility: EligibilityService,
+    private readonly finnotech: FinnotechClient,
+  ) {}
+
   async forUser(userAccountId: string): Promise<AccountVerificationStatus | null> {
     const { rows } = await query<{
       email: string;
@@ -77,23 +94,35 @@ export class VerificationStatusService {
       [userAccountId],
     );
 
-    const nextSteps: string[] = [];
-    if (account.account_category === "iranian_individual") {
-      nextSteps.push("national_id_mobile_ownership_match");
-      nextSteps.push("sms_access_verification");
-      nextSteps.push("visual_kyc_direct_api");
-    } else if (account.account_category === "non_iranian_individual") {
-      nextSteps.push("support_identity_review");
-      nextSteps.push("support_mobile_review");
-    } else if (account.account_category === "legal_entity_operator") {
-      nextSteps.push("ceo_kyc");
-      nextSteps.push("company_kyb");
-      nextSteps.push("authority_verification");
-    }
-
-    const finnotechConfigured = Boolean(
-      process.env.FINNOTECH_CLIENT_ID && process.env.FINNOTECH_CLIENT_SECRET,
+    const checkRows = await query<{
+      check_purpose: string;
+      result: string;
+      recorded_at: Date;
+    }>(
+      `SELECT vc.check_purpose, vc.result, vc.recorded_at
+       FROM verification_check vc
+       INNER JOIN verification_case c ON c.verification_case_id = vc.verification_case_id
+       WHERE c.user_account_id = $1
+       ORDER BY vc.recorded_at DESC`,
+      [userAccountId],
     );
+    const latest = new Map<string, GranularCheckStatus>();
+    for (const c of checkRows.rows) {
+      if (!latest.has(c.check_purpose)) {
+        latest.set(c.check_purpose, {
+          purpose: c.check_purpose,
+          result: c.result,
+          recordedAt: c.recorded_at?.toISOString?.() ?? String(c.recorded_at),
+        });
+      }
+    }
+    const checks = [...latest.values()];
+
+    const gate = await this.eligibility.evaluate(userAccountId);
+    const nextSteps = computeNextSteps(account.account_category, latest, mobile);
+
+    const mode = this.finnotech.resolveMode();
+    const visualUnavailable = this.finnotech.isVisualKycWindowUnavailable();
 
     return {
       userAccountId,
@@ -103,8 +132,10 @@ export class VerificationStatusService {
       emailVerified: Boolean(account.email_verified_at),
       passwordSet: Boolean(account.password_set_at),
       limitedDashboard: true,
-      verificationRequired: true,
-      participationBlocked: true,
+      verificationRequired: !gate.participationAllowed,
+      participationBlocked: !gate.participationAllowed,
+      participationAllowed: gate.participationAllowed,
+      blockedReasons: gate.blockedReasons,
       mobile: mobile
         ? {
             recorded: true,
@@ -124,20 +155,77 @@ export class VerificationStatusService {
             smsDeliverySupported: null,
             usableForRecovery: false,
           },
+      checks,
       verificationCases: cases.rows.map((c) => ({
         caseKind: c.case_kind,
         status: c.status,
       })),
       nextSteps,
       providerNotes: {
-        finnotechOwnershipMatch: finnotechConfigured
-          ? "awaiting_enablement"
-          : "not_configured",
-        outboundSms: "open_d121",
-        visualKyc: "direct_api_d118_not_wired",
+        finnotechMode: mode,
+        finnotechOwnershipMatch:
+          mode === "mock"
+            ? "mock"
+            : mode === "live_unavailable"
+              ? "live_unavailable"
+              : process.env.FINNOTECH_CLIENT_ID
+                ? "awaiting_enablement"
+                : "not_configured",
+        outboundSms:
+          process.env.HAMSU_KYC_DEV_FIXTURES === "1" || process.env.KYC_SMS_MOCK === "1"
+            ? "mock_fixture"
+            : "open_d121",
+        visualKyc: visualUnavailable
+          ? "d120_window"
+          : mode === "live_unavailable"
+            ? "live_unavailable"
+            : "mock_or_direct_api",
       },
     };
   }
+}
+
+function computeNextSteps(
+  category: string,
+  latest: Map<string, GranularCheckStatus>,
+  mobile:
+    | {
+        ownership_match_status: string;
+        access_verified_at: Date | null;
+      }
+    | undefined,
+): string[] {
+  const steps: string[] = [];
+  const result = (p: string) => latest.get(p)?.result;
+
+  if (category === "iranian_individual") {
+    const ownership = mobile?.ownership_match_status || "not_checked";
+    if (ownership !== "matched") steps.push("national_id_mobile_ownership_match");
+    else if (!mobile?.access_verified_at && result("sms_access") !== "passed") {
+      steps.push("sms_access_verification");
+    } else if (result("visual_kyc") === "under_review") {
+      steps.push("visual_kyc_human_review");
+    } else if (result("visual_kyc") !== "approved") {
+      steps.push("visual_kyc_direct_api");
+    }
+  } else if (category === "non_iranian_individual") {
+    if (result("support_identity_review") !== "approved") steps.push("support_identity_review");
+    if (result("support_mobile_review") !== "approved") steps.push("support_mobile_review");
+  } else if (category === "legal_entity_operator") {
+    if (result("ceo_kyc") !== "approved" && result("ceo_kyc") !== "passed") {
+      steps.push("ceo_kyc");
+    }
+    if (result("company_info") !== "passed" && result("company_info") !== "approved") {
+      steps.push("company_kyb");
+    }
+    if (result("ceo_relationship") !== "approved" && result("ceo_relationship") !== "passed") {
+      steps.push("ceo_relationship");
+    }
+    if (result("signing_authority") !== "approved" && result("signing_authority") !== "established") {
+      steps.push("authority_verification");
+    }
+  }
+  return steps;
 }
 
 function maskE164(e164: string): string {

@@ -122,4 +122,23 @@ export class SupportController {
   ) {
     return this.support.deactivateIncompleteRegistration(this.actor(req), body);
   }
+
+  @Post("verification/decide")
+  @ApiOperation({
+    summary: "Final decide for a verification case (kyc:decide)",
+    description:
+      "Covers Visual KYC human review (D-119), non-Iranian mobile, CEO/authority cases. Scores alone never auto-decide.",
+  })
+  decideCase(
+    @Req() req: Request & { adminActor?: AdminActor },
+    @Body()
+    body: {
+      verificationCaseId: string;
+      outcome: "approved" | "rejected";
+      reason: string;
+      checkPurpose?: string;
+    },
+  ) {
+    return this.support.decideVerificationCase(this.actor(req), body);
+  }
 }

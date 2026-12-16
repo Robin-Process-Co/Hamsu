@@ -16,7 +16,14 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "VISUAL_KYC_TEMPORARILY_UNAVAILABLE"
+  | "VISUAL_KYC_PROVIDER_FAILURE"
+  | "SMS_PROVIDER_OPEN"
+  | "OWNERSHIP_REQUIRED"
+  | "PREREQUISITES_INCOMPLETE"
+  | "KYB_PROVIDER_UNAVAILABLE"
+  | "DUPLICATE_PASSPORT";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -175,10 +182,17 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
       err.code === "PROVIDER_NOT_CONFIGURED" ||
       err.code === "PROVIDER_ENABLEMENT_PENDING" ||
       err.code === "OWNERSHIP_MATCH_UNAVAILABLE" ||
-      err.code === "MOBILE_NOT_RECORDED"
+      err.code === "MOBILE_NOT_RECORDED" ||
+      err.code === "VISUAL_KYC_TEMPORARILY_UNAVAILABLE" ||
+      err.code === "VISUAL_KYC_PROVIDER_FAILURE" ||
+      err.code === "SMS_PROVIDER_OPEN" ||
+      err.code === "OWNERSHIP_REQUIRED" ||
+      err.code === "PREREQUISITES_INCOMPLETE" ||
+      err.code === "KYB_PROVIDER_UNAVAILABLE" ||
+      err.code === "DUPLICATE_PASSPORT"
     ) {
       throw new AuthIntegrationError(
-        err.code,
+        err.code as AuthIntegrationErrorCode,
         err.message || "Verification provider step unavailable",
       );
     }
@@ -289,8 +303,10 @@ export type SessionMeResponse = {
   emailVerified: boolean;
   passwordSet: boolean;
   limitedDashboard: true;
-  verificationRequired: true;
-  participationBlocked: true;
+  verificationRequired: boolean;
+  participationBlocked: boolean;
+  participationAllowed: boolean;
+  blockedReasons: string[];
   mobile: {
     recorded: boolean;
     e164Masked: string | null;
@@ -300,31 +316,102 @@ export type SessionMeResponse = {
     smsDeliverySupported: boolean | null;
     usableForRecovery: boolean;
   };
+  checks: Array<{ purpose: string; result: string; recordedAt: string | null }>;
   verificationCases: Array<{ caseKind: string; status: string }>;
   nextSteps: string[];
   providerNotes: {
+    finnotechMode?: string;
     finnotechOwnershipMatch: string;
     outboundSms: string;
     visualKyc: string;
   };
 };
 
-export async function fetchSessionMe(): Promise<SessionMeResponse> {
+function sessionHeaders(): Record<string, string> {
   const session = loadSession();
   if (!session?.sessionId) {
     throw new AuthIntegrationError("UNAUTHORIZED", "No session");
   }
-  return getJson("/api/v1/auth/session/me", { "X-Session-Id": session.sessionId });
+  return { "X-Session-Id": session.sessionId };
 }
 
-export async function startMobileOwnershipMatch(): Promise<never> {
-  const session = loadSession();
-  if (!session?.sessionId) {
-    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
-  }
+export async function fetchSessionMe(): Promise<SessionMeResponse> {
+  return getJson("/api/v1/auth/session/me", sessionHeaders());
+}
+
+export async function startMobileOwnershipMatch(): Promise<{
+  accepted: true;
+  outcome: string;
+  verificationMode: string;
+  ownershipMatchStatus: string;
+}> {
   return postJson("/api/v1/auth/verification/mobile-ownership/start", {}, {
-    headers: { "X-Session-Id": session.sessionId },
+    headers: sessionHeaders(),
   });
+}
+
+export async function startSmsAccess(): Promise<{
+  accepted: true;
+  challengeId: string;
+  verificationMode: string;
+  devMockCode?: string;
+}> {
+  return postJson("/api/v1/auth/verification/sms-access/start", {}, {
+    headers: sessionHeaders(),
+  });
+}
+
+export async function completeSmsAccess(input: {
+  challengeId: string;
+  code: string;
+}): Promise<{ accepted: true; accessVerified: true }> {
+  return postJson("/api/v1/auth/verification/sms-access/complete", input, {
+    headers: sessionHeaders(),
+  });
+}
+
+export async function submitVisualKyc(input: {
+  birthDate: string;
+  nationalCardSerial: string;
+  videoBase64: string;
+  contentType?: string;
+}): Promise<{
+  accepted: true;
+  routedToHumanReview: true;
+  trackingId: string;
+  verificationMode: string;
+}> {
+  return postJson("/api/v1/auth/verification/visual-kyc/submit", input, {
+    headers: sessionHeaders(),
+  });
+}
+
+export async function submitNonIranianPassport(input: {
+  countryOfIssuance: string;
+  passportNumber: string;
+  objectKey?: string;
+}): Promise<{ accepted: true }> {
+  return postJson("/api/v1/auth/verification/non-iranian/passport", input, {
+    headers: sessionHeaders(),
+  });
+}
+
+export async function startCompanyKyb(): Promise<{
+  accepted: true;
+  companyInfoEvidenceOnly: true;
+  verificationMode: string;
+}> {
+  return postJson("/api/v1/auth/verification/legal-entity/company-kyb/start", {}, {
+    headers: sessionHeaders(),
+  });
+}
+
+export async function fetchEligibility(): Promise<{
+  participationAllowed: boolean;
+  blockedReasons: string[];
+  requiredChecks: Array<{ purpose: string; status: string; satisfied: boolean }>;
+}> {
+  return getJson("/api/v1/auth/verification/eligibility", sessionHeaders());
 }
 
 export function isAuthIntegrationError(

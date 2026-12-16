@@ -19,6 +19,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<string | null>(null);
+  const [participationAllowed, setParticipationAllowed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -35,6 +36,7 @@ export default function DashboardPage() {
         if (cancelled) return;
         setEmail(me.email);
         setLifecycle(me.registrationLifecycle);
+        setParticipationAllowed(Boolean(me.participationAllowed));
       } catch (err) {
         if (cancelled) return;
         clearSession();
@@ -95,8 +97,16 @@ export default function DashboardPage() {
               <dt style={{ marginBlockStart: "0.75rem" }}>{t("dashboard:lifecycle")}</dt>
               <dd style={{ marginInlineStart: 0 }}>{lifecycle}</dd>
             </dl>
-            <Alert tone="warning" title={t("dashboard:verificationCtaTitle")}>
-              {t("dashboard:verificationCtaBody")}
+            <Alert
+              tone={participationAllowed ? "success" : "warning"}
+              title={t("dashboard:verificationCtaTitle")}
+            >
+              {participationAllowed
+                ? t("dashboard:verificationCompleteBody", {
+                    defaultValue:
+                      "Identity checks currently satisfy the participation gate. Opportunity rules and restrictions still apply.",
+                  })
+                : t("dashboard:verificationCtaBody")}
             </Alert>
             <div
               style={{

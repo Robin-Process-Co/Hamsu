@@ -73,7 +73,12 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | `recovery.passwordResetRequest` | `POST /api/v1/auth/recovery/password` | Enumeration-safe accept |
 | `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | SMS delivery OPEN (D-121) |
 | (session context) | `GET /api/v1/auth/session/me` | Requires `X-Session-Id`; returns limited-dashboard + verification handoff status |
-| (ownership-match start) | `POST /api/v1/auth/verification/mobile-ownership/start` | Fail-closed when Finnotech not configured/enabled; does not invent match success |
+| (ownership-match start) | `POST /api/v1/auth/verification/mobile-ownership/start` | Mock by default in development; live enablement remains OPEN |
+| (sms access) | `POST /api/v1/auth/verification/sms-access/start\|complete` | D-121 OPEN; mock/fixture delivery when enabled |
+| (visual KYC submit) | `POST /api/v1/auth/verification/visual-kyc/submit` | D-118 client capture; D-119 human review; D-120 temporary unavailability |
+| (non-Iranian passport) | `POST /api/v1/auth/verification/non-iranian/passport` | Support review; no blanket video/Iranian-mobile requirement |
+| (company KYB evidence) | `POST /api/v1/auth/verification/legal-entity/company-kyb/start` | companyInfo evidence only — not authority |
+| (eligibility gate) | `GET /api/v1/auth/verification/eligibility` | Server-side participation gate |
 | `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
 
 **Duplicate identifiers (§3):** `registration.start` returns HTTP 409 `DUPLICATE_IDENTIFIER` with `recovery.passwordRecoveryPath` / `recovery.usernameRecoveryPath` (PWA routes). No merge/transfer.
