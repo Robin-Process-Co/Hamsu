@@ -51,6 +51,10 @@ services:
     environment:
       FINNOTECH_MODE: mock
       HAMSU_KYC_DEV_FIXTURES: "1"
+      # Isolated clock override only. D-120 still owns the 23:00–07:00 Asia/Tehran
+      # window in product code. This flag lets the D-118/D-119 human-review path
+      # be exercised when the test runs inside that window.
+      HAMSU_KYC_FORCE_VISUAL_AVAILABLE: "1"
       PUBLIC_APP_URL: http://127.0.0.1:13000
       ADMIN_PANEL_ORIGIN: http://127.0.0.1:13100
       CORS_ORIGINS: http://127.0.0.1:13000
