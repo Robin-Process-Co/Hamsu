@@ -1,0 +1,104 @@
+# Test-only overlay for KYC/KYB integration. Do not use with project name hamsu-dev.
+# Resolves as its own project, networks, and volumes. Host publishes are loopback-only.
+#
+#   docker compose --env-file infra/secrets/kyc-integ/stack.env -p hamsu-kyc-integ \
+#     -f docker-compose.dev.yml -f docker-compose.kyc-integ.yml config
+#
+# Secret files under infra/secrets/kyc-integ/ are generated for that run.
+# Do not point them at the shared stack's secret files.
+
+name: hamsu-kyc-integ
+
+secrets:
+  postgres_password:
+    file: ./infra/secrets/kyc-integ/postgres_password
+  postgres_admin_password:
+    file: ./infra/secrets/kyc-integ/postgres_admin_password
+
+services:
+  postgres:
+    ports: !reset []
+
+  postgres-admin:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  rabbitmq:
+    ports: !reset []
+
+  minio:
+    ports: !reset []
+
+  keycloak:
+    ports: !override
+      - "127.0.0.1:18080:8080"
+
+  keycloak-admin:
+    ports: !override
+      - "127.0.0.1:18081:8080"
+
+  kong:
+    ports: !override
+      - "127.0.0.1:18000:8000"
+
+  edge-proxy:
+    ports: !reset []
+
+  identity-service:
+    ports: !reset []
+    environment:
+      FINNOTECH_MODE: mock
+      HAMSU_KYC_DEV_FIXTURES: "1"
+      PUBLIC_APP_URL: http://127.0.0.1:13000
+      ADMIN_PANEL_ORIGIN: http://127.0.0.1:13100
+      CORS_ORIGINS: http://127.0.0.1:13000
+      SMTP_HOST: ""
+      SMTP_PASSWORD: ""
+    volumes: !override
+      - ./infra/secrets/kyc-integ/smtp_password:/run/secrets/smtp_password:ro
+      - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
+
+  opportunity-service:
+    ports: !reset []
+
+  competition-service:
+    ports: !reset []
+
+  contract-service:
+    ports: !reset []
+
+  notification-service:
+    ports: !reset []
+
+  audit-service:
+    ports: !reset []
+
+  config-service:
+    ports: !reset []
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18000
+        NEXT_PUBLIC_KEYCLOAK_URL: http://127.0.0.1:18080
+        NEXT_PUBLIC_KEYCLOAK_REALM: hamsu-main
+        NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: hamsu-pwa
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18000
+      NEXT_PUBLIC_KEYCLOAK_URL: http://127.0.0.1:18080
+      NEXT_PUBLIC_KEYCLOAK_REALM: hamsu-main
+      NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: hamsu-pwa
+    ports:
+      - "127.0.0.1:13000:3000"
+
+  admin-panel:
+    environment:
+      ADMIN_IDP_PUBLIC_URL: http://127.0.0.1:18081
+      ADMIN_PANEL_ORIGIN: http://127.0.0.1:13100
+    volumes: !override
+      - ./infra/secrets/kyc-integ/smtp_password:/var/run/hamsu-secrets/smtp_password
+      - ./infra/runtime/smtp:/var/run/hamsu-smtp
+    ports:
+      - "127.0.0.1:13100:3100"
