@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
@@ -84,6 +85,13 @@ export class RegistrationService {
         },
         "registration email verification",
       );
+      if (!issued.delivered) {
+        throw new ServiceUnavailableException({
+          code: "EMAIL_DELIVERY_FAILED",
+          message: "The verification email could not be sent.",
+          supportPath: "/auth/support",
+        });
+      }
       challengeId = issued.challengeId;
     });
 

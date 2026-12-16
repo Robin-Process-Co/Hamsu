@@ -3,6 +3,7 @@
  * Admin Panel APIs / Admin IdP must never be called from this module (D-054/D-055).
  */
 
+import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { loadSession } from "@/lib/auth/session";
 
 export type AuthIntegrationErrorCode =
@@ -16,7 +17,8 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "EMAIL_DELIVERY_FAILED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -85,10 +87,11 @@ export type SessionBundle = {
 };
 
 function apiBase(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-    "http://localhost:8000"
-  );
+  const pageHostname = typeof window !== "undefined" ? window.location.hostname : "";
+  return resolveBrowserApiBase({
+    configuredBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+    pageHostname,
+  });
 }
 
 function unwrapErrorBody(payload: Record<string, unknown>): {
@@ -169,6 +172,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         "RATE_LIMITED",
         err.message || "Too many verification requests",
         { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "EMAIL_DELIVERY_FAILED") {
+      throw new AuthIntegrationError(
+        "EMAIL_DELIVERY_FAILED",
+        err.message || "The verification email could not be sent.",
       );
     }
     if (

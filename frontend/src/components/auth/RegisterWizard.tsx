@@ -69,6 +69,7 @@ export function RegisterWizard() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
+  const [emailDeliveryFailed, setEmailDeliveryFailed] = useState(false);
   const [recoveryPaths, setRecoveryPaths] = useState<{
     passwordRecoveryPath: string;
     usernameRecoveryPath: string;
@@ -126,6 +127,7 @@ export function RegisterWizard() {
     setFieldErrors({});
     setFormError(null);
     setDuplicateConflict(false);
+    setEmailDeliveryFailed(false);
   }
 
   /**
@@ -209,6 +211,8 @@ export function RegisterWizard() {
             usernameRecoveryPath: error.recovery.usernameRecoveryPath,
           });
         }
+      } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
+        setEmailDeliveryFailed(true);
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
@@ -319,6 +323,8 @@ export function RegisterWizard() {
           setFormError(t("auth:otpRestricted"));
         } else if (error.code === "RATE_LIMITED") {
           setFormError(t("auth:otpRateLimited"));
+        } else if (error.code === "EMAIL_DELIVERY_FAILED") {
+          setEmailDeliveryFailed(true);
         } else {
           setFormError(t("common:serviceUnavailable"));
         }
@@ -335,6 +341,14 @@ export function RegisterWizard() {
       {formError ? (
         <Alert tone="error" title={t("common:integrationGapTitle")}>
           {formError}
+        </Alert>
+      ) : null}
+      {emailDeliveryFailed ? (
+        <Alert tone="error" title={t("auth:emailDeliveryFailedTitle")}>
+          <p style={{ margin: 0 }}>{t("auth:emailDeliveryFailedBody")}</p>
+          <p style={{ margin: "0.75rem 0 0" }}>
+            <Link href="/auth/support">{t("auth:openSupport")}</Link>
+          </p>
         </Alert>
       ) : null}
       {duplicateConflict ? (
