@@ -127,17 +127,22 @@ function unwrapErrorBody(payload: Record<string, unknown>): {
 
 async function postJson<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
   let response: Response;
+  const { headers: extraHeaders, ...rest } = init ?? {};
   try {
     response = await fetch(`${apiBase()}${path}`, {
+      credentials: "include",
+      body: JSON.stringify(body),
+      ...rest,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        ...(init?.headers || {}),
+        ...(extraHeaders instanceof Headers
+          ? Object.fromEntries(extraHeaders.entries())
+          : Array.isArray(extraHeaders)
+            ? Object.fromEntries(extraHeaders)
+            : extraHeaders || {}),
       },
-      credentials: "include",
-      body: JSON.stringify(body),
-      ...init,
     });
   } catch {
     throw new AuthIntegrationError(
