@@ -1,15 +1,30 @@
 import type { EligibilityGateResult } from "./eligibility.service";
 
 /**
- * Decision for a future offer-create write.
- * There is no offer submission controller in opportunity-service or competition-service.
- * Do not treat a client flag or the dashboard eligibility read as this check.
+ * Decision helper for a future offer-create write.
+ * This is not write enforcement. No controller calls it.
+ * Do not treat a client flag or GET /verification/eligibility as the gate.
+ *
+ * Owning write: Docs/competition-rules.md (D-105) stores the offer head and
+ * offer_version in PG-competition, so the handler belongs in competition-service.
+ * Docs/opportunity-publishing.md owns the terms shown before submission;
+ * opportunity-service also has no create/submit route.
+ * Docs/kyc-eligibility.md requires the eligibility gate before an offer is accepted.
  */
 export const OFFER_SUBMISSION_INTEGRATION = {
-  service: "opportunity-service",
+  service: "competition-service",
+  publishingService: "opportunity-service",
   operation: null as null,
+  wireAt:
+    "The first authoritative offer create/submit handler in competition-service must call decideOfferSubmission with a server-side eligibility evaluation for the authenticated actor and the relevant legal entity, and must fail closed when that evaluation throws.",
+  testsWhenWired: [
+    "eligible actor and legal entity accepted",
+    "incomplete check rejected",
+    "company evidence without representative authority rejected",
+    "unavailable eligibility evaluation rejected",
+  ],
   missingBecause:
-    "No server route creates or submits an offer. Enforcement cannot be attached until that write exists.",
+    "BLOCKED: competition-service and opportunity-service expose health only. No server route creates or submits an offer. Policy unit tests are not write enforcement.",
 };
 
 export type OfferSubmissionDecision =
