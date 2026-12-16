@@ -40,6 +40,7 @@ services:
             - Content-Type
             - X-Request-Id
             - X-Trace-Id
+            - X-Session-Id
           credentials: true
           max_age: 3600
 
