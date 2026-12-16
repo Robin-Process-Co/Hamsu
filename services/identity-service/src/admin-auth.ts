@@ -191,27 +191,14 @@ export function assertCanAccessRestrictedEvidence(actor: AdminActor): void {
 }
 
 /**
- * When Admin BFF has already resolved Admin-DB grants, it may forward
- * `X-Hamsu-Admin-Permissions` (comma-separated). Identity merges only when
- * HAMSU_TRUST_ADMIN_BFF_PERMISSIONS=1 so Admin grant of kyc:decide can authorize decide.
+ * D-060: identity must validate the operator Admin IdP token and resolve Admin RBAC.
+ * D-058: identity must not read the Admin DB.
+ * A client-supplied permission header is not that resolution. `kyc:decide` on the
+ * token is therefore only the day-one `super_admin` claim minted in
+ * `authenticateAdminBearer`. Grant-only operators stay denied here until an
+ * approved claim or other D-058-compatible RBAC resolution is decided.
+ * `HAMSU_TRUST_ADMIN_BFF_PERMISSIONS` is not consulted.
  */
-export function mergeTrustedAdminBffPermissions(
-  actor: AdminActor,
-  headerValue: string | string[] | undefined,
-): AdminActor {
-  if (process.env.HAMSU_TRUST_ADMIN_BFF_PERMISSIONS !== "1") {
-    return actor;
-  }
-  const raw = Array.isArray(headerValue) ? headerValue.join(",") : headerValue || "";
-  const extras = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (extras.length === 0) return actor;
-  const permissions = Array.from(new Set([...actor.permissions, ...extras]));
-  return { ...actor, permissions };
-}
-
 @Injectable()
 export class AdminBearerGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -221,11 +208,7 @@ export class AdminBearerGuard implements CanActivate {
     if (!token) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Admin bearer required" });
     }
-    const actor = await authenticateAdminBearer(token);
-    req.adminActor = mergeTrustedAdminBffPermissions(
-      actor,
-      req.headers["x-hamsu-admin-permissions"],
-    );
+    req.adminActor = await authenticateAdminBearer(token);
     return true;
   }
 }

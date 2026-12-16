@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "../../../lib/admin-audit";
-import { KYC_DECIDE, resolveAdminPermissions, sessionHasPermission } from "../../../lib/admin-rbac";
+import { KYC_DECIDE, sessionHasPermission } from "../../../lib/admin-rbac";
 import { clientIp, requireSession } from "../../../lib/http";
 import { rejectMainTokenOnAdmin } from "../../../lib/token-guard";
 import {
@@ -78,7 +78,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  const permissions = await resolveAdminPermissions(session);
   const query = { ...req.query };
   delete query.path;
   const qs = new URLSearchParams();
@@ -97,7 +96,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       method,
       token,
       body: method === "GET" || method === "HEAD" ? undefined : req.body,
-      adminPermissions: permissions,
     });
     if (
       method === "POST" &&

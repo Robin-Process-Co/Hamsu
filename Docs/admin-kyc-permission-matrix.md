@@ -25,7 +25,7 @@
 ## Enforcement layers
 
 1. **Admin BFF** (`/api/support/*`): session must be `active`; decide + evidence paths require Admin-DB `kyc:decide`.
-2. **Identity support APIs**: Admin IdP JWT verified; `assertCanDecideKyc` for decide/evidence. Day-one Super Admin receives `kyc:decide` from the Admin IdP `super_admin` role. Optional `X-Hamsu-Admin-Permissions` merge exists in code when `HAMSU_TRUST_ADMIN_BFF_PERMISSIONS=1` so Admin-DB grants can authorize decide without inventing IdP roles — **not enabled by default** in Compose; requires explicit owner-approved env enablement.
+2. **Identity support APIs**: Admin IdP JWT verified; `assertCanDecideKyc` uses only permissions derived from that token. Day-one Super Admin receives `kyc:decide` from the Admin IdP `super_admin` role. A mutable permission header is not accepted. Admin-DB `kyc:decide` grants are enforced on the Admin BFF. Identity does not read the Admin DB (D-058). **Design decision still required** before a grant-only operator can pass identity: how D-060 “resolve permissions from Admin RBAC” is carried on the validated Admin IdP token (or another D-058-compatible mechanism). Until then, grant-only decide is denied by identity.
 3. **Audit**: `verification_decision_audit` (identity) + `admin_panel_audit` (Admin) record outcomes/reasons only — never document/biometric payloads.
 
 ## Unresolved / unavailable (do not invent)

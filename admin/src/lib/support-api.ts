@@ -17,8 +17,6 @@ export async function identitySupportFetch(
     method?: string;
     token: string;
     body?: unknown;
-    /** Admin-DB resolved permissions forwarded when trust bridge is enabled on identity. */
-    adminPermissions?: string[];
   },
 ): Promise<{ status: number; body: unknown }> {
   const response = await fetch(`${identityBase()}${path}`, {
@@ -27,9 +25,6 @@ export async function identitySupportFetch(
       Accept: "application/json",
       Authorization: `Bearer ${init.token}`,
       ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...(init.adminPermissions && init.adminPermissions.length > 0
-        ? { "X-Hamsu-Admin-Permissions": init.adminPermissions.join(",") }
-        : {}),
     },
     body: init.body ? JSON.stringify(init.body) : undefined,
   });

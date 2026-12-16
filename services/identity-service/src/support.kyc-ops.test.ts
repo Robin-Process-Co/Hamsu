@@ -1,7 +1,7 @@
 import assert from "assert";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type { AdminActor } from "./admin-auth";
-import { assertCanDecideKyc, assertCanAccessRestrictedEvidence, mergeTrustedAdminBffPermissions } from "./admin-auth";
+import { assertCanDecideKyc, assertCanAccessRestrictedEvidence } from "./admin-auth";
 import { VERIFICATION_QUEUE_KINDS } from "./support.service";
 
 const noDecide: AdminActor = { actorId: "op-1", roles: ["operator"], permissions: [] };
@@ -19,14 +19,12 @@ assert.throws(
 );
 assert.doesNotThrow(() => assertCanAccessRestrictedEvidence(withDecide));
 
-process.env.HAMSU_TRUST_ADMIN_BFF_PERMISSIONS = "1";
-const bridged = mergeTrustedAdminBffPermissions(noDecide, "kyc:decide,smtp:manage");
-assert.ok(bridged.permissions.includes("kyc:decide"));
-assert.doesNotThrow(() => assertCanDecideKyc(bridged));
-
-process.env.HAMSU_TRUST_ADMIN_BFF_PERMISSIONS = "0";
-const untrusted = mergeTrustedAdminBffPermissions(noDecide, "kyc:decide");
-assert.equal(untrusted.permissions.includes("kyc:decide"), false);
+// Admin-DB grant is not copied onto the actor unless the validated token already carries it.
+const grantNotOnToken: AdminActor = { actorId: "op-2", roles: ["operator"], permissions: [] };
+assert.throws(
+  () => assertCanDecideKyc(grantNotOnToken),
+  (err: unknown) => err instanceof ForbiddenException,
+);
 
 assert.ok(VERIFICATION_QUEUE_KINDS.includes("non_iranian_identity"));
 assert.ok(VERIFICATION_QUEUE_KINDS.includes("non_iranian_mobile"));
