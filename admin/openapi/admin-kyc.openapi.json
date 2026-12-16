@@ -1,0 +1,83 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Hamsu Admin KYC command surface",
+    "version": "0.1.0",
+    "description": "Private artifact for implemented Admin KYC BFF routes. Cookie session is the Admin panel session. Final decide and restricted evidence require kyc:decide on that session (D-076). This file is not a Swagger UI."
+  },
+  "paths": {
+    "/api/support/verification/queues": {
+      "get": {
+        "operationId": "adminKycListQueues",
+        "summary": "List verification queues",
+        "security": [{ "adminSession": [] }],
+        "responses": { "200": { "description": "Queues" }, "401": { "description": "No session" } }
+      }
+    },
+    "/api/support/verification/cases/{id}": {
+      "get": {
+        "operationId": "adminKycCaseDetail",
+        "summary": "Case detail without restricted document metadata unless kyc:decide",
+        "security": [{ "adminSession": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Case" }, "401": { "description": "No session" } }
+      }
+    },
+    "/api/support/verification/cases/{id}/evidence": {
+      "get": {
+        "operationId": "adminKycEvidence",
+        "summary": "Restricted evidence metadata",
+        "security": [{ "adminSession": [] }, { "kycDecide": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Metadata only" }, "403": { "description": "kyc:decide required" } }
+      }
+    },
+    "/api/support/verification/cases/{id}/request-missing-info": {
+      "post": {
+        "operationId": "adminKycRequestMissing",
+        "summary": "Request missing information (non-final)",
+        "security": [{ "adminSession": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "correction_required" }, "400": { "description": "Reason required" } }
+      }
+    },
+    "/api/support/verification/decide": {
+      "post": {
+        "operationId": "adminKycDecide",
+        "summary": "Final approve or reject",
+        "description": "Requires kyc:decide. Queue access is not sufficient. Identity still requires the permission on the validated Admin IdP token.",
+        "security": [{ "adminSession": [] }, { "kycDecide": [] }],
+        "responses": { "200": { "description": "Decided" }, "403": { "description": "kyc:decide required" } }
+      }
+    },
+    "/api/identity/providers": {
+      "get": {
+        "operationId": "adminKycProvidersGet",
+        "summary": "Read verification provider settings",
+        "security": [{ "superAdmin": [] }],
+        "responses": { "200": { "description": "Settings" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "adminSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "admin_session",
+        "description": "Completed Admin panel session. Not a main-plane token."
+      },
+      "kycDecide": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Catalog permission kyc:decide enforced by the Admin BFF and, separately, by identity from the Admin IdP token."
+      },
+      "superAdmin": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "admin_session",
+        "description": "Singleton Super Admin for provider and checklist settings."
+      }
+    }
+  }
+}

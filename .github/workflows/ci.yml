@@ -35,6 +35,13 @@ jobs:
       - run: npm run build:shared
       - run: npm run build:services
       - run: npm run test -w @hamsu/identity-service
+      - name: Generate identity OpenAPI JSON without Swagger UI
+        run: node --require ts-node/register/transpile-only src/openapi.export.ts
+        working-directory: services/identity-service
+        env:
+          DATABASE_URL: ""
+      - name: Validate identity and Admin KYC OpenAPI artifacts
+        run: node scripts/validate-kyc-openapi.mjs
 
   build-frontend:
     runs-on: ubuntu-latest
