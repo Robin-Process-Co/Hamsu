@@ -96,7 +96,7 @@ async function main() {
   const { userAccountId } = await seedIranian();
 
   // Incomplete verification blocks participation.
-  let gate = await kyc.eligibility(userAccountId);
+  let gate = await kyc.evaluateEligibility(userAccountId);
   assert.equal(gate.participationAllowed, false);
   assert.ok(gate.blockedReasons.some((r) => r.includes("CHECK_INCOMPLETE")));
 
@@ -133,7 +133,7 @@ async function main() {
   });
   assert.equal(visual.routedToHumanReview, true);
 
-  gate = await kyc.eligibility(userAccountId);
+  gate = await kyc.evaluateEligibility(userAccountId);
   assert.equal(gate.participationAllowed, false);
   assert.ok(
     gate.blockedReasons.includes("VISUAL_KYC_UNDER_REVIEW") ||
@@ -144,7 +144,7 @@ async function main() {
   const legal = await seedLegal();
   const kyb = await kyc.startCompanyKyb(legal.userAccountId);
   assert.equal(kyb.companyInfoEvidenceOnly, true);
-  const legalGate = await kyc.eligibility(legal.userAccountId);
+  const legalGate = await kyc.evaluateEligibility(legal.userAccountId);
   assert.equal(legalGate.participationAllowed, false);
   assert.ok(legalGate.requiredChecks.some((c) => c.purpose === "signing_authority" && !c.satisfied));
   assert.ok(legalGate.requiredChecks.some((c) => c.purpose === "company_info" && c.satisfied));

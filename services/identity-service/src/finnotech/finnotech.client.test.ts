@@ -35,6 +35,7 @@ async function main() {
     assert.ok(typeof visual.faceMatchPercent === "number");
   }
 
+  delete process.env.HAMSU_KYC_FORCE_VISUAL_AVAILABLE;
   process.env.HAMSU_KYC_FORCE_VISUAL_UNAVAILABLE = "1";
   const unavailable = await client.submitVisualKyc({
     nationalId: "0012345670",
@@ -45,6 +46,7 @@ async function main() {
   });
   assert.equal(unavailable.outcome, "temporarily_unavailable");
   delete process.env.HAMSU_KYC_FORCE_VISUAL_UNAVAILABLE;
+  process.env.HAMSU_KYC_FORCE_VISUAL_AVAILABLE = "1";
 
   const tooLarge = await client.submitVisualKyc({
     nationalId: "0012345670",

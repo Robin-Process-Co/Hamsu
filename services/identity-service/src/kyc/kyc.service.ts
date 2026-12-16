@@ -27,7 +27,7 @@ type CaseKind =
 export class KycService {
   constructor(
     private readonly finnotech: FinnotechClient,
-    private readonly eligibility: EligibilityService,
+    private readonly eligibilityService: EligibilityService,
     private readonly sessions: SessionService,
   ) {}
 
@@ -657,8 +657,8 @@ export class KycService {
     };
   }
 
-  async eligibility(userAccountId: string) {
-    return this.eligibility.evaluate(userAccountId);
+  async evaluateEligibility(userAccountId: string) {
+    return this.eligibilityService.evaluate(userAccountId);
   }
 
   /**

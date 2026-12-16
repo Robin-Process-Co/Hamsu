@@ -165,7 +165,7 @@ export class VerificationController {
   @ApiOkResponse()
   async eligibility(@Headers("x-session-id") sessionId?: string) {
     const userId = await this.kyc.requireSessionUser(sessionId);
-    return this.kyc.eligibility(userId);
+    return this.kyc.evaluateEligibility(userId);
   }
 
   @Post("dev/fixture-mark-check")

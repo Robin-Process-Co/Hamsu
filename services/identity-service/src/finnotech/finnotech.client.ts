@@ -47,8 +47,9 @@ export class FinnotechClient {
    * Timezone: Asia/Tehran when available; override with FINNOTECH_VISUAL_TZ.
    */
   isVisualKycWindowUnavailable(now: Date = new Date()): boolean {
-    if (process.env.HAMSU_KYC_FORCE_VISUAL_AVAILABLE === "1") return false;
+    // Explicit unavailability wins for isolated tests (D-120).
     if (process.env.HAMSU_KYC_FORCE_VISUAL_UNAVAILABLE === "1") return true;
+    if (process.env.HAMSU_KYC_FORCE_VISUAL_AVAILABLE === "1") return false;
     const tz = process.env.FINNOTECH_VISUAL_TZ || "Asia/Tehran";
     try {
       const hourStr = new Intl.DateTimeFormat("en-GB", {
