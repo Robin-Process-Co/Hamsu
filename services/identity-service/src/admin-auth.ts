@@ -171,7 +171,7 @@ export async function authenticateAdminBearer(token: string): Promise<AdminActor
   };
 }
 
-/** Final non-Iranian identity decide uses documented `kyc:decide` (D-076 / §12). */
+/** Final KYC/eligibility decide uses documented `kyc:decide` (D-076 / §12). */
 export function assertCanDecideKyc(actor: AdminActor): void {
   if (actor.permissions.includes("kyc:decide") || actor.roles.includes("super_admin")) {
     return;
@@ -180,6 +180,36 @@ export function assertCanDecideKyc(actor: AdminActor): void {
     code: "FORBIDDEN",
     message: "Explicit kyc:decide (or day-one super_admin) required",
   });
+}
+
+/**
+ * Restricted evidence access. Until D-124 splits queue/evidence scopes, fail-closed on
+ * `kyc:decide` — queue visibility alone must not expose document metadata.
+ */
+export function assertCanAccessRestrictedEvidence(actor: AdminActor): void {
+  assertCanDecideKyc(actor);
+}
+
+/**
+ * When Admin BFF has already resolved Admin-DB grants, it may forward
+ * `X-Hamsu-Admin-Permissions` (comma-separated). Identity merges only when
+ * HAMSU_TRUST_ADMIN_BFF_PERMISSIONS=1 so Admin grant of kyc:decide can authorize decide.
+ */
+export function mergeTrustedAdminBffPermissions(
+  actor: AdminActor,
+  headerValue: string | string[] | undefined,
+): AdminActor {
+  if (process.env.HAMSU_TRUST_ADMIN_BFF_PERMISSIONS !== "1") {
+    return actor;
+  }
+  const raw = Array.isArray(headerValue) ? headerValue.join(",") : headerValue || "";
+  const extras = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (extras.length === 0) return actor;
+  const permissions = Array.from(new Set([...actor.permissions, ...extras]));
+  return { ...actor, permissions };
 }
 
 @Injectable()
@@ -191,7 +221,11 @@ export class AdminBearerGuard implements CanActivate {
     if (!token) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Admin bearer required" });
     }
-    req.adminActor = await authenticateAdminBearer(token);
+    const actor = await authenticateAdminBearer(token);
+    req.adminActor = mergeTrustedAdminBffPermissions(
+      actor,
+      req.headers["x-hamsu-admin-permissions"],
+    );
     return true;
   }
 }

@@ -1,15 +1,29 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
   ApiTags,
 } from "@nestjs/swagger";
-import { IsIn, IsString, IsUUID, MinLength } from "class-validator";
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
 import type { Request } from "express";
 import { AdminBearerGuard, type AdminActor } from "./admin-auth";
-import { SupportService } from "./support.service";
+import {
+  SupportService,
+  VERIFICATION_QUEUE_KINDS,
+  type VerificationQueueKind,
+} from "./support.service";
 
 class DecideNonIranianDto {
   @ApiProperty({ format: "uuid" })
@@ -20,6 +34,33 @@ class DecideNonIranianDto {
   @IsIn(["approved", "rejected"])
   outcome!: "approved" | "rejected";
 
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+}
+
+class DecideCaseDto {
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  verificationCaseId!: string;
+
+  @ApiProperty({ enum: ["approved", "rejected"] })
+  @IsIn(["approved", "rejected"])
+  outcome!: "approved" | "rejected";
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  checkPurpose?: string;
+}
+
+class RequestMissingDto {
   @ApiProperty()
   @IsString()
   @MinLength(1)
@@ -49,10 +90,12 @@ class OpenTicketDto {
 
   @ApiPropertyOptional({ format: "uuid" })
   @IsUUID()
+  @IsOptional()
   userAccountId?: string;
 
   @ApiPropertyOptional()
   @IsString()
+  @IsOptional()
   summary?: string;
 }
 
@@ -60,6 +103,11 @@ class EnsureCaseDto {
   @ApiProperty({ format: "uuid" })
   @IsUUID()
   userAccountId!: string;
+
+  @ApiPropertyOptional({ enum: VERIFICATION_QUEUE_KINDS })
+  @IsOptional()
+  @IsIn([...VERIFICATION_QUEUE_KINDS])
+  caseKind?: VerificationQueueKind;
 }
 
 @ApiTags("identity-support")
@@ -80,6 +128,19 @@ export class SupportController {
     return this.support.listOpenTickets();
   }
 
+  @Get("verification/queues")
+  @ApiOperation({
+    summary: "Verification / authority review queues",
+    description:
+      "Lists under_review / in_progress / correction_required cases. Final decide requires kyc:decide.",
+  })
+  listQueues(@Query("kind") kind?: string) {
+    if (kind) {
+      return this.support.listVerificationQueue(kind);
+    }
+    return this.support.listAllVerificationQueues();
+  }
+
   @Get("verification/non-iranian-identity")
   @ApiOperation({
     summary: "Non-Iranian identity review queue",
@@ -87,6 +148,51 @@ export class SupportController {
   })
   listNonIranianIdentity() {
     return this.support.listVerificationQueue("non_iranian_identity");
+  }
+
+  @Get("verification/non-iranian-mobile")
+  @ApiOperation({
+    summary: "Non-Iranian mobile review queue (separate from identity)",
+  })
+  listNonIranianMobile() {
+    return this.support.listVerificationQueue("non_iranian_mobile");
+  }
+
+  @Get("verification/representatives")
+  @ApiOperation({ summary: "Authorized representative-change review queue" })
+  listRepresentatives() {
+    return this.support.listPendingRepresentativeChanges();
+  }
+
+  @Get("verification/cases/:id")
+  @ApiOperation({
+    summary: "Verification case detail + decision history",
+    description:
+      "Restricted document metadata only when actor has kyc:decide. No document bytes or biometrics.",
+  })
+  getCase(
+    @Req() req: Request & { adminActor?: AdminActor },
+    @Param("id") id: string,
+  ) {
+    return this.support.getCaseDetail(this.actor(req), id);
+  }
+
+  @Get("verification/cases/:id/evidence")
+  @ApiOperation({
+    summary: "Restricted evidence metadata (kyc:decide)",
+    description: "Metadata only — no personal document bytes or biometrics in response or logs.",
+  })
+  getEvidence(
+    @Req() req: Request & { adminActor?: AdminActor },
+    @Param("id") id: string,
+  ) {
+    return this.support.getCaseEvidence(this.actor(req), id);
+  }
+
+  @Get("verification/cases/:id/history")
+  @ApiOperation({ summary: "Decision / status-change history for a case" })
+  getHistory(@Param("id") id: string) {
+    return this.support.listDecisionHistory(id);
   }
 
   @Post("tickets")
@@ -99,6 +205,31 @@ export class SupportController {
   @ApiOperation({ summary: "Ensure a non-Iranian identity case exists for review" })
   ensureCase(@Body() body: EnsureCaseDto) {
     return this.support.ensureNonIranianIdentityCase(body.userAccountId);
+  }
+
+  @Post("verification/cases/ensure")
+  @ApiOperation({ summary: "Ensure a verification case exists for a user and kind" })
+  ensureAny(@Body() body: EnsureCaseDto) {
+    return this.support.ensureCase(
+      body.userAccountId,
+      body.caseKind || "non_iranian_identity",
+    );
+  }
+
+  @Post("verification/cases/:id/request-missing-info")
+  @ApiOperation({
+    summary: "Request missing information (non-final)",
+    description: "Sets correction_required with required reason. Does not grant decide authority.",
+  })
+  requestMissing(
+    @Req() req: Request & { adminActor?: AdminActor },
+    @Param("id") id: string,
+    @Body() body: RequestMissingDto,
+  ) {
+    return this.support.requestMissingInformation(this.actor(req), {
+      verificationCaseId: id,
+      reason: body.reason,
+    });
   }
 
   @Post("verification/non-iranian-identity/decide")
@@ -131,13 +262,7 @@ export class SupportController {
   })
   decideCase(
     @Req() req: Request & { adminActor?: AdminActor },
-    @Body()
-    body: {
-      verificationCaseId: string;
-      outcome: "approved" | "rejected";
-      reason: string;
-      checkPurpose?: string;
-    },
+    @Body() body: DecideCaseDto,
   ) {
     return this.support.decideVerificationCase(this.actor(req), body);
   }

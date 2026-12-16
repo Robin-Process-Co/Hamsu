@@ -21,7 +21,7 @@ function isHttp(err: unknown, status: number, code: string): boolean {
 }
 
 async function testDeactivationAlwaysUnavailable() {
-  const support = new SupportService();
+  const support = new SupportService({} as never);
   await assert.rejects(
     () =>
       support.deactivateIncompleteRegistration(
