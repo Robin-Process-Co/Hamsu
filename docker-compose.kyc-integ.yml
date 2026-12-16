@@ -93,6 +93,12 @@ services:
     ports:
       - "127.0.0.1:13000:3000"
 
+  # curlimages/curl has no python3, and the bootstrap script needs it to
+  # finish the password-only grant flow on a fresh Admin IdP.
+  admin-idp-bootstrap:
+    image: python:3.12-alpine
+    entrypoint: ["/bin/sh", "-c", "apk add --no-cache curl >/dev/null && exec /bin/sh /bootstrap.sh"]
+
   admin-panel:
     environment:
       ADMIN_IDP_PUBLIC_URL: http://127.0.0.1:18081
