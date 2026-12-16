@@ -124,6 +124,52 @@ export async function ensureAdminSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS admin_permission_grant_active_idx
           ON admin_permission_grant (grantee_keycloak_user_id, permission_key)
           WHERE revoked_at IS NULL;
+
+        -- Versioned verification provider / checklist / SLA settings (admin-panel.md §3).
+        -- No general KYC bypass column — waiver of mandatory verification is not authorized.
+        CREATE TABLE IF NOT EXISTS admin_verification_provider_settings (
+          settings_key TEXT PRIMARY KEY CHECK (settings_key = 'default'),
+          version INTEGER NOT NULL,
+          provider_key TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          enabled_capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
+          published_at TIMESTAMPTZ NULL,
+          updated_at TIMESTAMPTZ NOT NULL,
+          updated_by TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS admin_document_checklist_settings (
+          settings_key TEXT PRIMARY KEY CHECK (settings_key = 'default'),
+          version INTEGER NOT NULL,
+          natural_person JSONB NOT NULL DEFAULT '[]'::jsonb,
+          legal_entity JSONB NOT NULL DEFAULT '[]'::jsonb,
+          foreign_docs JSONB NOT NULL DEFAULT '[]'::jsonb,
+          published_at TIMESTAMPTZ NULL,
+          updated_at TIMESTAMPTZ NOT NULL,
+          updated_by TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS admin_verification_sla_settings (
+          settings_key TEXT PRIMARY KEY CHECK (settings_key = 'default'),
+          version INTEGER NOT NULL,
+          duration_hours INTEGER NULL,
+          clock_start_event TEXT NULL,
+          published_at TIMESTAMPTZ NULL,
+          updated_at TIMESTAMPTZ NOT NULL,
+          updated_by TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS admin_verification_settings_version (
+          version_id UUID PRIMARY KEY,
+          settings_type TEXT NOT NULL CHECK (settings_type IN ('provider', 'checklist', 'sla')),
+          version INTEGER NOT NULL,
+          payload JSONB NOT NULL,
+          published BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL,
+          created_by TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_verification_settings_version_type_idx
+          ON admin_verification_settings_version (settings_type, version DESC);
       `);
     })().catch((err) => {
       schemaReady = null;

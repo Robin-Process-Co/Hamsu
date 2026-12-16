@@ -290,7 +290,7 @@ Convention for each row:
 | **Description** | Operational queues for document checks, missing-information requests, and preparation of eligibility cases (individual and corporate). Final approve/reject is a separate authorized action. |
 | **Roles / permissions** | Queue work: `operator` / authorized preparers. **Final decide:** `kyc:decide` (day-one `super_admin`) (**D-076**). |
 | **Key rules** | Queue access ≠ finalize. Every decision audited. Finnotech selected for applicable KYC/KYB; panel must not imply every Finnotech catalog operation is enabled. No general KYC on/off waiver (`admin-panel.md` §3; `kyc-eligibility.md`). |
-| **Status** | **Proposed** |
+| **Status** | **Approved and implementable** |
 
 #### 3.2.3 KYC decide / case detail
 
@@ -301,7 +301,7 @@ Convention for each row:
 | **Description** | Case workspace to approve, reject, or request missing information with required reasons and decision history. |
 | **Roles / permissions** | `kyc:decide` for finalize; preparers without `kyc:decide` may not approve/reject (**D-076**). |
 | **Key rules** | Iranian Visual KYC human review routing (**D-119**): scores alone do not auto-approve/reject until thresholds decided. |
-| **Status** | **Proposed** |
+| **Status** | **Approved and implementable** |
 
 #### 3.2.4 Foreign (non-Iranian) identity review
 
@@ -312,7 +312,7 @@ Convention for each row:
 | **Description** | Separate queue for foreign passport / identity review. Decision is independent of foreign-mobile approval. |
 | **Roles / permissions** | Explicit **D-124** support scope (**key OPEN**); finalize compatible with `kyc:decide` where applicable. |
 | **Key rules** | No blanket video / Iranian-mobile requirement. Operational procedure depth OPEN (`user-registration-authentication.md` §9; `admin-panel.md` §10). |
-| **Status** | **Proposed** (procedure OPEN) |
+| **Status** | **Approved and implementable** (procedure depth remains OPEN) |
 
 #### 3.2.5 Foreign mobile review
 
@@ -323,7 +323,7 @@ Convention for each row:
 | **Description** | Separate queue for foreign mobile verification decisions, independent of identity approval. |
 | **Roles / permissions** | Explicit **D-124** scope (**key OPEN**). |
 | **Key rules** | Independent decision from foreign identity; no invented provider protocol. |
-| **Status** | **Proposed** (procedure OPEN) |
+| **Status** | **Approved and implementable** (procedure depth remains OPEN) |
 
 #### 3.2.6 Authorized representative changes
 
@@ -334,7 +334,7 @@ Convention for each row:
 | **Description** | Review and decide authorized representative-change requests for legal entities. |
 | **Roles / permissions** | Final: `kyc:decide` (**D-076**); preparers may queue without decide. |
 | **Key rules** | No default auto-approval (`kyc-eligibility.md` §6; `admin-panel.md` §3). |
-| **Status** | **Proposed** |
+| **Status** | **Approved and implementable** |
 
 #### 3.2.7 Document checklist configuration
 
@@ -345,7 +345,7 @@ Convention for each row:
 | **Description** | Versioned configuration of required documents per identity type (natural person, legal entity, foreign). Add/disable/version with audit. |
 | **Roles / permissions** | `super_admin` / config admin affinity (**OPEN key**); publish via **D-057**. |
 | **Key rules** | Exact document-type lists not fully enumerated in sources; changes audited (`kyc-eligibility.md` §3). |
-| **Status** | **Proposed** (config draft/publish) |
+| **Status** | **Approved and implementable** (exact jurisdiction lists remain OPEN) |
 
 #### 3.2.8 Verification provider configuration (Finnotech)
 
@@ -356,7 +356,7 @@ Convention for each row:
 | **Description** | Configure approved verification provider integration (Finnotech for applicable KYC/KYB), enablement scopes, and credentials under secret-store rules. |
 | **Roles / permissions** | `super_admin` (`kyc-eligibility.md` §11 affinity); credential handling follows architecture secret rules. |
 | **Key rules** | Do not imply every Finnotech catalog operation is enabled. Enablement scopes partly OPEN. |
-| **Status** | **Proposed** (config draft/publish) |
+| **Status** | **Approved and implementable** (credential store + contractual scopes remain OPEN) |
 
 #### 3.2.9 Verification SLA / escalation monitoring
 
@@ -367,7 +367,7 @@ Convention for each row:
 | **Description** | If SLA targets are configured, show overdue visibility and escalation tracking for verification cases. |
 | **Roles / permissions** | Authorized operator/admin (**OPEN keys**). |
 | **Key rules** | Numeric SLA defaults **not** established in sources; do not invent durations (`kyc-eligibility.md` §3; `admin-panel.md` §3). |
-| **Status** | **Proposed** (only if SLA configured; defaults OPEN) |
+| **Status** | **Approved and implementable** (overdue list only when duration published; escalation recipients OPEN) |
 
 #### 3.2.10 Account email replacement (support-assisted)
 

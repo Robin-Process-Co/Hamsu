@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3100",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node src/lib/totp.test.cjs && node src/lib/otp-digits.test.cjs && node src/lib/login-challenge-id.test.cjs && node src/lib/login-challenge-continuity.test.cjs && node src/lib/middleware-me-origin.test.cjs && node src/lib/admin-auth-policy.test.cjs && node src/lib/admin-smtp-policy.test.cjs && node src/lib/admin-nav.test.cjs && node src/lib/d133-fixture-isolation.test.cjs",
+    "test": "node src/lib/totp.test.cjs && node src/lib/otp-digits.test.cjs && node src/lib/login-challenge-id.test.cjs && node src/lib/login-challenge-continuity.test.cjs && node src/lib/middleware-me-origin.test.cjs && node src/lib/admin-auth-policy.test.cjs && node src/lib/admin-smtp-policy.test.cjs && node src/lib/admin-kyc-policy.test.cjs && node src/lib/admin-nav.test.cjs && node src/lib/d133-fixture-isolation.test.cjs",
     "test:integration": "node src/lib/d133-idp-lookup-failclosed.test.cjs && node src/lib/d133-report-auth.integration.test.cjs && node src/lib/d133-session-gates.integration.test.cjs && node src/lib/d133-singleton-failclosed.integration.test.cjs && node src/lib/d133-secrets-surfaces.integration.test.cjs && node src/lib/d133-idp-enablement.live.test.cjs"
   },
   "dependencies": {

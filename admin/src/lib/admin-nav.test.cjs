@@ -42,7 +42,20 @@ for (const href of forbiddenLive) {
 
 assert.deepEqual(
   visibleAdminNavItems({ permissions: [], isSuperAdmin: false }).map((i) => i.href),
-  ["/"],
+  [
+    "/",
+    "/identity/kyc/queues",
+    "/identity/foreign/identity",
+    "/identity/foreign/mobile",
+    "/identity/representatives",
+    "/identity/sla",
+  ],
+);
+assert.equal(
+  visibleAdminNavItems({ permissions: [], isSuperAdmin: false }).some(
+    (i) => i.href === "/identity/config/providers",
+  ),
+  false,
 );
 
 const sa = visibleAdminNavItems({
@@ -53,6 +66,13 @@ assert.deepEqual(
   sa.map((i) => i.href),
   [
     "/",
+    "/identity/kyc/queues",
+    "/identity/foreign/identity",
+    "/identity/foreign/mobile",
+    "/identity/representatives",
+    "/identity/config/documents",
+    "/identity/config/providers",
+    "/identity/sla",
     "/communications/providers/smtp",
     "/communications/registration-email-delivery",
     "/security/permissions",
@@ -94,7 +114,11 @@ const shellGroups = groupedAdminNavShell({
   isSuperAdmin: true,
 });
 assert.equal(shellGroups.length, 8);
-assert.ok(shellGroups.some((g) => g.groupId === "identity" && g.plannedNote));
+assert.ok(
+  shellGroups.some(
+    (g) => g.groupId === "identity" && g.items.some((i) => i.href === "/identity/kyc/queues"),
+  ),
+);
 assert.ok(
   shellGroups.some(
     (g) => g.groupId === "communications" && g.items.some((i) => i.href.includes("smtp")),

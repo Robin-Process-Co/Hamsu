@@ -9,6 +9,9 @@ export const SMTP_MANAGE = "smtp:manage";
 /** Permission Catalog key — registration verification-email delivery report (D-133). */
 export const REGISTRATION_EMAIL_DELIVERY_VIEW = "registration_email_delivery:view";
 
+/** Permission Catalog key — final KYC/eligibility decide (D-076). */
+export const KYC_DECIDE = "kyc:decide";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
@@ -16,6 +19,7 @@ export const REGISTRATION_EMAIL_DELIVERY_VIEW = "registration_email_delivery:vie
 export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   SMTP_MANAGE,
   REGISTRATION_EMAIL_DELIVERY_VIEW,
+  KYC_DECIDE,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */

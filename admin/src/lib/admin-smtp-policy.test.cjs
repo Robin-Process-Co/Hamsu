@@ -84,6 +84,18 @@ assert.equal(
   }).has("registration_email_delivery:view"),
   true,
 );
+assert.equal(
+  resolvePermissions({ isSuperAdmin: false, grants: [] }).has("kyc:decide"),
+  false,
+);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: false, grants: ["kyc:decide"] }).has("kyc:decide"),
+  true,
+);
+assert.equal(
+  resolvePermissions({ isSuperAdmin: true, grants: [] }).has("kyc:decide"),
+  true,
+);
 
 const audit = redactAuditDetail({
   host: "smtp.example",

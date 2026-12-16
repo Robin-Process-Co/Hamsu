@@ -1,11 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { writeAdminAudit } from "../../../lib/admin-audit";
+import { KYC_DECIDE, resolveAdminPermissions, sessionHasPermission } from "../../../lib/admin-rbac";
+import { clientIp, requireSession } from "../../../lib/http";
 import { rejectMainTokenOnAdmin } from "../../../lib/token-guard";
-import { identitySupportFetch } from "../../../lib/support-api";
-import { requireSession } from "../../../lib/http";
+import {
+  identitySupportFetch,
+  supportPathRequiresKycDecide,
+} from "../../../lib/support-api";
 
 /**
  * Admin BFF for `/api/v1/identity/support/*` (architecture.md §8.5).
  * Requires completed Admin setup session (D-130) and rejects main-plane tokens.
+ * Final decide and restricted evidence require Admin-session kyc:decide (D-076).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await requireSession(req);
@@ -51,14 +57,69 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const parts = req.query.path;
   const suffix = Array.isArray(parts) ? parts.join("/") : String(parts || "");
-  const target = `/api/v1/identity/support/${suffix}`;
   const method = req.method || "GET";
+
+  if (supportPathRequiresKycDecide(suffix, method)) {
+    const allowed = await sessionHasPermission(session, KYC_DECIDE);
+    if (!allowed) {
+      await writeAdminAudit({
+        adminActorId: session.keycloakUserId,
+        action: "admin.kyc.decide_or_evidence.denied",
+        status: "denied",
+        targetResourceId: suffix,
+        ipAddress: clientIp(req),
+        detail: { permission: KYC_DECIDE, method },
+      });
+      res.status(403).json({
+        code: "FORBIDDEN",
+        message: "Explicit kyc:decide required for final decisions and restricted evidence",
+      });
+      return;
+    }
+  }
+
+  const permissions = await resolveAdminPermissions(session);
+  const query = { ...req.query };
+  delete query.path;
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const v of value) qs.append(key, String(v));
+    } else {
+      qs.append(key, String(value));
+    }
+  }
+  const q = qs.toString();
+  const target = `/api/v1/identity/support/${suffix}${q ? `?${q}` : ""}`;
   try {
     const result = await identitySupportFetch(target, {
       method,
       token,
       body: method === "GET" || method === "HEAD" ? undefined : req.body,
+      adminPermissions: permissions,
     });
+    if (
+      method === "POST" &&
+      supportPathRequiresKycDecide(suffix, method) &&
+      result.status >= 200 &&
+      result.status < 300
+    ) {
+      await writeAdminAudit({
+        adminActorId: session.keycloakUserId,
+        action: "admin.kyc.decide",
+        status: "success",
+        targetResourceId: suffix,
+        ipAddress: clientIp(req),
+        detail: {
+          // Outcomes only — never document/biometric payloads.
+          outcome:
+            typeof (result.body as { outcome?: unknown })?.outcome === "string"
+              ? (result.body as { outcome: string }).outcome
+              : undefined,
+        },
+      });
+    }
     res.status(result.status).json(result.body);
   } catch {
     res.status(503).json({
