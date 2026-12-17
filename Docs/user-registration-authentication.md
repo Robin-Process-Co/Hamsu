@@ -166,6 +166,8 @@ Within the same continuous, valid registration flow, no second email OTP shall b
 
 Email verification alone shall not complete registration or establish the initial authenticated dashboard session before a valid password has been created.
 
+Password creation after a refresh requires an HttpOnly, Secure continuation cookie issued only when email verification succeeds on the secure registration channel. The registration request identifier is not authorization to create a password and must not carry the continuation secret. A consumed email OTP is not accepted again. The continuation expires 30 minutes after issuance, the same length as the approved idle limit (Decision D-126), and is not an application session. An expired or missing continuation fails closed and does not create an account.
+
 Registration and dashboard access shall not constitute KYC approval, KYB approval, authority verification, or participation eligibility.
 
 ### 4.2. Password Requirements

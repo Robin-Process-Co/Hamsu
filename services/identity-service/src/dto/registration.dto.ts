@@ -177,6 +177,12 @@ export class VerifyRegistrationEmailOtpDto {
 export class VerifyRegistrationEmailOtpResponseDto {
   @ApiProperty()
   emailVerified!: true;
+
+  @ApiProperty({
+    description:
+      "True only when a secure channel stored the password continuation cookie. The token itself is not returned.",
+  })
+  continuationIssued!: boolean;
 }
 
 export class SetRegistrationPasswordDto {

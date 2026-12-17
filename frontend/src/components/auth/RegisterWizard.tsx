@@ -5,6 +5,7 @@ import { useTranslation } from "next-i18next/pages";
 import {
   completeRegistrationPassword,
   isAuthIntegrationError,
+  readRegistrationContinuation,
   resendAuthOtp,
   startRegistration,
   type AccountCategory,
@@ -39,6 +40,9 @@ type Step =
   | "details"
   | "emailOtp"
   | "password"
+  | "continuationRequired"
+  | "unavailable"
+  | "accountReady"
   | "complete";
 
 export function RegisterWizard() {
@@ -69,12 +73,15 @@ export function RegisterWizard() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
+  const [duplicateField, setDuplicateField] = useState<string | null>(null);
+  const [emailDeliveryFailed, setEmailDeliveryFailed] = useState(false);
   const [recoveryPaths, setRecoveryPaths] = useState<{
     passwordRecoveryPath: string;
     usernameRecoveryPath: string;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
+  const [resolvingContinuation, setResolvingContinuation] = useState(true);
 
   const requiredLabel = t("common:required");
 
@@ -86,6 +93,43 @@ export function RegisterWizard() {
     );
     return () => window.clearTimeout(timer);
   }, [resendSeconds]);
+
+  useEffect(() => {
+    if (!router.isReady || step !== "category") return;
+    const raw = router.query.request;
+    const requestId = typeof raw === "string" ? raw.trim() : "";
+    let cancelled = false;
+    setResolvingContinuation(true);
+    readRegistrationContinuation(requestId || undefined)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.registrationRequestId) {
+          setRegistrationRequestId(result.registrationRequestId);
+        }
+        if (result.step === "password" && window.isSecureContext) {
+          setStep("password");
+        } else if (result.step === "password" || result.step === "continuation_required") {
+          setStep("continuationRequired");
+        } else if (result.step === "email_otp") {
+          setStep("emailOtp");
+        } else if (result.step === "account_ready") {
+          setStep("accountReady");
+        } else if (result.step === "unavailable") {
+          setStep("unavailable");
+        } else {
+          setStep("category");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStep(requestId ? "unavailable" : "category");
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingContinuation(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router.isReady, router.query.request, step]);
 
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
@@ -126,6 +170,8 @@ export function RegisterWizard() {
     setFieldErrors({});
     setFormError(null);
     setDuplicateConflict(false);
+    setDuplicateField(null);
+    setEmailDeliveryFailed(false);
   }
 
   /**
@@ -203,12 +249,15 @@ export function RegisterWizard() {
     } catch (error) {
       if (isAuthIntegrationError(error) && error.code === "DUPLICATE_IDENTIFIER") {
         setDuplicateConflict(true);
+        setDuplicateField(error.field ?? null);
         if (error.recovery) {
           setRecoveryPaths({
             passwordRecoveryPath: error.recovery.passwordRecoveryPath,
             usernameRecoveryPath: error.recovery.usernameRecoveryPath,
           });
         }
+      } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
+        setEmailDeliveryFailed(true);
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
@@ -233,11 +282,15 @@ export function RegisterWizard() {
     }
     setSubmitting(true);
     try {
-      await verifyRegistrationEmailOtp({
+      const verified = await verifyRegistrationEmailOtp({
         registrationRequestId,
         code: otp,
       });
-      setStep("password");
+      if (verified.continuationIssued && window.isSecureContext) {
+        setStep("password");
+      } else {
+        setStep("continuationRequired");
+      }
     } catch (error) {
       if (isAuthIntegrationError(error)) {
         if (error.code === "CHALLENGE_RESTRICTED") {
@@ -262,6 +315,10 @@ export function RegisterWizard() {
   async function onSubmitPassword(event: FormEvent) {
     event.preventDefault();
     clearErrors();
+    if (!window.isSecureContext) {
+      setStep("continuationRequired");
+      return;
+    }
     const next: Record<string, string> = {};
     const passwordParsed = passwordSchema.safeParse(password);
     if (!passwordParsed.success) {
@@ -287,6 +344,12 @@ export function RegisterWizard() {
         registrationRequestId,
         password,
       });
+      if (result.accountReady) {
+        setPassword("");
+        setConfirmPassword("");
+        setStep("accountReady");
+        return;
+      }
       if (!result.sessionId || !result.userAccountId) {
         setFormError(t("common:serviceUnavailable"));
         return;
@@ -298,8 +361,16 @@ export function RegisterWizard() {
         refreshToken: result.tokens?.refreshToken ?? null,
       });
       await router.push("/dashboard");
-    } catch {
-      setFormError(t("common:serviceUnavailable"));
+    } catch (error) {
+      if (
+        isAuthIntegrationError(error) &&
+        error.code === "VALIDATION" &&
+        (error.message || "").toLowerCase().includes("password")
+      ) {
+        setFieldErrors({ password: t("auth:passwordInvalid") });
+      } else {
+        setFormError(t("common:serviceUnavailable"));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -319,6 +390,8 @@ export function RegisterWizard() {
           setFormError(t("auth:otpRestricted"));
         } else if (error.code === "RATE_LIMITED") {
           setFormError(t("auth:otpRateLimited"));
+        } else if (error.code === "EMAIL_DELIVERY_FAILED") {
+          setEmailDeliveryFailed(true);
         } else {
           setFormError(t("common:serviceUnavailable"));
         }
@@ -337,9 +410,27 @@ export function RegisterWizard() {
           {formError}
         </Alert>
       ) : null}
+      {emailDeliveryFailed ? (
+        <Alert tone="error" title={t("auth:emailDeliveryFailedTitle")}>
+          <p style={{ margin: 0 }}>{t("auth:emailDeliveryFailedBody")}</p>
+          <p style={{ margin: "0.75rem 0 0" }}>
+            <Link href="/auth/support">{t("auth:openSupport")}</Link>
+          </p>
+        </Alert>
+      ) : null}
       {duplicateConflict ? (
         <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
-          <p style={{ margin: 0 }}>{t("auth:duplicateConflictBody")}</p>
+          <p style={{ margin: 0 }}>
+            {t(
+              duplicateField === "email"
+                ? "auth:duplicateEmailBody"
+                : duplicateField === "nationalId"
+                  ? "auth:duplicateNationalIdBody"
+                  : duplicateField === "mobile"
+                    ? "auth:duplicateMobileBody"
+                    : "auth:duplicateConflictBody",
+            )}
+          </p>
           <p style={{ margin: "0.75rem 0 0" }}>
             <Link href={recoveryPaths?.passwordRecoveryPath || "/auth/recover/password"}>
               {t("auth:forgotPassword")}
@@ -352,7 +443,13 @@ export function RegisterWizard() {
         </Alert>
       ) : null}
 
-      {step === "category" ? (
+      {resolvingContinuation && step === "category" ? (
+        <p className={fieldStyles.help} style={{ margin: 0 }}>
+          {t("auth:continuationChecking")}
+        </p>
+      ) : null}
+
+      {step === "category" && !resolvingContinuation ? (
         <div style={{ display: "grid", gap: "1rem" }}>
           <p className={fieldStyles.help} style={{ margin: 0 }}>
             {t("auth:categoryTitle")}
@@ -615,7 +712,19 @@ export function RegisterWizard() {
         </form>
       ) : null}
 
-      {step === "password" ? (
+      {step === "continuationRequired" ? (
+        <Alert tone="warning" title={t("auth:continuationRequiredTitle")}>
+          {t("auth:continuationRequiredBody")}
+        </Alert>
+      ) : null}
+
+      {step === "unavailable" ? (
+        <Alert tone="warning" title={t("auth:continuationUnavailableTitle")}>
+          {t("auth:continuationUnavailableBody")}
+        </Alert>
+      ) : null}
+
+      {step === "password" && window.isSecureContext ? (
         <form onSubmit={onSubmitPassword} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
             <Alert tone="info" title={t("auth:createPasswordTitle")}>
@@ -647,6 +756,15 @@ export function RegisterWizard() {
             </Button>
           </div>
         </form>
+      ) : null}
+
+      {step === "accountReady" ? (
+        <Alert tone="info" title={t("auth:accountReadyTitle")}>
+          <p style={{ margin: 0 }}>{t("auth:accountReadyBody")}</p>
+          <p style={{ margin: "0.75rem 0 0" }}>
+            <Link href="/auth/login">{t("auth:goToSignIn")}</Link>
+          </p>
+        </Alert>
       ) : null}
 
       {step === "complete" ? (

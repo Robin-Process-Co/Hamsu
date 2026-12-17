@@ -3,6 +3,7 @@
  * Admin Panel APIs / Admin IdP must never be called from this module (D-054/D-055).
  */
 
+import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { loadSession } from "@/lib/auth/session";
 
 export type AuthIntegrationErrorCode =
@@ -16,7 +17,10 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "EMAIL_DELIVERY_FAILED"
+  | "CONTINUATION_REQUIRED"
+  | "CONTINUATION_EXPIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -72,7 +76,9 @@ export type LoginCredentials = {
 };
 
 export type SessionBundle = {
-  sessionEstablished: true;
+  sessionEstablished: boolean;
+  accountReady?: boolean;
+  loginPath?: string;
   userAccountId?: string;
   sessionId?: string | null;
   tokens?: {
@@ -85,10 +91,11 @@ export type SessionBundle = {
 };
 
 function apiBase(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-    "http://localhost:8000"
-  );
+  const pageHostname = typeof window !== "undefined" ? window.location.hostname : "";
+  return resolveBrowserApiBase({
+    configuredBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+    pageHostname,
+  });
 }
 
 function unwrapErrorBody(payload: Record<string, unknown>): {
@@ -150,6 +157,13 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
       );
     }
+    if (err.code === "CONTINUATION_REQUIRED" || err.code === "CONTINUATION_EXPIRED") {
+      throw new AuthIntegrationError(
+        err.code,
+        err.message || "Registration continuation is not authorized",
+        { fieldErrors: err.fieldErrors },
+      );
+    }
     if (response.status === 401) {
       throw new AuthIntegrationError(
         "INVALID_CREDENTIALS",
@@ -169,6 +183,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         "RATE_LIMITED",
         err.message || "Too many verification requests",
         { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "EMAIL_DELIVERY_FAILED") {
+      throw new AuthIntegrationError(
+        "EMAIL_DELIVERY_FAILED",
+        err.message || "The verification email could not be sent.",
       );
     }
     if (
@@ -232,8 +252,47 @@ export async function startRegistration(
 export async function verifyRegistrationEmailOtp(input: {
   registrationRequestId: string;
   code: string;
-}): Promise<{ emailVerified: true }> {
+}): Promise<{ emailVerified: true; continuationIssued: boolean }> {
   return postJson("/api/v1/auth/register/verify-email-otp", input);
+}
+
+export type RegistrationContinuationStep =
+  | "start"
+  | "email_otp"
+  | "password"
+  | "continuation_required"
+  | "account_ready"
+  | "unavailable";
+
+export type RegistrationContinuation = {
+  step: RegistrationContinuationStep;
+  registrationRequestId?: string;
+  loginPath?: string;
+};
+
+/** Server-authorized step. The request id only selects a safe message; it does not authorize a password. */
+export async function readRegistrationContinuation(
+  requestId?: string,
+): Promise<RegistrationContinuation> {
+  const params = requestId ? `?request=${encodeURIComponent(requestId)}` : "";
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/register/continuation${params}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError(
+      "AUTH_SERVICE_UNAVAILABLE",
+      "Authentication API is unreachable.",
+    );
+  }
+  const payload = (await response.json().catch(() => ({}))) as RegistrationContinuation;
+  if (!response.ok || !payload.step) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Registration continuation is unavailable");
+  }
+  return payload;
 }
 
 export async function completeRegistrationPassword(input: {
