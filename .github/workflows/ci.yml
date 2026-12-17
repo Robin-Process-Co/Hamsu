@@ -121,3 +121,25 @@ jobs:
               ELSE 'MISSING'
             END"
             echo "verify-vps-otp-schema-readonly: complete"
+
+  tls-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned ShellCheck 0.12.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/shellcheck.tar.xz \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
+          sudo install /tmp/shellcheck-v0.12.0/shellcheck /usr/local/bin/shellcheck
+          shellcheck --version
+      - name: Bash syntax, ShellCheck, and TLS script fixtures
+        run: |
+          set -euo pipefail
+          bash -n infra/scripts/main-public-tls-dev.sh
+          bash -n infra/scripts/main-public-tls-dev.test.sh
+          bash -n infra/scripts/admin-public-tls-dev.sh
+          shellcheck infra/scripts/main-public-tls-dev.sh infra/scripts/main-public-tls-dev.test.sh
+          bash infra/scripts/main-public-tls-dev.test.sh

@@ -146,8 +146,8 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 | Subcommand | Effect |
 |---|---|
 | `check` | Authoritative A on every NS, AAAA, CAA, and public-resolver comparison. No nginx change and no certbot. |
-| `prepare` | Backup, render the HTTP vhost and the disabled HTTPS stub, `nginx -t`, reload the edge. No certificate. |
-| `issue` | Runs `check` and stops unless every authoritative A is this server, no AAAA is published, and CAA allows Let’s Encrypt or is absent. Then obtains the certificate, enables the HTTPS vhost, reloads, writes `PUBLIC_APP_URL` and `PWA_ORIGIN`, dry-runs renewal, and installs cron. |
+| `prepare` | Backup, render HTTP, and keep a healthy main HTTPS server in place. Install the disabled stub only when no main certificate is active. `nginx -t`, then reload. No certbot. |
+| `issue` | Stops unless every authoritative nameserver returns exactly the approved IPv4, AAAA and CAA lookups succeed, and CAA permits non-wildcard issuance. A healthy HTTPS server stays up through issuance. Renewal is `--cert-name app-hamsu.com` only. |
 
 `check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
 
@@ -159,7 +159,7 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 4. `issue` runs certbot for `app-hamsu.com` only, renders the HTTPS server, `nginx -t`, then reload.
 5. Confirm the certificate chain, HTTP 301 preserving path and query, homepage, a static asset, an existing route, and `/api/v1/` through Kong. Confirm SNI for the Admin hostname still returns `X-Hamsu-Plane: admin`.
 6. Propagate env into the running identity container only in this window: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --force-recreate --no-deps identity-service`. Do not recreate Admin, Keycloak, or Kong unless `/api/v1/` fails because Kong kept an old identity address; in that case reload Kong and retest. Do not change `HAMSU_APP_ENV`.
-7. `certbot renew --dry-run` must succeed. Cron is `/etc/cron.d/hamsu-main-certbot`. It renews every certificate already on disk, including Admin, and reloads nginx. It does not delete Admin files.
+7. `certbot renew --cert-name app-hamsu.com --dry-run` must succeed. Cron is `/etc/cron.d/hamsu-main-certbot`. It renews that certificate only, takes the shared certbot lock, runs `nginx -t`, and only then reloads the edge. It does not renew or delete the Admin certificate. Admin issuance stays in `admin-public-tls-dev.sh`, which uses the same lock and its own `--cert-name`.
 
 **Rollback.** Restore the backed-up `edge.conf` and `var/nginx/hamsu`, run `nginx -t`, and reload `edge-proxy`. Remove `/etc/cron.d/hamsu-main-certbot` if this run created it. Leave `var/certbot/conf` in place, including the Admin certificate. Restore `PUBLIC_APP_URL` and `PWA_ORIGIN` only if `issue` changed them, then recreate identity-service with both Compose files. DNS rollback is a registrar change back to the previous A record; do not do that from this repository. Do not remove the Admin server blocks.
 
@@ -170,6 +170,46 @@ On 2026-12-17 the host firewall (`ufw`) was inactive, `INPUT` policy was `ACCEPT
 Ports **80** and **443** are the public edge and must stay. Everything else is reachable on the Docker network and does not need a host binding for the application. Kong Admin **8001**, identity-service **3001**, and both Keycloak ports **8080** and **8081** must not be public. The same applies to Postgres, Redis, RabbitMQ, its management UI, object storage, and service ports 3002–3007.
 
 Closing them means changing Compose `ports:` to no host publish (or `127.0.0.1` only where an operator tunnel is required) and recreating those containers. Nginx resolves `kong` and `frontend` when it starts, and Kong resolves service names when it starts. A recreate changes container addresses, so the edge and Kong must be reloaded after the new containers are healthy. That interrupts Admin and main sign-in paths. It is a separate maintenance window and is not part of the DNS cutover. This change does not edit those bindings.
+
+### 1.9 Network hardening plan (not applied)
+
+This plan is the authorized review of the published ports. It does not change the live host, Compose bindings, volumes, or data. Provider firewall rules were not readable from this environment, so they remain an unknown in front of the host. On 2026-12-17 the host `ufw` was inactive, `INPUT` was `ACCEPT`, `DOCKER-USER` had no extra drop rules, and Docker published the same ports on IPv4 `0.0.0.0` and IPv6 `[::]`.
+
+**Target.** Public web traffic stays on 80 and 443 only. Port 80 keeps ACME and the approved redirects. Admin break-glass stays `127.0.0.1:3100`. Vault stays `127.0.0.1:8200`. SSH on 22 stays the operator path and is not a Compose port. Databases, Redis, RabbitMQ and its management UI, object-storage ports, Kong Admin `8001`, direct microservice ports, and both Keycloak ports lose their host publishes. Those processes stay on the Docker bridge networks. No public Keycloak route is approved; the edge does not proxy it.
+
+**1. Port mapping**
+
+| Port | Now | After the approved window |
+|---|---|---|
+| 80, 443 | public v4 and v6 | unchanged public edge |
+| 3100 | `127.0.0.1` only | unchanged Admin break-glass |
+| 8200, 11025, 18025 | `127.0.0.1` only | unchanged |
+| 22 | host sshd | unchanged; not part of Compose |
+| 5432, 5433 | public | no host publish; volumes `pg-identity-data`, `pg-admin-data` |
+| 6379 | public | no host publish; volume `redis-data` |
+| 5672, 15672 | public | no host publish; volume `rabbitmq-data` |
+| 9000, 9333 | public | no host publish; volume `minio-data` |
+| 8000, 8001 | public | no host publish; Kong file is a bind mount, not a data volume |
+| 8080, 8081 | public | no host publish; volumes `keycloak-data`, `keycloak-admin-data` |
+| 3001–3007 | public | no host publish; no database volumes on these containers |
+
+**2. Recreation.** Applying the mapping recreates postgres, postgres-admin, redis, rabbitmq, minio, keycloak, keycloak-admin, kong, identity-service, and opportunity, competition, contract, notification, audit, and config services. The edge is reloaded after Kong and the upstreams are healthy, not recreated unless its upstream addresses are stale.
+
+**3. Interruption.** Sign-in, Admin login, and `/api/v1/` stop while those containers restart. The window is measured in minutes if images are already local. Named volumes are not removed, so the data directories come back with the new containers.
+
+**4. Persistence.** Compose volumes listed above outlive container recreate. Do not use `docker compose down -v` or `docker volume rm`. Confirm each volume name still exists before and after the recreate.
+
+**5. Backup.** Take encrypted `pg_dump` backups of the main and Admin databases immediately before the window, and keep the existing daily dump. Do not treat a volume as the only copy during the change.
+
+**6. Order.** Start databases and wait for their health checks, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then identity and the other services, then Kong, then reload the edge and confirm Kong can resolve `identity-service`.
+
+**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both the main IP homepage and the Admin hostname answer.
+
+**8. Admin regression.** `https://admin.149-33-57-212.sslip.io/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
+
+**9. Rollback.** Restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
+
+**10. Authorization.** This plan needs a separate owner maintenance window. It is not authorized by DNS cutover, and it is not applied by the current branch.
 
 ---
 
