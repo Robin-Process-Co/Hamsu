@@ -296,6 +296,8 @@ Indexes: `(attempted_at DESC)` for listing; `(attempted_at)` for retention clean
 
 Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout.
 
+**Decision D-134:** This table is the only authority for application-session validity, ownership, expiry, revocation, and history. Redis must not create a session or cause a revoked, expired, or missing row to be accepted. No token-ciphertext columns are added by D-134.
+
 ### 2.1H `security_reauth`
 
 - `reauth_id` UUID PK
@@ -953,7 +955,7 @@ No hard-delete (D-101).
 
 ## 9. Non-PostgreSQL durable stores
 
-- **Redis:** Idempotency SoR (D-062); signature webhook idempotency (D-073); optional SSE fan-out buffers (not ranking SoR—D-106).
+- **Redis:** Idempotency SoR (D-062); signature webhook idempotency (D-073); optional SSE fan-out buffers (not ranking SoR—D-106). For main ordinary sign-in (D-134), Redis may hold temporary OIDC/PKCE/state/nonce data, coordination, and rate limits. It is **not** an application-session authority and must not store the durable session or be the sole copy of refresh material.
 - **MinIO:** Objects for KYC docs, receipts, signature evidence blobs; PG stores keys only (D-086).
 - **RabbitMQ:** Transport for outbox-published events.
 - **Main Keycloak / Admin IdP:** Identity provider state; prefer IdP-native persistence (D-116).

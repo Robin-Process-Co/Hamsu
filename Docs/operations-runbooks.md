@@ -115,7 +115,7 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 ### 1.6 Public development Admin Panel access (HTTPS)
 
-**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). Default development hostname embeds the VPS IPv4 via **sslip.io** (for example `https://admin.149-33-57-212.sslip.io`) when no custom DNS zone is configured. Main PWA remains on the default `:80` server block. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
+**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). Default development hostname embeds the VPS IPv4 via **sslip.io** (for example `https://admin.149-33-57-212.sslip.io`) when no custom DNS zone is configured. The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). Until that name resolves to this server, the IP `:80` server block still serves the PWA. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
 
 Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COOKIE_SECURE=true` so session cookies use the `Secure` attribute. Login posts to same-origin Admin APIs; the Admin IdP remains server-side.
 
@@ -134,6 +134,16 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 `127.0.0.1:3100` remains published for tunnel tooling (`scripts/admin-ssh-tunnel.ps1`) for restricted or future production access. Tunnel is **not** a prerequisite for development Admin use once HTTPS is live.
 
 **Rollback:** stop publishing `:443`, restore prior `edge.conf` / remove Admin HTTPS include, clear `ADMIN_PUBLIC_*` env, recreate `edge-proxy`. Certificate material under `/opt/hamsu/var/certbot/conf` can be retained or deleted intentionally.
+
+### 1.7 Main application domain (D-135)
+
+**Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin stays on its existing hostname and certificate. `HAMSU_APP_ENV` stays `development`.
+
+**Script:** `infra/scripts/main-public-tls-dev.sh`. It refuses to request a certificate unless the A record equals this server’s public address. On 2026-12-17 the A record was `185.55.224.120` and this server was `149.33.57.212`, so issuance did not run.
+
+When DNS matches, the script renders the main HTTP and HTTPS server blocks, obtains a webroot certificate for `app-hamsu.com` only, reloads the edge, sets `PUBLIC_APP_URL` and `PWA_ORIGIN` to `https://app-hamsu.com`, runs `certbot renew --dry-run`, and installs `/etc/cron.d/hamsu-main-certbot`. The cron renews every certificate in the existing Let’s Encrypt directory, including Admin, and reloads nginx. It does not delete Admin certificate files.
+
+**Rollback:** restore the previous `infra/nginx/edge.conf` and `var/nginx/hamsu/main-*.conf`, run `nginx -t`, and reload `edge-proxy`. Leave `var/certbot/conf` in place. Do not remove the Admin server blocks or the Admin certificate. Set `PUBLIC_APP_URL` and `PWA_ORIGIN` back only if they were changed by a successful run.
 
 ---
 
