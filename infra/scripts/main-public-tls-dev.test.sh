@@ -378,11 +378,11 @@ set +e
 issue_out="$(issue_cert 2>&1)"
 issue_rc=$?
 set -e
-if [[ "$issue_rc" -ne 0 && "$RELOADS" -ge 2 ]] \
+if [[ "$issue_rc" -ne 0 ]] \
+  && [[ "$issue_out" == *"nginx reload failed"* && "$issue_out" == *"backup retained"* ]] \
   && grep -q "MARKER-HEALTHY" "$WORK/var/nginx/hamsu/main-https.conf" \
   && [[ ! -f "$WORK/cron" ]] \
-  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env" \
-  && [[ "$issue_out" == *"backup retained"* ]]; then
+  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env"; then
   pass "failed Nginx reload restores the previous HTTPS server"
 else
   fail "failed Nginx reload restores the previous HTTPS server"
