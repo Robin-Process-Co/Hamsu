@@ -241,6 +241,10 @@ async function run() {
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
     [replacedLink.userAccountId, PURPOSE_PASSWORD_RESET_LINK],
   );
+  await query(
+    `UPDATE auth_challenge SET created_at = NOW() - INTERVAL '2 minutes' WHERE challenge_id = $1`,
+    [firstLink.rows[0].challenge_id],
+  );
   await recovery.requestPasswordReset("replacedlink@example.test");
   const firstStatus = await query<{ status: string }>(
     `SELECT status FROM auth_challenge WHERE challenge_id = $1`,
