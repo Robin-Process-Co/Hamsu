@@ -19,7 +19,7 @@ class RedisConnection {
 
   constructor(private readonly socket: Socket) {
     socket.on("data", (chunk) => {
-      this.buf = Buffer.concat([this.buf, chunk]);
+      this.buf = Buffer.concat([this.buf, Buffer.from(chunk)]);
       this.drain();
     });
     socket.on("error", (err) => {
@@ -44,7 +44,7 @@ class RedisConnection {
     while (this.waiters.length) {
       const parsed = readReply(this.buf);
       if (!parsed) return;
-      this.buf = parsed.rest;
+      this.buf = Buffer.from(parsed.rest);
       this.failures.shift();
       this.waiters.shift()?.(parsed.reply);
     }

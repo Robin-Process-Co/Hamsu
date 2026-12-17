@@ -284,7 +284,7 @@ export class KeycloakService {
     };
   }
 
-  clientId(): string {
+  oidcClientId(): string {
     return this.clientId;
   }
 

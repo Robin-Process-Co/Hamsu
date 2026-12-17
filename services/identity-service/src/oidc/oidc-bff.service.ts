@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { query } from "../db";
 import { KeycloakService } from "../keycloak.service";
 import { SessionService } from "../session.service";
 import {
@@ -80,7 +81,7 @@ export class OidcBffService {
         idToken: tokens.idToken,
         jwksUrl: this.keycloak.jwksUrl(),
         issuer: this.keycloak.issuer(),
-        audience: this.keycloak.clientId(),
+        audience: this.keycloak.oidcClientId(),
         nonce: record.nonce,
         nowEpochSeconds: Math.floor(Date.now() / 1000),
       });
