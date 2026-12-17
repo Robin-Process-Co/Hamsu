@@ -451,6 +451,10 @@ else
 fi
 
 setup_tree all_ok
+tls_init
+# The Admin script passes the host variable through to certbot. Match that text literally.
+# shellcheck disable=SC2016
+admin_cert_arg='--cert-name "$ADMIN_HOST"'
 docker() { printf '%s\n' "$*" > "$WORK/docker-args"; return 0; }
 set +e
 certbot_renew_real --dry-run >/dev/null 2>&1
@@ -462,7 +466,7 @@ if [[ "$renew_rc" -eq 0 ]] \
   && ! grep -q "admin.example" "$WORK/docker-args" \
   && [[ "$(cat "$WORK/var/certbot/conf/live/admin.example/fullchain.pem")" == "admin-cert" ]] \
   && grep -q 'flock -n 9' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
-  && grep -q -- '--cert-name "$ADMIN_HOST"' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
+  && grep -F -q -- "$admin_cert_arg" "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
   && ! grep -E '^[^#]*[[:space:]]renew([[:space:]]|$)' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh"; then
   pass "main and Admin renewal commands stay on their own certificates"
 else
