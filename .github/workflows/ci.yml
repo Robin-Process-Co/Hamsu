@@ -78,10 +78,27 @@ jobs:
           printf 'x' > infra/secrets/postgres_password
           printf 'x' > infra/secrets/postgres_admin_password
           docker compose -f docker-compose.dev.yml config >/dev/null
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/scripts/network-hardening-ports.py dev
+          docker compose -f infra/vault/lab/docker-compose.vault-smtp-lab.yml config --format json \
+            | python3 infra/scripts/network-hardening-ports.py lab
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'keycloak:26.8.2@sha256:' docker-compose.dev.yml
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
+
+  network-backup-drill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: |
+          bash -n infra/scripts/network-hardening-backup.sh
+          bash -n infra/scripts/network-hardening-restore-verify.sh
+          bash -n infra/scripts/network-hardening-backup.test.sh
+          python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
+      - name: Synthetic two-instance backup and restore
+        run: bash infra/scripts/network-hardening-backup.test.sh
 
   # Read-only probe of the currently deployed VPS DB (does not deploy this ref).
   # Metadata only — no challenge rows, hashes, destinations, or user data.

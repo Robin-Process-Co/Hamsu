@@ -21,8 +21,7 @@ services:
     volumes:
       - pg-identity-data:/var/lib/postgresql/data
       - ./infra/postgres/init-main-dbs.sql:/docker-entrypoint-initdb.d/01-init-main-dbs.sql:ro
-    ports:
-      - "5432:5432"
+    # No host publish. Other containers use postgres:5432 on backend-net.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hamsu"]
       interval: 5s
@@ -42,8 +41,7 @@ services:
     volumes:
       - pg-admin-data:/var/lib/postgresql/data
       - ./infra/postgres/init-admin-dbs.sql:/docker-entrypoint-initdb.d/01-init-admin-dbs.sql:ro
-    ports:
-      - "5433:5432"
+    # No host publish. Other containers use postgres-admin:5432 on backend-net.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hamsu_admin -d admin"]
       interval: 5s
@@ -56,8 +54,7 @@ services:
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-dev-redis-change-me}", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
-    ports:
-      - "6379:6379"
+    # No host publish. Other containers use redis:6379 on backend-net.
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-dev-redis-change-me}", "ping"]
       interval: 5s
@@ -74,9 +71,7 @@ services:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
       - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-    ports:
-      - "5672:5672"
-      - "15672:15672"
+    # No host publish. Other containers use rabbitmq:5672 on backend-net.
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -92,9 +87,7 @@ services:
     command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0"]
     volumes:
       - minio-data:/data
-    ports:
-      - "9000:8333"
-      - "9333:9333"
+    # No host publish. Other containers use minio:8333 and minio:9333 on backend-net.
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
       interval: 10s
@@ -125,8 +118,7 @@ services:
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./infra/keycloak/hamsu-main-realm.json:/opt/keycloak/data/import/hamsu-main-realm.json:ro
-    ports:
-      - "8080:8080"
+    # No host publish. Identity uses http://keycloak:8080 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -153,8 +145,7 @@ services:
     volumes:
       - keycloak-admin-data:/opt/keycloak/data
       - ./infra/keycloak/hamsu-admin-realm.json:/opt/keycloak/data/import/hamsu-admin-realm.json:ro
-    ports:
-      - "8081:8080"
+    # No host publish. Admin uses http://keycloak-admin:8080 on backend-net.
     depends_on:
       postgres-admin:
         condition: service_healthy
@@ -187,9 +178,7 @@ services:
       KONG_PLUGINS: bundled,cors,correlation-id
     volumes:
       - ./infra/kong/kong.yml:/kong/kong.yml:ro
-    ports:
-      - "8000:8000"
-      - "8001:8001"
+    # No host publish. The edge uses kong:8000. The Admin API stays on the Docker network.
     networks:
       - backend-net
       - frontend-net
@@ -253,8 +242,7 @@ services:
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://localhost:3100}
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
-    ports:
-      - "3001:3001"
+    # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
     # Liveness = Nest process answering /health (does not require DB).
     healthcheck:
@@ -292,8 +280,7 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-    ports:
-      - "3002:3002"
+    # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -310,8 +297,7 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/2
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-    ports:
-      - "3003:3003"
+    # No host publish. Kong reaches competition-service:3003 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -329,8 +315,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/3
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       MINIO_ENDPOINT: http://minio:8333
-    ports:
-      - "3004:3004"
+    # No host publish. Kong reaches contract-service:3004 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -361,8 +346,7 @@ services:
     volumes:
       - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
-    ports:
-      - "3005:3005"
+    # No host publish. Kong reaches notification-service:3005 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -378,8 +362,7 @@ services:
       PORT: "3006"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/audit
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-    ports:
-      - "3006:3006"
+    # No host publish. Kong reaches audit-service:3006 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy
@@ -396,8 +379,7 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/config
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       # Main plane never reads Admin DB drafts (D-057/D-103)
-    ports:
-      - "3007:3007"
+    # No host publish. Kong reaches config-service:3007 on backend-net.
     depends_on:
       postgres:
         condition: service_healthy

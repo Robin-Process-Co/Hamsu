@@ -135,6 +135,67 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 **Rollback:** stop publishing `:443`, restore prior `edge.conf` / remove Admin HTTPS include, clear `ADMIN_PUBLIC_*` env, recreate `edge-proxy`. Certificate material under `/opt/hamsu/var/certbot/conf` can be retained or deleted intentionally.
 
+### 1.7 Network hardening preparation (not applied)
+
+This section is the prepared change on `fix/infrastructure-network-hardening`. It does not change the live host. SSH, firewall rules, volumes, and running containers stay as they are until a separate owner window.
+
+**Read-only inventory, 2026-12-17.** Two PostgreSQL instances are running.
+
+| Instance | Role | Logical databases |
+|---|---|---|
+| `postgres` (`hamsu-dev-postgres-1`, volume `hamsu-dev_pg-identity-data`) | `hamsu` is superuser and can create roles, databases, and replication | `audit`, `competition`, `config`, `contract`, `identity`, `identity_d133_test`, `keycloak`, `notification`, `opportunity`, `postgres` |
+| `postgres-admin` (volume `hamsu-dev_pg-admin-data`) | `hamsu_admin` is superuser and can create roles, databases, and replication | `admin`, `keycloak_admin`, `postgres` |
+
+`identity_d133_test` is present on the main instance and is not created by `infra/postgres/init-main-dbs.sql`. A backup that follows only the init script would miss it. No other roles were listed. Extensions and publications were not listed separately; a custom-format `pg_dump` of each database carries that database's extensions.
+
+Other persistence seen on the host: `hamsu-dev_redis-data`, `hamsu-dev_rabbitmq-data`, `hamsu-dev_minio-data`, `hamsu-dev_keycloak-data`, `hamsu-dev_keycloak-admin-data`, `hamsu-dev_vault-data`, and `hamsu-dev_hamsu-smtp-secret`. Vault uses file storage at `/vault/data` and remains bound to `127.0.0.1:8200` in `docker-compose.vault.yml`.
+
+Host `ufw` was inactive, `INPUT` was `ACCEPT`, and `DOCKER-USER` had no extra rules. The provider firewall was not readable from this environment. `/etc/cron.d` had no certbot job.
+
+**Prepared Compose change.** `docker-compose.dev.yml` no longer publishes host ports for Postgres, Redis, RabbitMQ, object storage, Keycloak, Kong, or the application services. Those processes stay on the Docker networks and keep their existing service DNS names. Public edge ports `80` and `443` stay. Admin break-glass stays `127.0.0.1:3100`. The lab SMTP file binds its own ports to `127.0.0.1` only. This file change is not deployed.
+
+**Published ports after the prepared Compose change.** Merged `docker-compose.dev.yml` and `docker-compose.vault.yml`:
+
+| Service | Host bind | Published port |
+|---|---|---|
+| `edge-proxy` | all interfaces | 80, 443 |
+| `edge-proxy` | `127.0.0.1` | 3100 |
+| `vault` | `127.0.0.1` | 8200 |
+
+The lab file is separate and binds `vault` to `127.0.0.1:18200` and Mailpit to `127.0.0.1:11025` and `127.0.0.1:18025`. Postgres, Redis, RabbitMQ, MinIO, both Keycloak containers, Kong, and the application services publish nothing. They remain on `backend-net` under the same DNS names (`postgres:5432`, `postgres-admin:5432`, `redis:6379`, `rabbitmq:5672`, `keycloak:8080`, `kong:8000`, and the service names on port 3000). `docker-compose.stage.yml` and `docker-compose.prod.yml` publish no host ports.
+
+**Provider firewall.** It was not readable from the host. Until the provider control is confirmed, the interim containment is a `DOCKER-USER` policy that drops new connections to published ports other than 22, 80, and 443. That rule is not installed. Docker published ports bypass `ufw`, so an inactive `ufw` is not that control.
+
+**Backup and isolated restore.** `infra/scripts/network-hardening-backup.sh` queries the live inventory at backup time. It does not use a fixed database count. Each instance is stored under its own directory, so the `postgres` database on Main and the `postgres` database on Admin stay separate files. Globals, roles, and database dumps are encrypted with AES-256-CBC and PBKDF2. Each ciphertext and `manifest.json` also has an HMAC-SHA256 sidecar derived from a separate PBKDF2 key. The passphrase file stays outside the repository and must not be group- or world-readable. The manifest records the instance, database name, PostgreSQL version, timestamp, encrypted filename, size, HMAC, and completion status. Verification fails if a required database, globals file, or artifact is missing, duplicated, the wrong size, or fails the HMAC.
+
+`infra/scripts/network-hardening-restore-verify.sh` restores Main and Admin into two disposable containers on two internal networks. It publishes no ports and does not mount or remove live volumes. The temporary database password is created for that run and deleted afterward. SQL runs with `ON_ERROR_STOP`. The bootstrap database `postgres` is dropped and recreated on the disposable cluster; any other pre-existing database fails the run. The script then checks inventory, schema owners, extension versions, table owners, grants, row counts, database ownership, database privileges, roles, and role membership. It removes both containers, networks, and the temporary password after success and failure. It does not print table rows, password hashes, or the passphrase.
+
+The synthetic drill is `network-backup-drill` in CI. It uses generated data in two throwaway PostgreSQL containers. Run `50082785695` on commit `6b405b2` measured `backup_seconds=3` and `restore_seconds=12` for 4 databases and 2 globals files (6 artifacts). The drill result was `pass=13 fail=0`. That is preparation time for the synthetic set. It is not a measurement of production downtime.
+
+**Maintenance checklist. No window is authorized.**
+
+Preconditions: this pull request stays unmerged; DNS and certificates stay unchanged; the passphrase file exists only on the operator host with mode `600`; `compose-config` and `network-backup-drill` are green; the provider firewall is confirmed or the owner accepts the interim `DOCKER-USER` recommendation before the window; SSH on port 22 is confirmed from a second session.
+
+Backup evidence: one new backup directory whose `verify` command prints `verify_ok`, with separate `main/` and `admin/` artifacts and a complete manifest. The database counts must match a fresh inventory, not a hardcoded total.
+
+Restore evidence: the restore command prints `restore_ok` for both `main` and `admin`, then `restore_cleanup=complete`, and `docker ps` shows no `hamsu-restore-` container.
+
+Estimated downtime: recreation of the services below. The synthetic backup and restore duration is preparation time and is not this outage. Sign-in, Admin login, and `/api/v1/` stop while those containers are recreated. SSH stays up.
+
+Service recreation order: both Postgres containers until healthy, then Redis, RabbitMQ, and MinIO, then both Keycloak containers, then `identity-service` through `config-service`, then Kong, then an edge reload if an upstream address is stale. Do not recreate the edge otherwise. Do not use `docker compose down -v`.
+
+Health checks: existing Compose checks for Postgres, Redis, RabbitMQ, and identity-service; Kong answers through `/api/v1/`; `nginx -t` succeeds.
+
+Admin regression: the Admin hostname returns `200` with `X-Hamsu-Plane: admin`, and `127.0.0.1:3100` answers only on localhost.
+
+Main regression: the site homepage returns `200`, and `/api/v1/auth/session/me` still reaches Kong.
+
+Data integrity: both volume names still exist; a fresh database list matches the inventory taken before the window; row counts used by the restore manifest still match.
+
+Rollback triggers: a missing volume, a missing database, a failed health check, Admin missing its plane header, or `/api/v1/` not reaching Kong.
+
+Rollback duration: restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. Reload the edge only after the restored containers are healthy. The rollback duration was not separately measured.
+
 ---
 
 ## 2. Backup and restore
