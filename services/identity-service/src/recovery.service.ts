@@ -135,8 +135,18 @@ export class RecoveryService {
     });
 
     const resetPath = `${appBase}/auth/recover/password/complete?token=${encodeURIComponent(token)}`;
-    const sent = await this.mail.sendResetLink(email, resetPath);
-    if (!sent.delivered) {
+    let delivered = false;
+    try {
+      delivered = (await this.mail.sendResetLink(email, resetPath)).delivered;
+    } catch {
+      delivered = false;
+    }
+    if (!delivered) {
+      await query(
+        `UPDATE auth_challenge SET status = 'superseded'
+         WHERE challenge_id = $1 AND status = 'open'`,
+        [challengeId],
+      );
       throw new ServiceUnavailableException({
         code: "AUTH_SERVICE_UNAVAILABLE",
         message: "Password recovery is unavailable",

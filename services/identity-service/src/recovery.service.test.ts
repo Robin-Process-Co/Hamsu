@@ -334,6 +334,27 @@ async function run() {
   assert.equal(offlineAfter.rows[0].status, "disabled");
   assert.equal(offlineAfter.rows[0].reason, "password_replacement_required");
 
+  const undeliveredUser = await seedUserAccount("undeliveredreset");
+  await query(
+    `UPDATE user_account SET email = $1, email_verified_at = NOW() WHERE user_account_id = $2`,
+    ["undelivered@example.test", undeliveredUser.userAccountId],
+  );
+  const undelivered = new RecoveryService(sessions);
+  undelivered.mail = {
+    sendResetLink: async () => ({ delivered: false }),
+    sendChanged: async () => ({ delivered: true }),
+  };
+  await assert.rejects(
+    () => undelivered.requestPasswordReset("undelivered@example.test"),
+    (err: unknown) => err instanceof HttpException,
+  );
+  const undeliveredRows = await query<{ status: string }>(
+    `SELECT status FROM auth_challenge WHERE user_account_id = $1 AND purpose = $2`,
+    [undeliveredUser.userAccountId, PURPOSE_PASSWORD_RESET_LINK],
+  );
+  assert.equal(undeliveredRows.rows.length, 1);
+  assert.equal(undeliveredRows.rows[0].status, "superseded");
+
   // eslint-disable-next-line no-console
   console.log("identity-service recovery.service (§7.2) tests passed");
   await closePool();

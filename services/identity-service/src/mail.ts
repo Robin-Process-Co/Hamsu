@@ -152,16 +152,21 @@ export async function sendPasswordResetLinkEmail(to: string, resetPathWithToken:
     return { delivered: false as const, reason: "smtp_unconfigured" };
   }
 
-  const transporter = createTransport(cfg);
-  await transporter.sendMail({
-    from: cfg.from,
-    to,
-    subject: "Hamsu password reset",
-    text: `Open this single-use link to set a new password (expires in 15 minutes):\n${resetPathWithToken}\n\nIf you did not request this, ignore this message.`,
-    html: `<p>Open this single-use link to set a new password (expires in 15 minutes):</p><p><a href="${resetPathWithToken}">Reset password</a></p><p>If you did not request this, ignore this message.</p>`,
-  });
-  logInfo("identity-service", "password_reset_link_accepted_by_smtp", { purpose });
-  return { delivered: true as const };
+  try {
+    const transporter = createTransport(cfg);
+    await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject: "Hamsu password reset",
+      text: `Open this single-use link to set a new password (expires in 15 minutes):\n${resetPathWithToken}\n\nIf you did not request this, ignore this message.`,
+      html: `<p>Open this single-use link to set a new password (expires in 15 minutes):</p><p><a href="${resetPathWithToken}">Reset password</a></p><p>If you did not request this, ignore this message.</p>`,
+    });
+    logInfo("identity-service", "password_reset_link_accepted_by_smtp", { purpose });
+    return { delivered: true as const };
+  } catch {
+    logInfo("identity-service", "password_reset_link_smtp_send_failed", { purpose });
+    return { delivered: false as const };
+  }
 }
 
 /**
