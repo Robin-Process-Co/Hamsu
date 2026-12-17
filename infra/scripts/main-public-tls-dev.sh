@@ -346,12 +346,12 @@ apply_edge_files() {
 
 prepare_edge() {
   tls_init
-  acquire_lock
+  acquire_lock || return 1
   backup_tree
   if https_is_live; then
-    apply_edge_files keep
+    apply_edge_files keep || return 1
   else
-    apply_edge_files stub
+    apply_edge_files stub || return 1
   fi
   echo "main_tls_prepare: PASS backup=${BACKUP_DIR}"
 }
@@ -454,8 +454,8 @@ activate_https() {
 
 issue_cert() {
   tls_init
-  acquire_lock
-  check_dns
+  acquire_lock || return 1
+  check_dns || return 1
   if ! image_pull; then
     echo "FAIL: certificate image was not retrieved; edge left unchanged"
     return 1

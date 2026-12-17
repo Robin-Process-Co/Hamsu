@@ -213,6 +213,7 @@ if [[ "$prep_rc" -ne 0 && "$RELOADS" -eq 0 && "$(cat "$WORK/var/nginx/hamsu/main
   pass "nginx validation failure restores the previous configuration"
 else
   fail "nginx validation failure restores the previous configuration"
+  printf 'rc=%s reloads=%s file=%s\n' "$prep_rc" "$RELOADS" "$(cat "$WORK/var/nginx/hamsu/main-https.conf")"
 fi
 
 setup_tree all_ok
@@ -244,13 +245,16 @@ mkdir -p "$WORK/bin"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/flock"
 chmod +x "$WORK/bin/flock"
 set +e
+hash -r
 PATH="$WORK/bin:$PATH" prepare_edge >/dev/null 2>&1
 lock_rc=$?
+hash -r
 set -e
 if [[ "$lock_rc" -ne 0 && "$(cat "$WORK/var/nginx/hamsu/main-https.conf")" == "UNTOUCHED" ]]; then
   pass "concurrent execution is refused"
 else
   fail "concurrent execution is refused"
+  printf 'rc=%s file=%s\n' "$lock_rc" "$(cat "$WORK/var/nginx/hamsu/main-https.conf")"
 fi
 
 printf 'results pass=%s fail=%s\n' "$PASS" "$FAIL"
