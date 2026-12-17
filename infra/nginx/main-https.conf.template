@@ -27,7 +27,8 @@ server {
         return 200 "User-agent: *\nDisallow: /\n";
     }
 
-    location /api/ {
+    # Public API namespace is /api/v1/ only. This server is not default_server.
+    location /api/v1/ {
         proxy_pass http://kong_api;
         proxy_set_header Host $host;
         proxy_set_header X-Request-Id $request_id;

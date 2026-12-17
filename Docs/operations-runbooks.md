@@ -139,11 +139,37 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 **Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin stays on its existing hostname and certificate. `HAMSU_APP_ENV` stays `development`.
 
-**Script:** `infra/scripts/main-public-tls-dev.sh`. It refuses to request a certificate unless every authoritative nameserver answers with this server’s public address. A recursive lookup is not enough: on 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered `185.55.224.120`, while this server’s resolver answered `149.33.57.212`. Issuance did not run.
+**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The development IP on port 80 still serves the PWA. The edge proxies only `/api/v1/` to Kong.
 
-When DNS matches, the script renders the main HTTP and HTTPS server blocks, obtains a webroot certificate for `app-hamsu.com` only, reloads the edge, sets `PUBLIC_APP_URL` and `PWA_ORIGIN` to `https://app-hamsu.com`, runs `certbot renew --dry-run`, and installs `/etc/cron.d/hamsu-main-certbot`. The cron renews every certificate in the existing Let’s Encrypt directory, including Admin, and reloads nginx. It does not delete Admin certificate files.
+**Script:** `infra/scripts/main-public-tls-dev.sh`
 
-**Rollback:** restore the previous `infra/nginx/edge.conf` and `var/nginx/hamsu/main-*.conf`, run `nginx -t`, and reload `edge-proxy`. Leave `var/certbot/conf` in place. Do not remove the Admin server blocks or the Admin certificate. Set `PUBLIC_APP_URL` and `PWA_ORIGIN` back only if they were changed by a successful run.
+| Subcommand | Effect |
+|---|---|
+| `check` | Authoritative A on every NS, AAAA, CAA, and public-resolver comparison. No nginx change and no certbot. |
+| `prepare` | Backup, render the HTTP vhost and the disabled HTTPS stub, `nginx -t`, reload the edge. No certificate. |
+| `issue` | Runs `check` and stops unless every authoritative A is this server, no AAAA is published, and CAA allows Let’s Encrypt or is absent. Then obtains the certificate, enables the HTTPS vhost, reloads, writes `PUBLIC_APP_URL` and `PWA_ORIGIN`, dry-runs renewal, and installs cron. |
+
+`check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
+
+**Staged cutover (after the owner points DNS at 149.33.57.212):**
+
+1. `check` shows every authoritative A equal to this server, no conflicting AAAA, and CAA empty or permitting `letsencrypt.org`.
+2. Confirm the backup directory from `prepare` still contains the previous `edge.conf` and `var/nginx/hamsu`.
+3. `nginx -t`, then reload. Confirm ACME `/.well-known/acme-challenge/` on `app-hamsu.com` returns a file or 404 from that vhost, not an Admin page.
+4. `issue` runs certbot for `app-hamsu.com` only, renders the HTTPS server, `nginx -t`, then reload.
+5. Confirm the certificate chain, HTTP 301 preserving path and query, homepage, a static asset, an existing route, and `/api/v1/` through Kong. Confirm SNI for the Admin hostname still returns `X-Hamsu-Plane: admin`.
+6. Propagate env into the running identity container only in this window: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --force-recreate --no-deps identity-service`. Do not recreate Admin, Keycloak, or Kong unless `/api/v1/` fails because Kong kept an old identity address; in that case reload Kong and retest. Do not change `HAMSU_APP_ENV`.
+7. `certbot renew --dry-run` must succeed. Cron is `/etc/cron.d/hamsu-main-certbot`. It renews every certificate already on disk, including Admin, and reloads nginx. It does not delete Admin files.
+
+**Rollback.** Restore the backed-up `edge.conf` and `var/nginx/hamsu`, run `nginx -t`, and reload `edge-proxy`. Remove `/etc/cron.d/hamsu-main-certbot` if this run created it. Leave `var/certbot/conf` in place, including the Admin certificate. Restore `PUBLIC_APP_URL` and `PWA_ORIGIN` only if `issue` changed them, then recreate identity-service with both Compose files. DNS rollback is a registrar change back to the previous A record; do not do that from this repository. Do not remove the Admin server blocks.
+
+### 1.8 Published service ports (inspection, not applied)
+
+On 2026-12-17 the host firewall (`ufw`) was inactive, `INPUT` policy was `ACCEPT`, and Docker published these ports on `0.0.0.0` and `[::]`: 80, 443, 5432, 5433, 5672, 6379, 8000, 8001, 8080, 8081, 9000, 9333, 15672, and 3001–3007. `127.0.0.1` only: 3100 (Admin break-glass), 8200 (Vault), 11025 and 18025.
+
+Ports **80** and **443** are the public edge and must stay. Everything else is reachable on the Docker network and does not need a host binding for the application. Kong Admin **8001**, identity-service **3001**, and both Keycloak ports **8080** and **8081** must not be public. The same applies to Postgres, Redis, RabbitMQ, its management UI, object storage, and service ports 3002–3007.
+
+Closing them means changing Compose `ports:` to no host publish (or `127.0.0.1` only where an operator tunnel is required) and recreating those containers. Nginx resolves `kong` and `frontend` when it starts, and Kong resolves service names when it starts. A recreate changes container addresses, so the edge and Kong must be reloaded after the new containers are healthy. That interrupts Admin and main sign-in paths. It is a separate maintenance window and is not part of the DNS cutover. This change does not edit those bindings.
 
 ---
 
