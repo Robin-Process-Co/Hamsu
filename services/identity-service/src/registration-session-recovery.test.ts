@@ -4,7 +4,7 @@
  * Synthetic data only. Never prints passwords, tokens, or addresses.
  */
 import { strict as assert } from "assert";
-import { ServiceUnavailableException } from "@nestjs/common";
+import { ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { query } from "./db";
 import { RegistrationService, REGISTRATION_LOGIN_PATH } from "./registration.service";
 import { SessionService } from "./session.service";
@@ -16,6 +16,7 @@ import {
 import type { KeycloakService } from "./keycloak.service";
 import type { OtpChallengeService } from "./otp/otp-challenge.service";
 import type { UniquenessService } from "./uniqueness.service";
+import { issueRegistrationContinuation } from "./registration-continuation";
 
 const PASSWORD = "Valid1!x";
 
@@ -75,12 +76,29 @@ async function run() {
   await resetIdentitySchemaForTests();
   const sessions = new SessionService();
 
+  const unbound = await seedRegistrationRequest("continuation-required");
+  await markVerified(unbound.registrationRequestId);
+  await assert.rejects(
+    () =>
+      build(succeedingKeycloak(), sessions).setPassword({
+        registrationRequestId: unbound.registrationRequestId,
+        password: PASSWORD,
+        continuationToken: null,
+      }),
+    (err: unknown) => err instanceof UnauthorizedException,
+  );
+  let tally = await counts();
+  assert.equal(tally.accounts, "0", "request id alone must not create an account");
+  assert.equal(tally.sessions, "0");
+
   const failed = await seedRegistrationRequest("session-deferred");
   await markVerified(failed.registrationRequestId);
+  const failedToken = await issueRegistrationContinuation(failed.registrationRequestId);
   const deferred = build(failingKeycloak(), sessions);
   const first = await deferred.setPassword({
     registrationRequestId: failed.registrationRequestId,
     password: PASSWORD,
+    continuationToken: failedToken,
   });
   if (!("accountReady" in first) || first.accountReady !== true || first.loginPath !== REGISTRATION_LOGIN_PATH) {
     throw new Error("expected account ready");
@@ -88,13 +106,14 @@ async function run() {
   assert.equal(first.sessionEstablished, false);
   assert.equal("tokens" in first, false);
   assert.equal("sessionId" in first, false);
-  let tally = await counts();
+  tally = await counts();
   assert.equal(tally.accounts, "1");
   assert.equal(tally.sessions, "0");
 
   const second = await deferred.setPassword({
     registrationRequestId: failed.registrationRequestId,
     password: PASSWORD,
+    continuationToken: failedToken,
   });
   if (!("accountReady" in second) || second.accountReady !== true || second.sessionEstablished !== false) {
     throw new Error("expected account ready on retry");
@@ -106,6 +125,7 @@ async function run() {
   const mismatched = await build(succeedingKeycloak(), sessions).setPassword({
     registrationRequestId: failed.registrationRequestId,
     password: "Other1!x",
+    continuationToken: failedToken,
   });
   if (!("accountReady" in mismatched) || mismatched.sessionEstablished !== false) {
     throw new Error("wrong password must not start a session");
@@ -117,6 +137,7 @@ async function run() {
   const resumed = await build(succeedingKeycloak(), sessions).setPassword({
     registrationRequestId: failed.registrationRequestId,
     password: PASSWORD,
+    continuationToken: failedToken,
   });
   if (!resumed.sessionEstablished || !resumed.sessionId) {
     throw new Error("matching password should finish the missing session");
@@ -127,9 +148,11 @@ async function run() {
 
   const ok = await seedRegistrationRequest("session-issued");
   await markVerified(ok.registrationRequestId);
+  const okToken = await issueRegistrationContinuation(ok.registrationRequestId);
   const issued = await build(succeedingKeycloak(), sessions).setPassword({
     registrationRequestId: ok.registrationRequestId,
     password: PASSWORD,
+    continuationToken: okToken,
   });
   if (!issued.sessionEstablished || !issued.sessionId) {
     throw new Error("expected a session");

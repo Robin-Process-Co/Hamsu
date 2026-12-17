@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -16,6 +17,11 @@ import {
   VerifyRegistrationEmailOtpResponseDto,
 } from "./dto/registration.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
+import {
+  readRegistrationContinuationFromHttp,
+  setRegistrationPasswordFromHttp,
+  verifyRegistrationFromHttp,
+} from "./registration-http";
 import { RegistrationService } from "./registration.service";
 
 /**
@@ -40,15 +46,30 @@ export class RegisterController {
     return this.registration.start(body);
   }
 
+  @Get("continuation")
+  @ApiOperation({
+    summary: "Read the server-authorized registration step",
+    description:
+      "Password creation requires the HttpOnly continuation cookie. A request id alone cannot authorize it.",
+  })
+  continuation(@Req() req: Request, @Query("request") request?: string) {
+    return readRegistrationContinuationFromHttp(req, request);
+  }
+
   @Post("verify-email-otp")
   @ApiOperation({
     summary: "Verify registration email OTP",
-    description: "Purpose-bound `registration_email_otp` only (§4.1 / §5.2).",
+    description:
+      "Purpose-bound `registration_email_otp` only (§4.1 / §5.2). A secure channel also sets the password continuation cookie.",
   })
   @ApiOkResponse({ type: VerifyRegistrationEmailOtpResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  verifyEmailOtp(@Body() body: VerifyRegistrationEmailOtpDto) {
-    return this.registration.verifyEmailOtp(body);
+  verifyEmailOtp(
+    @Body() body: VerifyRegistrationEmailOtpDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return verifyRegistrationFromHttp(this.registration, body, req, res);
   }
 
   @Post("set-password")
@@ -60,7 +81,7 @@ export class RegisterController {
   @ApiOkResponse({ type: AuthenticatedSessionResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
-  setPassword(@Body() body: SetRegistrationPasswordDto) {
-    return this.registration.setPassword(body);
+  setPassword(@Body() body: SetRegistrationPasswordDto, @Req() req: Request) {
+    return setRegistrationPasswordFromHttp(this.registration, body, req);
   }
 }

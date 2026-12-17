@@ -13,6 +13,11 @@ import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
 import { OtpChallengeService } from "./otp/otp-challenge.service";
+import {
+  assertActiveContinuation,
+  issueRegistrationContinuation,
+  revokeRegistrationContinuation,
+} from "./registration-continuation";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
 export const PURPOSE_REGISTRATION_EMAIL = "registration_email_otp";
@@ -110,7 +115,11 @@ export class RegistrationService {
   }
 
   /** Verifies registration email OTP with purpose binding (§4.1 / §5.2). */
-  async verifyEmailOtp(input: { registrationRequestId: string; code: string }) {
+  async verifyEmailOtp(input: {
+    registrationRequestId: string;
+    code: string;
+    secureTransport: boolean;
+  }) {
     const challenge = await this.otp.loadLatestForRegistration(
       input.registrationRequestId,
       PURPOSE_REGISTRATION_EMAIL,
@@ -128,14 +137,21 @@ export class RegistrationService {
       `UPDATE registration_request SET email_verified_at = $1, updated_at = $1 WHERE registration_request_id = $2`,
       [now, input.registrationRequestId],
     );
-    return { emailVerified: true as const };
+    const continuationToken = input.secureTransport
+      ? await issueRegistrationContinuation(input.registrationRequestId)
+      : null;
+    return { emailVerified: true as const, continuationToken };
   }
 
   /**
    * Creates password after email verification, provisions Keycloak user, establishes session (§4.1–§4.2).
    * No second email OTP in the same continuous flow (§4.1).
    */
-  async setPassword(input: { registrationRequestId: string; password: string }) {
+  async setPassword(input: {
+    registrationRequestId: string;
+    password: string;
+    continuationToken: string | null;
+  }) {
     if (!isValidPasswordPolicy(input.password)) {
       throw new BadRequestException({
         code: "VALIDATION",
@@ -163,8 +179,13 @@ export class RegistrationService {
     if (!req.email_verified_at) {
       throw new BadRequestException({ code: "VALIDATION", message: "Email not verified" });
     }
+    await assertActiveContinuation(input.registrationRequestId, input.continuationToken);
     if (req.completed_user_account_id) {
-      return this.resumeCompletedRegistration(req.completed_user_account_id, input.password);
+      return this.resumeCompletedRegistration(
+        input.registrationRequestId,
+        req.completed_user_account_id,
+        input.password,
+      );
     }
 
     const passwordHash = await hashPassword(input.password);
@@ -278,6 +299,7 @@ export class RegistrationService {
           password: input.password,
         });
         const session = await this.sessions.createSession(userAccountId, subject);
+        await revokeRegistrationContinuation(input.registrationRequestId);
         return {
           sessionEstablished: true as const,
           userAccountId,
@@ -292,6 +314,7 @@ export class RegistrationService {
         };
       }
       const session = await this.sessions.createSession(userAccountId, null);
+      await revokeRegistrationContinuation(input.registrationRequestId);
       return {
         sessionEstablished: true as const,
         userAccountId,
@@ -310,7 +333,11 @@ export class RegistrationService {
    * The account already exists. A matching password may finish the session that
    * was not issued earlier. A mismatch or a token failure does not create another account.
    */
-  private async resumeCompletedRegistration(userAccountId: string, password: string) {
+  private async resumeCompletedRegistration(
+    registrationRequestId: string,
+    userAccountId: string,
+    password: string,
+  ) {
     const { rows } = await query<{
       email: string;
       password_hash: string | null;
@@ -335,6 +362,7 @@ export class RegistrationService {
     try {
       if (!this.keycloak.isConfigured()) {
         const session = await this.sessions.createSession(userAccountId, account.keycloak_subject);
+        await revokeRegistrationContinuation(registrationRequestId);
         return {
           sessionEstablished: true as const,
           userAccountId,
@@ -360,6 +388,7 @@ export class RegistrationService {
         password,
       });
       const session = await this.sessions.createSession(userAccountId, subject);
+      await revokeRegistrationContinuation(registrationRequestId);
       return {
         sessionEstablished: true as const,
         userAccountId,

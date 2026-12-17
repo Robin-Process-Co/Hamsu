@@ -18,7 +18,9 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
   | "MOBILE_NOT_RECORDED"
-  | "EMAIL_DELIVERY_FAILED";
+  | "EMAIL_DELIVERY_FAILED"
+  | "CONTINUATION_REQUIRED"
+  | "CONTINUATION_EXPIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -155,6 +157,13 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
       );
     }
+    if (err.code === "CONTINUATION_REQUIRED" || err.code === "CONTINUATION_EXPIRED") {
+      throw new AuthIntegrationError(
+        err.code,
+        err.message || "Registration continuation is not authorized",
+        { fieldErrors: err.fieldErrors },
+      );
+    }
     if (response.status === 401) {
       throw new AuthIntegrationError(
         "INVALID_CREDENTIALS",
@@ -243,8 +252,47 @@ export async function startRegistration(
 export async function verifyRegistrationEmailOtp(input: {
   registrationRequestId: string;
   code: string;
-}): Promise<{ emailVerified: true }> {
+}): Promise<{ emailVerified: true; continuationIssued: boolean }> {
   return postJson("/api/v1/auth/register/verify-email-otp", input);
+}
+
+export type RegistrationContinuationStep =
+  | "start"
+  | "email_otp"
+  | "password"
+  | "continuation_required"
+  | "account_ready"
+  | "unavailable";
+
+export type RegistrationContinuation = {
+  step: RegistrationContinuationStep;
+  registrationRequestId?: string;
+  loginPath?: string;
+};
+
+/** Server-authorized step. The request id only selects a safe message; it does not authorize a password. */
+export async function readRegistrationContinuation(
+  requestId?: string,
+): Promise<RegistrationContinuation> {
+  const params = requestId ? `?request=${encodeURIComponent(requestId)}` : "";
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/register/continuation${params}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError(
+      "AUTH_SERVICE_UNAVAILABLE",
+      "Authentication API is unreachable.",
+    );
+  }
+  const payload = (await response.json().catch(() => ({}))) as RegistrationContinuation;
+  if (!response.ok || !payload.step) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Registration continuation is unavailable");
+  }
+  return payload;
 }
 
 export async function completeRegistrationPassword(input: {
