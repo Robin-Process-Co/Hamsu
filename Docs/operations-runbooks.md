@@ -151,6 +151,10 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 `check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
 
+The CAA preflight queries the requested hostname only. It does not climb to parent zones. RFC 8659 says a name with no CAA set inherits the nearest ancestor that has one, and an empty CAA set at the requested name does not by itself prove that ancestor authorizes the issuer. A lookup error still fails closed. Records that are present are still checked for `issue`, `issuewild`, `validationmethods`, `accounturi`, and unknown critical properties.
+
+Admin certificate renewal is not installed by `admin-public-tls-dev.sh`. That script issues with `certonly --cert-name` and takes the shared certbot lock. It does not install a cron job or a systemd timer. The main cron renews `app-hamsu.com` only. Automatic Admin renewal is a separate gap unless a host scheduler outside this repository is found.
+
 **Staged cutover (after the owner points DNS at 149.33.57.212):**
 
 1. `check` shows every authoritative A equal to this server, no conflicting AAAA, and CAA empty or permitting `letsencrypt.org`.
