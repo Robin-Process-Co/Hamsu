@@ -22,15 +22,25 @@ public_ip() {
   echo "$ip"
 }
 
-resolved_a() {
-  getent ahostsv4 "$MAIN_HOST" | awk '{print $1; exit}'
+# Gate on the authoritative nameservers. A recursive answer, including this host's
+# resolver, can disagree and must not be allowed to start certbot.
+authoritative_as() {
+  local ns
+  ns="$(dig +short NS "$MAIN_HOST" | sed 's/\.$//' | head -n 1)"
+  if [[ -z "$ns" ]]; then
+    return 1
+  fi
+  dig +short NS "$MAIN_HOST" | sed 's/\.$//' | while read -r ns; do
+    [[ -n "$ns" ]] || continue
+    dig +short A "$MAIN_HOST" @"$ns"
+  done | awk 'NF {print}' | sort -u
 }
 
 SERVER_IP="$(public_ip)"
-DNS_IP="$(resolved_a || true)"
-echo "main_tls: host=${MAIN_HOST} dns=${DNS_IP:-none} server=${SERVER_IP:-none}"
-if [[ -z "$SERVER_IP" || -z "$DNS_IP" || "$DNS_IP" != "$SERVER_IP" ]]; then
-  echo "BLOCKER: ${MAIN_HOST} does not resolve to this server. Refusing certificate issuance."
+mapfile -t DNS_IPS < <(authoritative_as || true)
+echo "main_tls: host=${MAIN_HOST} authoritative=${DNS_IPS[*]:-none} server=${SERVER_IP:-none}"
+if [[ -z "$SERVER_IP" || ${#DNS_IPS[@]} -ne 1 || "${DNS_IPS[0]}" != "$SERVER_IP" ]]; then
+  echo "BLOCKER: authoritative A for ${MAIN_HOST} is not this server. Refusing certificate issuance."
   exit 2
 fi
 

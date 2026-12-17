@@ -139,7 +139,7 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 **Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin stays on its existing hostname and certificate. `HAMSU_APP_ENV` stays `development`.
 
-**Script:** `infra/scripts/main-public-tls-dev.sh`. It refuses to request a certificate unless the A record equals this server’s public address. On 2026-12-17 the A record was `185.55.224.120` and this server was `149.33.57.212`, so issuance did not run.
+**Script:** `infra/scripts/main-public-tls-dev.sh`. It refuses to request a certificate unless every authoritative nameserver answers with this server’s public address. A recursive lookup is not enough: on 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered `185.55.224.120`, while this server’s resolver answered `149.33.57.212`. Issuance did not run.
 
 When DNS matches, the script renders the main HTTP and HTTPS server blocks, obtains a webroot certificate for `app-hamsu.com` only, reloads the edge, sets `PUBLIC_APP_URL` and `PWA_ORIGIN` to `https://app-hamsu.com`, runs `certbot renew --dry-run`, and installs `/etc/cron.d/hamsu-main-certbot`. The cron renews every certificate in the existing Let’s Encrypt directory, including Admin, and reloads nginx. It does not delete Admin certificate files.
 
