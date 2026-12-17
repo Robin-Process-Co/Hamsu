@@ -139,7 +139,7 @@ def query_meta(container, user, database):
         "|| '|' || COALESCE(c.relacl::text, '') FROM pg_class c "
         "JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema') "
-        "AND n.nspname NOT LIKE 'pg\\_%' ORDER BY 1, 2",
+        "AND n.nspname NOT LIKE 'pg\\_%' ORDER BY n.nspname, c.relname",
     )
     for row in rows:
         schema, table, owner, acl = row.split("|", 3)
@@ -182,7 +182,7 @@ def query_roles(container, user):
         "postgres",
         "SELECT member.rolname || '|' || granted.rolname FROM pg_auth_members am "
         "JOIN pg_roles member ON member.oid = am.member "
-        "JOIN pg_roles granted ON granted.oid = am.roleid ORDER BY 1, 2",
+        "JOIN pg_roles granted ON granted.oid = am.roleid ORDER BY member.rolname, granted.rolname",
     ):
         member, granted = line.split("|", 1)
         membership.append({"member": member, "granted": granted})
