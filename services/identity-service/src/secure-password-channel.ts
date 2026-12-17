@@ -7,8 +7,10 @@ import { BadRequestException } from "@nestjs/common";
 export const SECURE_PASSWORD_CHANNEL_HEADER = "x-hamsu-registration-secure";
 
 export function isSecurePasswordChannel(value: string | string[] | undefined): boolean {
-  const header = Array.isArray(value) ? value[0] : value;
-  return header === "1";
+  if (Array.isArray(value)) {
+    return value.length === 1 && value[0] === "1";
+  }
+  return value === "1";
 }
 
 /** Reject password-bearing requests that did not arrive through the HTTPS edge. */
