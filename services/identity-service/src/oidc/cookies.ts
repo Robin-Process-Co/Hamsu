@@ -1,3 +1,5 @@
+import { signSessionCsrf } from "./csrf";
+
 export const SESSION_COOKIE = "__Host-hamsu_session";
 export const OIDC_COOKIE = "__Host-hamsu_oidc";
 export const CSRF_COOKIE = "__Host-hamsu_csrf";
@@ -24,6 +26,23 @@ export function oidcBindingCookie(binding: string): string {
 
 export function csrfCookie(token: string, maxAgeSeconds: number): string {
   return serialize(CSRF_COOKIE, token, Math.max(0, maxAgeSeconds), false);
+}
+
+export function writeSessionCookies(
+  res: { setHeader(name: string, value: string[]): void },
+  sessionId: string | null,
+  absoluteExpiresAt: Date | null,
+): void {
+  if (!sessionId || !absoluteExpiresAt) return;
+  const maxAge = Math.max(0, Math.floor((absoluteExpiresAt.getTime() - Date.now()) / 1000));
+  const cookies = [sessionCookie(sessionId, maxAge)];
+  try {
+    const csrf = signSessionCsrf(sessionId, Math.floor(absoluteExpiresAt.getTime() / 1000));
+    cookies.push(csrfCookie(csrf, maxAge));
+  } catch {
+    /* A missing token key cannot sign CSRF. The opaque session cookie is still set. */
+  }
+  res.setHeader("Set-Cookie", cookies);
 }
 
 export function clearCookie(name: string): string {

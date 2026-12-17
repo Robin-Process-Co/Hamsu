@@ -110,8 +110,8 @@ export class AuthService {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
 
-    let tokens = null;
     let sessionId: string | null = null;
+    let absoluteExpiresAt: Date | null = null;
     if (this.keycloak.isConfigured() && account.keycloak_subject) {
       const bundle = await this.keycloak.issueUserTokens({
         keycloakSubject: account.keycloak_subject,
@@ -122,23 +122,28 @@ export class AuthService {
         account.keycloak_subject,
       );
       sessionId = session.sessionId;
-      tokens = {
-        accessToken: bundle.accessToken,
-        refreshToken: bundle.refreshToken,
-        expiresIn: bundle.expiresIn,
-        refreshExpiresIn: bundle.refreshExpiresIn,
-        tokenType: bundle.tokenType,
-      };
+      absoluteExpiresAt = session.absoluteExpiresAt;
+      try {
+        await this.sessions.storeTokens(session.sessionId, {
+          accessToken: bundle.accessToken,
+          refreshToken: bundle.refreshToken,
+          expiresIn: bundle.expiresIn,
+        });
+      } catch (err) {
+        if (!(err instanceof Error) || !err.message.includes("token key")) throw err;
+      }
     } else {
       const session = await this.sessions.createSession(challenge.user_account_id, null);
       sessionId = session.sessionId;
+      absoluteExpiresAt = session.absoluteExpiresAt;
     }
 
     return {
       sessionEstablished: true as const,
       userAccountId: challenge.user_account_id,
       sessionId,
-      tokens,
+      absoluteExpiresAt,
+      tokens: null,
     };
   }
 

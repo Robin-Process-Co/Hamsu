@@ -240,8 +240,8 @@ export class RegistrationService {
       );
     });
 
-    let tokens = null;
     let sessionId: string | null = null;
+    let absoluteExpiresAt: Date | null = null;
     if (this.keycloak.isConfigured()) {
       const subject = await this.keycloak.provisionUser({
         email: req.email,
@@ -262,23 +262,28 @@ export class RegistrationService {
       });
       const session = await this.sessions.createSession(userAccountId, subject);
       sessionId = session.sessionId;
-      tokens = {
-        accessToken: bundle.accessToken,
-        refreshToken: bundle.refreshToken,
-        expiresIn: bundle.expiresIn,
-        refreshExpiresIn: bundle.refreshExpiresIn,
-        tokenType: bundle.tokenType,
-      };
+      absoluteExpiresAt = session.absoluteExpiresAt;
+      try {
+        await this.sessions.storeTokens(session.sessionId, {
+          accessToken: bundle.accessToken,
+          refreshToken: bundle.refreshToken,
+          expiresIn: bundle.expiresIn,
+        });
+      } catch (err) {
+        if (!(err instanceof Error) || !err.message.includes("token key")) throw err;
+      }
     } else {
       const session = await this.sessions.createSession(userAccountId, null);
       sessionId = session.sessionId;
+      absoluteExpiresAt = session.absoluteExpiresAt;
     }
 
     return {
       sessionEstablished: true as const,
       userAccountId,
       sessionId,
-      tokens,
+      absoluteExpiresAt,
+      tokens: null,
     };
   }
 }

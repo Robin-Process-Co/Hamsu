@@ -1,4 +1,5 @@
-import { Body, Controller, Headers, Post } from "@nestjs/common";
+import { Body, Controller, Headers, Post, Res } from "@nestjs/common";
+import type { Response } from "express";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -21,6 +22,7 @@ import {
   VerifyRegistrationEmailOtpResponseDto,
 } from "./dto/registration.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
+import { writeSessionCookies } from "./oidc/cookies";
 import { RegistrationService } from "./registration.service";
 
 /**
@@ -59,12 +61,20 @@ export class RegistrationController {
     required: true,
     description: "Must be 1, set by the main-plane HTTPS edge.",
   })
-  setPassword(
+  async setPassword(
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
     @Headers("x-hamsu-edge-auth") edgeAuth: string | undefined,
     @Body() body: SetRegistrationPasswordDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
     assertSecurePasswordChannel(secureChannel, edgeAuth);
-    return this.registration.setPassword(body);
+    const result = await this.registration.setPassword(body);
+    writeSessionCookies(res, result.sessionId, result.absoluteExpiresAt);
+    return {
+      sessionEstablished: result.sessionEstablished,
+      userAccountId: result.userAccountId,
+      sessionId: result.sessionId,
+      tokens: null,
+    };
   }
 }

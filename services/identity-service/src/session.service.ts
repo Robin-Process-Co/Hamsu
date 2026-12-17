@@ -91,6 +91,20 @@ export class SessionService {
     return result.rowCount ?? 0;
   }
 
+  async readRefreshToken(sessionId: string): Promise<string | null> {
+    const { rows } = await query<{ refresh_token_ciphertext: string | null }>(
+      `SELECT refresh_token_ciphertext FROM auth_session WHERE session_id = $1`,
+      [sessionId],
+    );
+    const packed = rows[0]?.refresh_token_ciphertext;
+    if (!packed) return null;
+    try {
+      return decryptToken(packed);
+    } catch {
+      return null;
+    }
+  }
+
   async revokeOne(sessionId: string, reason: string): Promise<void> {
     await query(
       `UPDATE auth_session

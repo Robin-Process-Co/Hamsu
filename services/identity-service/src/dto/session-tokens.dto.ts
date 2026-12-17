@@ -30,10 +30,9 @@ export class AuthenticatedSessionResponseDto {
   @ApiPropertyOptional({ format: "uuid", description: "Product auth_session id (§14.1)" })
   sessionId?: string | null;
 
-  @ApiPropertyOptional({
-    type: SessionTokensDto,
-    description:
-      "Present when Keycloak is configured; null when IdP linkage is unavailable (fail-soft local session only)",
+  @ApiProperty({
+    nullable: true,
+    description: "Always null. Access and refresh tokens stay on the server (D-136).",
   })
-  tokens?: SessionTokensDto | null;
+  tokens!: null;
 }

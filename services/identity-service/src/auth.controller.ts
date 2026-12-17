@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   Post,
+  Res,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -16,6 +17,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import type { Response } from "express";
 import { AuthService } from "./auth.service";
 import { RecoveryService } from "./recovery.service";
 import { SessionService } from "./session.service";
@@ -33,6 +35,7 @@ import {
 } from "./dto/auth.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
 import { ApiProperty } from "@nestjs/swagger";
+import { writeSessionCookies } from "./oidc/cookies";
 import {
   assertSecurePasswordChannel,
   SECURE_PASSWORD_CHANNEL_HEADER,
@@ -79,12 +82,19 @@ export class AuthController {
   @ApiOperation({
     summary: "Complete sign-in challenge",
     description:
-      "Consumes purpose-bound sign_in OTP; creates auth_session; issues Keycloak tokens when configured (D-126: 15m access, rotating refresh ≤12h, idle 30m on realm).",
+      "Migration path. Consumes a purpose-bound sign_in OTP, stores any issued tokens on the server, and sets the opaque session cookie. Ordinary sign-in uses the authorization code flow.",
   })
   @ApiOkResponse({ type: AuthenticatedSessionResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  loginComplete(@Body() body: LoginCompleteDto) {
-    return this.auth.loginComplete(body);
+  async loginComplete(@Body() body: LoginCompleteDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.loginComplete(body);
+    writeSessionCookies(res, result.sessionId, result.absoluteExpiresAt);
+    return {
+      sessionEstablished: result.sessionEstablished,
+      userAccountId: result.userAccountId,
+      sessionId: result.sessionId,
+      tokens: null,
+    };
   }
 
   @Post("challenge/resend")

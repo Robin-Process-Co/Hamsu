@@ -293,7 +293,28 @@ export class KeycloakService {
   }
 
   jwksUrl(): string {
-    return `${this.issuer()}/protocol/openid-connect/certs`;
+    return `${this.baseUrl}/realms/${this.realm}/protocol/openid-connect/certs`;
+  }
+
+  async revokeRefreshToken(refreshToken: string): Promise<void> {
+    if (!this.isConfigured() || !refreshToken) return;
+    const body = new URLSearchParams({
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      token: refreshToken,
+      token_type_hint: "refresh_token",
+    });
+    const res = await fetch(
+      `${this.baseUrl}/realms/${this.realm}/protocol/openid-connect/revoke`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      },
+    );
+    if (!res.ok) {
+      logInfo("identity-service", "keycloak_revoke_failed", { status: res.status });
+    }
   }
 
   authorizationUrl(input: {

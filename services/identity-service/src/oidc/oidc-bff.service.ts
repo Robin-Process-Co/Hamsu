@@ -29,26 +29,31 @@ export class OidcBffService {
 
   async start(): Promise<{ location: string; cookies: string[] }> {
     if (!this.keycloak.isConfigured() || !publicAppUrl()) throw unavailable();
-    const callback = redirectUri();
-    const { verifier, challenge } = createPkcePair();
-    const { state, nonce, browserBinding } = createOidcState();
-    const transactionId = newTransactionId();
-    await saveLoginStart({
-      state,
-      transactionId,
-      verifier,
-      nonce,
-      browserBinding,
-      redirectUri: callback,
-    });
-    const location = this.keycloak.authorizationUrl({
-      redirectUri: callback,
-      state,
-      nonce,
-      codeChallenge: challenge,
-      loginTransactionId: transactionId,
-    });
-    return { location, cookies: [oidcBindingCookie(browserBinding)] };
+    try {
+      const callback = redirectUri();
+      const { verifier, challenge } = createPkcePair();
+      const { state, nonce, browserBinding } = createOidcState();
+      const transactionId = newTransactionId();
+      await saveLoginStart({
+        state,
+        transactionId,
+        verifier,
+        nonce,
+        browserBinding,
+        redirectUri: callback,
+      });
+      const location = this.keycloak.authorizationUrl({
+        redirectUri: callback,
+        state,
+        nonce,
+        codeChallenge: challenge,
+        loginTransactionId: transactionId,
+      });
+      return { location, cookies: [oidcBindingCookie(browserBinding)] };
+    } catch (err) {
+      if (err instanceof UnauthorizedException) throw err;
+      throw unavailable();
+    }
   }
 
   async callback(input: {
@@ -172,8 +177,15 @@ export class OidcBffService {
     this.assertMutation(input);
     const sessionId = readCookie(input.cookieHeader, SESSION_COOKIE);
     if (sessionId) {
-      const session = await this.sessions.readSession(sessionId);
-      if (session) await this.sessions.revokeOne(sessionId, "logout");
+      const refreshToken = await this.sessions.readRefreshToken(sessionId);
+      if (refreshToken) {
+        try {
+          await this.keycloak.revokeRefreshToken(refreshToken);
+        } catch {
+          /* Local revocation still proceeds when the provider is unreachable. */
+        }
+      }
+      await this.sessions.revokeOne(sessionId, "logout");
     }
     return [clearCookie(SESSION_COOKIE), clearCookie(CSRF_COOKIE), clearCookie(OIDC_COOKIE)];
   }
