@@ -361,27 +361,9 @@ def start_container(name, network, db_passfile, state_path):
     wait_ready(name, "hamsu_restore_drill")
 
 
-def clear_bootstrap_role(container):
-    """Drop the image's bootstrap role so the source globals can recreate it."""
-    user = "hamsu_restore_drill"
-    psql(container, user, "template1", "UPDATE pg_database SET datallowconn = true WHERE datname = 'template0'")
-    for database in ("postgres", "template0", "template1"):
-        psql(
-            container,
-            user,
-            "template1",
-            f"ALTER DATABASE {quote_ident(database)} OWNER TO {quote_ident(user)}",
-        )
-        psql(container, user, database, "REASSIGN OWNED BY postgres TO hamsu_restore_drill")
-        psql(container, user, database, "DROP OWNED BY postgres")
-    psql(container, user, "template1", "UPDATE pg_database SET datallowconn = false WHERE datname = 'template0'")
-    psql(container, user, "postgres", "DROP ROLE postgres")
-
-
 def restore_instance(container, instance, manifest, outdir, passfile):
     items = [item for item in manifest["artifacts"] if item["instance"] == instance]
     globals_item = next(item for item in items if item["kind"] == "globals")
-    clear_bootstrap_role(container)
     sql = decrypt_bytes(os.path.join(outdir, globals_item["filename"]), passfile)
     run(
         ["docker", "exec", "-i", container, "psql", "-U", "hamsu_restore_drill", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
