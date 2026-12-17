@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { isTrustedSecureChannel } from "./oidc/edge-trust";
 
 /**
  * Main-plane edge sets this to "1" only on HTTPS and clears it on public HTTP.
@@ -13,9 +14,12 @@ export function isSecurePasswordChannel(value: string | string[] | undefined): b
   return value === "1";
 }
 
-/** Reject password-bearing requests that did not arrive through the HTTPS edge. */
-export function assertSecurePasswordChannel(value: string | string[] | undefined): void {
-  if (!isSecurePasswordChannel(value)) {
+/** Reject password-bearing requests that did not arrive through the trusted HTTPS edge. */
+export function assertSecurePasswordChannel(
+  secureHeader: string | string[] | undefined,
+  edgeHeader: string | string[] | undefined,
+): void {
+  if (!isTrustedSecureChannel(secureHeader, edgeHeader)) {
     throw new BadRequestException({
       code: "SECURE_CHANNEL_REQUIRED",
       message: "Password submission requires a secure connection",

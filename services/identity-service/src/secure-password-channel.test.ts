@@ -5,6 +5,8 @@ import {
   isSecurePasswordChannel,
 } from "./secure-password-channel";
 
+process.env.EDGE_CHANNEL_SECRET = "edge-credential-test";
+
 assert.equal(isSecurePasswordChannel("1"), true);
 assert.equal(isSecurePasswordChannel(["1"]), true);
 assert.equal(isSecurePasswordChannel(undefined), false);
@@ -12,10 +14,18 @@ assert.equal(isSecurePasswordChannel(""), false);
 assert.equal(isSecurePasswordChannel("true"), false);
 assert.equal(isSecurePasswordChannel(["1", "0"]), false);
 
-assert.doesNotThrow(() => assertSecurePasswordChannel("1"));
+assert.doesNotThrow(() => assertSecurePasswordChannel("1", "edge-credential-test"));
 
 assert.throws(
-  () => assertSecurePasswordChannel(undefined),
+  () => assertSecurePasswordChannel("1", "someone-else-value"),
+  (error: unknown) => {
+    assert.ok(error instanceof BadRequestException);
+    return true;
+  },
+);
+
+assert.throws(
+  () => assertSecurePasswordChannel(undefined, "edge-credential-test"),
   (error: unknown) => {
     assert.ok(error instanceof BadRequestException);
     const body = error.getResponse() as { code?: string };

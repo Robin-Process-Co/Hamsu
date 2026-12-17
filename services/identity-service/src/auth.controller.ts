@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -25,7 +26,6 @@ import {
   ChallengeResendResponseDto,
   IdentityErrorBodyDto,
   LoginCompleteDto,
-  LoginStartDto,
   LoginStartResponseDto,
   PasswordRecoveryDto,
   PasswordResetCompleteDto,
@@ -68,12 +68,11 @@ export class AuthController {
     description:
       "Must be 1, set by the main-plane HTTPS edge. Public HTTP clears the header. Any other value is rejected before the password is checked.",
   })
-  loginStart(
-    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
-    @Body() body: LoginStartDto,
-  ) {
-    assertSecurePasswordChannel(secureChannel);
-    return this.auth.loginStart(body);
+  loginStart() {
+    throw new BadRequestException({
+      code: "LOGIN_FLOW_REQUIRED",
+      message: "Ordinary sign-in uses the authorization code flow",
+    });
   }
 
   @Post("login/complete")
@@ -189,9 +188,10 @@ export class AuthController {
   })
   passwordResetComplete(
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
+    @Headers("x-hamsu-edge-auth") edgeAuth: string | undefined,
     @Body() body: PasswordResetCompleteDto,
   ) {
-    assertSecurePasswordChannel(secureChannel);
+    assertSecurePasswordChannel(secureChannel, edgeAuth);
     return this.recovery.completePasswordReset(body);
   }
 

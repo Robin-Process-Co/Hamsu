@@ -1,6 +1,6 @@
 # Hamsu Main-Plane Identity / Authentication OpenAPI — DRAFT
 
-- **Status:** **DRAFT / TBD** (Decision **D-125**; filename authorized under D-118)
+- **Status:** **DRAFT / TBD** (Decision **D-125**; filename authorized under D-118). D-136 adds draft browser operations below and does not ratify this file.
 - **Authority:** **Not** an approved API contract. The draft and any operation list below must **not** be treated as ratified paths, schemas, or error definitions. Incomplete field ratification is **non-blocking** for infrastructure preparation and coding setup (Decision **D-127**); ratify schemas during implementation without inventing unapproved contracts.
 - **Boundary:** This document is scaffolding for the **Hamsu product** identity/authentication HTTP surface expected under `architecture.md` (`/api/v1`, OpenAPI 3). It is **not** Finnotech provider documentation and must not copy Finnotech paths as Hamsu public routes.
 - **Admin Panel:** Out of scope (separate IdP / domain / DB — D-054 / D-055).
@@ -83,3 +83,17 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 **§10 / Admin auth:** Deactivation does not run. Admin bearer APIs fail closed without issuer/JWKS and without cryptographic verify. Do not treat Admin operator scenarios as approved.
 
 Unlisted draft operations remain unimplemented. Live `/docs` annotations describe implemented fields for engineering; ratification still requires closing §3 outstanding items.
+
+## 4. D-136 ordinary sign-in draft (not a D-125 contract)
+
+These operations are DRAFT. Responses must not contain access tokens, refresh tokens, or internal credentials.
+
+| Draft operation | Method and path | Response sketch |
+|---|---|---|
+| `auth.oidcStart` | `GET /api/v1/auth/oidc/start` | Redirect to Keycloak |
+| `auth.oidcCallback` | `GET /api/v1/auth/oidc/callback` | Sets `__Host-hamsu_session` and redirects to the dashboard |
+| `auth.session` | `GET /api/v1/auth/session` | Account id, lifecycle, CSRF token, expiry. No tokens |
+| `auth.sessionRefresh` | `POST /api/v1/auth/session/refresh` | `{ refreshed: boolean }`. Requires `X-Hamsu-CSRF` |
+| `auth.logout` | `POST /api/v1/auth/logout` | Clears the cookie. Requires `X-Hamsu-CSRF` |
+
+`/internal/v1/login-transactions/` is not a browser operation and is not published through Kong.

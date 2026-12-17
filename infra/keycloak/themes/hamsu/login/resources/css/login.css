@@ -1,0 +1,97 @@
+@font-face {
+  font-family: Vazirmatn;
+  src: local("Vazirmatn"), local("Tahoma");
+}
+
+body {
+  margin: 0;
+  background: #f5f7f9;
+  color: #172b36;
+  font-family: Vazirmatn, Tahoma, Arial, sans-serif;
+}
+
+.hamsu-card {
+  max-width: 28rem;
+  margin: 8vh auto;
+  padding: 1.5rem;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(13 53 71 / 6%);
+}
+
+.hamsu-logo {
+  width: 7rem;
+  height: auto;
+}
+
+label,
+input,
+button,
+a {
+  display: block;
+  width: 100%;
+}
+
+input {
+  min-height: 44px;
+  margin: 0.35rem 0 1rem;
+  border: 1px solid #7a8d97;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+.hamsu-password {
+  position: relative;
+}
+
+.hamsu-submit,
+.hamsu-secondary {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hamsu-submit {
+  background: #006b64;
+  color: #fff;
+}
+
+.hamsu-secondary {
+  margin-top: 0.75rem;
+  background: #eef2f5;
+  color: #172b36;
+}
+
+.hamsu-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hamsu-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.hamsu-links a {
+  width: auto;
+  color: #006b64;
+}
+
+.hamsu-error {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-radius: 8px;
+  padding: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .hamsu-card {
+    margin: 0;
+    min-height: 100vh;
+    border-radius: 0;
+  }
+}

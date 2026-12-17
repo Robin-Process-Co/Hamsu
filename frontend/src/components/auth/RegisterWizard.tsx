@@ -13,7 +13,6 @@ import {
   verifyRegistrationEmailOtp,
 } from "@/lib/auth/api";
 import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
-import { saveSession } from "@/lib/auth/session";
 import {
   emailSchema,
   iranianRegistrationDetailsSchema,
@@ -292,16 +291,10 @@ export function RegisterWizard() {
         registrationRequestId,
         password,
       });
-      if (!result.sessionId || !result.userAccountId) {
+      if (!result.sessionEstablished) {
         setFormError(t("common:serviceUnavailable"));
         return;
       }
-      saveSession({
-        sessionId: result.sessionId,
-        userAccountId: result.userAccountId,
-        accessToken: result.tokens?.accessToken ?? null,
-        refreshToken: result.tokens?.refreshToken ?? null,
-      });
       await router.push("/dashboard");
     } catch {
       setFormError(t("common:serviceUnavailable"));

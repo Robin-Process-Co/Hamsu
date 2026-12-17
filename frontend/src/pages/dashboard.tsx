@@ -5,8 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
-import { fetchSessionMe, isAuthIntegrationError } from "@/lib/auth/api";
-import { clearSession, loadSession } from "@/lib/auth/session";
+import { fetchBrowserSession, isAuthIntegrationError, logoutBrowserSession } from "@/lib/auth/api";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 
@@ -19,25 +18,21 @@ export default function DashboardPage() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<string | null>(null);
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const session = loadSession();
-    if (!session) {
-      void router.replace("/auth/login");
-      return;
-    }
     let cancelled = false;
     (async () => {
       try {
-        const me = await fetchSessionMe();
+        const me = await fetchBrowserSession();
         if (cancelled) return;
         setEmail(me.email);
         setLifecycle(me.registrationLifecycle);
+        setCsrfToken(me.csrfToken);
       } catch (err) {
         if (cancelled) return;
-        clearSession();
         if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
           void router.replace("/auth/login");
           return;
@@ -52,8 +47,8 @@ export default function DashboardPage() {
     };
   }, [router, t]);
 
-  function onSignOut() {
-    clearSession();
+  async function onSignOut() {
+    if (csrfToken) await logoutBrowserSession(csrfToken);
     void router.push("/auth/login");
   }
 

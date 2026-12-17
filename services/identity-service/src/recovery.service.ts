@@ -4,6 +4,7 @@ import { query, withTransaction } from "./db";
 import { generateResetToken, hashPassword, hashToken } from "./crypto";
 import { sendPasswordResetLinkEmail } from "./mail";
 import { SessionService } from "./session.service";
+import { KeycloakService } from "./keycloak.service";
 import { isValidPasswordPolicy } from "./validation/iran";
 import {
   OTP_MAX_SENDS_PER_DAY,
@@ -23,7 +24,10 @@ const RESET_TTL_MS = 15 * 60 * 1000;
  */
 @Injectable()
 export class RecoveryService {
-  constructor(private readonly sessions: SessionService) {}
+  constructor(
+    private readonly sessions: SessionService,
+    private readonly keycloak?: KeycloakService,
+  ) {}
 
   /**
    * Always returns accepted (enumeration-safe). Issues §7.2 single-use email link when account exists.
@@ -154,13 +158,36 @@ export class RecoveryService {
         return { ok: false as const };
       }
 
+      const account = await client.query<{
+        status: string;
+        deactivation_reason: string | null;
+        keycloak_subject: string | null;
+      }>(
+        `SELECT status, deactivation_reason, keycloak_subject
+         FROM user_account
+         WHERE user_account_id = $1
+           AND registration_lifecycle <> 'deactivated_incomplete'
+         FOR UPDATE`,
+        [challenge.user_account_id],
+      );
+      const row = account.rows[0];
+      if (!row) return { ok: false as const };
       const passwordHash = await hashPassword(input.password);
+      if (row.keycloak_subject) {
+        if (!this.keycloak?.isConfigured()) return { ok: false as const };
+        await this.keycloak.replaceLoginPassword(row.keycloak_subject, input.password);
+      }
+      const clearHold =
+        row.status === "disabled" && row.deactivation_reason === "password_replacement_required";
       await client.query(
         `UPDATE user_account
-         SET password_hash = $1, password_set_at = NOW(), updated_at = NOW()
-         WHERE user_account_id = $2
-           AND registration_lifecycle <> 'deactivated_incomplete'`,
-        [passwordHash, challenge.user_account_id],
+         SET password_hash = $1,
+             password_set_at = NOW(),
+             updated_at = NOW(),
+             status = CASE WHEN $3::boolean THEN 'active' ELSE status END,
+             deactivation_reason = CASE WHEN $3::boolean THEN NULL ELSE deactivation_reason END
+         WHERE user_account_id = $2`,
+        [passwordHash, challenge.user_account_id, clearHold],
       );
       return { ok: true as const, userAccountId: challenge.user_account_id };
     });

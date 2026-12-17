@@ -7,6 +7,7 @@ export type KeycloakTokenBundle = {
   expiresIn: number;
   refreshExpiresIn: number;
   tokenType: string;
+  idToken: string;
   /** Keycloak user id (sub) when known. */
   keycloakSubject?: string;
 };
@@ -14,6 +15,7 @@ export type KeycloakTokenBundle = {
 type TokenResponse = {
   access_token?: string;
   refresh_token?: string;
+  id_token?: string;
   expires_in?: number;
   refresh_expires_in?: number;
   token_type?: string;
@@ -277,7 +279,211 @@ export class KeycloakService {
       expiresIn: json.expires_in ?? 900,
       refreshExpiresIn: json.refresh_expires_in ?? 43200,
       tokenType: json.token_type ?? "Bearer",
+      idToken: json.id_token ?? "",
       keycloakSubject,
     };
+  }
+
+  clientId(): string {
+    return this.clientId;
+  }
+
+  issuer(): string {
+    return (process.env.KEYCLOAK_ISSUER || `${this.baseUrl}/realms/${this.realm}`).replace(/\/$/, "");
+  }
+
+  jwksUrl(): string {
+    return `${this.issuer()}/protocol/openid-connect/certs`;
+  }
+
+  authorizationUrl(input: {
+    redirectUri: string;
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+    loginTransactionId: string;
+  }): string {
+    const params = new URLSearchParams({
+      client_id: this.clientId,
+      redirect_uri: input.redirectUri,
+      response_type: "code",
+      scope: "openid email",
+      state: input.state,
+      nonce: input.nonce,
+      code_challenge: input.codeChallenge,
+      code_challenge_method: "S256",
+      prompt: "login",
+      login_transaction: input.loginTransactionId,
+    });
+    const publicBase = (process.env.KEYCLOAK_PUBLIC_BASE_URL || this.baseUrl).replace(/\/$/, "");
+    return `${publicBase}/realms/${this.realm}/protocol/openid-connect/auth?${params.toString()}`;
+  }
+
+  async exchangeAuthorizationCode(input: {
+    code: string;
+    redirectUri: string;
+    codeVerifier: string;
+  }): Promise<KeycloakTokenBundle> {
+    this.assertConfigured();
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      code: input.code,
+      redirect_uri: input.redirectUri,
+      code_verifier: input.codeVerifier,
+    });
+    const json = await this.postToken(body, "keycloak_code_exchange_failed");
+    if (!json.id_token) {
+      throw new ServiceUnavailableException({
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Identity provider token issuance failed",
+      });
+    }
+    return this.toBundle(json);
+  }
+
+  async refreshUserTokens(refreshToken: string): Promise<KeycloakTokenBundle> {
+    this.assertConfigured();
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      refresh_token: refreshToken,
+    });
+    const res = await fetch(this.tokenUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    const json = (await res.json().catch(() => ({}))) as TokenResponse;
+    if (res.ok && json.access_token && json.refresh_token) return this.toBundle(json);
+    logInfo("identity-service", "keycloak_refresh_failed", { status: res.status });
+    if (res.status === 400) throw new Error("refresh_rejected");
+    throw new ServiceUnavailableException({
+      code: "AUTH_SERVICE_UNAVAILABLE",
+      message: "Identity provider token issuance failed",
+    });
+  }
+
+  async configureOrdinaryLogin(redirect: string, appOrigin: string): Promise<void> {
+    if (process.env.KEYCLOAK_CONFIGURE_LOGIN_FLOW !== "true") return;
+    const token = await this.getServiceAccessToken();
+    const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const flowAlias = "hamsu-main-browser";
+    const flows = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
+      headers: auth,
+    });
+    const flowRows = (await flows.json().catch(() => [])) as Array<{ alias?: string }>;
+    if (!flowRows.some((row) => row.alias === flowAlias)) {
+      await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          alias: flowAlias,
+          description: "Password then Hamsu OTP",
+          providerId: "basic-flow",
+          topLevel: true,
+          builtIn: false,
+        }),
+      });
+      for (const provider of ["auth-username-password-form", "hamsu-login-otp"]) {
+        await fetch(
+          `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions/execution`,
+          {
+            method: "POST",
+            headers: auth,
+            body: JSON.stringify({ provider }),
+          },
+        );
+      }
+    }
+    const executionsRes = await fetch(
+      `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions`,
+      { headers: auth },
+    );
+    const executions = (await executionsRes.json().catch(() => [])) as Array<Record<string, unknown>>;
+    for (const execution of executions) {
+      if (
+        execution.providerId === "auth-username-password-form" ||
+        execution.providerId === "hamsu-login-otp"
+      ) {
+        await fetch(
+          `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions`,
+          {
+            method: "PUT",
+            headers: auth,
+            body: JSON.stringify({ ...execution, requirement: "REQUIRED" }),
+          },
+        );
+      }
+    }
+    const clientsRes = await fetch(
+      `${this.baseUrl}/admin/realms/${this.realm}/clients?clientId=${encodeURIComponent(this.clientId)}`,
+      { headers: auth },
+    );
+    const clients = (await clientsRes.json().catch(() => [])) as Array<Record<string, unknown>>;
+    const client = clients[0];
+    if (client?.id) {
+      await fetch(`${this.baseUrl}/admin/realms/${this.realm}/clients/${client.id}`, {
+        method: "PUT",
+        headers: auth,
+        body: JSON.stringify({
+          ...client,
+          standardFlowEnabled: true,
+          redirectUris: [redirect],
+          webOrigins: [appOrigin],
+          rootUrl: appOrigin,
+          baseUrl: appOrigin,
+          attributes: {
+            ...(client.attributes as Record<string, string> | undefined),
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": `${appOrigin}/auth/login`,
+          },
+          authenticationFlowBindingOverrides: {
+            ...((client.authenticationFlowBindingOverrides as Record<string, string> | undefined) ||
+              {}),
+            browser: flowAlias,
+          },
+        }),
+      });
+    }
+    const realmRes = await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, { headers: auth });
+    if (realmRes.ok) {
+      const realm = (await realmRes.json()) as Record<string, unknown>;
+      await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, {
+        method: "PUT",
+        headers: auth,
+        body: JSON.stringify({ ...realm, loginTheme: "hamsu" }),
+      });
+    }
+    logInfo("identity-service", "keycloak_login_flow_configured", { flow: flowAlias });
+  }
+
+  async replaceLoginPassword(userId: string, password: string): Promise<void> {
+    this.assertConfigured();
+    const adminToken = await this.getServiceAccessToken();
+    await this.setUserPassword(userId, password, adminToken);
+    await fetch(`${this.adminUsersUrl()}/${userId}/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  }
+
+  private async postToken(body: URLSearchParams, logEvent: string): Promise<TokenResponse> {
+    const res = await fetch(this.tokenUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    const json = (await res.json().catch(() => ({}))) as TokenResponse;
+    if (!res.ok || !json.access_token || !json.refresh_token) {
+      logInfo("identity-service", logEvent, { status: res.status });
+      throw new ServiceUnavailableException({
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Identity provider token issuance failed",
+      });
+    }
+    return json;
   }
 }

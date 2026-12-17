@@ -72,9 +72,10 @@ export class RegisterController {
   })
   setPassword(
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
+    @Headers("x-hamsu-edge-auth") edgeAuth: string | undefined,
     @Body() body: SetRegistrationPasswordDto,
   ) {
-    assertSecurePasswordChannel(secureChannel);
+    assertSecurePasswordChannel(secureChannel, edgeAuth);
     return this.registration.setPassword(body);
   }
 }

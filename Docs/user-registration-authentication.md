@@ -203,6 +203,8 @@ Missing, invalid, expired, or already-used codes shall not complete sign-in. KYC
 
 The initial-registration exception in Section 4.1 shall not be extended to later sign-ins.
 
+Decision D-136 implements that ordinary sign-in as an Authorization Code flow with PKCE. Keycloak verifies the password. identity-service does not receive the ordinary login password. The Hamsu OTP engine remains the business engine and is invoked by the main-realm authenticator after the password succeeds. The browser then holds only the `__Host-hamsu_session` cookie.
+
 ### 5.2. Email and SMS Codes
 
 | Item | Requirement |
@@ -709,7 +711,7 @@ The following controls are retained from the earlier baseline:
 | Security reauthentication | Password and a fresh code; valid for at most five minutes and restricted to the relevant operation |
 | Recognized-device code exemption | Not permitted |
 
-Automatic background requests shall not extend the idle timeout.
+Automatic background requests shall not extend the idle timeout. Decision D-136 keeps server-side access-token refresh from extending idle or the 12-hour absolute lifetime, and from asking for another OTP.
 
 Security reauthentication shall not replace verification of a newly selected authentication method.
 

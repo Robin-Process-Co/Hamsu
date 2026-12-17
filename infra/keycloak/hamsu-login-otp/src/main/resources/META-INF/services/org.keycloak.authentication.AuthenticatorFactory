@@ -1,0 +1,2 @@
+org.keycloak.authentication.AuthenticatorFactory
+com.hamsu.keycloak.HamsuLoginOtpAuthenticatorFactory

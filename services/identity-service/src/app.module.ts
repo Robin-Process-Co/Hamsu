@@ -17,6 +17,11 @@ import { AdminBearerGuard } from "./admin-auth";
 import { RegistrationEmailDeliveryCleanupService } from "./registration-email-delivery.cleanup";
 import { applyIdentitySchemaBootstrap } from "./schema-bootstrap";
 import { pingDb } from "./db";
+import { OidcController } from "./oidc/oidc.controller";
+import { LoginTransactionController } from "./oidc/login-transaction.controller";
+import { OidcBffService } from "./oidc/oidc-bff.service";
+import { LoginTransactionService } from "./oidc/login-transaction.service";
+import { publicAppUrl, redirectUri } from "./oidc/origins";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -24,6 +29,8 @@ import { pingDb } from "./db";
     RegisterController,
     RegistrationController,
     AuthController,
+    OidcController,
+    LoginTransactionController,
     SupportController,
   ],
   providers: [
@@ -36,11 +43,15 @@ import { pingDb } from "./db";
     SessionService,
     UniquenessService,
     OtpChallengeService,
+    OidcBffService,
+    LoginTransactionService,
     AdminBearerGuard,
     RegistrationEmailDeliveryCleanupService,
   ],
 })
 export class AppModule implements OnModuleInit {
+  constructor(private readonly keycloak: KeycloakService) {}
+
   async onModuleInit() {
     if (process.env.DATABASE_URL) {
       try {
@@ -51,6 +62,15 @@ export class AppModule implements OnModuleInit {
       } catch (err) {
         logInfo("identity-service", "migration_bootstrap_failed", {
           error: err instanceof Error ? err.message : "unknown",
+        });
+      }
+    }
+    if (this.keycloak.isConfigured() && process.env.KEYCLOAK_CONFIGURE_LOGIN_FLOW === "true") {
+      try {
+        await this.keycloak.configureOrdinaryLogin(redirectUri(), publicAppUrl());
+      } catch (err) {
+        logInfo("identity-service", "keycloak_login_flow_configure_failed", {
+          error: err instanceof Error ? err.name : "unknown",
         });
       }
     }
