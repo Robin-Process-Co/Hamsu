@@ -1,0 +1,17 @@
+# Main application HTTP (D-135). Hostname: __MAIN_PUBLIC_HOST__
+# ACME stays on this port. Every other path redirects to HTTPS.
+
+server {
+    listen 80;
+    server_name __MAIN_PUBLIC_HOST__;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

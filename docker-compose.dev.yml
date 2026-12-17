@@ -197,7 +197,8 @@ services:
     depends_on:
       - frontend
 
-  # Public edge: main PWA on :80; Admin Panel on separate HTTPS hostname (D-054/D-055).
+  # Public edge. IP :80 still serves the PWA until app-hamsu.com DNS matches (D-135).
+  # Admin Panel stays on its own HTTPS hostname (D-054/D-055).
   edge-proxy:
     # Official stable 1.30.9 + Alpine apk upgrade (infra/docker/nginx-edge; IMAGE_PINS.md).
     build:

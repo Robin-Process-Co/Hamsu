@@ -4,7 +4,7 @@
 - **Authority:** **Not** an approved API contract. The draft and any operation list below must **not** be treated as ratified paths, schemas, or error definitions. Incomplete field ratification is **non-blocking** for infrastructure preparation and coding setup (Decision **D-127**); ratify schemas during implementation without inventing unapproved contracts.
 - **Boundary:** This document is scaffolding for the **Hamsu product** identity/authentication HTTP surface expected under `architecture.md` (`/api/v1`, OpenAPI 3). It is **not** Finnotech provider documentation and must not copy Finnotech paths as Hamsu public routes.
 - **Admin Panel:** Out of scope (separate IdP / domain / DB — D-054 / D-055).
-- **D-118–D-126:** Unchanged in substance. Documentation gate cleared by **D-127**.
+- **D-118–D-126:** Unchanged in substance for their own subjects. Documentation gate cleared by **D-127**. Decision **D-134** is the target ordinary-login architecture. It does **not** ratify request or response schemas. The `auth.loginStart` / `auth.loginComplete` rows below describe the **transitional** surface, which D-134 forbids extending with token-exchange v1, naked impersonation, or a password grant. The target Authorization Code flow’s HTTP contract remains **TBD**.
 
 ## 1. Conventions (from architecture; not invented here)
 
