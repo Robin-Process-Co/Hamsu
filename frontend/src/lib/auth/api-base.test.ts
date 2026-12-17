@@ -4,7 +4,7 @@ import { resolveBrowserApiBase } from "./api-base.ts";
 assert.equal(
   resolveBrowserApiBase({
     configuredBase: undefined,
-    pageHostname: "149.33.57.212",
+    pageHostname: "public.example",
   }),
   "",
 );
@@ -12,7 +12,7 @@ assert.equal(
 assert.equal(
   resolveBrowserApiBase({
     configuredBase: "http://localhost:8000",
-    pageHostname: "149.33.57.212",
+    pageHostname: "public.example",
   }),
   "",
 );

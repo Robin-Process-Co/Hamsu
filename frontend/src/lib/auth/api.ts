@@ -74,7 +74,9 @@ export type LoginCredentials = {
 };
 
 export type SessionBundle = {
-  sessionEstablished: true;
+  sessionEstablished: boolean;
+  accountReady?: boolean;
+  loginPath?: string;
   userAccountId?: string;
   sessionId?: string | null;
   tokens?: {

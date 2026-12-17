@@ -1,0 +1,156 @@
+/**
+ * Account creation can succeed while session issuance fails.
+ * The response must point to normal sign-in and must not create a second account or a session.
+ * Synthetic data only. Never prints passwords, tokens, or addresses.
+ */
+import { strict as assert } from "assert";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { query } from "./db";
+import { RegistrationService, REGISTRATION_LOGIN_PATH } from "./registration.service";
+import { SessionService } from "./session.service";
+import {
+  closePool,
+  resetIdentitySchemaForTests,
+  seedRegistrationRequest,
+} from "./otp/otp-test-harness";
+import type { KeycloakService } from "./keycloak.service";
+import type { OtpChallengeService } from "./otp/otp-challenge.service";
+import type { UniquenessService } from "./uniqueness.service";
+
+const PASSWORD = "Valid1!x";
+
+function failingKeycloak(): KeycloakService {
+  return {
+    isConfigured: () => true,
+    provisionUser: async () => "subject-deferred",
+    issueUserTokens: async () => {
+      throw new ServiceUnavailableException({
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Identity provider token issuance failed",
+      });
+    },
+  } as unknown as KeycloakService;
+}
+
+function succeedingKeycloak(): KeycloakService {
+  return {
+    isConfigured: () => true,
+    provisionUser: async () => "subject-ok",
+    issueUserTokens: async () => ({
+      accessToken: "redacted",
+      refreshToken: "redacted",
+      expiresIn: 900,
+      refreshExpiresIn: 900,
+      tokenType: "Bearer",
+    }),
+  } as unknown as KeycloakService;
+}
+
+function build(keycloak: KeycloakService, sessions: SessionService): RegistrationService {
+  return new RegistrationService(
+    {} as UniquenessService,
+    keycloak,
+    sessions,
+    {} as OtpChallengeService,
+  );
+}
+
+async function markVerified(registrationRequestId: string): Promise<void> {
+  await query(
+    `UPDATE registration_request SET email_verified_at = NOW() WHERE registration_request_id = $1`,
+    [registrationRequestId],
+  );
+}
+
+async function counts(): Promise<{ accounts: string; sessions: string }> {
+  const accounts = await query<{ c: string }>(`SELECT COUNT(*)::text AS c FROM user_account`);
+  const sessions = await query<{ c: string }>(`SELECT COUNT(*)::text AS c FROM auth_session`);
+  return { accounts: accounts.rows[0].c, sessions: sessions.rows[0].c };
+}
+
+async function run() {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is required for registration-session-recovery.test.ts");
+  }
+  await resetIdentitySchemaForTests();
+  const sessions = new SessionService();
+
+  const failed = await seedRegistrationRequest("session-deferred");
+  await markVerified(failed.registrationRequestId);
+  const deferred = build(failingKeycloak(), sessions);
+  const first = await deferred.setPassword({
+    registrationRequestId: failed.registrationRequestId,
+    password: PASSWORD,
+  });
+  if (!("accountReady" in first) || first.accountReady !== true || first.loginPath !== REGISTRATION_LOGIN_PATH) {
+    throw new Error("expected account ready");
+  }
+  assert.equal(first.sessionEstablished, false);
+  assert.equal("tokens" in first, false);
+  assert.equal("sessionId" in first, false);
+  let tally = await counts();
+  assert.equal(tally.accounts, "1");
+  assert.equal(tally.sessions, "0");
+
+  const second = await deferred.setPassword({
+    registrationRequestId: failed.registrationRequestId,
+    password: PASSWORD,
+  });
+  if (!("accountReady" in second) || second.accountReady !== true || second.sessionEstablished !== false) {
+    throw new Error("expected account ready on retry");
+  }
+  tally = await counts();
+  assert.equal(tally.accounts, "1", "retry must not create a duplicate account");
+  assert.equal(tally.sessions, "0", "retry must not issue a session");
+
+  const mismatched = await build(succeedingKeycloak(), sessions).setPassword({
+    registrationRequestId: failed.registrationRequestId,
+    password: "Other1!x",
+  });
+  if (!("accountReady" in mismatched) || mismatched.sessionEstablished !== false) {
+    throw new Error("wrong password must not start a session");
+  }
+  tally = await counts();
+  assert.equal(tally.accounts, "1");
+  assert.equal(tally.sessions, "0");
+
+  const resumed = await build(succeedingKeycloak(), sessions).setPassword({
+    registrationRequestId: failed.registrationRequestId,
+    password: PASSWORD,
+  });
+  if (!resumed.sessionEstablished || !resumed.sessionId) {
+    throw new Error("matching password should finish the missing session");
+  }
+  tally = await counts();
+  assert.equal(tally.accounts, "1", "resume must not create a duplicate account");
+  assert.equal(tally.sessions, "1");
+
+  const ok = await seedRegistrationRequest("session-issued");
+  await markVerified(ok.registrationRequestId);
+  const issued = await build(succeedingKeycloak(), sessions).setPassword({
+    registrationRequestId: ok.registrationRequestId,
+    password: PASSWORD,
+  });
+  if (!issued.sessionEstablished || !issued.sessionId) {
+    throw new Error("expected a session");
+  }
+  assert.equal("accountReady" in issued, false);
+  tally = await counts();
+  assert.equal(tally.accounts, "2");
+  assert.equal(tally.sessions, "2");
+
+  // eslint-disable-next-line no-console
+  console.log("identity-service registration session recovery tests passed");
+  await closePool();
+}
+
+run().catch(async (err) => {
+  // eslint-disable-next-line no-console
+  console.error(err);
+  try {
+    await closePool();
+  } catch {
+    /* ignore */
+  }
+  process.exit(1);
+});

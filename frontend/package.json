@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types src/lib/auth/api-base.test.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",
