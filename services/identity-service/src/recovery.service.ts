@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateResetToken, hashPassword, hashToken } from "./crypto";
-import { sendPasswordResetLinkEmail } from "./mail";
+import { sendPasswordChangedEmail, sendPasswordResetLinkEmail } from "./mail";
 import { SessionService } from "./session.service";
 import { KeycloakService } from "./keycloak.service";
 import { isValidPasswordPolicy } from "./validation/iran";
@@ -18,6 +18,41 @@ export const PURPOSE_PASSWORD_RESET_LINK = "password_reset_link";
 
 const RESET_TTL_MS = 15 * 60 * 1000;
 
+export type RecoveryMail = {
+  sendResetLink: (to: string, resetUrl: string) => Promise<{ delivered: boolean }>;
+  sendChanged: (to: string) => Promise<{ delivered: boolean }>;
+};
+
+/** HTTPS public origin for reset links. Localhost and plain HTTP are rejected. */
+export function recoveryPublicOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = (env.PUBLIC_APP_URL || "").trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ServiceUnavailableException({
+      code: "AUTH_SERVICE_UNAVAILABLE",
+      message: "Password recovery is unavailable",
+    });
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || host === "localhost" || host === "127.0.0.1") {
+    throw new ServiceUnavailableException({
+      code: "AUTH_SERVICE_UNAVAILABLE",
+      message: "Password recovery is unavailable",
+    });
+  }
+  return parsed.origin;
+}
+
+const defaultMail: RecoveryMail = {
+  sendResetLink: async (to, resetUrl) => {
+    const result = await sendPasswordResetLinkEmail(to, resetUrl);
+    return { delivered: result.delivered };
+  },
+  sendChanged: sendPasswordChangedEmail,
+};
+
 /**
  * Username / password recovery (§7.1–§7.2).
  * Destination/network throttle parameters remain OPEN (requirement still in force).
@@ -28,6 +63,8 @@ export class RecoveryService {
     private readonly sessions: SessionService,
     private readonly keycloak?: KeycloakService,
   ) {}
+
+  mail: RecoveryMail = defaultMail;
 
   /**
    * Always returns accepted (enumeration-safe). Issues §7.2 single-use email link when account exists.
@@ -72,6 +109,7 @@ export class RecoveryService {
       return { accepted: true as const };
     }
 
+    const appBase = recoveryPublicOrigin();
     const token = generateResetToken();
     const challengeId = uuidv4();
     await withTransaction(async (client) => {
@@ -96,12 +134,14 @@ export class RecoveryService {
       );
     });
 
-    const appBase = (process.env.PUBLIC_APP_URL || "http://localhost:3000").replace(
-      /\/$/,
-      "",
-    );
     const resetPath = `${appBase}/auth/recover/password/complete?token=${encodeURIComponent(token)}`;
-    await sendPasswordResetLinkEmail(email, resetPath);
+    const sent = await this.mail.sendResetLink(email, resetPath);
+    if (!sent.delivered) {
+      throw new ServiceUnavailableException({
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Password recovery is unavailable",
+      });
+    }
     return { accepted: true as const };
   }
 
@@ -147,6 +187,39 @@ export class RecoveryService {
         return { ok: false as const };
       }
 
+      const account = await client.query<{
+        status: string;
+        deactivation_reason: string | null;
+        keycloak_subject: string | null;
+        email: string;
+        email_verified_at: Date | null;
+        registration_lifecycle: string;
+      }>(
+        `SELECT status, deactivation_reason, keycloak_subject, email, email_verified_at, registration_lifecycle
+         FROM user_account
+         WHERE user_account_id = $1
+           AND registration_lifecycle <> 'deactivated_incomplete'
+         FOR UPDATE`,
+        [challenge.user_account_id],
+      );
+      const row = account.rows[0];
+      if (!row || !row.email_verified_at) return { ok: false as const };
+      const clearHold =
+        row.status === "disabled" && row.deactivation_reason === "password_replacement_required";
+      const keycloakReady = Boolean(row.keycloak_subject) && Boolean(this.keycloak?.isConfigured());
+      if (clearHold && !keycloakReady) {
+        throw new ServiceUnavailableException({
+          code: "AUTH_SERVICE_UNAVAILABLE",
+          message: "Password recovery is unavailable",
+        });
+      }
+      if (row.keycloak_subject && !this.keycloak?.isConfigured()) {
+        throw new ServiceUnavailableException({
+          code: "AUTH_SERVICE_UNAVAILABLE",
+          message: "Password recovery is unavailable",
+        });
+      }
+
       const consumed = await client.query(
         `UPDATE auth_challenge
          SET consumed_at = NOW(), status = 'consumed'
@@ -158,27 +231,10 @@ export class RecoveryService {
         return { ok: false as const };
       }
 
-      const account = await client.query<{
-        status: string;
-        deactivation_reason: string | null;
-        keycloak_subject: string | null;
-      }>(
-        `SELECT status, deactivation_reason, keycloak_subject
-         FROM user_account
-         WHERE user_account_id = $1
-           AND registration_lifecycle <> 'deactivated_incomplete'
-         FOR UPDATE`,
-        [challenge.user_account_id],
-      );
-      const row = account.rows[0];
-      if (!row) return { ok: false as const };
       const passwordHash = await hashPassword(input.password);
       if (row.keycloak_subject) {
-        if (!this.keycloak?.isConfigured()) return { ok: false as const };
-        await this.keycloak.replaceLoginPassword(row.keycloak_subject, input.password);
+        await this.keycloak!.replaceLoginPassword(row.keycloak_subject, input.password);
       }
-      const clearHold =
-        row.status === "disabled" && row.deactivation_reason === "password_replacement_required";
       await client.query(
         `UPDATE user_account
          SET password_hash = $1,
@@ -187,9 +243,14 @@ export class RecoveryService {
              status = CASE WHEN $3::boolean THEN 'active' ELSE status END,
              deactivation_reason = CASE WHEN $3::boolean THEN NULL ELSE deactivation_reason END
          WHERE user_account_id = $2`,
-        [passwordHash, challenge.user_account_id, clearHold],
+        [passwordHash, challenge.user_account_id, clearHold && keycloakReady],
       );
-      return { ok: true as const, userAccountId: challenge.user_account_id };
+      await this.sessions.revokeAllForUser(challenge.user_account_id, "password_reset", client);
+      return {
+        ok: true as const,
+        userAccountId: challenge.user_account_id,
+        email: row.email,
+      };
     });
 
     if (!outcome.ok) {
@@ -199,8 +260,13 @@ export class RecoveryService {
       });
     }
 
-    await this.sessions.revokeAllForUser(outcome.userAccountId);
-    // Notification email of reset success is owned by notifications.md; omit body secrets.
+    const notice = await this.mail.sendChanged(outcome.email);
+    if (!notice.delivered) {
+      throw new ServiceUnavailableException({
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Password recovery is unavailable",
+      });
+    }
     return { passwordUpdated: true as const };
   }
 

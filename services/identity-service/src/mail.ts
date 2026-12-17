@@ -163,3 +163,36 @@ export async function sendPasswordResetLinkEmail(to: string, resetPathWithToken:
   logInfo("identity-service", "password_reset_link_accepted_by_smtp", { purpose });
   return { delivered: true as const };
 }
+
+/**
+ * §7.2 / §14.2 notice after a successful password reset.
+ * The message must not contain the new password, the reset token, or the reset link.
+ */
+export async function sendPasswordChangedEmail(to: string): Promise<{ delivered: boolean }> {
+  const cfg = resolveSmtpTransportConfig();
+  const purpose = "password_changed";
+  if (!cfg.host) {
+    if (process.env.NODE_ENV !== "production") {
+      logInfo("identity-service", "smtp_unconfigured_dev_password_changed", {
+        purpose,
+        toDomain: to.includes("@") ? to.split("@")[1] : "unknown",
+      });
+    }
+    return { delivered: false };
+  }
+  try {
+    const transporter = createTransport(cfg);
+    await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject: "Hamsu password changed",
+      text: "The password for your Hamsu account was changed. If you did not do this, contact support.",
+      html: "<p>The password for your Hamsu account was changed. If you did not do this, contact support.</p>",
+    });
+    logInfo("identity-service", "password_changed_accepted_by_smtp", { purpose });
+    return { delivered: true };
+  } catch {
+    logInfo("identity-service", "password_changed_smtp_send_failed", { purpose });
+    return { delivered: false };
+  }
+}

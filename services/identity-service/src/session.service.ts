@@ -78,16 +78,19 @@ export class SessionService {
   }
 
   /** Revoke all non-revoked sessions for an account (§7.2 / §10). */
-  async revokeAllForUser(userAccountId: string, reason = "revoked"): Promise<number> {
-    const result = await query(
-      `UPDATE auth_session
+  async revokeAllForUser(
+    userAccountId: string,
+    reason = "revoked",
+    client?: PoolClient,
+  ): Promise<number> {
+    const sql = `UPDATE auth_session
        SET revoked_at = COALESCE(revoked_at, NOW()),
            revoke_reason = COALESCE(revoke_reason, $2),
            access_token_ciphertext = NULL,
            refresh_token_ciphertext = NULL
-       WHERE user_account_id = $1 AND revoked_at IS NULL`,
-      [userAccountId, reason],
-    );
+       WHERE user_account_id = $1 AND revoked_at IS NULL`;
+    const params = [userAccountId, reason];
+    const result = client ? await client.query(sql, params) : await query(sql, params);
     return result.rowCount ?? 0;
   }
 
