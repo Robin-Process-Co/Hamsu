@@ -327,10 +327,18 @@ def verify_tree(outdir, passfile):
 
 
 def wait_ready(container, user):
-    for _ in range(30):
-        result = subprocess.run(["docker", "exec", container, "pg_isready", "-U", user], capture_output=True)
-        if result.returncode == 0:
-            return
+    streak = 0
+    for _ in range(60):
+        result = subprocess.run(
+            ["docker", "exec", container, "psql", "-U", user, "-d", "postgres", "-At", "-c", "SELECT 1"],
+            capture_output=True,
+        )
+        if result.returncode == 0 and result.stdout.strip() == b"1":
+            streak += 1
+            if streak >= 3:
+                return
+        else:
+            streak = 0
         __import__("time").sleep(1)
     die(f"{container} did not become ready")
 
