@@ -90,6 +90,19 @@ export function RegisterWizard() {
     return () => window.clearTimeout(timer);
   }, [resendSeconds]);
 
+  useEffect(() => {
+    if (!router.isReady || step !== "category") return;
+    const raw = router.query.request;
+    const id = typeof raw === "string" ? raw.trim() : "";
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    ) {
+      return;
+    }
+    setRegistrationRequestId(id);
+    setStep("emailOtp");
+  }, [router.isReady, router.query.request, step]);
+
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
     return {
@@ -205,6 +218,11 @@ export function RegisterWizard() {
       setChallengeId(result.challengeId);
       setResendSeconds(OTP_RESEND_INTERVAL_SECONDS);
       setStep("emailOtp");
+      await router.replace(
+        { pathname: "/auth/register", query: { request: result.registrationRequestId } },
+        undefined,
+        { shallow: true },
+      );
     } catch (error) {
       if (isAuthIntegrationError(error) && error.code === "DUPLICATE_IDENTIFIER") {
         setDuplicateConflict(true);
