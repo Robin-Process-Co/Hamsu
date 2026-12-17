@@ -135,6 +135,39 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 **Rollback:** stop publishing `:443`, restore prior `edge.conf` / remove Admin HTTPS include, clear `ADMIN_PUBLIC_*` env, recreate `edge-proxy`. Certificate material under `/opt/hamsu/var/certbot/conf` can be retained or deleted intentionally.
 
+### 1.7 Network hardening preparation (not applied)
+
+This section is the prepared change on `fix/infrastructure-network-hardening`. It does not change the live host. SSH, firewall rules, volumes, and running containers stay as they are until a separate owner window.
+
+**Read-only inventory, 2026-12-17.** Two PostgreSQL instances are running.
+
+| Instance | Role | Logical databases |
+|---|---|---|
+| `postgres` (`hamsu-dev-postgres-1`, volume `hamsu-dev_pg-identity-data`) | `hamsu` is superuser and can create roles, databases, and replication | `audit`, `competition`, `config`, `contract`, `identity`, `identity_d133_test`, `keycloak`, `notification`, `opportunity`, `postgres` |
+| `postgres-admin` (volume `hamsu-dev_pg-admin-data`) | `hamsu_admin` is superuser and can create roles, databases, and replication | `admin`, `keycloak_admin`, `postgres` |
+
+`identity_d133_test` is present on the main instance and is not created by `infra/postgres/init-main-dbs.sql`. A backup that follows only the init script would miss it. No other roles were listed. Extensions and publications were not listed separately; a custom-format `pg_dump` of each database carries that database's extensions.
+
+Other persistence seen on the host: `hamsu-dev_redis-data`, `hamsu-dev_rabbitmq-data`, `hamsu-dev_minio-data`, `hamsu-dev_keycloak-data`, `hamsu-dev_keycloak-admin-data`, `hamsu-dev_vault-data`, and `hamsu-dev_hamsu-smtp-secret`. Vault uses file storage at `/vault/data` and remains bound to `127.0.0.1:8200` in `docker-compose.vault.yml`.
+
+Host `ufw` was inactive, `INPUT` was `ACCEPT`, and `DOCKER-USER` had no extra rules. The provider firewall was not readable from this environment. `/etc/cron.d` had no certbot job.
+
+**Prepared Compose change.** `docker-compose.dev.yml` no longer publishes host ports for Postgres, Redis, RabbitMQ, object storage, Keycloak, Kong, or the application services. Those processes stay on the Docker networks and keep their existing service DNS names. Public edge ports `80` and `443` stay. Admin break-glass stays `127.0.0.1:3100`. The lab SMTP file binds its own ports to `127.0.0.1` only. This file change is not deployed.
+
+**Backup and isolated restore.** `infra/scripts/network-hardening-backup.sh` dumps globals and every database listed above, then encrypts each stream with AES-256-CBC and PBKDF2. `infra/scripts/network-hardening-restore-verify.sh` restores that directory into a new container with no host ports and removes that container afterward. Neither script was executed. They refuse to run without an explicit confirm variable. They do not delete live volumes.
+
+**Window, when the owner approves it.** Take the encrypted backup first. Recreate only the services whose host publishes changed: both Postgres containers, Redis, RabbitMQ, MinIO, both Keycloak containers, Kong, and services `identity-service` through `config-service`. Reload the edge after Kong and the upstreams are healthy. Do not recreate the edge unless an upstream address is stale. Do not use `docker compose down -v`.
+
+Proposed duration is 30 minutes. The application interruption is the recreate itself and is expected to be under 10 minutes when the images are already local. That duration was not measured in a drill. SSH stays available. Sign-in, Admin login, and `/api/v1/` stop during the recreate.
+
+Startup order: both databases until healthy, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then the application services, then Kong, then an edge reload.
+
+Readiness: existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service; Kong answers through the edge `/api/v1/` path; `nginx -t` succeeds. Data integrity before traffic returns: both volume names still exist, the database lists match the table above, and the isolated restore script has printed those names from a throwaway container. Admin check: the Admin hostname returns `200` with `X-Hamsu-Plane: admin`, and `127.0.0.1:3100` still answers only on localhost. Main check: the IP homepage returns `200`, and `/api/v1/auth/session/me` still reaches Kong.
+
+Rollback trigger: a missing volume, a database missing from the list, a failed health check, Admin not returning its plane header, or `/api/v1/` not reaching Kong. Rollback is to restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
+
+Evidence required before the window: this pull request's `compose-config` check is green, the owner has the passphrase file outside the repository, and the backup script has completed without printing dump contents.
+
 ---
 
 ## 2. Backup and restore
