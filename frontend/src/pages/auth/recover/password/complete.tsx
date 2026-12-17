@@ -7,6 +7,7 @@ import { serverSideTranslations } from "next-i18next/pages/serverSideTranslation
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { completePasswordReset, isAuthIntegrationError } from "@/lib/auth/api";
 import { passwordSchema } from "@/lib/validation/authSchemas";
+import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { PasswordField } from "@/components/ui/PasswordField";
@@ -32,6 +33,10 @@ export default function RecoverPasswordCompletePage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!browserIsSecurePasswordContext()) {
+      setError(t("auth:secureChannelRequiredBody"));
+      return;
+    }
     setError(null);
     const next: Record<string, string> = {};
     const parsed = passwordSchema.safeParse(password);
@@ -87,6 +92,13 @@ export default function RecoverPasswordCompletePage() {
           {t("auth:resetCompleteSuccessBody")}
         </Alert>
       ) : (
+        <SecurePasswordGate
+          insecure={
+            <Alert tone="info" title={t("auth:secureChannelRequiredTitle")}>
+              {t("auth:secureChannelRequiredBody")}
+            </Alert>
+          }
+        >
         <form onSubmit={onSubmit} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
             <PasswordField
@@ -115,6 +127,7 @@ export default function RecoverPasswordCompletePage() {
             </Button>
           </div>
         </form>
+        </SecurePasswordGate>
       )}
     </AuthLayout>
   );

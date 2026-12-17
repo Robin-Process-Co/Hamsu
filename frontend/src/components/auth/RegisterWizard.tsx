@@ -22,6 +22,7 @@ import {
   zodToFieldErrors,
 } from "@/lib/validation/authSchemas";
 import { normalizeIranianMobile } from "@/lib/validation/iran";
+import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -261,6 +262,10 @@ export function RegisterWizard() {
 
   async function onSubmitPassword(event: FormEvent) {
     event.preventDefault();
+    if (!browserIsSecurePasswordContext()) {
+      setFormError(t("auth:secureChannelRequiredBody"));
+      return;
+    }
     clearErrors();
     const next: Record<string, string> = {};
     const passwordParsed = passwordSchema.safeParse(password);
@@ -616,6 +621,13 @@ export function RegisterWizard() {
       ) : null}
 
       {step === "password" ? (
+        <SecurePasswordGate
+          insecure={
+            <Alert tone="info" title={t("auth:secureChannelRequiredTitle")}>
+              {t("auth:secureChannelRequiredBody")}
+            </Alert>
+          }
+        >
         <form onSubmit={onSubmitPassword} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
             <Alert tone="info" title={t("auth:createPasswordTitle")}>
@@ -647,6 +659,7 @@ export function RegisterWizard() {
             </Button>
           </div>
         </form>
+        </SecurePasswordGate>
       ) : null}
 
       {step === "complete" ? (

@@ -33,6 +33,10 @@ import {
 } from "./dto/auth.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
 import { ApiProperty } from "@nestjs/swagger";
+import {
+  assertSecurePasswordChannel,
+  SECURE_PASSWORD_CHANNEL_HEADER,
+} from "./secure-password-channel";
 
 class PasswordResetCompleteResponseDto {
   @ApiProperty()
@@ -58,7 +62,17 @@ export class AuthController {
   @ApiOkResponse({ type: LoginStartResponseDto })
   @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  loginStart(@Body() body: LoginStartDto) {
+  @ApiHeader({
+    name: "X-Hamsu-Registration-Secure",
+    required: true,
+    description:
+      "Must be 1, set by the main-plane HTTPS edge. Public HTTP clears the header. Any other value is rejected before the password is checked.",
+  })
+  loginStart(
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
+    @Body() body: LoginStartDto,
+  ) {
+    assertSecurePasswordChannel(secureChannel);
     return this.auth.loginStart(body);
   }
 
@@ -168,7 +182,16 @@ export class AuthController {
   })
   @ApiOkResponse({ type: PasswordResetCompleteResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  passwordResetComplete(@Body() body: PasswordResetCompleteDto) {
+  @ApiHeader({
+    name: "X-Hamsu-Registration-Secure",
+    required: true,
+    description: "Must be 1, set by the main-plane HTTPS edge.",
+  })
+  passwordResetComplete(
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
+    @Body() body: PasswordResetCompleteDto,
+  ) {
+    assertSecurePasswordChannel(secureChannel);
     return this.recovery.completePasswordReset(body);
   }
 

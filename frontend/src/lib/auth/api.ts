@@ -16,7 +16,8 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "SECURE_CHANNEL_REQUIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -148,6 +149,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         "DUPLICATE_IDENTIFIER",
         err.message || "Duplicate identifier",
         { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
+      );
+    }
+    if (err.code === "SECURE_CHANNEL_REQUIRED") {
+      throw new AuthIntegrationError(
+        "SECURE_CHANNEL_REQUIRED",
+        err.message || "Password submission requires a secure connection",
       );
     }
     if (response.status === 401) {

@@ -16,6 +16,10 @@ import {
   otpSchema,
   zodToFieldErrors,
 } from "@/lib/validation/authSchemas";
+import {
+  browserIsSecurePasswordContext,
+  SecurePasswordGate,
+} from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -52,6 +56,7 @@ export function LoginForm() {
   function mapErrorMessage(error: unknown): string {
     if (!isAuthIntegrationError(error)) return t("common:serviceUnavailable");
     if (error.code === "AUTH_SERVICE_UNAVAILABLE") return t("common:serviceUnavailable");
+    if (error.code === "SECURE_CHANNEL_REQUIRED") return t("auth:secureChannelRequiredBody");
     if (error.code === "INVALID_CREDENTIALS") return t("auth:invalidCredentials");
     if (error.code === "CHALLENGE_RESTRICTED") return t("auth:otpRestricted");
     if (error.code === "RATE_LIMITED") return t("auth:otpRateLimited");
@@ -124,6 +129,13 @@ export function LoginForm() {
       ) : null}
 
       {step === "credentials" ? (
+        <SecurePasswordGate
+          insecure={
+            <Alert tone="info" title={t("auth:secureChannelRequiredTitle")}>
+              {t("auth:secureChannelRequiredBody")}
+            </Alert>
+          }
+        >
         <Formik
           initialValues={{ email: savedEmail, password: "" }}
           validate={(values) => {
@@ -137,6 +149,10 @@ export function LoginForm() {
             return out;
           }}
           onSubmit={async (values, helpers) => {
+            if (!browserIsSecurePasswordContext()) {
+              setFormError(t("auth:secureChannelRequiredBody"));
+              return;
+            }
             setFormError(null);
             setSubmitting(true);
             try {
@@ -215,6 +231,7 @@ export function LoginForm() {
             </Form>
           )}
         </Formik>
+        </SecurePasswordGate>
       ) : (
         <form onSubmit={onSubmitOtp} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
