@@ -409,7 +409,6 @@ def restore_instance(container, instance, manifest, outdir, passfile):
                 "postgres",
                 f"CREATE DATABASE {quote_ident(database)} OWNER {quote_ident(owner)} TEMPLATE template0",
             )
-        psql(container, "hamsu_restore_drill", database, "DROP SCHEMA IF EXISTS public CASCADE")
         payload = decrypt_bytes(os.path.join(outdir, item["filename"]), passfile)
         run(
             ["docker", "exec", "-i", container, "pg_restore", "-U", "hamsu_restore_drill", "-d", database, "--exit-on-error"],
