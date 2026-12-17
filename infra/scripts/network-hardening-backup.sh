@@ -1,47 +1,37 @@
 #!/usr/bin/env bash
-# Encrypted PostgreSQL backup for the network-hardening window.
-# Prepared only. Do not run until the owner opens that window.
-# Does not stop services, delete volumes, or print dump contents or the passphrase.
+# Discover both PostgreSQL instances, encrypt each dump, and write an integrity manifest.
+# Refuses to run without an explicit confirm flag. Does not stop services or delete volumes.
+# Does not print the passphrase, password hashes, or table rows.
 set -euo pipefail
 
+if [[ "${1:-}" == "verify" ]]; then
+  DIR="${2:-${HAMSU_BACKUP_DIR:-}}"
+  PASS="${HAMSU_BACKUP_PASSPHRASE_FILE:-}"
+  [[ -n "$DIR" && -n "$PASS" ]] || { echo "Usage: HAMSU_BACKUP_PASSPHRASE_FILE=... $0 verify <backup-dir>" >&2; exit 2; }
+  python3 "$(dirname "$0")/network-hardening-manifest.py" check-perms "$PASS"
+  python3 "$(dirname "$0")/network-hardening-manifest.py" verify "$DIR" "$PASS"
+  exit 0
+fi
+
 if [[ "${HAMSU_BACKUP_CONFIRM:-}" != "1" ]]; then
-  echo "Refusing to run. Set HAMSU_BACKUP_CONFIRM=1 after the maintenance window is approved."
+  echo "Refusing to run. Set HAMSU_BACKUP_CONFIRM=1 after the maintenance window is approved." >&2
   exit 2
 fi
-if [[ ! -f "${HAMSU_BACKUP_PASSPHRASE_FILE:-}" ]]; then
-  echo "Set HAMSU_BACKUP_PASSPHRASE_FILE to an existing file. The passphrase is not printed."
-  exit 2
-fi
+PASS="${HAMSU_BACKUP_PASSPHRASE_FILE:-}"
+python3 "$(dirname "$0")/network-hardening-manifest.py" check-perms "$PASS"
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="${HAMSU_BACKUP_DIR:-$ROOT/var/backups/network-hardening-$STAMP}"
-mkdir -p "$OUT"
-chmod 700 "$OUT"
-
 MAIN_CONTAINER="${HAMSU_PG_MAIN_CONTAINER:-hamsu-dev-postgres-1}"
 ADMIN_CONTAINER="${HAMSU_PG_ADMIN_CONTAINER:-hamsu-dev-postgres-admin-1}"
-MAIN_DBS=(audit competition config contract identity identity_d133_test keycloak notification opportunity postgres)
-ADMIN_DBS=(admin keycloak_admin postgres)
+MAIN_USER="${HAMSU_PG_MAIN_USER:-hamsu}"
+ADMIN_USER="${HAMSU_PG_ADMIN_USER:-hamsu_admin}"
 
-encrypt_stream() {
-  local dest="$1"
-  openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:${HAMSU_BACKUP_PASSPHRASE_FILE}" -out "$dest"
-  chmod 600 "$dest"
-  echo "wrote ${dest} bytes=$(wc -c < "$dest" | tr -d ' ')"
-}
-
-dump_instance() {
-  local container="$1" user="$2" prefix="$3"
-  shift 3
-  docker exec "$container" pg_dumpall -U "$user" --globals-only | encrypt_stream "$OUT/${prefix}-globals.sql.enc"
-  local db
-  for db in "$@"; do
-    docker exec "$container" pg_dump -U "$user" -d "$db" -Fc | encrypt_stream "$OUT/${prefix}-${db}.dump.enc"
-  done
-}
-
-dump_instance "$MAIN_CONTAINER" hamsu main "${MAIN_DBS[@]}"
-dump_instance "$ADMIN_CONTAINER" hamsu_admin admin "${ADMIN_DBS[@]}"
-echo "backup_complete dir=${OUT}"
-echo "Next: run network-hardening-restore-verify.sh against this directory on an isolated container."
+mkdir -p "$OUT"
+chmod 700 "$OUT"
+START="$(date +%s)"
+python3 "$(dirname "$0")/network-hardening-manifest.py" backup "$OUT" "$PASS" \
+  "$MAIN_CONTAINER" "$MAIN_USER" "$ADMIN_CONTAINER" "$ADMIN_USER"
+echo "backup_seconds=$(( $(date +%s) - START ))"
+echo "backup_dir=${OUT}"

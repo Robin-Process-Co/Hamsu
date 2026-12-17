@@ -154,19 +154,47 @@ Host `ufw` was inactive, `INPUT` was `ACCEPT`, and `DOCKER-USER` had no extra ru
 
 **Prepared Compose change.** `docker-compose.dev.yml` no longer publishes host ports for Postgres, Redis, RabbitMQ, object storage, Keycloak, Kong, or the application services. Those processes stay on the Docker networks and keep their existing service DNS names. Public edge ports `80` and `443` stay. Admin break-glass stays `127.0.0.1:3100`. The lab SMTP file binds its own ports to `127.0.0.1` only. This file change is not deployed.
 
-**Backup and isolated restore.** `infra/scripts/network-hardening-backup.sh` dumps globals and every database listed above, then encrypts each stream with AES-256-CBC and PBKDF2. `infra/scripts/network-hardening-restore-verify.sh` restores that directory into a new container with no host ports and removes that container afterward. Neither script was executed. They refuse to run without an explicit confirm variable. They do not delete live volumes.
+**Published ports after the prepared Compose change.** Merged `docker-compose.dev.yml` and `docker-compose.vault.yml`:
 
-**Window, when the owner approves it.** Take the encrypted backup first. Recreate only the services whose host publishes changed: both Postgres containers, Redis, RabbitMQ, MinIO, both Keycloak containers, Kong, and services `identity-service` through `config-service`. Reload the edge after Kong and the upstreams are healthy. Do not recreate the edge unless an upstream address is stale. Do not use `docker compose down -v`.
+| Service | Host bind | Published port |
+|---|---|---|
+| `edge-proxy` | all interfaces | 80, 443 |
+| `edge-proxy` | `127.0.0.1` | 3100 |
+| `vault` | `127.0.0.1` | 8200 |
 
-Proposed duration is 30 minutes. The application interruption is the recreate itself and is expected to be under 10 minutes when the images are already local. That duration was not measured in a drill. SSH stays available. Sign-in, Admin login, and `/api/v1/` stop during the recreate.
+The lab file is separate and binds `vault` to `127.0.0.1:18200` and Mailpit to `127.0.0.1:11025` and `127.0.0.1:18025`. Postgres, Redis, RabbitMQ, MinIO, both Keycloak containers, Kong, and the application services publish nothing. They remain on `backend-net` under the same DNS names (`postgres:5432`, `postgres-admin:5432`, `redis:6379`, `rabbitmq:5672`, `keycloak:8080`, `kong:8000`, and the service names on port 3000). `docker-compose.stage.yml` and `docker-compose.prod.yml` publish no host ports.
 
-Startup order: both databases until healthy, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then the application services, then Kong, then an edge reload.
+**Provider firewall.** It was not readable from the host. Until the provider control is confirmed, the interim containment is a `DOCKER-USER` policy that drops new connections to published ports other than 22, 80, and 443. That rule is not installed. Docker published ports bypass `ufw`, so an inactive `ufw` is not that control.
 
-Readiness: existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service; Kong answers through the edge `/api/v1/` path; `nginx -t` succeeds. Data integrity before traffic returns: both volume names still exist, the database lists match the table above, and the isolated restore script has printed those names from a throwaway container. Admin check: the Admin hostname returns `200` with `X-Hamsu-Plane: admin`, and `127.0.0.1:3100` still answers only on localhost. Main check: the IP homepage returns `200`, and `/api/v1/auth/session/me` still reaches Kong.
+**Backup and isolated restore.** `infra/scripts/network-hardening-backup.sh` queries the live inventory at backup time. It does not use a fixed database count. Each instance is stored under its own directory, so the `postgres` database on Main and the `postgres` database on Admin stay separate files. Globals, roles, and database dumps are encrypted with AES-256-CBC and PBKDF2. Each ciphertext and `manifest.json` also has an HMAC-SHA256 sidecar derived from a separate PBKDF2 key. The passphrase file stays outside the repository and must not be group- or world-readable. The manifest records the instance, database name, PostgreSQL version, timestamp, encrypted filename, size, HMAC, and completion status. Verification fails if a required database, globals file, or artifact is missing, duplicated, the wrong size, or fails the HMAC.
 
-Rollback trigger: a missing volume, a database missing from the list, a failed health check, Admin not returning its plane header, or `/api/v1/` not reaching Kong. Rollback is to restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
+`infra/scripts/network-hardening-restore-verify.sh` restores Main and Admin into two disposable containers on two internal networks. It publishes no ports and does not mount or remove live volumes. The temporary database password is created for that run and deleted afterward. SQL runs with `ON_ERROR_STOP`. The bootstrap database `postgres` is dropped and recreated on the disposable cluster; any other pre-existing database fails the run. The script then checks inventory, schema owners, extension versions, table owners, grants, row counts, database ownership, database privileges, roles, and role membership. It removes both containers, networks, and the temporary password after success and failure. It does not print table rows, password hashes, or the passphrase.
 
-Evidence required before the window: this pull request's `compose-config` check is green, the owner has the passphrase file outside the repository, and the backup script has completed without printing dump contents.
+The synthetic drill is `network-backup-drill` in CI. It uses generated data in two throwaway PostgreSQL containers. Its log lines `backup_seconds` and `restore_seconds` are the measured preparation duration. They are not a measurement of production downtime.
+
+**Maintenance checklist. No window is authorized.**
+
+Preconditions: this pull request stays unmerged; DNS and certificates stay unchanged; the passphrase file exists only on the operator host with mode `600`; `compose-config` and `network-backup-drill` are green; the provider firewall is confirmed or the owner accepts the interim `DOCKER-USER` recommendation before the window; SSH on port 22 is confirmed from a second session.
+
+Backup evidence: one new backup directory whose `verify` command prints `verify_ok`, with separate `main/` and `admin/` artifacts and a complete manifest. The database counts must match a fresh inventory, not a hardcoded total.
+
+Restore evidence: the restore command prints `restore_ok` for both `main` and `admin`, then `restore_cleanup=complete`, and `docker ps` shows no `hamsu-restore-` container.
+
+Estimated downtime: recreation of the services below. The synthetic backup and restore duration is preparation time and is not this outage. Sign-in, Admin login, and `/api/v1/` stop while those containers are recreated. SSH stays up.
+
+Service recreation order: both Postgres containers until healthy, then Redis, RabbitMQ, and MinIO, then both Keycloak containers, then `identity-service` through `config-service`, then Kong, then an edge reload if an upstream address is stale. Do not recreate the edge otherwise. Do not use `docker compose down -v`.
+
+Health checks: existing Compose checks for Postgres, Redis, RabbitMQ, and identity-service; Kong answers through `/api/v1/`; `nginx -t` succeeds.
+
+Admin regression: the Admin hostname returns `200` with `X-Hamsu-Plane: admin`, and `127.0.0.1:3100` answers only on localhost.
+
+Main regression: the site homepage returns `200`, and `/api/v1/auth/session/me` still reaches Kong.
+
+Data integrity: both volume names still exist; a fresh database list matches the inventory taken before the window; row counts used by the restore manifest still match.
+
+Rollback triggers: a missing volume, a missing database, a failed health check, Admin missing its plane header, or `/api/v1/` not reaching Kong.
+
+Rollback duration: restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. Reload the edge only after the restored containers are healthy. The rollback duration was not separately measured.
 
 ---
 
