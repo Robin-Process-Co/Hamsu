@@ -3,9 +3,14 @@
   src: local("Vazirmatn"), local("Tahoma");
 }
 
-body {
+html,
+body,
+.login-pf,
+.login-pf body {
   margin: 0;
-  background: #f5f7f9;
+  min-height: 100%;
+  background: #f5f7f9 !important;
+  background-image: none !important;
   color: #172b36;
   font-family: Vazirmatn, Tahoma, Arial, sans-serif;
 }
@@ -43,6 +48,11 @@ input {
 
 .hamsu-password {
   position: relative;
+}
+
+#toggle-password {
+  width: auto;
+  margin: -0.5rem 0 1rem;
 }
 
 .hamsu-submit,

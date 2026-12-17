@@ -395,7 +395,7 @@ export class KeycloakService {
     const flows = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
       headers: auth,
     });
-    const flowRows = (await flows.json().catch(() => [])) as Array<{ alias?: string }>;
+    const flowRows = (await flows.json().catch(() => [])) as Array<{ id?: string; alias?: string }>;
     if (!flowRows.some((row) => row.alias === flowAlias)) {
       await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
         method: "POST",
@@ -445,12 +445,15 @@ export class KeycloakService {
     );
     const clients = (await clientsRes.json().catch(() => [])) as Array<Record<string, unknown>>;
     const client = clients[0];
-    if (client?.id) {
-      await fetch(`${this.baseUrl}/admin/realms/${this.realm}/clients/${client.id}`, {
+    const flowId = flowRows.find((row) => row.alias === flowAlias)?.id;
+    if (client?.id && flowId) {
+      const clientWithoutSecret = { ...client };
+      delete clientWithoutSecret.secret;
+      const updated = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/clients/${client.id}`, {
         method: "PUT",
         headers: auth,
         body: JSON.stringify({
-          ...client,
+          ...clientWithoutSecret,
           standardFlowEnabled: true,
           redirectUris: [redirect],
           webOrigins: [appOrigin],
@@ -464,10 +467,14 @@ export class KeycloakService {
           authenticationFlowBindingOverrides: {
             ...((client.authenticationFlowBindingOverrides as Record<string, string> | undefined) ||
               {}),
-            browser: flowAlias,
+            browser: flowId,
           },
         }),
       });
+      if (!updated.ok) {
+        logInfo("identity-service", "keycloak_login_client_update_failed", { status: updated.status });
+        return;
+      }
     }
     const realmRes = await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, { headers: auth });
     if (realmRes.ok) {

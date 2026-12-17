@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="${url.resourcesPath}/css/login.css" />
 <section class="hamsu-card" dir="rtl">
   <img class="hamsu-logo" src="${url.resourcesPath}/img/logo.png" alt="همسو" />
   <h1>کد تأیید</h1>

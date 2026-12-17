@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { logInfo } from "@hamsu/shared";
 import { query } from "../db";
 import { KeycloakService } from "../keycloak.service";
 import { SessionService } from "../session.service";
@@ -52,6 +53,9 @@ export class OidcBffService {
       return { location, cookies: [oidcBindingCookie(browserBinding)] };
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err;
+      logInfo("identity-service", "oidc_start_failed", {
+        name: err instanceof Error ? err.name : "Error",
+      });
       throw unavailable();
     }
   }

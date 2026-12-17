@@ -89,7 +89,7 @@ export async function redisCommand(args: string[]): Promise<Reply> {
   const redis = new RedisConnection(socket);
   try {
     if (url.password) {
-      const auth = await redis.command(["AUTH", decodeURIComponent(url.password)]);
+      const auth = await redis.command(["AUTH", url.password]);
       if (auth !== "OK") throw new Error("redis auth rejected");
     }
     const db = url.pathname.replace("/", "");
