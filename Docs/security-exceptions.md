@@ -108,7 +108,7 @@ Matching is **vulnerability ID + package + target class** from the raw scan — 
 
 ## Proposed
 
-_None._
+One proposal is open and is **not activated**. It does not change `infra/security/vault-trivy-exception.json`, the enforcer, scanner thresholds, or the running Vault container. See [the BusyBox proposal](proposals/d132-vault-busybox-cve-2026-38753-38754.md). Status: proposed, awaiting owner decision.
 
 ## Template (copy for each exception)
 
