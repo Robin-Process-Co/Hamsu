@@ -66,21 +66,17 @@ lookup_nameservers() {
 }
 
 # stdout: status line, then zero or more answer lines.
-# TIMEOUT, SERVFAIL, REFUSED, FORMERR, FAIL, and NXDOMAIN are lookup failures.
-# NODATA is a successful empty answer. OK is a successful answer.
-dns_exchange() {
-  local ns="$1" qtype="$2"
-  local raw rc=0 status body
-  raw="$(dig +time=3 +tries=1 +norecurse +noall +comments +answer @"$ns" "$qtype" "$MAIN_HOST" 2>&1)" || rc=$?
-  if [[ "$rc" -eq 9 ]]; then
-    printf 'TIMEOUT\n'
-    return 0
-  fi
-  if [[ "$rc" -ne 0 ]]; then
+# TIMEOUT, SERVFAIL, REFUSED, FORMERR, FAIL, NXDOMAIN, NO_AA, REFERRAL,
+# and INCOMPLETE are lookup failures. NODATA is an authoritative empty
+# answer. OK is a complete authoritative answer. NOERROR alone is not enough.
+classify_dns_message() {
+  local raw="$1" qtype="$2"
+  local status flags answer_count body count
+  status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
+  if [[ -z "$status" ]]; then
     printf 'FAIL\n'
     return 0
   fi
-  status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
   case "$status" in
     NOERROR) ;;
     NXDOMAIN|SERVFAIL|REFUSED|FORMERR)
@@ -92,16 +88,63 @@ dns_exchange() {
       return 0
       ;;
   esac
+  flags="$(printf '%s\n' "$raw" | sed -n 's/.*flags:[[:space:]]*\([^;]*\).*/\1/p' | head -n 1)"
+  if [[ -z "$flags" ]]; then
+    printf 'FAIL\n'
+    return 0
+  fi
+  answer_count="$(printf '%s\n' "$raw" | sed -n 's/.*ANSWER:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  if [[ -z "$answer_count" ]]; then
+    printf 'INCOMPLETE\n'
+    return 0
+  fi
+  case " ${flags} " in
+    *" tc "*) printf 'INCOMPLETE\n'; return 0 ;;
+  esac
   if [[ "$qtype" == "CAA" ]]; then
     body="$(printf '%s\n' "$raw" | awk 'NF && $1 !~ /^;/ && $4 == "CAA" { $1=$2=$3=$4=""; sub(/^[[:space:]]+/, ""); print }')"
   else
     body="$(printf '%s\n' "$raw" | awk -v t="$qtype" 'NF && $1 !~ /^;/ && $4 == t { print $5 }')"
   fi
-  if [[ -z "$body" ]]; then
+  count=0
+  if [[ -n "$body" ]]; then
+    count="$(printf '%s\n' "$body" | awk 'NF { c++ } END { print c + 0 }')"
+  fi
+  case " ${flags} " in
+    *" aa "*) ;;
+    *)
+      if [[ "$answer_count" -eq 0 && "$count" -eq 0 ]]; then
+        printf 'REFERRAL\n'
+      else
+        printf 'NO_AA\n'
+      fi
+      return 0
+      ;;
+  esac
+  if [[ "$answer_count" -eq 0 && "$count" -eq 0 ]]; then
     printf 'NODATA\n'
     return 0
   fi
+  if [[ "$answer_count" -ne "$count" || -z "$body" ]]; then
+    printf 'INCOMPLETE\n'
+    return 0
+  fi
   printf 'OK\n%s\n' "$body"
+}
+
+dns_exchange() {
+  local ns="$1" qtype="$2"
+  local raw rc=0
+  raw="$(dig +time=3 +tries=1 +norecurse +noall +comments +answer +authority @"$ns" "$qtype" "$MAIN_HOST" 2>&1)" || rc=$?
+  if [[ "$rc" -eq 9 ]]; then
+    printf 'TIMEOUT\n'
+    return 0
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    printf 'FAIL\n'
+    return 0
+  fi
+  classify_dns_message "$raw" "$qtype"
 }
 
 dns_capture() {
@@ -118,35 +161,104 @@ lookup_failed() {
   esac
 }
 
+# Non-wildcard HTTP-01 decision for app-hamsu.com.
+# issuewild does not authorize or restrict this name.
+# Results: absent, unrestricted, allow, deny, unresolved.
+# unresolved means authorization could not be confirmed.
 caa_nonwildcard_decision() {
-  local line tag quoted issuer has_issue=0 allows=0
+  local line flags tag quoted issuer params param name value
+  local has_issue=0 allows=0 saw_unresolved=0
+  local critical known record_ok record_unresolved
+  local parts
   if [[ -z "${1:-}" ]]; then
     printf 'absent\n'
     return 0
   fi
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
-    tag="$(printf '%s\n' "$line" | awk '{ print $2 }')"
+    flags="$(printf '%s\n' "$line" | awk '{ print $1 }')"
+    tag="$(printf '%s\n' "$line" | awk '{ print $2 }' | tr '[:upper:]' '[:lower:]')"
     quoted="$(printf '%s\n' "$line" | sed -n 's/.*"\(.*\)".*/\1/p')"
+    case "$flags" in
+      ''|*[!0-9]*)
+        printf 'unresolved\n'
+        return 0
+        ;;
+    esac
+    if (( (flags & 128) != 0 )); then
+      critical=1
+    else
+      critical=0
+    fi
+    case "$tag" in
+      issue|issuewild|iodef) known=1 ;;
+      *) known=0 ;;
+    esac
+    if [[ "$known" -eq 0 && "$critical" -eq 1 ]]; then
+      printf 'unresolved\n'
+      return 0
+    fi
+    [[ "$tag" == "issue" ]] || continue
+    has_issue=1
     issuer="${quoted%%;*}"
-    issuer="$(printf '%s' "$issuer" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-    if [[ "$tag" == "issue" ]]; then
-      has_issue=1
-      if [[ "$issuer" == "letsencrypt.org" ]]; then
-        allows=1
-      fi
+    if [[ "$quoted" == *";"* ]]; then
+      params="${quoted#*;}"
+    else
+      params=""
+    fi
+    issuer="$(printf '%s' "$issuer" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]' | sed 's/\.$//')"
+    [[ "$issuer" == "letsencrypt.org" ]] || continue
+    record_ok=1
+    record_unresolved=0
+    if [[ -n "$params" ]]; then
+      IFS=';' read -r -a parts <<< "$params"
+      for param in "${parts[@]}"; do
+        param="$(printf '%s' "$param" | tr -d '[:space:]')"
+        [[ -n "$param" ]] || continue
+        name="$(printf '%s' "${param%%=*}" | tr '[:upper:]' '[:lower:]')"
+        value="$(printf '%s' "${param#*=}" | tr '[:upper:]' '[:lower:]')"
+        if [[ "$param" != *"="* ]]; then
+          record_ok=0
+          record_unresolved=1
+          continue
+        fi
+        case "$name" in
+          validationmethods)
+            case ",${value}," in
+              *,http-01,*) ;;
+              *) record_ok=0 ;;
+            esac
+            ;;
+          accounturi)
+            record_ok=0
+            record_unresolved=1
+            ;;
+          *)
+            record_ok=0
+            record_unresolved=1
+            ;;
+        esac
+      done
+    fi
+    if [[ "$record_ok" -eq 1 ]]; then
+      allows=1
+    elif [[ "$record_unresolved" -eq 1 ]]; then
+      saw_unresolved=1
     fi
   done <<< "$1"
-  if [[ "$has_issue" -eq 0 ]]; then
-    printf 'unrestricted\n'
-    return 0
-  fi
   if [[ "$allows" -eq 1 ]]; then
     printf 'allow\n'
     return 0
   fi
+  if [[ "$has_issue" -eq 0 ]]; then
+    printf 'unrestricted\n'
+    return 0
+  fi
+  if [[ "$saw_unresolved" -eq 1 ]]; then
+    printf 'unresolved\n'
+    return 0
+  fi
   printf 'deny\n'
-  return 0
 }
 
 check_dns() {
@@ -229,8 +341,8 @@ check_dns() {
   fi
   decision="$(caa_nonwildcard_decision "$first_caa")"
   echo "main_tls_check: caa_nonwildcard=${decision}"
-  if [[ "$decision" == "deny" ]]; then
-    echo "BLOCKER: CAA issue property does not permit letsencrypt.org for the non-wildcard name"
+  if [[ "$decision" == "deny" || "$decision" == "unresolved" ]]; then
+    echo "BLOCKER: CAA result ${decision} does not confirm HTTP-01 issuance for the non-wildcard name"
     return 2
   fi
   report_public_resolvers || true
@@ -328,6 +440,18 @@ nginx_reload() {
   "${COMPOSE[@]}" exec -T edge-proxy nginx -s reload
 }
 
+fail_reload_and_restore() {
+  local why="$1"
+  restore_nginx
+  echo "FAIL: ${why}; previous edge files restored; backup retained at ${BACKUP_DIR}"
+  if nginx_test && nginx_reload; then
+    echo "FAIL: restored edge passed nginx -t and was reloaded"
+  else
+    echo "FAIL: restored edge was not verified by nginx -t and reload; backup retained at ${BACKUP_DIR}"
+  fi
+  return 1
+}
+
 apply_edge_files() {
   local keep_https="$1"
   render_http
@@ -338,10 +462,13 @@ apply_edge_files() {
   fi
   if ! nginx_test; then
     restore_nginx
-    echo "FAIL: nginx -t failed; previous edge files restored; not reloaded"
+    echo "FAIL: nginx -t failed; previous edge files restored; not reloaded; backup retained at ${BACKUP_DIR}"
     return 1
   fi
-  nginx_reload
+  if ! nginx_reload; then
+    fail_reload_and_restore "nginx reload failed"
+    return 1
+  fi
 }
 
 prepare_edge() {
@@ -434,22 +561,29 @@ EOF
 }
 
 activate_https() {
-  local previous
-  previous="$(mktemp)"
+  local previous="${BACKUP_DIR}/https-before-activate.conf"
   cp -a "$HTTPS_CONF" "$previous"
   render_https
   if ! nginx_test; then
     cp -a "$previous" "$HTTPS_CONF"
-    rm -f "$previous"
     if ! nginx_test; then
-      echo "FAIL: restored HTTPS configuration did not pass nginx -t"
+      echo "FAIL: restored HTTPS configuration did not pass nginx -t; backup retained at ${BACKUP_DIR}"
       return 1
     fi
-    echo "FAIL: nginx -t rejected the new HTTPS server; previous file restored; not reloaded"
+    echo "FAIL: nginx -t rejected the new HTTPS server; previous file restored; not reloaded; backup retained at ${BACKUP_DIR}"
     return 1
   fi
-  rm -f "$previous"
-  nginx_reload
+  if ! nginx_reload; then
+    cp -a "$previous" "$HTTPS_CONF"
+    echo "FAIL: nginx reload failed after HTTPS activation; previous file restored; backup retained at ${BACKUP_DIR}"
+    if nginx_test && nginx_reload; then
+      echo "FAIL: previous HTTPS server passed nginx -t and was reloaded"
+    else
+      echo "FAIL: previous HTTPS server was restored on disk; reload was not verified; backup retained at ${BACKUP_DIR}"
+    fi
+    return 1
+  fi
+  echo "main_tls_activate: reload verified; rollback copy retained at ${previous}"
 }
 
 issue_cert() {
@@ -465,10 +599,13 @@ issue_cert() {
     render_http
     if ! nginx_test; then
       restore_nginx
-      echo "FAIL: nginx -t failed before issuance; previous edge restored; not reloaded"
+      echo "FAIL: nginx -t failed before issuance; previous edge restored; not reloaded; backup retained at ${BACKUP_DIR}"
       return 1
     fi
-    nginx_reload
+    if ! nginx_reload; then
+      fail_reload_and_restore "nginx reload failed before issuance"
+      return 1
+    fi
   else
     apply_edge_files stub || return 1
   fi
@@ -481,18 +618,18 @@ issue_cert() {
   fi
   if ! write_env_values; then
     restore_env
-    echo "FAIL: environment update failed; previous environment restored"
+    echo "RECOVERABLE: HTTPS for ${MAIN_HOST} is active and was left in place. Environment update failed and the previous environment was restored. Renewal cron was not installed. Backup retained at ${BACKUP_DIR}."
     return 1
   fi
   if ! certbot_renew --dry-run; then
     restore_env
-    echo "FAIL: scoped renewal dry-run failed; environment restored"
+    echo "RECOVERABLE: HTTPS for ${MAIN_HOST} is active and was left in place. Scoped renewal dry-run failed and the previous environment was restored. Renewal cron was not installed. Backup retained at ${BACKUP_DIR}."
     return 1
   fi
   if ! write_cron; then
     restore_env
     restore_cron
-    echo "FAIL: renewal schedule was not installed; environment and cron restored"
+    echo "RECOVERABLE: HTTPS for ${MAIN_HOST} is active and was left in place. Cron installation failed. Previous environment and cron were restored. Backup retained at ${BACKUP_DIR}."
     return 1
   fi
   echo "main_tls_issue: PASS ${ORIGIN}"

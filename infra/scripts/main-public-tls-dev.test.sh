@@ -27,6 +27,7 @@ EOF
   export DNS_MODE="${1:-all_ok}"
   # shellcheck disable=SC1091
   source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
+  eval "$(declare -f certbot_renew | sed '1s/certbot_renew/certbot_renew_real/')"
   public_ip() { printf '149.33.57.212\n'; }
   lookup_nameservers() { printf 'ns1.example\nns2.example\n'; }
   report_public_resolvers() { echo "main_tls_check: public_resolvers=fixture"; }
@@ -60,6 +61,30 @@ EOF
         ;;
       caa_wild_only)
         if [[ "$qtype" == "CAA" ]]; then printf 'OK\n0 issue ";"\n0 issuewild "letsencrypt.org"\n'; return 0; fi
+        ;;
+      caa_issuewild_only)
+        if [[ "$qtype" == "CAA" ]]; then printf 'OK\n0 issuewild "letsencrypt.org"\n'; return 0; fi
+        ;;
+      caa_http_ok)
+        if [[ "$qtype" == "CAA" ]]; then printf 'OK\n0 issue "letsencrypt.org; validationmethods=http-01"\n'; return 0; fi
+        ;;
+      caa_dns_only)
+        if [[ "$qtype" == "CAA" ]]; then printf 'OK\n0 issue "letsencrypt.org; validationmethods=dns-01"\n'; return 0; fi
+        ;;
+      caa_account)
+        if [[ "$qtype" == "CAA" ]]; then printf 'OK\n0 issue "letsencrypt.org; accounturi=https://example.invalid/acme/acct/1"\n'; return 0; fi
+        ;;
+      caa_critical)
+        if [[ "$qtype" == "CAA" ]]; then printf 'OK\n128 unknownprop "x"\n0 issue "letsencrypt.org"\n'; return 0; fi
+        ;;
+      no_aa)
+        if [[ "$qtype" == "A" ]]; then printf 'NO_AA\n'; return 0; fi
+        ;;
+      referral)
+        if [[ "$qtype" == "A" ]]; then printf 'REFERRAL\n'; return 0; fi
+        ;;
+      incomplete)
+        if [[ "$qtype" == "A" ]]; then printf 'INCOMPLETE\n'; return 0; fi
         ;;
     esac
     case "$qtype" in
@@ -255,6 +280,193 @@ if [[ "$lock_rc" -ne 0 && "$(cat "$WORK/var/nginx/hamsu/main-https.conf")" == "U
 else
   fail "concurrent execution is refused"
   printf 'rc=%s file=%s\n' "$lock_rc" "$(cat "$WORK/var/nginx/hamsu/main-https.conf")"
+fi
+
+classify_is() {
+  local got
+  got="$(classify_dns_message "$2" "$3" | head -n 1)"
+  if [[ "$got" == "$1" ]]; then
+    pass "$4"
+  else
+    fail "$4"
+    printf 'got=%s\n' "$got"
+  fi
+}
+
+classify_is NODATA "$(printf '%s\n' \
+  ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 3' \
+  ';; flags: qr aa rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0' \
+  'app-hamsu.com. 3600 IN SOA ns1.example. hostmaster.example. 1 7200 3600 1209600 3600')" A \
+  "authoritative NODATA is distinct from a referral"
+
+classify_is NO_AA "$(printf '%s\n' \
+  ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 4' \
+  ';; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0' \
+  'app-hamsu.com. 300 IN A 149.33.57.212')" A \
+  "NOERROR without AA is not authoritative"
+
+classify_is REFERRAL "$(printf '%s\n' \
+  ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 5' \
+  ';; flags: qr rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0' \
+  'com. 172800 IN NS a.gtld-servers.net.')" A \
+  "referral response is not authoritative NODATA"
+
+classify_is INCOMPLETE "$(printf '%s\n' \
+  ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 6' \
+  ';; flags: qr aa tc rd; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 0' \
+  'app-hamsu.com. 300 IN A 149.33.57.212')" A \
+  "incomplete authoritative answer is rejected"
+
+assert_fail_check "NOERROR without AA fails the DNS check" no_aa
+assert_fail_check "referral fails the DNS check" referral
+assert_fail_check "incomplete authoritative answer fails the DNS check" incomplete
+
+setup_tree caa_issuewild_only
+check_out
+if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"caa_nonwildcard=unrestricted"* && "$CHECK_OUT" != *"caa_nonwildcard=deny"* ]]; then
+  pass "issuewild-only CAA does not reject the non-wildcard name"
+else
+  fail "issuewild-only CAA does not reject the non-wildcard name"
+fi
+
+setup_tree caa_http_ok
+check_out
+if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"caa_nonwildcard=allow"* ]]; then
+  pass "CAA validationmethods permits HTTP-01"
+else
+  fail "CAA validationmethods permits HTTP-01"
+fi
+
+setup_tree caa_dns_only
+check_out
+if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"caa_nonwildcard=deny"* && "$CHECK_OUT" != *"caa_nonwildcard=allow"* ]]; then
+  pass "CAA validationmethods without HTTP-01 prohibits issuance"
+else
+  fail "CAA validationmethods without HTTP-01 prohibits issuance"
+fi
+
+setup_tree caa_account
+check_out
+if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"caa_nonwildcard=unresolved"* && "$CHECK_OUT" != *"caa_nonwildcard=allow"* ]]; then
+  pass "CAA accounturi is unresolved rather than confirmed"
+else
+  fail "CAA accounturi is unresolved rather than confirmed"
+fi
+
+setup_tree caa_critical
+check_out
+if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"caa_nonwildcard=unresolved"* ]]; then
+  pass "unknown critical CAA property is unresolved"
+else
+  fail "unknown critical CAA property is unresolved"
+fi
+
+setup_tree all_ok
+mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+printf 'cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+printf 'key\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/privkey.pem"
+printf 'MARKER-HEALTHY ssl_certificate server_name app-hamsu.com;\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+printf 'OTHER=keep\nPUBLIC_APP_URL=old\n' > "$WORK/.env"
+nginx_reload() {
+  RELOADS=$((RELOADS + 1))
+  if [[ "$RELOADS" -eq 2 ]]; then
+    return 1
+  fi
+  return 0
+}
+set +e
+issue_out="$(issue_cert 2>&1)"
+issue_rc=$?
+set -e
+if [[ "$issue_rc" -ne 0 && "$RELOADS" -ge 2 ]] \
+  && grep -q "MARKER-HEALTHY" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && [[ ! -f "$WORK/cron" ]] \
+  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env" \
+  && [[ "$issue_out" == *"backup retained"* ]]; then
+  pass "failed Nginx reload restores the previous HTTPS server"
+else
+  fail "failed Nginx reload restores the previous HTTPS server"
+fi
+
+setup_tree all_ok
+mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+printf 'cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+printf 'key\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/privkey.pem"
+printf 'MARKER-HEALTHY ssl_certificate server_name app-hamsu.com;\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+printf 'OTHER=keep\nPUBLIC_APP_URL=old\n' > "$WORK/.env"
+write_env_values() { printf 'PUBLIC_APP_URL=broken\n' > "$ENV_FILE"; return 1; }
+set +e
+issue_out="$(issue_cert 2>&1)"
+issue_rc=$?
+set -e
+if [[ "$issue_rc" -ne 0 && "$issue_out" == *"RECOVERABLE:"* && "$issue_out" != *"main_tls_issue: PASS"* ]] \
+  && grep -q "ssl_certificate" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && ! grep -q "MARKER-HEALTHY" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && grep -q "OTHER=keep" "$WORK/.env" \
+  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env" \
+  && [[ ! -f "$WORK/cron" ]]; then
+  pass "failed environment update keeps HTTPS and restores the environment"
+else
+  fail "failed environment update keeps HTTPS and restores the environment"
+fi
+
+setup_tree all_ok
+mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+printf 'cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+printf 'key\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/privkey.pem"
+printf 'MARKER-HEALTHY ssl_certificate server_name app-hamsu.com;\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+printf 'OTHER=keep\nPUBLIC_APP_URL=old\n' > "$WORK/.env"
+certbot_renew() { return 1; }
+set +e
+issue_out="$(issue_cert 2>&1)"
+issue_rc=$?
+set -e
+if [[ "$issue_rc" -ne 0 && "$issue_out" == *"RECOVERABLE:"* ]] \
+  && grep -q "ssl_certificate" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env" \
+  && [[ ! -f "$WORK/cron" ]]; then
+  pass "failed renewal dry-run keeps HTTPS and restores the environment"
+else
+  fail "failed renewal dry-run keeps HTTPS and restores the environment"
+fi
+
+setup_tree all_ok
+mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+printf 'cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+printf 'key\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/privkey.pem"
+printf 'MARKER-HEALTHY ssl_certificate server_name app-hamsu.com;\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+printf 'OTHER=keep\nPUBLIC_APP_URL=old\n' > "$WORK/.env"
+write_cron() { printf 'not-a-cron\n' > "$CRON_FILE"; return 1; }
+set +e
+issue_out="$(issue_cert 2>&1)"
+issue_rc=$?
+set -e
+if [[ "$issue_rc" -ne 0 && "$issue_out" == *"RECOVERABLE:"* ]] \
+  && grep -q "ssl_certificate" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && grep -q "PUBLIC_APP_URL=old" "$WORK/.env" \
+  && [[ ! -f "$WORK/cron" ]]; then
+  pass "failed cron installation keeps HTTPS and restores schedule state"
+else
+  fail "failed cron installation keeps HTTPS and restores schedule state"
+fi
+
+setup_tree all_ok
+docker() { printf '%s\n' "$*" > "$WORK/docker-args"; return 0; }
+set +e
+certbot_renew_real --dry-run >/dev/null 2>&1
+renew_rc=$?
+set -e
+if [[ "$renew_rc" -eq 0 ]] \
+  && grep -q -- "--cert-name app-hamsu.com" "$WORK/docker-args" \
+  && grep -q "renew" "$WORK/docker-args" \
+  && ! grep -q "admin.example" "$WORK/docker-args" \
+  && [[ "$(cat "$WORK/var/certbot/conf/live/admin.example/fullchain.pem")" == "admin-cert" ]] \
+  && grep -q 'flock -n 9' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
+  && grep -q -- '--cert-name "$ADMIN_HOST"' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
+  && ! grep -E '^[^#]*[[:space:]]renew([[:space:]]|$)' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh"; then
+  pass "main and Admin renewal commands stay on their own certificates"
+else
+  fail "main and Admin renewal commands stay on their own certificates"
 fi
 
 printf 'results pass=%s fail=%s\n' "$PASS" "$FAIL"

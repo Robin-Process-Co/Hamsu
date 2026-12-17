@@ -145,9 +145,9 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 | Subcommand | Effect |
 |---|---|
-| `check` | Authoritative A on every NS, AAAA, CAA, and public-resolver comparison. No nginx change and no certbot. |
+| `check` | Authoritative A on every NS. `NOERROR` counts only when the AA flag is set. Referrals, non-authoritative answers, and truncated answers fail closed. AAAA and CAA lookups must succeed. CAA `issue` parameters (`validationmethods`, `accounturi`) and unknown critical properties are enforced. `issuewild` alone does not reject the non-wildcard name. No nginx change and no certbot. |
 | `prepare` | Backup, render HTTP, and keep a healthy main HTTPS server in place. Install the disabled stub only when no main certificate is active. `nginx -t`, then reload. No certbot. |
-| `issue` | Stops unless every authoritative nameserver returns exactly the approved IPv4, AAAA and CAA lookups succeed, and CAA permits non-wildcard issuance. A healthy HTTPS server stays up through issuance. Renewal is `--cert-name app-hamsu.com` only. |
+| `issue` | Stops unless every authoritative nameserver returns exactly the approved IPv4, AAAA and CAA lookups succeed, and CAA confirms HTTP-01 for the non-wildcard name. A result of `unresolved` is not treated as permission. A healthy HTTPS server stays up through issuance. If reload of a new server fails, the previous server file is restored and the backup directory is kept. If environment or cron setup fails after a verified reload, HTTPS stays up, the previous environment and cron are restored, and the command prints `RECOVERABLE` with the backup path. Renewal is `--cert-name app-hamsu.com` only. |
 
 `check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
 
