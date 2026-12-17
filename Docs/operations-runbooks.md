@@ -170,7 +170,7 @@ The lab file is separate and binds `vault` to `127.0.0.1:18200` and Mailpit to `
 
 `infra/scripts/network-hardening-restore-verify.sh` restores Main and Admin into two disposable containers on two internal networks. It publishes no ports and does not mount or remove live volumes. The temporary database password is created for that run and deleted afterward. SQL runs with `ON_ERROR_STOP`. The bootstrap database `postgres` is dropped and recreated on the disposable cluster; any other pre-existing database fails the run. The script then checks inventory, schema owners, extension versions, table owners, grants, row counts, database ownership, database privileges, roles, and role membership. It removes both containers, networks, and the temporary password after success and failure. It does not print table rows, password hashes, or the passphrase.
 
-The synthetic drill is `network-backup-drill` in CI. It uses generated data in two throwaway PostgreSQL containers. Its log lines `backup_seconds` and `restore_seconds` are the measured preparation duration. They are not a measurement of production downtime.
+The synthetic drill is `network-backup-drill` in CI. It uses generated data in two throwaway PostgreSQL containers. Run `50082785695` on commit `6b405b2` measured `backup_seconds=3` and `restore_seconds=12` for 4 databases and 2 globals files (6 artifacts). The drill result was `pass=13 fail=0`. That is preparation time for the synthetic set. It is not a measurement of production downtime.
 
 **Maintenance checklist. No window is authorized.**
 
