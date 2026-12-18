@@ -47,7 +47,7 @@ test("otp field renders one text input and preserves leading zeros", () => {
 
 test("authentication header is outside the form column", () => {
   const html = renderToStaticMarkup(
-    createElement(AuthLayout, { title: "Sign in" }, "form"),
+    createElement(AuthLayout, { title: "Sign in", children: "form" }),
   );
   const header = html.indexOf('class="topBar"');
   const brand = html.indexOf('class="brandPanel"');

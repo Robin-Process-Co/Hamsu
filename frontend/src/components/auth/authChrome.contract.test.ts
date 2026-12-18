@@ -15,18 +15,23 @@ function readRepo(relativePath: string): string {
   return readFileSync(path.join(repoRoot, relativePath), "utf8");
 }
 
+function ruleContains(css: string, selector: string, declaration: string): boolean {
+  const pattern = new RegExp(`${selector}\\s*\\{[^}]*${declaration}`);
+  return pattern.test(css);
+}
+
 test("home controls align to the viewport and stay visible on the navy panel", () => {
   const nextCss = readFrontend("src/components/auth/AuthLayout.module.css");
-  assert.match(nextCss, /\.topBar\s*\{[^}]*position:\s*absolute/s);
-  assert.match(nextCss, /\.topBar\s*\{[^}]*inset-inline:\s*0/s);
+  assert.equal(ruleContains(nextCss, "\\.topBar", "position:\\s*absolute"), true);
+  assert.equal(ruleContains(nextCss, "\\.topBar", "inset-inline:\\s*0"), true);
   const nextDesktop = nextCss.slice(nextCss.indexOf("@media (min-width: 1024px)"));
-  assert.match(nextDesktop, /\.homeLink\s*\{[^}]*color:\s*var\(--color-text-inverse\)/);
+  assert.equal(ruleContains(nextDesktop, "\\.homeLink", "color:\\s*var\\(--color-text-inverse\\)"), true);
 
   const themeCss = readRepo("infra/keycloak/themes/hamsu/login/resources/css/login.css");
-  assert.match(themeCss, /\.topbar\s*\{[^}]*position:\s*absolute/s);
-  assert.match(themeCss, /\.topbar\s*\{[^}]*inset-inline:\s*0/s);
+  assert.equal(ruleContains(themeCss, "\\.topbar", "position:\\s*absolute"), true);
+  assert.equal(ruleContains(themeCss, "\\.topbar", "inset-inline:\\s*0"), true);
   const themeDesktop = themeCss.slice(themeCss.indexOf("@media (min-width: 1024px)"));
-  assert.match(themeDesktop, /\.home\s*\{[^}]*color:\s*var\(--color-text-inverse\)/);
+  assert.equal(ruleContains(themeDesktop, "\\.home", "color:\\s*var\\(--color-text-inverse\\)"), true);
 
   const template = readRepo("infra/keycloak/themes/hamsu/login/template.ftl");
   const header = template.indexOf('<header class="topbar">');
@@ -36,16 +41,16 @@ test("home controls align to the viewport and stay visible on the navy panel", (
 
 test("otp and password styles keep the registration field metrics", () => {
   const fields = readFrontend("src/components/ui/Field.module.css");
-  assert.match(fields, /\.controlWrap\s*\{[^}]*display:\s*flex/s);
-  assert.match(fields, /\.controlWrap\s*\{[^}]*min-height:\s*var\(--touch-min\)/s);
-  assert.match(fields, /\.controlWrap\s*\{[^}]*border-radius:\s*var\(--radius-control\)/s);
-  assert.equal(/\.trailing\s*\{[^}]*position:\s*absolute/s.test(fields), false);
-  assert.match(fields, /\.input\.otp\s*\{[^}]*text-align:\s*center/s);
-  assert.match(fields, /\.input\.otp\s*\{[^}]*letter-spacing:\s*4px/s);
+  assert.equal(ruleContains(fields, "\\.controlWrap", "display:\\s*flex"), true);
+  assert.equal(ruleContains(fields, "\\.controlWrap", "min-height:\\s*var\\(--touch-min\\)"), true);
+  assert.equal(ruleContains(fields, "\\.controlWrap", "border-radius:\\s*var\\(--radius-control\\)"), true);
+  assert.equal(ruleContains(fields, "\\.trailing", "position:\\s*absolute"), false);
+  assert.equal(ruleContains(fields, "\\.input\\.otp", "text-align:\\s*center"), true);
+  assert.equal(ruleContains(fields, "\\.input\\.otp", "letter-spacing:\\s*4px"), true);
   assert.match(fields, /\.input::-ms-reveal/);
 
   const theme = readRepo("infra/keycloak/themes/hamsu/login/resources/css/login.css");
-  assert.match(theme, /\.password\s*\{[^}]*display:\s*flex/s);
+  assert.equal(ruleContains(theme, "\\.password", "display:\\s*flex"), true);
   const otp = readRepo("infra/keycloak/themes/hamsu/login/hamsu-otp.ftl");
   assert.match(otp, /type="text"/);
   assert.equal(otp.includes('type="number"'), false);
