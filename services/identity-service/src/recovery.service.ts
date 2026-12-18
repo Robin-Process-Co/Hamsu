@@ -134,7 +134,8 @@ export class RecoveryService {
       );
     });
 
-    const resetPath = `${appBase}/auth/recover/password/complete?token=${encodeURIComponent(token)}`;
+    // Fragment so the token is not sent to the edge, Next.js, or access logs.
+    const resetPath = `${appBase}/auth/recover/password/complete#token=${encodeURIComponent(token)}`;
     let delivered = false;
     try {
       delivered = (await this.mail.sendResetLink(email, resetPath)).delivered;

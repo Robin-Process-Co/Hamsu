@@ -65,7 +65,8 @@ async function run() {
   const accepted = await recovery.requestPasswordReset("resetuser@example.test");
   assert.equal(accepted.accepted, true);
   assert.equal(recorded.links.length, 1);
-  assert.equal(recorded.links[0].startsWith(`${DEV_ORIGIN}/auth/recover/password/complete?token=`), true);
+  assert.equal(recorded.links[0].startsWith(`${DEV_ORIGIN}/auth/recover/password/complete#token=`), true);
+  assert.equal(recorded.links[0].includes("?token="), false);
   assert.equal(recorded.links[0].includes("localhost"), false);
   assert.equal(recorded.links[0].startsWith("http://"), false);
 

@@ -98,6 +98,14 @@ function unwrapErrorBody(payload: Record<string, unknown>): {
   field?: string;
 } {
   const nested = payload.message;
+  if (Array.isArray(nested)) {
+    const text = nested.filter((item): item is string => typeof item === "string").join(" ");
+    return {
+      code: typeof payload.code === "string" ? payload.code : undefined,
+      message: text || undefined,
+      fieldErrors: payload.fieldErrors as Record<string, string> | undefined,
+    };
+  }
   if (nested && typeof nested === "object") {
     const n = nested as Record<string, unknown>;
     return {
