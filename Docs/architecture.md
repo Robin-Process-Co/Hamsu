@@ -385,6 +385,37 @@ Administrative and financial roles require MFA. Access tokens have a **15-minute
 
 The source does not provide numerical rate limits or a complete token-revocation policy beyond the mapping above and the auth specification’s revoke-on-security-event rules.
 
+**Decision D-134 — Target ordinary sign-in (main plane).** D-126 lifetimes remain. D-134 replaces the target **mechanism** for ordinary sign-in. Admin authentication is unchanged (D-054–D-055).
+
+The browser is redirected to the main Keycloak authentication flow. Keycloak verifies the password. The Hamsu OTP engine remains the OTP business engine and is invoked by a Keycloak custom authenticator SPI over an internal API. identity-service, as the BFF, completes **Authorization Code + PKCE S256** with a **confidential** OIDC client. It does not receive the user’s password to forward to Keycloak. After every required step succeeds, the browser receives only an opaque session identifier in a **Secure, HttpOnly** cookie. Access and refresh tokens stay server-side. HTTPS is mandatory on that authentication origin. This documentation step does not install a certificate or change the shared edge.
+
+Logical modules inside the existing identity-service (not a new service, and not a Next.js BFF):
+
+| Logical module | Responsibility |
+|---|---|
+| BFF | Browser session, authorization-code start and callback, state, nonce, CSRF, logout coordination |
+| OIDC client | Confidential client; token acquisition, validation, refresh, revocation |
+| Session manager | Application-session lifecycle, validation, expiry, revocation |
+| Token manager | Server-side token lifecycle, including proactive refresh that does not extend the absolute session |
+| OTP engine | Existing Hamsu challenge, consumption, rate limit, and replay rules |
+| Identity logic | Account, identity mapping, authentication methods, account status |
+
+The diagram of these boxes is a responsibility split, not a required folder or class count. BFF logic stays inside the BFF boundary. The split must remain extractable later; no second service is created now. Kong remains the main gateway. Product APIs other than authentication do not have to pass through identity-service. Other services must not trust browser-supplied identity headers. Cross-service proof of a Hamsu session is undecided.
+
+The internal OTP API used by the Keycloak authenticator must not depend on the in-progress user’s session or access token, must authenticate service-to-service, must not start OIDC login again, must not be exposed as a public browser route, and must be bound to that login transaction.
+
+**Session store.** PostgreSQL is the only authority for application-session validity, ownership, expiry, revocation, and history. Redis may hold temporary OIDC/PKCE/state/nonce data, coordination, rate limits, and a non-authoritative cache. Redis must not authorize a session that PostgreSQL has revoked, expired, or never recorded, and must not create one. If PostgreSQL cannot be checked, protected access is denied or unavailable; that is distinct from a proven-invalid session and must not delete the durable row. A Redis restart must not drop durable sessions. Lost login transactions start over. Keycloak SSO, Keycloak tokens, the cookie, frontend state, and Redis are not substitute session authorities. The first version must not cache a positive allow-decision in Redis unless a later approved design proves a revoked session cannot pass.
+
+**Sensitive-moment continuity.** A still-valid application session may refresh its access token on the server without a new OTP and without a login redirect. Refresh tokens stay off the browser. Concurrent refreshes must not double-consume a refresh token. Absolute lifetime is not extended by refresh. Before a time-critical operation, coverage against that operation’s deadline is predicted; the user may be asked to renew early. A failed proactive renewal does not revoke the current valid session unless a separate security rule says so. Presence confirmation on a still-valid session records genuine activity and may update the idle clock; it is not a new session, not an OTP or password check, and not step-up authentication. It does not replace sign-in after expiry.
+
+Legacy token-exchange v1, direct naked impersonation, and the resource-owner password grant are **forbidden** on this target ordinary-login path. The deployed `POST /api/v1/auth/login/start|complete` exchange path remains transitional until a later implementation order. D-134 does not change that running code.
+
+**Unresolved with the gateway and SSE text (not decided here).** Section 6 and §8.1 say Kong validates JWTs. Section 13 and Decision D-074 say API calls and the ranking SSE stream present a main-application JWT. D-134 says the browser keeps only an opaque session cookie and that how other services receive a proven session is undecided. Those statements are not reconciled. D-135 does not choose a session-proof or SSE credential design.
+
+**Decision D-135 — Main application domain.** The canonical public URL is **`https://app-hamsu.com/`**, at the root of that domain, including in development. There is no development subdomain and no `/dev` base path. The separate Admin domain, its certificates, authentication, database, and IdP stay as they are. `HAMSU_APP_ENV` stays `development`. Development responses on this host send `X-Robots-Tag: noindex, nofollow` and a disallow-all `robots.txt`. HTTP for this hostname redirects to HTTPS and keeps the path and query string. ACME HTTP-01 remains on port 80. Certificates use the existing certbot webroot flow, the same image pin as Admin, and a host renewal job for the `app-hamsu.com` certificate only. Kong remains the gateway for `/api/v1/` only; the edge does not forward other `/api/` paths to Kong. An HTTPS request whose SNI is not the Admin hostname and not `app-hamsu.com` with a certificate installed is rejected at the TLS handshake (`ssl_reject_handshake` on the default server). `app-hamsu.com` uses that rejection until its own certificate exists, so it cannot be served by the Admin certificate. `PUBLIC_APP_URL` and `PWA_ORIGIN` are this HTTPS origin; `CORS_ORIGINS` follows `PWA_ORIGIN`.
+
+Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
+
 ### 8.2 Data protection
 
 The baseline requires:
@@ -473,6 +504,8 @@ Database passwords rotate **quarterly**.
 - Main-platform admin APIs **validate Admin IdP tokens only**, resolve permissions from **Admin RBAC**, and **audit the operator id**.
 - **Main-application Keycloak tokens** and main-app user sessions are **rejected** for these APIs.
 - This must not weaken Decisions D-054–D-059 (separate Admin IdP, mutual exclusion, one-way boundary, service-mediated writes).
+
+**Decision D-141 — Final KYC decide only:** The Admin backend checks current `kyc:decide` (D-076) and does not send a command when that check is denied or Admin RBAC is unavailable. The command caller is the confidential Admin IdP client `hamsu-admin-kyc-command` (`client_credentials`, 60-second access token, audience `hamsu-identity-kyc-command`, client identity in the issued `azp` claim). The client secret is Vault-rendered for the Admin backend only. `identity-service` verifies that token on `POST /internal/identity/kyc/final-decision` and applies the case transition and audit. It does not resolve Admin RBAC and does not read the Admin database (D-058). Admin still does not write identity business tables (D-059). An operator token is not the caller credential. The route is not on the public gateway. Other Admin command APIs remain on D-060.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 

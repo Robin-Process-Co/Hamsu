@@ -195,6 +195,8 @@ Email verification completed during registration shall not be repeated as a gene
 
 Every ordinary sign-in shall require the correct email and password followed by a valid code from the active authentication method.
 
+**Target mechanism (Decision D-134).** On the target path, the browser is redirected to the main Keycloak authentication flow. Keycloak verifies the password. identity-service does not accept that password in order to pass it to Keycloak. The Hamsu OTP engine in this section remains the code authority and is called from a Keycloak custom authenticator SPI. The BFF inside identity-service finishes Authorization Code with PKCE S256 and then sets only an opaque Secure HttpOnly session cookie. Token-exchange v1, direct naked impersonation, and the password grant are not part of this target path. The running login that posts the password to identity-service is transitional and does not satisfy D-134. HTTPS is mandatory for the authentication origin; installing that transport is a separate execution step.
+
 After credential validation, the platform shall either send a code or request an authenticator-generated code according to that method.
 
 An authenticated session shall be created only after every required step succeeds.
@@ -736,7 +738,15 @@ For the **main-platform** Keycloak/OIDC client used by the Hamsu PWA (not the Ad
 | Security reauthentication (≤5 minutes; bound to the target sensitive operation) | Supported via a short-lived credential/OTP challenge valid for **at most 5 minutes**, bound strictly to the target sensitive operation (not a substitute for method verification of a newly selected method) |
 | Admin vs main separation (D-055) | Strict **Realm/IdP separation**; main-PWA Keycloak tokens are **never** accepted by the Admin Panel |
 
-This mapping does not authorize Phase 3 coding, clear the documentation gate, or change Decisions D-118–D-125. Exact Keycloak realm/client **names** and secret values remain operational configuration (secrets via approved delivery; not invented here).
+This mapping does not authorize Phase 3 coding, clear the documentation gate, or change Decisions D-118–D-125. Exact Keycloak realm/client **names** and secret values remain operational configuration (secrets via approved delivery; not invented here). Decision **D-134** keeps these lifetimes and changes the target ordinary-login mechanism; it does not change this table.
+
+### 14.1.2. Application session authority and continuity (Decision D-134)
+
+PostgreSQL is the only authority for whether an application session is valid. Redis may store temporary login state and must not authorize, create, or revive a session. A revoked, expired, or absent PostgreSQL session is denied even when Redis still shows it as active. If PostgreSQL cannot be checked, protected access is denied or unavailable without deleting the durable session. A Redis restart does not end durable sessions; an interrupted login transaction starts again.
+
+The browser cookie is an opaque pointer. It is not itself the session authority. Keycloak tokens stay on the server and are not a substitute for `auth_session`.
+
+While a session is still valid, the server may refresh the access token without a new OTP and without sending the user to login. That refresh does not extend the 12-hour absolute lifetime, does not place the refresh token in the browser, and must not let concurrent requests consume the same refresh token twice. Before a time-critical operation, the platform must be able to see whether the session covers that operation through its deadline and safety margin, and may ask the user to renew early. Failure of that early renewal does not revoke the current valid session unless a separate security rule requires it. Confirming presence on a still-valid session records genuine activity and may move the idle clock; it does not create a session, does not collect a password or OTP, and is not step-up proof. After expiry, only a full sign-in establishes a new session. The set of operations that require a coverage check, and the numeric margin, are not settled by the auction example.
 
 ### 14.2. Notifications and Delivery Purposes
 
@@ -1057,6 +1067,7 @@ The following shall not remain listed as undecided product questions:
 - Account email change and incomplete-registration deactivation retain documented capability boundaries only; exact Permission Catalog keys remain OPEN (Decision D-124).
 - `identity-auth-openapi-draft.md` remains DRAFT/TBD and is not an approved API contract until request/response fields and error contracts are decided (Decision D-125).
 - Main-app Keycloak OIDC session mapping is recorded in Section 14.1.1 / Decision D-126 (15m access, 30m idle, 12h absolute, rotating refresh ≤12h, ≤5m operation-bound reauth; Admin IdP separate).
+- Target ordinary sign-in is Decision **D-134**: browser redirect to Keycloak, Authorization Code + PKCE S256, BFF inside identity-service, server-side tokens, opaque Secure HttpOnly cookie, PostgreSQL as the only application-session authority. Token-exchange v1, direct naked impersonation, and the password grant are forbidden on that target path. The running `login/start` + `login/complete` exchange path is transitional. Cross-service session proof, cookie name, and the operation-coverage catalog remain unresolved. The canonical public origin is `https://app-hamsu.com/` (Decision **D-135**). Certificate issuance waits until that name resolves to the development server. Kong JWT text and SSE JWT (D-074) are not reconciled with the D-134 cookie session.
 - Documentation gate requirements are finalized and the documentation gate is **cleared** (Decision D-127). Minor provider scopes and open channel mappings are **not** gate, infrastructure-prep, or coding-setup blockers. Unselected providers such as outbound SMS (D-121) are integrated and resolved **dynamically during implementation** when needed.
 
 ### 17.3. Recovered Baseline Requirements
