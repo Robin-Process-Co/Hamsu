@@ -25,7 +25,6 @@ type SmtpSettings = {
  */
 export default function SmtpSettingsPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [host, setHost] = useState("");
   const [port, setPort] = useState("587");
@@ -63,7 +62,6 @@ export default function SmtpSettingsPage() {
         return;
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
-      setUsername(me.username);
       setPermissions(perms);
       if (!perms.includes("smtp:manage")) {
         setError("مجوز smtp:manage برای این حساب موجود نیست.");
@@ -148,13 +146,11 @@ export default function SmtpSettingsPage() {
   return (
     <>
       <Head>
-        <title>تنظیمات SMTP · همسو ادمین</title>
+        <title>پیکربندی SMTP · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="تنظیمات SMTP"
+        title="پیکربندی SMTP"
         support="حمل‌ونقل ایمیل خروجی. رمز عبور فقط نوشتنی است و هرگز بازخوانی نمی‌شود. پایش ارسال و OTP ثبت‌نام در این صفحه نیست."
-        username={username}
-        permissions={permissions}
       >
         {loading ? (
           <p>در حال بارگذاری…</p>

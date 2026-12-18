@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Panel, panelStyles } from "../../components/ui/Panel";
@@ -11,8 +11,6 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
  */
 export default function DeactivateIncompletePage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
-
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/auth/me");
@@ -25,7 +23,6 @@ export default function DeactivateIncompletePage() {
         void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
-      setUsername(me.username);
     })();
   }, [router]);
 
@@ -37,7 +34,6 @@ export default function DeactivateIncompletePage() {
       <AdminShell
         title="غیرفعال‌سازی ثبت‌نام ناقص"
         support="این عملیات عمداً در دسترس نیست تا شرایط بخش ۱۰ و مجوز D-124 قابل اعمال باشند."
-        username={username}
       >
         <Panel>
           <StatusBanner tone="warning">

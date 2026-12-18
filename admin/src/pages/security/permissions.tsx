@@ -21,8 +21,6 @@ type Grant = {
  */
 export default function PermissionsPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
-  const [permissions, setPermissions] = useState<string[]>([]);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [grantableKeys, setGrantableKeys] = useState<string[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
@@ -63,8 +61,6 @@ export default function PermissionsPage() {
         void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
-      setUsername(me.username);
-      setPermissions(Array.isArray(me.permissions) ? me.permissions : []);
       await refresh();
       setLoading(false);
     })();
@@ -133,13 +129,11 @@ export default function PermissionsPage() {
   return (
     <>
       <Head>
-        <title>مدیریت مجوزها · همسو ادمین</title>
+        <title>تنظیمات مجوزها · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="مدیریت مجوزها"
-        support="اعطای صریح مجوزهای کاتالوگ (از جمله smtp:manage و registration_email_delivery:view). مشاهده گزارش به‌تنهایی اجازهٔ مدیریت مجوز نمی‌دهد."
-        username={username}
-        permissions={permissions}
+        title="تنظیمات مجوزها"
+        support="اعطای صریح مجوزهای کاتالوگ (از جمله smtp:manage و registration_email_delivery:view). مشاهده گزارش به‌تنهایی اجازهٔ مدیریت مجوز نمی‌دهد. این صفحه نقش سفارشی نمی‌سازد."
       >
         {loading ? (
           <p>در حال بارگذاری…</p>

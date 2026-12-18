@@ -15,13 +15,32 @@ register({
 });
 
 const {
-  ADMIN_NAV_ITEMS,
-  ADMIN_NAV_GROUPS,
-  visibleAdminNavItems,
-  groupedVisibleAdminNav,
-  groupedAdminNavShell,
-  isAdminNavActive,
+  ADMIN_COPY,
+  ADMIN_DESTINATIONS,
+  ADMIN_GROUPS,
+  buildNavTree,
+  buildBreadcrumbs,
+  destinationVisible,
+  headerContextLabel,
+  isDestinationActive,
+  normalizePath,
 } = require("./admin-nav.ts");
+
+const ready = (permissions, isSingletonSuperAdmin) => ({
+  status: "ready",
+  permissions,
+  isSingletonSuperAdmin,
+});
+
+function labels(context) {
+  const tree = buildNavTree(context);
+  return [tree.home.label, ...tree.groups.flatMap((group) => group.items.map((item) => item.label))];
+}
+
+function hrefs(context) {
+  const tree = buildNavTree(context);
+  return [tree.home.href, ...tree.groups.flatMap((group) => group.items.map((item) => item.href))];
+}
 
 const forbiddenLive = [
   "/support/tickets",
@@ -31,135 +50,147 @@ const forbiddenLive = [
   "/communications/templates",
   "/communications/providers/sms",
   "/audit/search",
+  "/security/rbac",
+  "/login",
+  "/setup/password",
+  "/setup/totp",
 ];
 for (const href of forbiddenLive) {
   assert.equal(
-    ADMIN_NAV_ITEMS.some((i) => i.href === href),
+    ADMIN_DESTINATIONS.some((item) => item.href === href),
     false,
-    `Proposed/Excluded route must not be live nav: ${href}`,
+    `route must not be a live destination: ${href}`,
   );
 }
 
+assert.equal(ADMIN_GROUPS.length, 8);
 assert.deepEqual(
-  visibleAdminNavItems({ permissions: [], isSuperAdmin: false }).map((i) => i.href),
+  hrefs(ready([], false)),
   ["/"],
 );
-
-const sa = visibleAdminNavItems({
-  permissions: ["smtp:manage", "registration_email_delivery:view"],
-  isSuperAdmin: true,
-});
-assert.deepEqual(
-  sa.map((i) => i.href),
-  [
-    "/",
-    "/communications/providers/smtp",
-    "/communications/registration-email-delivery",
-    "/security/permissions",
-  ],
-);
-assert.equal(sa.find((i) => i.href === "/").label, "داشبورد");
-assert.equal(sa.find((i) => i.href === "/").labelEn, "Dashboard");
+assert.deepEqual(labels({ status: "loading" }), ["صفحه اصلی پنل"]);
+assert.deepEqual(labels({ status: "error" }), ["صفحه اصلی پنل"]);
 assert.equal(
-  sa.find((i) => i.href === "/communications/providers/smtp").label,
-  "تنظیمات SMTP",
-);
-assert.equal(
-  sa.find((i) => i.href === "/communications/providers/smtp").labelEn,
-  "SMTP settings",
+  buildNavTree({ status: "error" }).groups.length,
+  0,
 );
 
-const grantOnly = visibleAdminNavItems({
-  permissions: ["smtp:manage"],
-  isSuperAdmin: false,
-});
-assert.equal(
-  grantOnly.some((i) => i.href === "/security/permissions"),
-  false,
-);
-assert.equal(
-  grantOnly.some((i) => i.href === "/communications/providers/smtp"),
-  true,
-);
-assert.equal(
-  grantOnly.some((i) => i.href === "/communications/registration-email-delivery"),
-  false,
-);
+const reportOnly = hrefs(ready(["registration_email_delivery:view"], false));
+assert.deepEqual(reportOnly, ["/", "/communications/registration-email-delivery"]);
 
-assert.equal(ADMIN_NAV_GROUPS.length, 8);
+const smtpOnly = hrefs(ready(["smtp:manage"], false));
+assert.deepEqual(smtpOnly, ["/", "/communications/providers/smtp"]);
 
-const groups = groupedVisibleAdminNav({
-  permissions: ["smtp:manage"],
-  isSuperAdmin: true,
-});
-assert.equal(groups[0].groupId, "overview");
-assert.ok(groups.some((g) => g.groupId === "security"));
-assert.equal(
-  groups.some((g) => g.items.length === 0),
-  false,
+const both = hrefs(
+  ready(["smtp:manage", "registration_email_delivery:view"], false),
 );
+assert.deepEqual(both, [
+  "/",
+  "/communications/registration-email-delivery",
+  "/communications/providers/smtp",
+]);
+assert.equal(both.includes("/security/permissions"), false);
 
-const shellGroups = groupedAdminNavShell({
-  permissions: ["smtp:manage"],
-  isSuperAdmin: true,
-});
-// Live shell omits empty IA groups (no planned-note filler).
-assert.ok(shellGroups.length < ADMIN_NAV_GROUPS.length);
-assert.equal(
-  shellGroups.every((g) => g.items.length > 0),
-  true,
+const grants = hrefs(ready([], true));
+assert.deepEqual(grants, ["/", "/security/permissions"]);
+
+const all = hrefs(
+  ready(["registration_email_delivery:view", "smtp:manage"], true),
 );
+assert.deepEqual(all, [
+  "/",
+  "/communications/registration-email-delivery",
+  "/communications/providers/smtp",
+  "/security/permissions",
+]);
+
+const revoked = hrefs(ready(["smtp:manage"], false));
+assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
+
+const superWithoutKeys = buildNavTree(ready([], true));
 assert.equal(
-  shellGroups.some((g) => g.groupId === "identity"),
-  false,
-);
-assert.ok(
-  shellGroups.some(
-    (g) => g.groupId === "communications" && g.items.some((i) => i.href.includes("smtp")),
+  superWithoutKeys.groups.some((group) =>
+    group.items.some((item) => item.href === "/communications/providers/smtp"),
   ),
-);
-assert.equal("plannedNote" in shellGroups[0], false);
-
-const homeOnly = groupedAdminNavShell({
-  permissions: [],
-  isSuperAdmin: false,
-});
-assert.deepEqual(
-  homeOnly.map((g) => g.groupId),
-  ["overview"],
-);
-assert.deepEqual(
-  homeOnly[0].items.map((i) => i.href),
-  ["/"],
+  false,
 );
 
-assert.equal(isAdminNavActive("/", "/"), true);
-assert.equal(isAdminNavActive("/communications/providers/smtp", "/"), false);
-assert.equal(
-  isAdminNavActive(
-    "/communications/providers/smtp",
-    "/communications/providers/smtp",
-  ),
-  true,
+const tree = buildNavTree(
+  ready(["smtp:manage", "registration_email_delivery:view"], true),
 );
+assert.equal(tree.groups.some((group) => group.id === "identity"), false);
+assert.equal(tree.groups.some((group) => group.id === "overview"), false);
+assert.equal(tree.groups[0].id, "communications");
+assert.equal(tree.groups[1].id, "security");
+
+assert.equal(isDestinationActive("/", "/"), true);
+assert.equal(isDestinationActive("/communications/providers/smtp", "/"), false);
 assert.equal(
-  isAdminNavActive(
+  isDestinationActive(
     "/communications/registration-email-delivery",
     "/communications/registration-email-delivery",
   ),
   true,
 );
+assert.equal(
+  isDestinationActive(
+    "/communications/registration-email-delivery",
+    "/communications/providers/smtp",
+  ),
+  false,
+);
+assert.equal(
+  isDestinationActive("/security/permissions", "/security/permissions"),
+  true,
+);
+assert.equal(isDestinationActive("/security/rbac", "/security/permissions"), false);
+assert.equal(
+  isDestinationActive("/security/permissions-extra", "/security/permissions"),
+  false,
+);
+assert.equal(normalizePath("/communications/providers/smtp/?q=1"), "/communications/providers/smtp");
+
+const smtpCrumbs = buildBreadcrumbs("/communications/providers/smtp", tree, "پیکربندی SMTP");
+assert.equal(smtpCrumbs[0].href, "/");
+assert.equal(smtpCrumbs[1].label, "ارتباطات و ارائه‌دهندگان");
+assert.equal(smtpCrumbs[1].href, undefined);
+assert.equal(smtpCrumbs[2].current, true);
+assert.equal(smtpCrumbs[2].label, "پیکربندی SMTP");
+assert.equal(buildBreadcrumbs("/", tree, "صفحه اصلی پنل"), null);
+
+const deniedTree = buildNavTree(ready([], false));
+const deniedCrumbs = buildBreadcrumbs(
+  "/communications/providers/smtp",
+  deniedTree,
+  "پیکربندی SMTP",
+);
+assert.equal(deniedCrumbs.some((crumb) => crumb.label === "ارتباطات و ارائه‌دهندگان"), false);
+assert.equal(headerContextLabel("/", tree), ADMIN_COPY.headerHome);
+assert.equal(
+  headerContextLabel("/security/permissions", tree),
+  "امنیت، RBAC و ممیزی",
+);
+assert.notEqual(headerContextLabel("/", tree), "صفحه اصلی پنل");
+
+const permissionItem = ADMIN_DESTINATIONS.find((item) => item.href === "/security/permissions");
+assert.equal(permissionItem.access.type, "singletonSuperAdmin");
+assert.equal(destinationVisible(permissionItem, ready(["smtp:manage"], false)), false);
+assert.equal(destinationVisible(permissionItem, { status: "loading" }), false);
+assert.equal(destinationVisible(permissionItem, { status: "error" }), false);
 
 const shell = fs.readFileSync(path.join(__dirname, "../components/AdminShell.tsx"), "utf8");
-assert.equal(shell.includes("/support/tickets"), false);
-assert.equal(shell.includes("اختلافات هویت"), false);
-assert.equal(shell.includes("plannedNote"), false);
-assert.equal(shell.includes("هنوز مقصد زنده‌ای"), false);
-
-const navCss = fs.readFileSync(
-  path.join(__dirname, "../components/AdminShell.module.css"),
+const landing = fs.readFileSync(
+  path.join(__dirname, "../components/dashboard/OperationalLanding.tsx"),
   "utf8",
 );
-assert.equal(navCss.includes("navPlanned"), false);
+assert.equal(shell.includes("smtp:manage"), false);
+assert.equal(shell.includes("/security/rbac"), false);
+assert.equal(landing.includes("smtp:manage"), false);
+assert.equal(landing.includes("ADMIN_COPY.accessEmpty"), true);
+assert.equal(shell.includes("ADMIN_COPY.accessError"), true);
+assert.equal(landing.includes("ADMIN_COPY.accessError"), true);
+assert.equal(landing.indexOf("accessHeading") < landing.indexOf("accessError"), true);
+assert.equal(ADMIN_COPY.accessEmpty, "در حال حاضر بخش دیگری برای حساب شما فعال نیست.");
+assert.equal(ADMIN_COPY.accessError, "دریافت اطلاعات دسترسی‌ها ممکن نشد.");
 
 console.log("admin-nav.test.cjs: ok");

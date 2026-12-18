@@ -41,7 +41,6 @@ function formatTs(iso: string): string {
  */
 export default function RegistrationEmailDeliveryPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [items, setItems] = useState<Attempt[]>([]);
   const [total, setTotal] = useState(0);
@@ -90,7 +89,6 @@ export default function RegistrationEmailDeliveryPage() {
         return;
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
-      setUsername(me.username);
       setPermissions(perms);
       if (!perms.includes("registration_email_delivery:view")) {
         setError("مجوز registration_email_delivery:view برای این حساب موجود نیست.");
@@ -109,8 +107,6 @@ export default function RegistrationEmailDeliveryPage() {
       <AdminShell
         title="گزارش تحویل ایمیل ثبت‌نام"
         support="وضعیت تلاش‌های ارسال ایمیل تأیید ثبت‌نام. پذیرش SMTP به‌معنی تأیید ایمیل کاربر نیست. رمز OTP و اسرار SMTP اینجا نمایش داده نمی‌شوند."
-        username={username}
-        permissions={permissions}
       >
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         <Panel title="تلاش‌های ارسال">
@@ -124,7 +120,7 @@ export default function RegistrationEmailDeliveryPage() {
           ) : items.length === 0 ? (
             <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
           ) : (
-            <div className="ltr-isolate" dir="ltr">
+            <div className="ltr-isolate" dir="ltr" style={{ overflowX: "auto", maxWidth: "100%" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
                 <thead>
                   <tr>

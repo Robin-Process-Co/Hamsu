@@ -28,7 +28,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
-const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
+const { loadSession, logoutSession, sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const reportHandler = require("../pages/api/communications/registration-email-delivery.ts").default;
 
@@ -201,6 +201,21 @@ async function run() {
     process.env.IDENTITY_DATABASE_URL = saved;
     await query(`DELETE FROM admin_auth_session`);
     await query(`DELETE FROM admin_super_admin_singleton`);
+  }
+
+  // Setup incomplete (TOTP) — same gate, no report list
+  {
+    const saved = process.env.IDENTITY_DATABASE_URL;
+    delete process.env.IDENTITY_DATABASE_URL;
+    const sa = await seedSuperAdmin("setup_totp");
+    const handler = require("../pages/api/communications/registration-email-delivery.ts").default;
+    const res = mockRes();
+    await handler(mockReq(sa.sessionId), res);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.code, "SETUP_INCOMPLETE");
+    process.env.IDENTITY_DATABASE_URL = saved;
+    await query(`DELETE FROM admin_auth_session`);
+    await query(`DELETE FROM admin_super_admin_singleton`);
     for (const rel of [
       "./registration-email-delivery.ts",
       "../pages/api/communications/registration-email-delivery.ts",
@@ -213,19 +228,25 @@ async function run() {
     }
   }
 
-  // Public-style cookie name / value is not an Admin session
+  // Legacy and current Main application cookies are not Admin sessions (D-136).
   {
-    const res = mockRes();
-    const req = {
-      method: "GET",
-      query: {},
-      body: {},
-      headers: { cookie: `hamsu_main_session=${randomUUID()}` },
-      socket: { remoteAddress: "127.0.0.1" },
-    };
     const handler = require("../pages/api/communications/registration-email-delivery.ts").default;
-    await handler(req, res);
-    assert.equal(res.statusCode, 401);
+    for (const name of ["hamsu_main_session", "__Host-hamsu_session"]) {
+      const res = mockRes();
+      await handler(
+        {
+          method: "GET",
+          query: {},
+          body: {},
+          headers: { cookie: `${name}=${randomUUID()}` },
+          socket: { remoteAddress: "127.0.0.1" },
+        },
+        res,
+      );
+      assert.equal(res.statusCode, 401, name);
+      assert.equal(res.body.code, "UNAUTHORIZED", name);
+    }
+    assert.equal(sessionCookieName(), "hamsu_admin_session");
   }
 
   // Valid fully authenticated super_admin
@@ -236,6 +257,21 @@ async function run() {
     await handler(mockReq(sa.sessionId), res);
     assert.equal(res.statusCode, 200);
     assert.ok(Array.isArray(res.body.items));
+    const loaded = await loadSession(sa.sessionId);
+    await logoutSession(loaded);
+    assert.equal(await loadSession(sa.sessionId), null);
+    const nextSession = randomUUID();
+    await query(
+      `INSERT INTO admin_auth_session (
+         session_id, keycloak_user_id, state, created_at, last_activity_at,
+         absolute_expires_at, revoked_at, username
+       ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+      [nextSession, sa.keycloakUserId, `sa_next_${randomUUID().slice(0, 6)}`],
+    );
+    const again = await loadSession(nextSession);
+    assert.ok(again);
+    assert.equal(again.state, "active");
+    await query(`DELETE FROM admin_auth_session WHERE session_id = $1`, [nextSession]);
   }
 
   // Operator without grants → 403 (fixture session; not interactive login)

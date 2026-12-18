@@ -1,0 +1,107 @@
+.section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  max-inline-size: 48rem;
+}
+
+.heading {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--text-primary);
+}
+
+.hint,
+.empty {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.panel {
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  min-width: 0;
+}
+
+.group + .group {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.groupLabel {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
+  font: var(--font-caption);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.group .row:first-of-type {
+  border-block-start: 0;
+}
+
+.row:hover {
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.row:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--action-primary);
+}
+
+.copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.title {
+  font: var(--font-panel-title);
+  overflow-wrap: anywhere;
+}
+
+.description {
+  font: var(--font-support);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+}
+
+.error {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.skeleton {
+  height: var(--touch-min);
+  margin: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}

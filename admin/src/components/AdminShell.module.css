@@ -17,61 +17,113 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-4);
   background: var(--brand-navy);
   color: var(--text-inverse);
-  overflow-x: hidden;
-  overflow-y: auto;
   z-index: 20;
-  max-width: 100%;
+  min-width: 0;
+}
+
+.brandLink {
+  display: block;
+  border-radius: var(--radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+
+.brandLink:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-inverse);
+  outline-offset: var(--focus-outline-offset);
 }
 
 .brandArea {
   background: var(--surface-default);
   border-radius: var(--radius-control);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 .brandLogo {
-  width: min(120px, 100%);
+  width: min(168px, 100%);
   height: auto;
   object-fit: contain;
 }
 
 .nav {
   display: grid;
-  gap: var(--space-3);
-  min-width: 0;
+  align-content: start;
+  gap: var(--space-2);
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding-block-end: var(--space-2);
 }
 
 .navGroup {
   display: grid;
   gap: var(--space-1);
-  min-width: 0;
 }
 
-.navGroupLabel {
-  margin: 0;
+.groupToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-min);
   padding-inline: var(--space-3);
-  font: var(--font-caption);
-  color: rgb(255 255 255 / 64%);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-inverse);
+  font: var(--font-nav);
+  text-align: start;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.groupToggle:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-inverse);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.groupLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.groupToggle svg,
+.collapseButton svg {
+  flex: none;
+}
+
+.groupToggle svg[data-open="false"] {
+  transform: rotate(90deg);
+}
+
+.groupPanel {
+  display: grid;
+  gap: var(--space-1);
 }
 
 .navLink {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  padding-block: var(--space-1);
+  gap: var(--space-3);
+  min-height: var(--touch-min);
   padding-inline: var(--space-3);
   border-radius: var(--radius-control);
   color: var(--text-inverse);
   text-decoration: none;
   font: var(--font-nav);
   position: relative;
+}
+
+.navText {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -97,14 +149,42 @@
   inset-block: 8px;
   inset-inline-start: 0;
   width: 3px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 2px;
   background: var(--text-inverse);
 }
 
-.planeNote {
-  margin: auto 0 0;
+.tooltip {
+  display: none;
+}
+
+.collapseButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  width: 100%;
+  border: var(--border-width) solid rgb(255 255 255 / 28%);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-inverse);
   font: var(--font-caption);
-  color: rgb(255 255 255 / 72%);
+  cursor: pointer;
+}
+
+.collapseButton:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-inverse);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.collapseLabel {
+  overflow-wrap: anywhere;
+}
+
+.planeNote {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--text-inverse);
+  overflow-wrap: anywhere;
 }
 
 .workspace {
@@ -120,24 +200,47 @@
   inset-block-start: 0;
   z-index: 10;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
+  box-sizing: border-box;
+  height: var(--header-height);
   min-height: var(--header-height);
+  max-height: var(--header-height);
   padding-inline: var(--workspace-pad);
   background: var(--surface-default);
   border-block-end: var(--border-width) solid var(--border-subtle);
+  min-width: 0;
+  overflow: visible;
 }
 
-.headerStart {
+.headerStart,
+.headerEnd {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.menuButton {
+.headerStart {
+  flex: 1 1 auto;
+}
+
+.headerEnd {
+  flex: 0 0 auto;
+}
+
+.accountWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.accountButton {
   display: none;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   width: var(--touch-min);
@@ -149,31 +252,71 @@
   cursor: pointer;
 }
 
-.menuIcon {
-  width: var(--icon-size);
-  height: var(--icon-size);
+.accountButton:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.accountPanel {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  z-index: 20;
+  margin: 0;
+  max-width: min(16rem, calc(100vw - var(--space-8)));
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  box-shadow: var(--shadow-overlay);
+  font: var(--font-support);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.menuButton,
+.drawerClose {
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.menuButton {
+  display: none;
+  flex: 0 0 auto;
+  border: var(--border-width) solid var(--border-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+}
+
+.menuButton:focus-visible,
+.drawerClose:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
 }
 
 .headerContext {
   margin: 0;
+  min-width: 0;
   font: var(--font-panel-title);
   color: var(--text-primary);
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.headerEnd {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .account {
   margin: 0;
+  min-width: 0;
   font: var(--font-support);
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14rem;
 }
 
 .accountName {
@@ -183,10 +326,40 @@
 
 .main {
   flex: 1 1 auto;
+  min-width: 0;
   padding: var(--workspace-pad);
   display: grid;
   align-content: start;
   gap: var(--section-gap);
+}
+
+.crumbs {
+  min-width: 0;
+}
+
+.crumbList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.crumbSep {
+  color: var(--text-secondary);
 }
 
 .pageHeading {
@@ -195,12 +368,19 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+  min-width: 0;
+}
+
+.pageHeadingCopy {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pageTitle {
   margin: 0;
   font: var(--font-page-title);
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .pageSupport {
@@ -217,6 +397,14 @@
 .content {
   display: grid;
   gap: var(--section-gap);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.accessError {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
 }
 
 .backdrop {
@@ -225,9 +413,13 @@
 
 .drawerClose {
   display: none;
+  align-self: flex-end;
+  border: 0;
+  background: transparent;
+  color: var(--text-inverse);
 }
 
-@media (max-width: 1279px) and (min-width: 1024px) {
+@media (min-width: 1024px) and (max-width: 1279px) {
   .shell {
     grid-template-columns: var(--sidebar-width-md) minmax(0, 1fr);
   }
@@ -242,8 +434,68 @@
   }
 }
 
+@media (min-width: 1024px) {
+  .shell[data-sidebar="collapsed"] {
+    grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr);
+  }
+
+  .shell[data-sidebar="collapsed"] .brandArea {
+    padding: var(--space-2);
+  }
+
+  .shell[data-sidebar="collapsed"] .navLink {
+    justify-content: center;
+    padding-inline: var(--space-2);
+  }
+
+  .shell[data-sidebar="collapsed"] .navText,
+  .shell[data-sidebar="collapsed"] .planeNote,
+  .shell[data-sidebar="collapsed"] .collapseLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .shell[data-sidebar="collapsed"] .collapseButton {
+    position: relative;
+  }
+
+  .shell[data-sidebar="collapsed"] .navLink:hover .tooltip,
+  .shell[data-sidebar="collapsed"] .navLink:focus-visible .tooltip,
+  .shell[data-sidebar="collapsed"] .collapseButton:hover .collapseLabel,
+  .shell[data-sidebar="collapsed"] .collapseButton:focus-visible .collapseLabel {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: calc(100% + var(--space-2));
+    transform: translateY(-50%);
+    display: block;
+    width: max-content;
+    max-width: 16rem;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width) solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--surface-default);
+    color: var(--text-primary);
+    font: var(--font-support);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    clip: auto;
+    height: auto;
+    margin: 0;
+    z-index: 30;
+    box-shadow: var(--shadow-overlay);
+  }
+}
+
 @media (max-width: 1023px) {
-  .shell {
+  .shell,
+  .shell[data-sidebar="collapsed"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -255,19 +507,15 @@
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
-    width: min(var(--sidebar-width), 86vw);
-    max-width: 86vw;
-    /* Closed: off-screen past inline-start (physical right in RTL). */
+    width: min(var(--sidebar-width), calc(100vw - var(--space-4)));
     transform: translateX(100%);
-    transition: transform 160ms ease;
     box-shadow: var(--shadow-overlay);
-    /* Overlay drawer — must not shrink or cover the workspace column layout. */
-    pointer-events: none;
+    visibility: hidden;
   }
 
   .shell[data-nav-open="true"] .sidebar {
     transform: translateX(0);
-    pointer-events: auto;
+    visibility: visible;
   }
 
   .backdrop {
@@ -278,33 +526,18 @@
     border: 0;
     padding: 0;
     z-index: 15;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 160ms ease;
-  }
-
-  .shell[data-nav-open="true"] .backdrop {
-    opacity: 1;
-    pointer-events: auto;
   }
 
   .drawerClose {
     display: inline-flex;
-    align-self: flex-end;
-    align-items: center;
-    justify-content: center;
-    width: var(--touch-min);
-    height: var(--touch-min);
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text-inverse);
-    cursor: pointer;
   }
 
   .drawerClose:focus-visible {
-    outline: var(--focus-outline-width) solid var(--focus-inverse);
-    outline-offset: var(--focus-outline-offset);
+    outline-color: var(--focus-inverse);
+  }
+
+  .collapseButton {
+    display: none;
   }
 
   .header,
@@ -318,5 +551,31 @@
 
   .pageHeading {
     flex-direction: column;
+  }
+
+  .header {
+    flex-wrap: nowrap;
+    padding-block: 0;
+  }
+
+  .account {
+    display: none;
+  }
+
+  .accountButton {
+    display: inline-flex;
+  }
+
+  .logoutButton {
+    min-height: var(--touch-min);
+    min-width: var(--touch-min);
+    padding-inline: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .backdrop {
+    transition: none;
   }
 }

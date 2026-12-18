@@ -21,7 +21,6 @@ type Ticket = {
  */
 export default function SupportTicketsPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +38,6 @@ export default function SupportTicketsPage() {
         void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
-      setUsername(me.username);
     })();
   }, [router]);
 
@@ -77,7 +75,6 @@ export default function SupportTicketsPage() {
       <AdminShell
         title="اختلافات هویت"
         support="تیکت‌های باز مربوط به تعارض شناسه‌ها. تیکت به‌تنهایی مجوز غیرفعال‌سازی یا جایگزینی ایمیل نمی‌دهد."
-        username={username}
       >
         <Panel title="بارگذاری صف">
           <form onSubmit={loadTickets} style={{ display: "grid", gap: "var(--space-4)", maxWidth: 480 }}>

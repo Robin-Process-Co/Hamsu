@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import styles from "./StatusBanner.module.css";
 
 type Tone = "error" | "success" | "warning" | "info";
@@ -11,7 +12,7 @@ const LABELS: Record<Tone, string> = {
 
 export function StatusBanner(props: {
   tone: Tone;
-  children: string;
+  children: ReactNode;
   role?: "alert" | "status";
 }) {
   const role = props.role || (props.tone === "error" ? "alert" : "status");

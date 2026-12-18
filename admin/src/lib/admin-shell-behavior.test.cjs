@@ -1,0 +1,174 @@
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+
+const { register } = require("ts-node");
+register({
+  transpileOnly: true,
+  compilerOptions: {
+    module: "commonjs",
+    moduleResolution: "node",
+    esModuleInterop: true,
+    skipLibCheck: true,
+  },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+
+const { onDrawerKeydown } = require("./admin-a11y.ts");
+const { contrastRatio } = require("./contrast.ts");
+const {
+  SIDEBAR_COLLAPSED_KEY,
+  SIDEBAR_OPEN_GROUPS_KEY,
+  readCollapsedPreference,
+  readOpenGroups,
+  writeCollapsedPreference,
+  writeOpenGroups,
+  readSidebarScroll,
+  writeSidebarScroll,
+} = require("./admin-nav-prefs.ts");
+
+function memoryStore(initial = {}) {
+  const data = { ...initial };
+  return {
+    data,
+    getItem(key) {
+      return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
+    },
+    setItem(key, value) {
+      data[key] = String(value);
+    },
+  };
+}
+
+const store = memoryStore();
+writeCollapsedPreference(store, true);
+assert.equal(store.data[SIDEBAR_COLLAPSED_KEY], "1");
+assert.equal(readCollapsedPreference(store), true);
+writeCollapsedPreference(store, false);
+assert.equal(store.data[SIDEBAR_COLLAPSED_KEY], "0");
+writeOpenGroups(store, ["communications", "security"]);
+assert.deepEqual(
+  readOpenGroups(store, ["communications", "security", "identity"]),
+  ["communications", "security"],
+);
+assert.equal(store.data[SIDEBAR_OPEN_GROUPS_KEY].includes("smtp:manage"), false);
+assert.equal(store.data[SIDEBAR_OPEN_GROUPS_KEY].includes("permission"), false);
+writeSidebarScroll(store, 120);
+assert.equal(readSidebarScroll(store), 120);
+const blocked = {
+  getItem() {
+    throw new Error("storage blocked");
+  },
+  setItem() {
+    throw new Error("storage blocked");
+  },
+};
+assert.equal(readCollapsedPreference(blocked), false);
+assert.deepEqual(readOpenGroups(blocked, ["communications"]), []);
+assert.equal(readSidebarScroll(blocked), null);
+writeCollapsedPreference(blocked, true);
+writeOpenGroups(blocked, ["communications"]);
+writeSidebarScroll(blocked, 4);
+assert.equal(Object.keys(store.data).some((key) => store.data[key].includes("smtp:manage")), false);
+assert.deepEqual(readOpenGroups(memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: "{" }), ["communications"]), []);
+assert.deepEqual(
+  readOpenGroups(memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: JSON.stringify({ communications: true }) }), ["communications"]),
+  [],
+);
+assert.deepEqual(
+  readOpenGroups(
+    memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: JSON.stringify(["communications", "not-a-group", "smtp:manage"]) }),
+    ["communications", "security"],
+  ),
+  ["communications"],
+);
+assert.equal(readCollapsedPreference(memoryStore({ [SIDEBAR_COLLAPSED_KEY]: "yes" })), false);
+assert.equal(readCollapsedPreference(memoryStore({ [SIDEBAR_COLLAPSED_KEY]: "0" })), false);
+assert.equal(readSidebarScroll(memoryStore({ "hamsu.admin.sidebar.scroll": "-4" })), null);
+assert.equal(readSidebarScroll(memoryStore({ "hamsu.admin.sidebar.scroll": "nope" })), null);
+const quota = {
+  getItem() {
+    return null;
+  },
+  setItem() {
+    const error = new Error("quota");
+    error.name = "QuotaExceededError";
+    throw error;
+  },
+};
+writeCollapsedPreference(quota, true);
+writeOpenGroups(quota, ["communications"]);
+writeSidebarScroll(quota, 8);
+const prefsSource = fs.readFileSync(path.join(__dirname, "admin-nav-prefs.ts"), "utf8");
+const accessSource = fs.readFileSync(path.join(__dirname, "use-admin-access.ts"), "utf8");
+assert.equal(prefsSource.includes("smtp:manage"), false);
+assert.equal(prefsSource.includes("isSuperAdmin"), false);
+assert.equal(accessSource.includes("localStorage"), false);
+assert.equal(accessSource.includes("sessionStorage"), false);
+assert.equal(accessSource.includes("inflight = run.finally"), false);
+assert.equal(accessSource.includes("if (inflight === run) inflight = null"), true);
+
+const focused = [];
+const items = [{ focus() { focused.push("a"); } }, { focus() { focused.push("b"); } }];
+const escape = { key: "Escape", shiftKey: false, preventDefault() { this.defaultPrevented = true; } };
+assert.equal(onDrawerKeydown(escape, items[0], items), "close");
+assert.equal(escape.defaultPrevented, true);
+const tabEnd = { key: "Tab", shiftKey: false, preventDefault() { this.defaultPrevented = true; } };
+assert.equal(onDrawerKeydown(tabEnd, items[1], items), "trap");
+assert.deepEqual(focused, ["a"]);
+const tabStart = { key: "Tab", shiftKey: true, preventDefault() { this.defaultPrevented = true; } };
+assert.equal(onDrawerKeydown(tabStart, items[0], items), "trap");
+assert.deepEqual(focused, ["a", "b"]);
+assert.equal(onDrawerKeydown({ key: "Tab", shiftKey: false, preventDefault() {} }, items[0], items), "none");
+
+const pairs = [
+  ["#ffffff", "#0d3547", "white on navy"],
+  ["#ffffff", "#006b64", "white on primary"],
+  ["#172b36", "#ffffff", "primary text on white"],
+  ["#172b36", "#f5f7f9", "primary text on workspace"],
+  ["#526570", "#ffffff", "secondary text on white"],
+  ["#006b64", "#ffffff", "link on white"],
+];
+const tokens = fs.readFileSync(path.join(__dirname, "../styles/tokens.css"), "utf8");
+for (const hex of ["#0d3547", "#006b64", "#00857d", "#f5f7f9", "#ffffff", "#dce5e9", "#172b36"]) {
+  assert.equal(tokens.toLowerCase().includes(hex), true, hex);
+}
+for (const [fg, bg, name] of pairs) {
+  const ratio = contrastRatio(fg, bg);
+  console.log(`contrast ${ratio.toFixed(2)}:1 ${name}`);
+  assert.ok(ratio >= 4.5, `${name} ${ratio}`);
+}
+
+const middleware = fs.readFileSync(path.join(__dirname, "../middleware.ts"), "utf8");
+assert.equal(middleware.includes('const SESSION_COOKIE = "hamsu_admin_session"'), true);
+assert.equal(middleware.includes('new URL("/login"'), true);
+assert.equal(middleware.includes('"/setup/password"'), true);
+assert.equal(middleware.includes('"/setup/totp"'), true);
+assert.equal(middleware.includes("state !== \"active\""), true);
+
+const access = fs.readFileSync(path.join(__dirname, "use-admin-access.ts"), "utf8");
+assert.equal(access.includes('"/login"'), true);
+assert.equal(access.includes('"/setup/password"'), true);
+assert.equal(access.includes('"/setup/totp"'), true);
+assert.equal(access.includes("permissions: []"), true);
+
+const grants = fs.readFileSync(path.join(__dirname, "../pages/api/rbac/grants.ts"), "utf8");
+assert.equal(grants.includes("sessionIsSuperAdminSingleton"), true);
+const smtpApi = fs.readFileSync(path.join(__dirname, "../pages/api/communications/smtp.ts"), "utf8");
+assert.equal(smtpApi.includes("sessionHasPermission"), true);
+assert.equal(smtpApi.includes("SMTP_MANAGE"), true);
+const reportApi = fs.readFileSync(
+  path.join(__dirname, "../pages/api/communications/registration-email-delivery.ts"),
+  "utf8",
+);
+assert.equal(reportApi.includes("REGISTRATION_EMAIL_DELIVERY_VIEW"), true);
+
+const shell = fs.readFileSync(path.join(__dirname, "../components/AdminShell.tsx"), "utf8");
+assert.equal(shell.includes("onDrawerKeydown"), true);
+assert.equal(shell.includes("aria-expanded"), true);
+assert.equal(shell.includes("aria-current"), true);
+assert.equal(shell.includes("clearAdminAccess"), true);
+assert.equal(shell.includes("SIDEBAR") || shell.includes("writeCollapsedPreference"), true);
+
+console.log("admin-shell-behavior.test.cjs: ok");
+console.log("integration not executed: unauthenticated browser, incomplete setup browser, direct unauthorized API, Main identity rejection");
