@@ -6,6 +6,10 @@
   <#if locale.rtl??><#assign rtl = locale.rtl></#if>
 </#if>
 <#assign logo = rtl?then('logo-fa.png','logo-en.png')>
+<#assign app = "">
+<#if client?? && client.baseUrl??><#assign app = client.baseUrl></#if>
+<#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
+<#assign homePath = (lang == "en")?then("/en", "/")>
 <!DOCTYPE html>
 <html lang="${lang}" dir="${rtl?then('rtl','ltr')}">
 <head>
@@ -31,6 +35,13 @@
     </aside>
     <div class="main">
       <div class="topbar">
+        <#if app?has_content>
+          <a class="home" href="${app}${homePath}" title="${msg("home")}" aria-label="${msg("home")}">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1Z"/>
+            </svg>
+          </a>
+        </#if>
         <#if realm.internationalizationEnabled && locale?? && locale.supported?? && locale.supported?size gt 1>
           <nav class="locales" aria-label="${msg("languages")}">
             <#list ["fa", "en"] as code>

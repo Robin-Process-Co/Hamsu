@@ -150,8 +150,27 @@ body {
 
 .topbar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   margin-block-end: var(--space-4);
+  min-height: var(--touch-min);
+}
+
+.home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  color: var(--color-brand-navy);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.home:hover,
+.home:active {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-navy);
 }
 
 .locales {
@@ -253,28 +272,90 @@ input[type="tel"] {
   background: #fff;
 }
 
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+input.otp {
+  direction: ltr;
+  text-align: center;
+  letter-spacing: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+input.invalid {
+  border-color: var(--color-error-fg);
+}
+
 .password {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--touch-min);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: #fff;
+}
+
+.password:focus-within {
+  outline: 2px solid var(--color-action-primary);
+  outline-offset: 2px;
 }
 
 .password input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   align-self: stretch;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  direction: ltr;
+  text-align: start;
+}
+
+.password input:focus-visible {
+  outline: none;
 }
 
 #toggle-password,
 .toggle-password {
-  width: auto;
-  min-height: var(--touch-min);
-  padding-inline: var(--space-2);
+  display: inline-flex;
+  flex: 0 0 var(--touch-min);
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-action-primary);
-  font: inherit;
-  font-weight: 600;
+  color: var(--color-text-secondary);
   cursor: pointer;
+}
+
+.toggle-password:hover,
+.toggle-password:active,
+#toggle-password:hover,
+#toggle-password:active {
+  color: var(--color-text-primary);
+  background: var(--color-surface-subtle);
+}
+
+.toggle-password .eye-off,
+#toggle-password .eye-off {
+  display: none;
+}
+
+.toggle-password[aria-pressed="true"] .eye-on,
+#toggle-password[aria-pressed="true"] .eye-on {
+  display: none;
+}
+
+.toggle-password[aria-pressed="true"] .eye-off,
+#toggle-password[aria-pressed="true"] .eye-off {
+  display: block;
 }
 
 .check {

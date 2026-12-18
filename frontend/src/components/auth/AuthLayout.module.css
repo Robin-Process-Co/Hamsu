@@ -56,8 +56,27 @@
 
 .topBar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   margin-block-end: var(--space-4);
+  min-height: var(--touch-min);
+}
+
+.homeLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  color: var(--color-brand-navy);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.homeLink:hover,
+.homeLink:active {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-navy);
 }
 
 .localeSwitch {

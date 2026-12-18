@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { LogoIntro } from "@/components/auth/LogoIntro";
+import { IconHome } from "@/components/icons/MaterialIcon";
 import {
   prefersReducedMotion,
   readLogoIntroShown,
@@ -84,6 +85,15 @@ export function AuthLayout({
 
       <div className={styles.main}>
         <div className={styles.topBar}>
+          <Link
+            href="/"
+            className={styles.homeLink}
+            title={t("common:backHome")}
+            aria-label={t("common:backHome")}
+            tabIndex={shellInert ? -1 : undefined}
+          >
+            <IconHome />
+          </Link>
           <nav className={styles.localeSwitch} aria-label={t("common:language")}>
             <Link
               href={router.pathname}

@@ -1,4 +1,5 @@
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
+import { normalizeOtpDigits } from "@/lib/auth/otpInput";
 import styles from "./Field.module.css";
 
 type OtpFieldProps = {
@@ -15,7 +16,7 @@ type OtpFieldProps = {
 };
 
 function normalizeOtp(raw: string): string {
-  return raw.replace(/\D/g, "").slice(0, OTP_DIGIT_COUNT);
+  return normalizeOtpDigits(raw, OTP_DIGIT_COUNT);
 }
 
 export function OtpField({
@@ -50,11 +51,11 @@ export function OtpField({
       <input
         id={id}
         name={id}
+        type="text"
         inputMode="numeric"
-        pattern={`\\d{${OTP_DIGIT_COUNT}}`}
-        maxLength={OTP_DIGIT_COUNT}
         autoComplete={autoComplete}
-        className={`${styles.input} ${styles.ltr} ${error ? styles.invalid : ""}`}
+        maxLength={OTP_DIGIT_COUNT}
+        className={`${styles.input} ${styles.ltr} ${styles.otp} ${error ? styles.invalid : ""}`}
         value={value}
         onChange={(event) => onChange(normalizeOtp(event.target.value))}
         onPaste={(event) => {
