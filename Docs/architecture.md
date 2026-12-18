@@ -43,7 +43,7 @@ Responsibilities:
 - Main-platform registration, authentication challenges/sessions, and recovery flows within `user-registration-authentication.md` (Admin auth remains separate IdP—D-055).
 - KYC and verification status (granular checks; Finnotech selected for applicable KYC/KYB). Iranian Visual KYC uses Hamsu PWA capture + Finnotech direct live-video API (Decision D-118); Finnotech paths are provider integrations, not Hamsu public `/api/v1` routes. Minor contractual scope enablement details are **non-blocking** for infrastructure preparation and coding setup (Decision D-127)—resolve during implementation without inventing unverified scopes as settled.
 - Corporate representative authority.
-- Roles and authorization-related identity data.
+- Roles and authorization-related identity data. Decision D-138 does not add a service, schema, or endpoint for dynamic ceilings. Proposed ceilings in `access-policy-management.md` §10 do not add one either. Enforcement, if later approved, stays inside the service that already owns the action (`rbac.md` §13).
 - Keycloak synchronization (main-app IdP only; Admin Panel uses a separate IdP—D-055). Session/OIDC lifetimes for the main PWA client follow Decision D-126.
 
 Database: `PG-identity` (logical schema: `data-models.md` §2).

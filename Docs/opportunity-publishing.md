@@ -12,7 +12,7 @@
   - Approval paths and status-management principles
 - **State labels:** Persian names follow the source. English state names are proposals; see `state-machines.md`.
 - **Source verification:** Section numbers were not verified.
-- **Related specifications:** `admin-panel.md`, `rbac.md`, `competition-rules.md`, `state-machines.md`, `fx-rate-policy.md`, `fees-invoices-payment.md`, `kyc-eligibility.md`, `commitment-contract-tracking.md`, `notifications.md`, and `audit-log.md`.
+- **Related specifications:** `admin-panel.md`, `rbac.md`, `competition-rules.md`, `state-machines.md`, `fx-rate-policy.md`, `fees-invoices-payment.md`, `kyc-eligibility.md`, `commitment-contract-tracking.md`, `notifications.md`, and `audit-log.md`. This file does not define the public-field set used by a proposed registered-user marketplace read in `access-policy-management.md` §10.1.
 
 ## 1. Actors
 

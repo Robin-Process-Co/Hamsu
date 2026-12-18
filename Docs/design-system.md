@@ -369,7 +369,7 @@ Rules:
 - Consistent location for account status and required next steps.
 - Clear indication when the account has limited capabilities.
 
-Do not invent navigation destinations for undocumented future user stories.
+Do not invent navigation destinations for undocumented future user stories. The accepted Main PWA inventory and dashboard composition are in `main-menu.md` (Decision D-137). That inventory does not approve a destination for production until it is implemented, authorized, and operational. Admin navigation remains separate. Decision D-138 describes hidden, read-only, and full design modes for one adaptive dashboard. Those modes are not activated. Proposed amendments in `access-policy-management.md` §10 are not additional visual modes and are not live destinations. When a mode is later shown, use text and a monochrome icon as well as color, in the active locale and direction. Do not explain a restriction the server did not authorize. Design review uses real presentation components and synthetic data only. It is not a live route, a real role, or a privileged bypass.
 
 ### 10.2 Admin Website Shell
 

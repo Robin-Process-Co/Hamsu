@@ -6,7 +6,7 @@
 - **Purpose:** Deterministic end-to-end interaction scenarios developers can follow without inventing state transitions or side effects.
 - **Non-duplication:** Lifecycle authority remains `state-machines.md`; domain rules remain with their owners. Journeys **cite** those owners; they do not redefine formulas, permissions, or transitions.
 - **Registration/auth governing spec:** [`user-registration-authentication.md`](user-registration-authentication.md) for main-platform registration, authentication, recovery, and KYC initiation within its scope.
-- **No invention:** Steps that cannot be grounded in ratified Docs or Decision Log entries are marked **OPEN** and must escalate via the Decision Log.
+- **No invention:** Steps that cannot be grounded in ratified Docs or Decision Log entries are marked **OPEN** and must escalate via the Decision Log. Decision D-138 does not add journeys. Sign-out, registration, recovery, and verification stay with the owners already cited. Proposed appeal and renewal questions in [access-policy-management.md](access-policy-management.md) §10.3 are not journeys in this file.
 
 Phase 3 application coding remains unauthorized until the documentation gate is cleared (Decision D-092). Completion of this artifact at MVP breadth is a **gate dependency** (Decision D-102). Additional user stories will extend this file later; current journeys cover documented flows only.
 

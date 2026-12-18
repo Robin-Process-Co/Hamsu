@@ -92,7 +92,7 @@ An organizational email is recommended, but ownership of a dedicated email domai
 
 ### 2.5. Terms and Document Collection
 
-Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded.
+Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded. This acceptance is not opportunity-rule acceptance (`kyc-eligibility.md` §4), not a platform commitment signature (`commitment-contract-tracking.md`), and not the unresolved Agreement signed baseline in `access-policy-management.md`. A participation-agreement predicate is proposed only in that file §10.5 and is not created here.
 
 Identity-document uploads shall be collected at the stage required by the applicable checklist. Uploading all verification documents shall not become an initial-registration prerequisite without an approved requirement.
 

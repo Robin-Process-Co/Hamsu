@@ -411,6 +411,7 @@ The following remain explicit:
 - Approval of proposed behavioral tiers and the complete penalty/appeal process.
 - ~~Complete all-read/write audit instrumentation and historical-reference reconstruction.~~ **Superseded for MVP by Decisions D-070 / D-072** (snapshot integrity; critical-action + sensitive-read coverage).
 - Detailed reporting definitions and any support or dispute-handling workflow beyond the established capabilities.
+- Decision D-138 records a Main-user access-policy design baseline in `access-policy-management.md`. It is not an included MVP deliverable, not implemented, and not a production access rule. Domain conflicts in that file block activation. Section 10 proposals in that file are not decisions and do not expand this section's scope.
 
 No undocumented permission, threshold, formula, deadline, sanction, financial path, or state transition is supplied to close these items.
 

@@ -210,6 +210,8 @@ RBAC's prohibition on approving one's own actions remains authoritative. Workflo
 
 An immutable record of an unauthorized action does not make that action permissible.
 
+Decision D-138, if later activated, requires audit of draft, validation, impact review, independent approval, immutable publication, scheduled activation, archive, and controlled rollback. Record actor, reason, time, approval, version, and a scoped before/after image. Do not store secrets or identity-document content. Concurrent conflicting edits are rejected. Editor, approver, publisher, and inspector are separate authorities. A temporary exception is scoped, expiring, and audited, and it cannot override a binding domain limit. A draft refused because a cell is blocked or still proposed is not a publication. This paragraph does not create those controls or a new retention rule.
+
 ## 8. Storage, transport, and operational boundaries
 
 `architecture.md` specifies PostgreSQL in the audit-service as the audit source of truth, using an INSERT-only table, a database role without `UPDATE` or `DELETE`, and a trigger. It also specifies forwarding audit records to Splunk for search and alerting.

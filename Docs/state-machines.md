@@ -17,6 +17,7 @@ The following documents remain authoritative for their respective executable rul
 - [opportunity-publishing.md](opportunity-publishing.md): opportunity preparation, submission, publication requirements, and publication configuration.
 - [rbac.md](rbac.md): permissions, authorized actors, and segregation of duties.
 - [kyc-eligibility.md](kyc-eligibility.md): identity verification, representative authority, and participation restrictions.
+- [access-policy-management.md](access-policy-management.md): design ceilings only. It adds no state and no transition. Proposed text in its §10 is not a guard.
 - [commitment-contract-tracking.md](commitment-contract-tracking.md): commitment requirements, signature-provider integration, disclosure prerequisites, and external-contract tracking.
 - [fees-invoices-payment.md](fees-invoices-payment.md): tariffs, fee obligations, invoicing, payment review, debt, refunds, and financial restrictions.
 - [fx-rate-policy.md](fx-rate-policy.md): rate fixing, rate availability, corrections, and financial-finalization holds.

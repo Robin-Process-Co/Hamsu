@@ -205,3 +205,5 @@ Before declaring this foundation implemented, provide:
 - Confirmation that the shell contains no invented metrics, permissions, or workflows.
 
 Screenshots and component previews must not expose passwords, real TOTP secrets, recovery credentials, or production personal data.
+
+A future Main-user policy matrix (Decision D-138) is not part of the current shell. If it is designed later, use text and an icon as well as color, keyboard access, sticky headers, filtering, an unsaved-change state, a diff, and validation. Show configured, effective, unavailable, and locked as separate states, with a reason on a restrictive state. Do not use a live route or production identities in that review.

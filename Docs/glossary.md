@@ -776,7 +776,7 @@ Related documents: [competition-rules.md](competition-rules.md) and [audit-log.m
 
 A conduct-related assessment recorded through the approved review process.
 
-It is distinct from an offer's competition score and from outstanding fee debt.
+It is distinct from an offer's competition score and from outstanding fee debt. Decision D-050's −1 cancellation point is a ledger record under Decision D-053. It is not an active restriction and it is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). A proposed Reputation Restricted ceiling in that file §10.4 is not a glossary term until a decision defines it.
 
 Related documents: [competition-rules.md](competition-rules.md) and [kyc-eligibility.md](kyc-eligibility.md).
 

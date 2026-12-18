@@ -61,6 +61,7 @@ The following do not establish authorization:
 - A broad statement such as “full system access.”
 - A permission on a different object or lifecycle.
 - Possession of another role with a similar name.
+- A Main-user access ceiling or design cell in [access-policy-management.md](access-policy-management.md) (Decision D-138). That baseline is not activated and does not add, rename, or imply a permission key. A role grant, a domain constraint, and a future ceiling remain separate checks. Main-user policy cannot change Admin privileges.
 
 ### 2.2 Required Authorization Context
 
@@ -735,7 +736,7 @@ The following are separate authorities:
 - Confirm debt clearance via full settlement only (Decisions D-005 / D-032); no MVP waiver path.
 - Pre-confirmation invoice calculation-error correction under Decision D-032 (not a waiver).
 
-The baseline's administrative-panel references do not establish a complete assignment for all these actions.
+The baseline's administrative-panel references do not establish a complete assignment for all these actions. A proposed Reputation Restricted ceiling or a proposed administrative-restriction ceiling in [access-policy-management.md](access-policy-management.md) §10.4 does not complete this assignment, add a permission key, or create a default grant.
 
 They must not be bundled into general user-management access. Unassigned decision permissions remain denied.
 

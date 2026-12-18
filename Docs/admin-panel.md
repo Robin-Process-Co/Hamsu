@@ -44,6 +44,8 @@ Platform operational parameters, thresholds, durations, and approval rules are m
 
 The panel exposes parameters permitted by the governing business policy. Configurability does not make every rule optional, permit changes to locked opportunity conditions, or allow an administrator to redefine authorization and audit guarantees through ordinary settings.
 
+Decision D-138 proposes a later Main-user policy editor. It is not a live screen. Configured, effective, unavailable, and locked states must stay distinct, and a restrictive state shows its reason. Validation must refuse publication of a cell that [access-policy-management.md](access-policy-management.md) §5 blocks or that §10 still marks proposed. Simulation must not impersonate a user or publish a policy. Editing, approval, publication, and inspection of effective access are separate authorities. No permission key is created here.
+
 Decision D-139 places Finnotech credential administration at System Configuration → External Services → Finnotech, route `/system/external-services/finnotech`, under `finnotech:manage`. The screen stores a write-only client secret outside the database. It does not publish an access-policy matrix, approve KYC, or enable a live provider call. The Proposed verification-provider route `/identity/config/providers` is not a second operational destination for that credential screen.
 
 Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.

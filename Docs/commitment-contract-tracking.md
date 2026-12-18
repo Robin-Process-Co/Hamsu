@@ -158,7 +158,7 @@ Failure to receive a fee after commitment signing does not, by itself:
 - Automatically select or invite a reserve.
 - Invalidate other independent allocations.
 
-Overdue fees, actor debt, and subsequent participation restrictions follow `fees-invoices-payment.md` and `kyc-eligibility.md`. They are not commitment-cancellation transitions.
+Overdue fees, actor debt, and subsequent participation restrictions follow `fees-invoices-payment.md` and `kyc-eligibility.md`. They are not commitment-cancellation transitions. Decision D-138's design baseline does not remove an existing obligation when a ceiling is applied. Performing an obligation this section still requires, and reading a historical record this section still authorizes, are separate from creating a new commitment. A lock is an editing constraint with a reason, not an additional access mode. Proposed distinctions in [access-policy-management.md](access-policy-management.md) §10.3 are not grants. The commitment rules in this section stay authoritative.
 
 Opportunity, allocation, each party's commitment, each party's invoice/payment, and external main-contract records remain separate. A change in one does not establish an unspecified change in the others.
 

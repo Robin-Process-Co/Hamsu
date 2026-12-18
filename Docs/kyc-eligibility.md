@@ -119,7 +119,7 @@ Rules:
 
 A domestic natural person may:
 
-- View permitted opportunities after registration.
+- View permitted opportunities after registration. Decision D-138's design matrix marks View marketplace and Opportunity details as hidden for Registered only. That matrix is not activated. This viewing rule remains in force. Publishing the hidden cell is blocked until a later decision reconciles the two, as recorded in [access-policy-management.md](access-policy-management.md) §5. A proposed later change from hidden to read-only, limited to permitted listings and public fields, is in that file §10.1. It is not approved. The public-field set is unspecified. Whether a discretionary Admin rule may narrow this viewing allowance is undecided. This sentence does not change the viewing rule or the cell.
 - Submit an offer after identity verification is approved.
 - Submit an offer only while no active eligibility restriction applies.
 - Submit an offer only after accepting the rules of the relevant opportunity.
@@ -128,7 +128,7 @@ A domestic natural person may:
 
 A domestic legal entity may:
 
-- View permitted opportunities after registration.
+- View permitted opportunities after registration. The same D-138 publication block in §4 above applies. This sentence is not amended.
 - Submit an offer after company identity verification is approved.
 - Submit an offer only after the authorized representative’s authority verification is approved.
 - Submit an offer only while no active eligibility restriction applies.
@@ -196,7 +196,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 - **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled.
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
-- **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine.
+- **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
 
 **Out of scope for MVP:**

@@ -196,6 +196,8 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | G | **امنیت، RBAC و ممیزی** · Security, RBAC & Audit | Permissions/custom roles, Admin accounts, audit search/export | **RBAC remains a first-class, visible destination** under this group |
 | H | **پیکربندی سامانه** · System Configuration | Drafts/publish, platform parameters | Same |
 
+**Proposed, not live:** a future Main-user access-policy editor sits under group G. Decision D-138 defines the design. Proposed amendments in [access-policy-management.md](access-policy-management.md) §10 are not a live entry. It has no route, no permission key, and no live sidebar entry. It cannot change Admin privileges. See that file §6.
+
 **Not in sidebar (Auth layout only):** `/login`, `/setup/password`, `/setup/totp` (**D-130**).  
 **Not in panel UI:** server-operated Super Admin recovery (**D-131** / runbook) — **Excluded**.
 
