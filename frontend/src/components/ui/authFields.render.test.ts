@@ -38,8 +38,8 @@ test("otp field renders one text input and preserves leading zeros", () => {
   );
   assert.match(html, /<input[^>]*type="text"/);
   assert.equal(html.includes('type="number"'), false);
-  assert.match(html, /inputmode="numeric"/);
-  assert.match(html, /autocomplete="one-time-code"/);
+  assert.match(html, /inputMode="numeric"/);
+  assert.match(html, /autoComplete="one-time-code"/);
   assert.match(html, /value="012345"/);
   assert.match(html, /class="input ltr otp invalid"/);
   assert.match(html, /aria-invalid="true"/);
