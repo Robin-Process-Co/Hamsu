@@ -9,7 +9,7 @@
 - **Implementation status:** Not yet executed/verified in this assessment. No production deployment or acceptance evidence package was inspected. Gate clearance permits infrastructure preparation and phased frontend/backend implementation when explicitly started; it is not itself execution evidence.
 - **Authority note:** DOCX, PDF, and ZIP files are not authoritative for Phase 2 under Decision D-001.
 
-The documentation set, with Decisions D-118–D-127, is sufficient to proceed with Linux-server infrastructure preparation and Phase frontend/backend implementation against approved User Stories / journeys and architecture. Minor provider scopes and unselected channel mappings (for example outbound SMS) are **non-blocking** and are resolved dynamically during implementation when needed (D-127).
+The documentation set, with Decisions D-118–D-127, is sufficient to proceed with Linux-server infrastructure preparation and Phase frontend/backend implementation against approved User Stories / journeys and architecture. Minor provider scopes and remaining channel enablement are **non-blocking** and are resolved dynamically during implementation when needed (D-127). Historical D-121 left outbound SMS unselected; Decision D-139 later selected Finnotech Finnotext delivery. Provider selection is not credential provisioning, contracted-scope confirmation, service enablement, or operational verification.
 
 Three conditions must remain distinct:
 

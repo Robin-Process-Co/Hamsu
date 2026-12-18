@@ -1096,7 +1096,7 @@ The following shall not remain listed as undecided product questions:
 - `identity-auth-openapi-draft.md` remains DRAFT/TBD and is not an approved API contract until request/response fields and error contracts are decided (Decision D-125).
 - Main-app Keycloak OIDC session mapping is recorded in Section 14.1.1 / Decision D-126 (15m access, 30m idle, 12h absolute, rotating refresh ≤12h, ≤5m operation-bound reauth; Admin IdP separate).
 - Target ordinary sign-in is Decision **D-134**: browser redirect to Keycloak, Authorization Code + PKCE S256, BFF inside identity-service, server-side tokens, opaque Secure HttpOnly cookie, PostgreSQL as the only application-session authority. Token-exchange v1, direct naked impersonation, and the password grant are forbidden on that target path. The running `login/start` + `login/complete` exchange path is transitional. Cross-service session proof, cookie name, and the operation-coverage catalog remain unresolved. The canonical public origin is `https://app-hamsu.com/` (Decision **D-135**). Certificate issuance waits until that name resolves to the development server. Kong JWT text and SSE JWT (D-074) are not reconciled with the D-134 cookie session.
-- Documentation gate requirements are finalized and the documentation gate is **cleared** (Decision D-127). Minor provider scopes and open channel mappings are **not** gate, infrastructure-prep, or coding-setup blockers. Unselected providers such as outbound SMS (D-121) are integrated and resolved **dynamically during implementation** when needed.
+- Documentation gate requirements are finalized and the documentation gate is **cleared** (Decision D-127). Minor provider scopes and remaining channel enablement are **not** gate, infrastructure-prep, or coding-setup blockers. Historical D-121 left outbound SMS unselected; Decision D-139 later selected Finnotech Finnotext delivery. Remaining credentials, contracted scope, configuration, enablement, and operational verification are resolved **dynamically during implementation** when needed.
 
 ### 17.3. Recovered Baseline Requirements
 
@@ -1123,7 +1123,7 @@ Cursor shall:
 3. Report conflicts with authoritative project documents rather than silently resolving unrelated decisions.
 4. Keep registration completion, contact verification, identity verification, corporate validation, authority verification, and participation eligibility separate.
 5. Keep proposed technical names distinguishable from approved identifiers in the authoritative documents.
-6. Record unresolved dependencies without treating them as completed product facts; per D-127, minor provider scopes and unselected channel mappings are non-blocking for infrastructure preparation and coding setup.
+6. Record unresolved dependencies without treating them as completed product facts; per D-127, minor provider scopes and remaining channel enablement are non-blocking for infrastructure preparation and coding setup. Decision D-139 selected Finnotech Finnotext delivery; historical D-121 is not the current provider-selection status.
 7. Treat the documentation gate as **cleared** under Decision D-127. Do not invent OPEN provider selections. Begin Linux infrastructure preparation and frontend/backend implementation only when an explicit execution instruction follows the recorded readiness steps (`implementation-readiness.md` §2.3).
 
 This document does not by itself provision servers, change application code, or run migrations; Decision D-127 clears the documentation gate and prepares the readiness path.
