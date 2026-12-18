@@ -283,7 +283,7 @@ export class OtpChallengeService {
           supportPath: "/auth/support",
         });
       }
-      return { challengeId: inserted.challengeId };
+      return inserted;
     });
   }
 
