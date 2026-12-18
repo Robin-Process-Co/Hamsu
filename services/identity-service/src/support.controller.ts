@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   Post,
@@ -233,12 +234,13 @@ export class SupportController {
   }
 
   @Post("verification/non-iranian-identity/decide")
-  @ApiOperation({ summary: "Final approve/reject non-Iranian identity (kyc:decide)" })
-  decide(
-    @Req() req: Request & { adminActor?: AdminActor },
-    @Body() body: DecideNonIranianDto,
-  ) {
-    return this.support.decideNonIranianIdentity(this.actor(req), body);
+  @ApiOperation({
+    summary: "Retired final approve/reject path",
+    description:
+      "Retired by D-134. An operator token does not apply a final KYC decision. No case mutation.",
+  })
+  decide() {
+    return this.rejectRetiredFinalDecide();
   }
 
   @Post("registration/deactivate-incomplete")
@@ -256,14 +258,18 @@ export class SupportController {
 
   @Post("verification/decide")
   @ApiOperation({
-    summary: "Final decide for a verification case (kyc:decide)",
+    summary: "Retired final decide path",
     description:
-      "Covers Visual KYC human review (D-119), non-Iranian mobile, CEO/authority cases. Scores alone never auto-decide.",
+      "Retired by D-134. An operator token does not apply a final KYC decision. No case mutation. The Admin backend calls POST /internal/identity/kyc/final-decision.",
   })
-  decideCase(
-    @Req() req: Request & { adminActor?: AdminActor },
-    @Body() body: DecideCaseDto,
-  ) {
-    return this.support.decideVerificationCase(this.actor(req), body);
+  decideCase() {
+    return this.rejectRetiredFinalDecide();
+  }
+
+  private rejectRetiredFinalDecide(): never {
+    throw new ForbiddenException({
+      code: "FINAL_KYC_COMMAND_REQUIRED",
+      message: "Final KYC decisions are accepted only from the authenticated Admin backend",
+    });
   }
 }

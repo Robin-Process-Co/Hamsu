@@ -44,7 +44,7 @@ Related documents retain the following responsibilities:
 
 A reference to a planned document identifies ownership; it does not assert that the document has already been approved.
 
-**Decision D-054 / D-055 / D-056 / D-057 / D-058 / D-059 / D-060:** Holding a main-application organizer or participant session must not grant Admin Panel access. Administrative permissions apply only through the isolated Admin Panel identity path: separate domain/database (D-054), a **separate Admin Panel IdP/auth service** (D-055), Admin DB limited to auth/audit/config drafts with one-way publish to the main config store (D-057), **one-way Admin → main platform access** with **zero** main-app path into Admin DB (D-058), operational **writes only via main-platform admin command APIs / domain services** (D-059), and those APIs validating **Admin IdP operator tokens only** (main-app Keycloak rejected) with Admin RBAC mapping and operator audit (D-060). Main-app tokens are not accepted by the Admin Panel. Under Decision D-056, the same natural person must not hold both an active main-app trading identity (organizer/participant) and an Admin Panel IdP account (mutual exclusion).
+**Decision D-054 / D-055 / D-056 / D-057 / D-058 / D-059 / D-060:** Holding a main-application organizer or participant session must not grant Admin Panel access. Administrative permissions apply only through the isolated Admin Panel identity path: separate domain/database (D-054), a **separate Admin Panel IdP/auth service** (D-055), Admin DB limited to auth/audit/config drafts with one-way publish to the main config store (D-057), **one-way Admin → main platform access** with **zero** main-app path into Admin DB (D-058), operational **writes only via main-platform admin command APIs / domain services** (D-059), and those APIs validating **Admin IdP operator tokens only** (main-app Keycloak rejected) with Admin RBAC mapping and operator audit (D-060). Final KYC approve/reject is the D-134 exception: the Admin backend checks `kyc:decide`, and identity does not map that permission. Main-app tokens are not accepted by the Admin Panel. Under Decision D-056, the same natural person must not hold both an active main-app trading identity (organizer/participant) and an Admin Panel IdP account (mutual exclusion).
 
 ## 2. Authorization Principles
 
@@ -680,6 +680,7 @@ In particular:
 - Actors without `kyc:decide` may prepare/queue/request documents (e.g. `operator` preliminary review) but **must not** finalize approve/reject.
 - A publication `approver` is **not** automatically a KYC approver.
 - Grant/revoke of `kyc:decide` is itself audited.
+- **Decision D-134:** The Admin backend checks this permission on each final approve/reject against current Admin RBAC. `identity-service` does not. The caller credential is the Admin IdP client `hamsu-admin-kyc-command`, not the operator token.
 
 ### 10.4 Company Representatives
 

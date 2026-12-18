@@ -45,7 +45,7 @@
       "post": {
         "operationId": "adminKycDecide",
         "summary": "Final approve or reject",
-        "description": "Requires kyc:decide. Queue access is not sufficient. Identity still requires the permission on the validated Admin IdP token.",
+        "description": "Admin backend checks current kyc:decide, then sends the Vault-backed hamsu-admin-kyc-command token to identity. Denial and an unreachable permission check do not dispatch. Browser operator and permission fields are ignored.",
         "security": [{ "adminSession": [] }, { "kycDecide": [] }],
         "responses": { "200": { "description": "Decided" }, "403": { "description": "kyc:decide required" } }
       }
@@ -70,7 +70,7 @@
       "kycDecide": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Catalog permission kyc:decide enforced by the Admin BFF and, separately, by identity from the Admin IdP token."
+        "description": "Catalog permission kyc:decide enforced by the Admin backend against current Admin RBAC before the command is sent. Identity does not resolve this permission."
       },
       "superAdmin": {
         "type": "apiKey",

@@ -7,7 +7,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { query } from "./db";
 import type { AdminActor } from "./admin-auth";
-import { assertCanDecideKyc, assertCanAccessRestrictedEvidence } from "./admin-auth";
+import { assertCanAccessRestrictedEvidence } from "./admin-auth";
 import { EligibilityService } from "./kyc/eligibility.service";
 
 /** Queue kinds aligned with main-plane verification_case.case_kind values. */
@@ -424,6 +424,8 @@ export class SupportService {
 
   /**
    * Final decide for a verification case (Visual KYC human review D-119, mobile review, etc.).
+   * D-134: Admin RBAC is enforced before this method is called. `actor.actorId` is
+   * audit attribution only. This method does not read Admin RBAC or the actor role.
    */
   async decideVerificationCase(
     actor: AdminActor,
@@ -434,7 +436,9 @@ export class SupportService {
       checkPurpose?: string;
     },
   ) {
-    assertCanDecideKyc(actor);
+    if (!actor.actorId.trim()) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Operator id required" });
+    }
     if (!input.reason.trim()) {
       throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
     }

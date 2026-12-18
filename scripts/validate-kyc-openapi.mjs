@@ -27,9 +27,19 @@ for (const path of identityPaths) {
   }
 }
 const decide = identity.paths["/api/v1/identity/support/verification/decide"]?.post;
-const decideSecurity = JSON.stringify(decide?.security ?? []);
-if (!decideSecurity.includes("bearer")) {
+const decideText = JSON.stringify(decide ?? {});
+if (!decideText.includes("bearer")) {
   console.error("identity decide operation is missing bearer security");
+  process.exit(1);
+}
+if (!decideText.toLowerCase().includes("retired")) {
+  console.error("public final decide must be marked retired");
+  process.exit(1);
+}
+const command = identity.paths["/internal/identity/kyc/final-decision"]?.post;
+const commandText = JSON.stringify(command ?? {});
+if (!command || !commandText.includes("kycCommand")) {
+  console.error("internal final KYC command is missing kycCommand security");
   process.exit(1);
 }
 const eligibility = identity.paths["/api/v1/auth/verification/eligibility"]?.get;

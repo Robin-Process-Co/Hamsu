@@ -12,12 +12,22 @@ async function main() {
   const config = new DocumentBuilder()
     .setTitle("Hamsu identity-service")
     .setDescription(
-      "Generated from implemented controllers. Session routes use x-session-id. Admin command routes use an Admin IdP bearer token. Not a public documentation site.",
+      "Generated from implemented controllers. Session routes use x-session-id. Non-decide Admin routes use an operator Admin IdP bearer token. Final KYC decide uses the kycCommand service token and is not a public gateway route. Not a public documentation site.",
     )
     .setVersion("0.1.0")
     .addBearerAuth(
       { type: "http", scheme: "bearer", bearerFormat: "JWT" },
       "bearer",
+    )
+    .addBearerAuth(
+      {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+        description:
+          "Admin IdP client_credentials token for hamsu-admin-kyc-command. Audience hamsu-identity-kyc-command. Not an operator token.",
+      },
+      "kycCommand",
     )
     .build();
   const document = SwaggerModule.createDocument(app, config);

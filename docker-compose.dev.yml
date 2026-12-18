@@ -251,6 +251,8 @@ services:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://localhost:3100}
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     ports:
@@ -456,6 +458,10 @@ services:
       ADMIN_PUBLIC_HOST: ${ADMIN_PUBLIC_HOST:-}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
+      IDENTITY_KYC_COMMAND_URL: http://identity-service:3001/internal/identity/kyc/final-decision
+      KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_TOKEN_URL: http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/token
+      KYC_COMMAND_CLIENT_SECRET_FILE: /var/run/hamsu-secrets/kyc_command_client_secret
       # Controlled Admin read of identity PG for D-133 delivery report (D-054 Admin→main access).
       IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password

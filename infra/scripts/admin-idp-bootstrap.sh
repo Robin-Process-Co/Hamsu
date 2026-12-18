@@ -264,6 +264,11 @@ PY
   else
     echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
   fi
+  if [ "${HAMSU_PROVISION_KYC_COMMAND_CLIENT:-}" = "1" ]; then
+    export ADMIN_IDP_BOOTSTRAP_TOKEN="${TOKEN}"
+    export ADMIN_IDP_INTERNAL_URL="${KC_URL}"
+    python3 /opt/hamsu/provision-kyc-command-client.py
+  fi
   exit 0
 fi
 
@@ -321,3 +326,9 @@ if [ "${MAP_CODE}" != "204" ] && [ "${MAP_CODE}" != "200" ] && [ "${MAP_CODE}" !
 fi
 
 echo "admin-idp-bootstrap: created development singleton ${BOOTSTRAP_USER} id=${USER_ID}"
+
+if [ "${HAMSU_PROVISION_KYC_COMMAND_CLIENT:-}" = "1" ]; then
+  export ADMIN_IDP_BOOTSTRAP_TOKEN="${TOKEN}"
+  export ADMIN_IDP_INTERNAL_URL="${KC_URL}"
+  python3 /opt/hamsu/provision-kyc-command-client.py
+fi

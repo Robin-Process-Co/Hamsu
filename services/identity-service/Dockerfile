@@ -1,5 +1,9 @@
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS nodetool
 FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
+# OS packages are upgraded. The pinned Node toolchain is copied back because
+# apk upgrade can remove /usr/local/bin/npm from this image.
 RUN apk upgrade --no-cache
+COPY --from=nodetool /usr/local /usr/local
 WORKDIR /app
 COPY package.json ./
 COPY packages/shared/package.json ./packages/shared/

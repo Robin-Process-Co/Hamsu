@@ -24,7 +24,7 @@ export const OFFER_SUBMISSION_INTEGRATION = {
     "unavailable eligibility evaluation rejected",
   ],
   missingBecause:
-    "BLOCKED: competition-service and opportunity-service expose health only. No server route creates or submits an offer. Policy unit tests are not write enforcement.",
+    "BLOCKED: Docs/offer-submission-contract-draft.md is not an approved write contract. competition-service has no offer create route. A policy helper is not write enforcement.",
 };
 
 export type OfferSubmissionDecision =

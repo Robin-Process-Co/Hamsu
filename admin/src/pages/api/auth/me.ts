@@ -16,7 +16,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   const active = session.state === "active";
-  const permissions = active ? await resolveAdminPermissions(session) : [];
+  let permissions: string[] = [];
+  if (active) {
+    try {
+      permissions = await resolveAdminPermissions(session);
+    } catch {
+      // The session row loaded. A failed permission query is not a missing sign-in:
+      // middleware uses this response only to learn session state. Final decide
+      // repeats the query and reports unavailability without sending a command.
+      permissions = [];
+    }
+  }
   const isSuperAdmin = active ? await sessionIsSuperAdminSingleton(session) : false;
   res.status(200).json({
     username: session.username,

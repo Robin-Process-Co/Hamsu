@@ -4,6 +4,7 @@ import { AuthController } from "./auth.controller";
 import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
 import { SupportController } from "./support.controller";
+import { KycCommandController } from "./kyc-command.controller";
 import { VerificationController } from "./kyc/verification.controller";
 import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
@@ -30,6 +31,7 @@ import { pingDb } from "./db";
     AuthController,
     VerificationController,
     SupportController,
+    KycCommandController,
   ],
   providers: [
     AuthService,

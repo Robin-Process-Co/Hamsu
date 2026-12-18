@@ -101,14 +101,66 @@ services:
   # finish the password-only grant flow on a fresh Admin IdP.
   admin-idp-bootstrap:
     image: python:3.12-alpine
+    restart: "no"
     entrypoint: ["/bin/sh", "-c", "apk add --no-cache curl >/dev/null && exec /bin/sh /bootstrap.sh"]
+    environment:
+      HAMSU_PROVISION_KYC_COMMAND_CLIENT: "1"
+      KYC_COMMAND_CLIENT_SECRET_FILE: /run/secrets/kyc_command_client_secret
+      KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
+    volumes:
+      - ./infra/scripts/provision-kyc-command-client.py:/opt/hamsu/provision-kyc-command-client.py:ro
+      - ./infra/secrets/kyc-integ/rendered/kyc_command_client_secret:/run/secrets/kyc_command_client_secret:ro
+    depends_on: !override
+      keycloak-admin:
+        condition: service_started
+      kyc-command-secret:
+        condition: service_completed_successfully
+
+  # Isolated Vault only. The dev token comes from the gitignored stack env file.
+  # Reuses the already pinned Vault image. No host port.
+  vault:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${KYC_INTEG_VAULT_TOKEN:?isolated vault token required}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    command: server -dev -dev-root-token-id=${KYC_INTEG_VAULT_TOKEN}
+    networks: [backend-net]
+    healthcheck:
+      test: ["CMD", "vault", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kyc-command-secret:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: "no"
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${KYC_INTEG_VAULT_TOKEN:?isolated vault token required}
+    entrypoint: ["/bin/sh", "/render.sh"]
+    volumes:
+      - ./infra/scripts/render-kyc-command-secret.sh:/render.sh:ro
+      - ./infra/secrets/kyc-integ/kyc_command_client_secret:/run/secrets/src:ro
+      - ./infra/secrets/kyc-integ/rendered:/out
+    networks: [backend-net]
+    depends_on:
+      vault:
+        condition: service_healthy
 
   admin-panel:
     environment:
       ADMIN_IDP_PUBLIC_URL: http://127.0.0.1:18081
       ADMIN_PANEL_ORIGIN: http://127.0.0.1:13100
+      # Isolated session rows only. Production keeps NODE_ENV=production, which refuses the fixture.
+      NODE_ENV: development
+      HAMSU_APP_ENV: development
+      HAMSU_ADMIN_SESSION_TEST_FIXTURE: "1"
     volumes: !override
       - ./infra/secrets/kyc-integ/smtp_password:/var/run/hamsu-secrets/smtp_password
+      - ./infra/secrets/kyc-integ/rendered/kyc_command_client_secret:/var/run/hamsu-secrets/kyc_command_client_secret:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp
     ports:
       - "127.0.0.1:13100:3100"
