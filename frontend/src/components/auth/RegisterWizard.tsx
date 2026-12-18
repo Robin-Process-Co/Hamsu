@@ -12,6 +12,7 @@ import {
   type RegistrationDraft,
   verifyRegistrationEmailOtp,
 } from "@/lib/auth/api";
+import { formatRemaining } from "@/lib/auth/otpInput";
 import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
 import {
   emailSchema,
@@ -77,6 +78,7 @@ export function RegisterWizard() {
   const [resendSeconds, setResendSeconds] = useState(0);
 
   const requiredLabel = t("common:required");
+  const clockLocale = router.locale === "en" ? "en" : "fa";
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -603,7 +605,9 @@ export function RegisterWizard() {
               onClick={onResendRegistrationOtp}
             >
               {resendSeconds > 0
-                ? t("auth:resendAvailableIn", { seconds: resendSeconds })
+                ? t("auth:resendAvailableIn", {
+                    time: formatRemaining(resendSeconds, clockLocale),
+                  })
                 : t("auth:resendCode")}
             </Button>
             <Button type="button" variant="tertiary" onClick={() => setStep("details")}>

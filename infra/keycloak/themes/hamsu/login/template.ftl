@@ -26,6 +26,27 @@
 </head>
 <body>
   <div class="page">
+    <header class="topbar">
+      <#if app?has_content>
+        <a class="home" href="${app}${homePath}" title="${msg("home")}" aria-label="${msg("home")}">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1Z"/>
+          </svg>
+        </a>
+      </#if>
+      <#if realm.internationalizationEnabled && locale?? && locale.supported?? && locale.supported?size gt 1>
+        <nav class="locales" aria-label="${msg("languages")}">
+          <#list ["fa", "en"] as code>
+            <#list locale.supported as item>
+              <#if item.languageTag == code>
+                <#if code == "en"><span aria-hidden="true">·</span></#if>
+                <a class="locale" href="${item.url}"<#if item.languageTag == lang> aria-current="true"</#if>><#if item.languageTag == "fa">فارسی<#else>English</#if></a>
+              </#if>
+            </#list>
+          </#list>
+        </nav>
+      </#if>
+    </header>
     <aside class="brand" aria-hidden="true">
       <div class="brand-inner">
         <img class="brand-logo" src="${url.resourcesPath}/img/${logo}" alt="">
@@ -34,27 +55,6 @@
       </div>
     </aside>
     <div class="main">
-      <div class="topbar">
-        <#if app?has_content>
-          <a class="home" href="${app}${homePath}" title="${msg("home")}" aria-label="${msg("home")}">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1Z"/>
-            </svg>
-          </a>
-        </#if>
-        <#if realm.internationalizationEnabled && locale?? && locale.supported?? && locale.supported?size gt 1>
-          <nav class="locales" aria-label="${msg("languages")}">
-            <#list ["fa", "en"] as code>
-              <#list locale.supported as item>
-                <#if item.languageTag == code>
-                  <#if code == "en"><span aria-hidden="true">·</span></#if>
-                  <a class="locale" href="${item.url}"<#if item.languageTag == lang> aria-current="true"</#if>><#if item.languageTag == "fa">فارسی<#else>English</#if></a>
-                </#if>
-              </#list>
-            </#list>
-          </nav>
-        </#if>
-      </div>
       <div class="shell">
         <div class="logo-pad">
           <img src="${url.resourcesPath}/img/${logo}" alt="${msg("logoAlt")}">

@@ -437,7 +437,7 @@ Do not clear valid user input after an error. On failed submission, provide an e
 - Provide an accessible password-visibility control in its own slot beside the value. Password text stays left-to-right and must not run under the icon. In a Persian layout the control sits on the left; in an English layout it sits on the right.
 - Prefer a single logical OTP input, even if visually segmented. Use the same control height, radius, border, and focus ring as other text fields, with centered digits.
 - Show server-authoritative OTP time remaining as minutes and seconds.
-- Authentication pages include a Home control outside the card. Persian places Home at the top right and the language switcher at the top left. English reverses that pair. Home returns to the public homepage in the selected language. It does not submit the form or sign the user out.
+- Authentication pages include a Home control outside the card, aligned to the viewport edges with the page gutter rather than to the form column. Persian places Home at the top right and the language switcher at the top left. English reverses that pair. On the desktop navy panel the Home icon uses the inverse text color so it stays visible. Home returns to the public homepage in the selected language. It does not submit the form or sign the user out.
 - Support pasting a complete OTP and platform autofill where available.
 - Obtain OTP length, expiry, resend timing, attempt limits, and recovery behavior from the authentication specification.
 - Display server-authoritative timing and outcomes.

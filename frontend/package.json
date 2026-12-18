@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/auth/otpInput.test.ts"
+    "lint:tests": "tsc -p tsconfig.tests.json --noEmit",
+    "test": "npm run lint:tests && node --import ./src/test/register-hooks.mjs --test src/lib/auth/otpInput.test.ts src/components/ui/authFields.render.test.ts src/components/auth/authChrome.contract.test.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",

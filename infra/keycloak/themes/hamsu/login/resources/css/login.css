@@ -93,6 +93,7 @@ body {
 }
 
 .page {
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
@@ -146,14 +147,26 @@ body {
   flex-direction: column;
   min-width: 0;
   padding: var(--space-4);
+  padding-block-start: calc(var(--touch-min) + (2 * var(--space-4)));
 }
 
 .topbar {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-block-end: var(--space-4);
-  min-height: var(--touch-min);
+  box-sizing: border-box;
+  min-height: calc(var(--touch-min) + (2 * var(--space-4)));
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.home,
+.locales {
+  pointer-events: auto;
 }
 
 .home {
@@ -478,8 +491,14 @@ input:focus-visible {
 }
 
 @media (max-width: 319.98px) {
+  .topbar {
+    min-height: calc(var(--touch-min) + (2 * var(--space-3)));
+    padding: var(--space-3);
+  }
+
   .main {
     padding: var(--space-3);
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-3)));
   }
 
   .card {
@@ -494,9 +513,32 @@ input:focus-visible {
 
   .brand {
     display: grid;
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-6)));
+  }
+
+  .topbar {
+    min-height: calc(var(--touch-min) + (2 * var(--space-6)));
+    padding: var(--space-6);
   }
 
   .main {
     padding: var(--space-6);
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-6)));
+  }
+
+  /* Home sits on the navy brand column at the viewport edge. */
+  .home {
+    color: var(--color-text-inverse);
+  }
+
+  .home:hover,
+  .home:active {
+    background: color-mix(in srgb, white 16%, transparent);
+    color: var(--color-text-inverse);
+  }
+
+  .home:focus-visible {
+    outline: 2px solid var(--color-text-inverse);
+    outline-offset: 2px;
   }
 }
