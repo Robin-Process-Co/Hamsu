@@ -122,3 +122,17 @@ For each task:
 6. Run the relevant checks only on the remote VPS or in GitHub Actions.
 7. Review the diff, test results, generated API documentation when applicable, CI status, and security-scan results when applicable.
 8. Report what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.
+
+## 11. Workspace and Git Governance
+
+- `C:\Users\Robin\Documents\HamsuOilProject` is the only primary development directory.
+- Before any edit, state the current directory, the current branch, and `git status`.
+- If the directory, branch, or working tree is not the one named in the task, stop and report. Do not switch branches to make the check pass.
+- Do not create, move, or remove a Git worktree without explicit owner approval.
+- Do not edit the same feature in two working trees at the same time.
+- Do not change an unrelated branch, including a worktree that happens to be open, unless the task names that branch.
+- Architecture decision identifiers are unique. Do not reuse a confirmed identifier for a different decision. Propose a new identifier and wait for owner approval before recording it.
+- Keep these states distinct in every report: local uncommitted work, committed local work, pushed work, merged work, and deployed work. A later state is not implied by an earlier one.
+- Record the deployed revision from the host or the deployment workflow. Do not treat a local commit as deployed.
+- Before deleting a directory, worktree, branch, stash, or uncommitted file, create and verify a preservation copy outside the project directories.
+- Do not clean, reset, stash, or overwrite another working tree to simplify the current task.
