@@ -1,4 +1,5 @@
 .page {
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
@@ -52,12 +53,43 @@
   flex-direction: column;
   min-width: 0;
   padding: var(--space-4);
+  padding-block-start: calc(var(--touch-min) + (2 * var(--space-4)));
 }
 
 .topBar {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline: 0;
   display: flex;
-  justify-content: flex-end;
-  margin-block-end: var(--space-4);
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: calc(var(--touch-min) + (2 * var(--space-4)));
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.homeLink,
+.localeSwitch {
+  pointer-events: auto;
+}
+
+.homeLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  color: var(--color-brand-navy);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.homeLink:hover,
+.homeLink:active {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-navy);
 }
 
 .localeSwitch {
@@ -151,16 +183,45 @@
 
   .brandPanel {
     display: grid;
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-6)));
+  }
+
+  .topBar {
+    min-height: calc(var(--touch-min) + (2 * var(--space-6)));
+    padding: var(--space-6);
   }
 
   .main {
     padding: var(--space-6);
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-6)));
+  }
+
+  /* Home sits on the navy brand column at the viewport edge. */
+  .homeLink {
+    color: var(--color-text-inverse);
+  }
+
+  .homeLink:hover,
+  .homeLink:active {
+    background: color-mix(in srgb, white 16%, transparent);
+    color: var(--color-text-inverse);
+  }
+
+  .homeLink:focus-visible {
+    outline: 2px solid var(--color-text-inverse);
+    outline-offset: 2px;
   }
 }
 
 @media (max-width: 319.98px) {
+  .topBar {
+    min-height: calc(var(--touch-min) + (2 * var(--space-3)));
+    padding: var(--space-3);
+  }
+
   .main {
     padding: var(--space-3);
+    padding-block-start: calc(var(--touch-min) + (2 * var(--space-3)));
   }
 
   .card {

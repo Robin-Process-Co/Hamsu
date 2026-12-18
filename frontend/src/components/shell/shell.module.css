@@ -1,0 +1,290 @@
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  background: var(--color-surface-page);
+  color: var(--color-text-primary);
+}
+
+.nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4);
+  background: var(--color-surface-default);
+  border-inline-end: 1px solid var(--color-border-subtle);
+}
+
+.logoLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+}
+
+.logo {
+  width: auto;
+  height: 36px;
+}
+
+.navList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border-inline-start: 3px solid transparent;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.navLink:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.navLinkActive {
+  background: var(--color-surface-selected);
+  color: var(--color-action-primary);
+  border-inline-start-color: var(--color-brand-teal);
+}
+
+.workspace {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 68px;
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface-default);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.headerStart,
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.headerEnd {
+  position: relative;
+}
+
+.headerLogo {
+  display: none;
+  align-items: center;
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.menuButton,
+.iconButton {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+  color: var(--color-brand-navy);
+  cursor: pointer;
+}
+
+.accountButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 280px;
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-surface-selected);
+  color: var(--color-action-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.accountText {
+  min-width: 0;
+  text-align: start;
+}
+
+.accountEmail {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.accountHint {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 3;
+  min-width: 220px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-default);
+  box-shadow: var(--shadow-card);
+}
+
+.menu a,
+.menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu a:hover,
+.menu button:hover {
+  background: var(--color-surface-subtle);
+}
+
+.backdrop {
+  display: none;
+}
+
+.content {
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+@media (max-width: 1023px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nav {
+    position: fixed;
+    z-index: 5;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(280px, 88vw);
+    visibility: hidden;
+    transition: transform var(--motion-fast) ease;
+  }
+
+  .nav.navOpen {
+    visibility: visible;
+  }
+
+  .headerLogo {
+    display: inline-flex;
+  }
+
+  .title {
+    font-size: 1.05rem;
+  }
+
+  :global(html[dir="ltr"]) .nav {
+    transform: translateX(-105%);
+  }
+
+  :global(html[dir="rtl"]) .nav {
+    transform: translateX(105%);
+  }
+
+  :global(html[dir="ltr"]) .nav.navOpen,
+  :global(html[dir="rtl"]) .nav.navOpen {
+    transform: translateX(0);
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    border: 0;
+    background: rgb(13 53 71 / 35%);
+  }
+
+  .menuButton,
+  .iconButton {
+    display: inline-flex;
+  }
+
+  .header,
+  .content {
+    padding-inline: var(--space-4);
+  }
+
+  .accountHint,
+  .accountEmail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav,
+  .navLink,
+  .menu {
+    transition: none;
+  }
+}

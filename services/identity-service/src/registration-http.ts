@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import type { SetRegistrationPasswordDto, VerifyRegistrationEmailOtpDto } from "./dto/registration.dto";
+import { writeSessionCookies } from "./oidc/cookies";
 import {
   isSecureRegistrationTransport,
   readContinuationCookie,
@@ -34,16 +35,28 @@ export async function verifyRegistrationFromHttp(
 }
 
 /** Password creation uses the cookie. The request id in the body is not authorization by itself. */
-export function setRegistrationPasswordFromHttp(
+export async function setRegistrationPasswordFromHttp(
   registration: RegistrationService,
   body: SetRegistrationPasswordDto,
   req: Request,
+  res: Response,
 ) {
-  return registration.setPassword({
+  const result = await registration.setPassword({
     registrationRequestId: body.registrationRequestId,
     password: body.password,
     continuationToken: readContinuationCookie(req.headers.cookie),
   });
+  if (result.sessionEstablished && "sessionId" in result) {
+    writeSessionCookies(res, result.sessionId, result.absoluteExpiresAt ?? null);
+  }
+  return {
+    sessionEstablished: result.sessionEstablished,
+    accountReady: "accountReady" in result ? result.accountReady : undefined,
+    loginPath: "loginPath" in result ? result.loginPath : undefined,
+    userAccountId: "userAccountId" in result ? result.userAccountId : undefined,
+    sessionId: "sessionId" in result ? result.sessionId : undefined,
+    tokens: null,
+  };
 }
 
 export function readRegistrationContinuationFromHttp(req: Request, requestId?: string) {

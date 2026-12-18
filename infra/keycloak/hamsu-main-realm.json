@@ -1,7 +1,7 @@
 {
   "realm": "hamsu-main",
   "enabled": true,
-  "displayName": "Hamsu Main PWA",
+  "displayName": "Hamsu",
   "accessTokenLifespan": 900,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 43200,
@@ -15,7 +15,7 @@
   "clients": [
     {
       "clientId": "hamsu-pwa",
-      "name": "Hamsu Main PWA",
+      "name": "Hamsu",
       "enabled": true,
       "publicClient": true,
       "directAccessGrantsEnabled": false,

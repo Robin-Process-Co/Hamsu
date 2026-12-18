@@ -13,8 +13,8 @@ import {
   type RegistrationDraft,
   verifyRegistrationEmailOtp,
 } from "@/lib/auth/api";
+import { formatRemaining } from "@/lib/auth/otpInput";
 import { OTP_RESEND_INTERVAL_SECONDS } from "@/lib/auth/password";
-import { saveSession } from "@/lib/auth/session";
 import {
   emailSchema,
   iranianRegistrationDetailsSchema,
@@ -23,6 +23,7 @@ import {
   zodToFieldErrors,
 } from "@/lib/validation/authSchemas";
 import { normalizeIranianMobile } from "@/lib/validation/iran";
+import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -84,6 +85,7 @@ export function RegisterWizard() {
   const [resolvingContinuation, setResolvingContinuation] = useState(true);
 
   const requiredLabel = t("common:required");
+  const clockLocale = router.locale === "en" ? "en" : "fa";
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -314,6 +316,10 @@ export function RegisterWizard() {
 
   async function onSubmitPassword(event: FormEvent) {
     event.preventDefault();
+    if (!browserIsSecurePasswordContext()) {
+      setFormError(t("auth:secureChannelRequiredBody"));
+      return;
+    }
     clearErrors();
     if (!window.isSecureContext) {
       setStep("continuationRequired");
@@ -350,16 +356,10 @@ export function RegisterWizard() {
         setStep("accountReady");
         return;
       }
-      if (!result.sessionId || !result.userAccountId) {
+      if (!result.sessionEstablished) {
         setFormError(t("common:serviceUnavailable"));
         return;
       }
-      saveSession({
-        sessionId: result.sessionId,
-        userAccountId: result.userAccountId,
-        accessToken: result.tokens?.accessToken ?? null,
-        refreshToken: result.tokens?.refreshToken ?? null,
-      });
       await router.push("/dashboard");
     } catch (error) {
       if (
@@ -702,7 +702,9 @@ export function RegisterWizard() {
               onClick={onResendRegistrationOtp}
             >
               {resendSeconds > 0
-                ? t("auth:resendAvailableIn", { seconds: resendSeconds })
+                ? t("auth:resendAvailableIn", {
+                    time: formatRemaining(resendSeconds, clockLocale),
+                  })
                 : t("auth:resendCode")}
             </Button>
             <Button type="button" variant="tertiary" onClick={() => setStep("details")}>
@@ -724,7 +726,14 @@ export function RegisterWizard() {
         </Alert>
       ) : null}
 
-      {step === "password" && window.isSecureContext ? (
+      {step === "password" ? (
+        <SecurePasswordGate
+          insecure={
+            <Alert tone="info" title={t("auth:secureChannelRequiredTitle")}>
+              {t("auth:secureChannelRequiredBody")}
+            </Alert>
+          }
+        >
         <form onSubmit={onSubmitPassword} noValidate>
           <div style={{ display: "grid", gap: "1rem" }}>
             <Alert tone="info" title={t("auth:createPasswordTitle")}>
@@ -756,6 +765,7 @@ export function RegisterWizard() {
             </Button>
           </div>
         </form>
+        </SecurePasswordGate>
       ) : null}
 
       {step === "accountReady" ? (

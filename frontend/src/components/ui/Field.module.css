@@ -25,9 +25,25 @@
 }
 
 .controlWrap {
-  position: relative;
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  min-height: var(--touch-min);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+}
+
+.controlWrap:focus-within {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+.controlWrap:has(.invalid) {
+  border-color: var(--color-error-fg);
+}
+
+.controlWrap:has(input:disabled) {
+  background: var(--color-surface-subtle);
 }
 
 .input,
@@ -75,11 +91,10 @@
 }
 
 .trailing {
-  position: absolute;
-  inset-inline-end: var(--space-1);
-  inset-block: 0;
   display: inline-flex;
+  flex: 0 0 var(--touch-min);
   align-items: center;
+  justify-content: center;
 }
 
 .iconButton {
@@ -95,17 +110,47 @@
   border-radius: var(--radius-control);
 }
 
-.iconButton:hover {
+.iconButton:hover,
+.iconButton:active {
   color: var(--color-text-primary);
   background: var(--color-surface-subtle);
 }
 
 .withTrailing {
-  padding-inline-end: calc(var(--touch-min) + var(--space-2));
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: var(--space-3);
+}
+
+.withTrailing:focus-visible {
+  outline: none;
+}
+
+.otp {
+  text-align: center;
+  letter-spacing: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ltr {
   direction: ltr;
   text-align: start;
   unicode-bidi: isolate;
+}
+
+.input.otp {
+  text-align: center;
+  letter-spacing: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.input::-ms-reveal,
+.input::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
 }

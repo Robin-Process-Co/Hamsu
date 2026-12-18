@@ -7,5 +7,74 @@
   "verificationCtaTitle": "Complete verification",
   "verificationCtaBody": "Continue individual verification or corporate verification from your account when those flows are available. Registration alone does not unlock participation.",
   "openVerification": "Open verification status",
-  "signOut": "Sign out"
+  "signOut": "Sign out",
+  "navLabel": "Primary navigation",
+  "openNav": "Open navigation",
+  "closeNav": "Close navigation",
+  "limitedHint": "Limited access",
+  "welcome": "Welcome",
+  "participationBlocked": "Participation, offers, and transactions stay blocked until eligibility is established.",
+  "datePending": "Date is being prepared",
+  "readinessTitle": "Account status",
+  "actionsTitle": "My actions",
+  "actionsEmpty": "There is nothing for you to do right now.",
+  "viewStatus": "View details",
+  "marketTitle": "Latest opportunities",
+  "trackingTitle": "Offer and opportunity tracking",
+  "notificationsTitle": "Recent notifications",
+  "unavailableBody": "This section is not connected to an approved service. No commercial count or record is shown until that connection exists.",
+  "sectionError": "This section could not be loaded.",
+  "offlineTitle": "Live data is unavailable",
+  "offlineBody": "You are offline. Account or competition status is not shown as current data.",
+  "nav": {
+    "dashboard": "Dashboard",
+    "verification": "Verification status",
+    "support": "Help and support"
+  },
+  "welcomeAction": {
+    "completeVerification": "Complete verification",
+    "viewReview": "View review status"
+  },
+  "readinessItem": {
+    "email": "Email verification",
+    "password": "Password set",
+    "mobile": "Mobile recorded"
+  },
+  "readinessState": {
+    "complete": "Completed",
+    "not_recorded": "Not recorded",
+    "documented": "Documented step",
+    "case": "Case recorded"
+  },
+  "category": {
+    "iranian_individual": "Iranian individual account",
+    "non_iranian_individual": "Non-Iranian individual account",
+    "legal_entity_operator": "Legal-entity account"
+  },
+  "lifecycleValue": {
+    "pending_email": "Waiting for email verification",
+    "pending_password": "Waiting for a password",
+    "active_restricted": "Active with limited access",
+    "active": "Active",
+    "deactivated_incomplete": "Deactivated incomplete"
+  },
+  "caseStatus": {
+    "not_started": "Not started",
+    "in_progress": "In progress",
+    "under_review": "Under review",
+    "correction_required": "Correction required",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "technical_failure": "Technical failure"
+  },
+  "steps": {
+    "national_id_mobile_ownership_match": "National ID and mobile ownership match",
+    "sms_access_verification": "SMS access verification of the matched line",
+    "visual_kyc_direct_api": "Visual KYC via Hamsu client capture (D-118)",
+    "support_identity_review": "Authorized support identity review",
+    "support_mobile_review": "Authorized support mobile review",
+    "ceo_kyc": "CEO individual KYC",
+    "company_kyb": "Company KYB",
+    "authority_verification": "Representative / signing authority"
+  }
 }

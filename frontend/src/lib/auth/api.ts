@@ -20,7 +20,8 @@ export type AuthIntegrationErrorCode =
   | "MOBILE_NOT_RECORDED"
   | "EMAIL_DELIVERY_FAILED"
   | "CONTINUATION_REQUIRED"
-  | "CONTINUATION_EXPIRED";
+  | "CONTINUATION_EXPIRED"
+  | "SECURE_CHANNEL_REQUIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -106,6 +107,14 @@ function unwrapErrorBody(payload: Record<string, unknown>): {
   field?: string;
 } {
   const nested = payload.message;
+  if (Array.isArray(nested)) {
+    const text = nested.filter((item): item is string => typeof item === "string").join(" ");
+    return {
+      code: typeof payload.code === "string" ? payload.code : undefined,
+      message: text || undefined,
+      fieldErrors: payload.fieldErrors as Record<string, string> | undefined,
+    };
+  }
   if (nested && typeof nested === "object") {
     const n = nested as Record<string, unknown>;
     return {
@@ -162,6 +171,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         err.code,
         err.message || "Registration continuation is not authorized",
         { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "SECURE_CHANNEL_REQUIRED") {
+      throw new AuthIntegrationError(
+        "SECURE_CHANNEL_REQUIRED",
+        err.message || "Password submission requires a secure connection",
       );
     }
     if (response.status === 401) {
@@ -367,6 +382,46 @@ export type SessionMeResponse = {
     visualKyc: string;
   };
 };
+
+export type BrowserSession = {
+  userAccountId: string;
+  registrationLifecycle: string;
+  email: string;
+  csrfToken: string;
+  absoluteExpiresAt: string;
+};
+
+export async function fetchBrowserSession(): Promise<BrowserSession> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/session?activity=1`, {
+      headers: { Accept: "application/json", "X-Hamsu-Activity": "1" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Authentication API is unreachable.");
+  }
+  if (response.status === 401) {
+    throw new AuthIntegrationError("UNAUTHORIZED", "Session request failed");
+  }
+  if (!response.ok) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request failed");
+  }
+  return (await response.json()) as BrowserSession;
+}
+
+export async function logoutBrowserSession(csrfToken: string): Promise<void> {
+  await fetch(`${apiBase()}/api/v1/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Hamsu-CSRF": csrfToken,
+    },
+    body: "{}",
+  });
+}
 
 export async function fetchSessionMe(): Promise<SessionMeResponse> {
   const session = loadSession();

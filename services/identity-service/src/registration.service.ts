@@ -281,6 +281,8 @@ export class RegistrationService {
     });
 
     try {
+      let sessionId: string | null = null;
+      let absoluteExpiresAt: Date | null = null;
       if (this.keycloak.isConfigured()) {
         const subject = await this.keycloak.provisionUser({
           email: req.email,
@@ -299,26 +301,28 @@ export class RegistrationService {
           password: input.password,
         });
         const session = await this.sessions.createSession(userAccountId, subject);
-        await revokeRegistrationContinuation(input.registrationRequestId);
-        return {
-          sessionEstablished: true as const,
-          userAccountId,
-          sessionId: session.sessionId,
-          tokens: {
+        sessionId = session.sessionId;
+        absoluteExpiresAt = session.absoluteExpiresAt;
+        try {
+          await this.sessions.storeTokens(session.sessionId, {
             accessToken: bundle.accessToken,
             refreshToken: bundle.refreshToken,
             expiresIn: bundle.expiresIn,
-            refreshExpiresIn: bundle.refreshExpiresIn,
-            tokenType: bundle.tokenType,
-          },
-        };
+          });
+        } catch (err) {
+          if (!(err instanceof Error) || !err.message.includes("token key")) throw err;
+        }
+      } else {
+        const session = await this.sessions.createSession(userAccountId, null);
+        sessionId = session.sessionId;
+        absoluteExpiresAt = session.absoluteExpiresAt;
       }
-      const session = await this.sessions.createSession(userAccountId, null);
       await revokeRegistrationContinuation(input.registrationRequestId);
       return {
         sessionEstablished: true as const,
         userAccountId,
-        sessionId: session.sessionId,
+        sessionId,
+        absoluteExpiresAt,
         tokens: null,
       };
     } catch {
@@ -367,6 +371,7 @@ export class RegistrationService {
           sessionEstablished: true as const,
           userAccountId,
           sessionId: session.sessionId,
+          absoluteExpiresAt: session.absoluteExpiresAt,
           tokens: null,
         };
       }
@@ -388,18 +393,22 @@ export class RegistrationService {
         password,
       });
       const session = await this.sessions.createSession(userAccountId, subject);
+      try {
+        await this.sessions.storeTokens(session.sessionId, {
+          accessToken: bundle.accessToken,
+          refreshToken: bundle.refreshToken,
+          expiresIn: bundle.expiresIn,
+        });
+      } catch (err) {
+        if (!(err instanceof Error) || !err.message.includes("token key")) throw err;
+      }
       await revokeRegistrationContinuation(registrationRequestId);
       return {
         sessionEstablished: true as const,
         userAccountId,
         sessionId: session.sessionId,
-        tokens: {
-          accessToken: bundle.accessToken,
-          refreshToken: bundle.refreshToken,
-          expiresIn: bundle.expiresIn,
-          refreshExpiresIn: bundle.refreshExpiresIn,
-          tokenType: bundle.tokenType,
-        },
+        absoluteExpiresAt: session.absoluteExpiresAt,
+        tokens: null,
       };
     } catch {
       logInfo("identity-service", "registration_session_deferred", {

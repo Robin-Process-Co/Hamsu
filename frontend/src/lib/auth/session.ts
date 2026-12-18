@@ -1,6 +1,5 @@
 /**
- * Client session storage for main-plane product auth_session + optional Keycloak tokens.
- * Never logs token values.
+ * Legacy client session marker. Access and refresh tokens are never stored.
  */
 
 const STORAGE_KEY = "hamsu.main.session.v1";
@@ -14,7 +13,13 @@ export type StoredSession = {
 
 export function saveSession(session: StoredSession): void {
   if (typeof window === "undefined") return;
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  sessionStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      sessionId: session.sessionId,
+      userAccountId: session.userAccountId,
+    }),
+  );
 }
 
 export function loadSession(): StoredSession | null {
@@ -24,7 +29,7 @@ export function loadSession(): StoredSession | null {
   try {
     const parsed = JSON.parse(raw) as StoredSession;
     if (!parsed.sessionId || !parsed.userAccountId) return null;
-    return parsed;
+    return { sessionId: parsed.sessionId, userAccountId: parsed.userAccountId };
   } catch {
     return null;
   }
