@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
@@ -74,7 +75,8 @@ export class OtpChallengeService {
     return withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+      const issued = await this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+      return { challengeId: issued.challengeId };
     });
   }
 
@@ -86,7 +88,7 @@ export class OtpChallengeService {
     client: PoolClient,
     scope: IssueScope,
     mailPurposeLabel: string,
-  ): Promise<{ challengeId: string }> {
+  ): Promise<{ challengeId: string; delivered: boolean }> {
     await this.lockIssueScope(client, scope);
     await this.assertMayIssue(client, scope);
     return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
@@ -266,7 +268,14 @@ export class OtpChallengeService {
           restrictedUntil: prior.restricted_until,
         },
       );
-      return inserted;
+      if (scope.purpose === "registration_email_otp" && !inserted.delivered) {
+        throw new ServiceUnavailableException({
+          code: "EMAIL_DELIVERY_FAILED",
+          message: "The verification email could not be sent.",
+          supportPath: "/auth/support",
+        });
+      }
+      return { challengeId: inserted.challengeId };
     });
   }
 
@@ -297,7 +306,7 @@ export class OtpChallengeService {
     mailPurposeLabel: string,
     now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
-  ): Promise<{ challengeId: string }> {
+  ): Promise<{ challengeId: string; delivered: boolean }> {
     const code = generateOtpCode();
     const challengeId = uuidv4();
     const expires = challengeExpiresAt(now);
@@ -369,7 +378,10 @@ export class OtpChallengeService {
       }
     }
 
-    return { challengeId };
+    return {
+      challengeId,
+      delivered: scope.purpose === "registration_email_otp" ? sendResult.delivered : true,
+    };
   }
 
   private async recordFailedAttempt(

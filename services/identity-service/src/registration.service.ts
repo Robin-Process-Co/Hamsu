@@ -1,20 +1,37 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
-import { hashPassword } from "./crypto";
+import { hashPassword, verifyPassword } from "./crypto";
+import { logInfo } from "@hamsu/shared";
 import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
 import { OtpChallengeService } from "./otp/otp-challenge.service";
+import {
+  assertActiveContinuation,
+  issueRegistrationContinuation,
+  revokeRegistrationContinuation,
+} from "./registration-continuation";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
 export const PURPOSE_REGISTRATION_EMAIL = "registration_email_otp";
+
+/** Normal sign-in after the account exists but this request did not receive a session. */
+export const REGISTRATION_LOGIN_PATH = "/auth/login";
+
+function accountReadyResult() {
+  return {
+    sessionEstablished: false as const,
+    accountReady: true as const,
+    loginPath: REGISTRATION_LOGIN_PATH,
+  };
+}
 
 @Injectable()
 export class RegistrationService {
@@ -84,6 +101,13 @@ export class RegistrationService {
         },
         "registration email verification",
       );
+      if (!issued.delivered) {
+        throw new ServiceUnavailableException({
+          code: "EMAIL_DELIVERY_FAILED",
+          message: "The verification email could not be sent.",
+          supportPath: "/auth/support",
+        });
+      }
       challengeId = issued.challengeId;
     });
 
@@ -91,7 +115,11 @@ export class RegistrationService {
   }
 
   /** Verifies registration email OTP with purpose binding (§4.1 / §5.2). */
-  async verifyEmailOtp(input: { registrationRequestId: string; code: string }) {
+  async verifyEmailOtp(input: {
+    registrationRequestId: string;
+    code: string;
+    secureTransport: boolean;
+  }) {
     const challenge = await this.otp.loadLatestForRegistration(
       input.registrationRequestId,
       PURPOSE_REGISTRATION_EMAIL,
@@ -109,14 +137,21 @@ export class RegistrationService {
       `UPDATE registration_request SET email_verified_at = $1, updated_at = $1 WHERE registration_request_id = $2`,
       [now, input.registrationRequestId],
     );
-    return { emailVerified: true as const };
+    const continuationToken = input.secureTransport
+      ? await issueRegistrationContinuation(input.registrationRequestId)
+      : null;
+    return { emailVerified: true as const, continuationToken };
   }
 
   /**
    * Creates password after email verification, provisions Keycloak user, establishes session (§4.1–§4.2).
    * No second email OTP in the same continuous flow (§4.1).
    */
-  async setPassword(input: { registrationRequestId: string; password: string }) {
+  async setPassword(input: {
+    registrationRequestId: string;
+    password: string;
+    continuationToken: string | null;
+  }) {
     if (!isValidPasswordPolicy(input.password)) {
       throw new BadRequestException({
         code: "VALIDATION",
@@ -144,8 +179,13 @@ export class RegistrationService {
     if (!req.email_verified_at) {
       throw new BadRequestException({ code: "VALIDATION", message: "Email not verified" });
     }
+    await assertActiveContinuation(input.registrationRequestId, input.continuationToken);
     if (req.completed_user_account_id) {
-      throw new ConflictException({ code: "VALIDATION", message: "Registration already completed" });
+      return this.resumeCompletedRegistration(
+        input.registrationRequestId,
+        req.completed_user_account_id,
+        input.password,
+      );
     }
 
     const passwordHash = await hashPassword(input.password);
@@ -240,45 +280,132 @@ export class RegistrationService {
       );
     });
 
-    let tokens = null;
-    let sessionId: string | null = null;
-    if (this.keycloak.isConfigured()) {
-      const subject = await this.keycloak.provisionUser({
-        email: req.email,
-        password: input.password,
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        userAccountId,
-      });
-      await query(`UPDATE user_account SET keycloak_subject = $1, updated_at = $2 WHERE user_account_id = $3`, [
-        subject,
-        now.toISOString(),
-        userAccountId,
-      ]);
-      const bundle = await this.keycloak.issueUserTokens({
-        keycloakSubject: subject,
-        email: req.email,
-        password: input.password,
-      });
-      const session = await this.sessions.createSession(userAccountId, subject);
-      sessionId = session.sessionId;
-      tokens = {
-        accessToken: bundle.accessToken,
-        refreshToken: bundle.refreshToken,
-        expiresIn: bundle.expiresIn,
-        refreshExpiresIn: bundle.refreshExpiresIn,
-        tokenType: bundle.tokenType,
-      };
-    } else {
+    try {
+      if (this.keycloak.isConfigured()) {
+        const subject = await this.keycloak.provisionUser({
+          email: req.email,
+          password: input.password,
+          firstName: payload.firstName,
+          lastName: payload.lastName,
+          userAccountId,
+        });
+        await query(
+          `UPDATE user_account SET keycloak_subject = $1, updated_at = $2 WHERE user_account_id = $3`,
+          [subject, now.toISOString(), userAccountId],
+        );
+        const bundle = await this.keycloak.issueUserTokens({
+          keycloakSubject: subject,
+          email: req.email,
+          password: input.password,
+        });
+        const session = await this.sessions.createSession(userAccountId, subject);
+        await revokeRegistrationContinuation(input.registrationRequestId);
+        return {
+          sessionEstablished: true as const,
+          userAccountId,
+          sessionId: session.sessionId,
+          tokens: {
+            accessToken: bundle.accessToken,
+            refreshToken: bundle.refreshToken,
+            expiresIn: bundle.expiresIn,
+            refreshExpiresIn: bundle.refreshExpiresIn,
+            tokenType: bundle.tokenType,
+          },
+        };
+      }
       const session = await this.sessions.createSession(userAccountId, null);
-      sessionId = session.sessionId;
+      await revokeRegistrationContinuation(input.registrationRequestId);
+      return {
+        sessionEstablished: true as const,
+        userAccountId,
+        sessionId: session.sessionId,
+        tokens: null,
+      };
+    } catch {
+      logInfo("identity-service", "registration_session_deferred", {
+        reason: "session_issuance",
+      });
+      return accountReadyResult();
+    }
+  }
+
+  /**
+   * The account already exists. A matching password may finish the session that
+   * was not issued earlier. A mismatch or a token failure does not create another account.
+   */
+  private async resumeCompletedRegistration(
+    registrationRequestId: string,
+    userAccountId: string,
+    password: string,
+  ) {
+    const { rows } = await query<{
+      email: string;
+      password_hash: string | null;
+      keycloak_subject: string | null;
+      status: string;
+      email_verified_at: Date | null;
+    }>(
+      `SELECT email, password_hash, keycloak_subject, status, email_verified_at
+       FROM user_account WHERE user_account_id = $1`,
+      [userAccountId],
+    );
+    const account = rows[0];
+    if (
+      !account?.password_hash ||
+      !account.email_verified_at ||
+      account.status !== "active" ||
+      !(await verifyPassword(password, account.password_hash))
+    ) {
+      return accountReadyResult();
     }
 
-    return {
-      sessionEstablished: true as const,
-      userAccountId,
-      sessionId,
-      tokens,
-    };
+    try {
+      if (!this.keycloak.isConfigured()) {
+        const session = await this.sessions.createSession(userAccountId, account.keycloak_subject);
+        await revokeRegistrationContinuation(registrationRequestId);
+        return {
+          sessionEstablished: true as const,
+          userAccountId,
+          sessionId: session.sessionId,
+          tokens: null,
+        };
+      }
+      let subject = account.keycloak_subject;
+      if (!subject) {
+        subject = await this.keycloak.provisionUser({
+          email: account.email,
+          password,
+          userAccountId,
+        });
+        await query(
+          `UPDATE user_account SET keycloak_subject = $1, updated_at = $2 WHERE user_account_id = $3`,
+          [subject, new Date().toISOString(), userAccountId],
+        );
+      }
+      const bundle = await this.keycloak.issueUserTokens({
+        keycloakSubject: subject,
+        email: account.email,
+        password,
+      });
+      const session = await this.sessions.createSession(userAccountId, subject);
+      await revokeRegistrationContinuation(registrationRequestId);
+      return {
+        sessionEstablished: true as const,
+        userAccountId,
+        sessionId: session.sessionId,
+        tokens: {
+          accessToken: bundle.accessToken,
+          refreshToken: bundle.refreshToken,
+          expiresIn: bundle.expiresIn,
+          refreshExpiresIn: bundle.refreshExpiresIn,
+          tokenType: bundle.tokenType,
+        },
+      };
+    } catch {
+      logInfo("identity-service", "registration_session_deferred", {
+        reason: "session_resume",
+      });
+      return accountReadyResult();
+    }
   }
 }
