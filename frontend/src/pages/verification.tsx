@@ -11,7 +11,6 @@ import {
   startMobileOwnershipMatch,
   type SessionMeResponse,
 } from "@/lib/auth/api";
-import { clearSession, loadSession } from "@/lib/auth/session";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { AuthenticatedAppShell } from "@/components/shell/AuthenticatedAppShell";
@@ -30,10 +29,6 @@ export default function VerificationPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!loadSession()) {
-      void router.replace("/auth/login");
-      return;
-    }
     let cancelled = false;
     (async () => {
       try {
@@ -41,7 +36,6 @@ export default function VerificationPage() {
         if (!cancelled) setMe(status);
       } catch (err) {
         if (cancelled) return;
-        clearSession();
         if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
           void router.replace("/auth/login?expired=1");
           return;

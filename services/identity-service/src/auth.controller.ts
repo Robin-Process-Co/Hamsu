@@ -35,7 +35,7 @@ import {
 } from "./dto/auth.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
 import { ApiProperty } from "@nestjs/swagger";
-import { writeSessionCookies } from "./oidc/cookies";
+import { readCookie, SESSION_COOKIE, writeSessionCookies } from "./oidc/cookies";
 import {
   assertSecurePasswordChannel,
   SECURE_PASSWORD_CHANNEL_HEADER,
@@ -112,15 +112,19 @@ export class AuthController {
   @ApiOperation({
     summary: "Current limited-dashboard session and verification handoff status",
     description:
-      "Requires X-Session-Id from product auth_session (DB-backed). Does not imply KYC/KYB/eligibility. Does not accept unverified Keycloak claims as session proof.",
+      "Requires the opaque Main session cookie. A stale X-Session-Id does not override that cookie. Does not imply KYC/KYB/eligibility. Does not accept unverified Keycloak claims as session proof.",
   })
-  @ApiHeader({ name: "x-session-id", required: true })
+  @ApiHeader({ name: "x-session-id", required: false })
   @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
-  async sessionMe(@Headers("x-session-id") sessionId?: string) {
-    if (!sessionId) {
+  async sessionMe(
+    @Headers("x-session-id") sessionId?: string,
+    @Headers("cookie") cookie?: string,
+  ) {
+    const resolved = readCookie(cookie, SESSION_COOKIE) || sessionId?.trim() || "";
+    if (!resolved) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session required" });
     }
-    const session = await this.sessions.loadActiveSession(sessionId);
+    const session = await this.sessions.loadActiveSession(resolved);
     if (!session) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
     }

@@ -4,7 +4,6 @@
  */
 
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
-import { loadSession } from "@/lib/auth/session";
 
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
@@ -424,21 +423,11 @@ export async function logoutBrowserSession(csrfToken: string): Promise<void> {
 }
 
 export async function fetchSessionMe(): Promise<SessionMeResponse> {
-  const session = loadSession();
-  if (!session?.sessionId) {
-    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
-  }
-  return getJson("/api/v1/auth/session/me", { "X-Session-Id": session.sessionId });
+  return getJson("/api/v1/auth/session/me");
 }
 
 export async function startMobileOwnershipMatch(): Promise<never> {
-  const session = loadSession();
-  if (!session?.sessionId) {
-    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
-  }
-  return postJson("/api/v1/auth/verification/mobile-ownership/start", {}, {
-    headers: { "X-Session-Id": session.sessionId },
-  });
+  return postJson("/api/v1/auth/verification/mobile-ownership/start", {});
 }
 
 export function isAuthIntegrationError(
