@@ -28,8 +28,8 @@ Each row is a **non-normative** planning aid traced from `user-registration-auth
 | `auth.logout` / `auth.revokeSession` | Server-side session invalidation | §14 | **TBD** |
 | `auth.methodChange` | Settings method change after reauth | §6.2 | **TBD** |
 | `auth.totpEnroll` | TOTP enroll/confirm | §6.3 | **TBD** |
-| `auth.methodReset` | Method reset via email link + verified-mobile SMS | §6.4; SMS provider OPEN (D-121) | **TBD** |
-| `recovery.usernameSms` | Recover sign-in email to verified mobile only | §7.1; D-121 | **TBD** |
+| `auth.methodReset` | Method reset via email link + verified-mobile SMS | §6.4; D-139 selected Finnotext delivery; live send not enabled | **TBD** |
+| `recovery.usernameSms` | Recover sign-in email to verified mobile only | §7.1; D-139 selected Finnotext delivery; live send not enabled | **TBD** |
 | `recovery.passwordResetRequest` | Issue single-use email reset link (15 min) | §7.2; SMTP D-122 | **TBD** |
 | `recovery.passwordResetComplete` | Set new password; revoke sessions; no auto sign-in | §7.2 | **TBD** |
 | `support.emailReplace` | Authorized email replacement on same account | §7.3; RBAC keys OPEN (D-124) | **TBD** |
@@ -46,7 +46,7 @@ Record clearly; do not invent closures:
 1. Field-level **request/response** schemas aligned to `data-models.md` §2 without inventing columns.
 2. **Error** code/catalog and HTTP mapping; idempotency keys where required (D-062).
 3. Exact support Permission Catalog keys (`rbac.md` §15 / D-124) where referenced by support operations.
-4. Outbound SMS provider mapping if SMS operations are in scope (D-121 still OPEN; resolve dynamically during implementation per D-127—non-blocking for setup).
+4. Outbound SMS provider mapping if SMS operations are in scope. Historical D-121 left mapping open. D-139 selected Finnotech Finnotext delivery. Live send remains gated on credentials, contracted scope, configuration, and enablement. Resolve remaining enablement during implementation per D-127.
 5. Keycloak OIDC/session **lifetimes** are decided by D-126; OpenAPI still must not invent token payload schemas beyond ratified fields.
 6. Owner approval that a **ratified** OpenAPI artifact supersedes this DRAFT (documentation gate already cleared by D-127; ratification remains a contract-quality step, not a gate re-block).
 
@@ -71,7 +71,7 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | `auth.loginComplete` | `POST /api/v1/auth/login/complete` | Issues Keycloak tokens after purpose-bound `sign_in` OTP |
 | `auth.resendChallenge` | `POST /api/v1/auth/challenge/resend` | |
 | `recovery.passwordResetRequest` | `POST /api/v1/auth/recovery/password` | Enumeration-safe accept |
-| `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | SMS delivery OPEN (D-121) |
+| `recovery.usernameSms` | `POST /api/v1/auth/recovery/username` | D-139 selected Finnotext delivery; live SMS send not enabled |
 | (session context) | `GET /api/v1/auth/session/me` | Requires `X-Session-Id`; returns limited-dashboard + verification handoff status |
 | (ownership-match start) | `POST /api/v1/auth/verification/mobile-ownership/start` | Fail-closed when Finnotech not configured/enabled; does not invent match success |
 | `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |

@@ -44,6 +44,8 @@ Platform operational parameters, thresholds, durations, and approval rules are m
 
 The panel exposes parameters permitted by the governing business policy. Configurability does not make every rule optional, permit changes to locked opportunity conditions, or allow an administrator to redefine authorization and audit guarantees through ordinary settings.
 
+Decision D-139 places Finnotech credential administration at System Configuration → External Services → Finnotech, route `/system/external-services/finnotech`, under `finnotech:manage`. The screen stores a write-only client secret outside the database. It does not publish an access-policy matrix, approve KYC, or enable a live provider call. The Proposed verification-provider route `/identity/config/providers` is not a second operational destination for that credential screen.
+
 Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.
 
 Pilot values and appendix examples are configuration inputs only where adopted by the relevant rule owner. They do not become production defaults merely because they appear in an example.

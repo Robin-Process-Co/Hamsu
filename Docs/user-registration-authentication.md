@@ -6,7 +6,7 @@
 - Primary source: user-registration-authentication.docx, Sections 1–17.
 - Retained baseline: User Registration, Authentication-(3).md, including authentication controls, method-reset details, session rules, and approval boundaries not superseded by confirmed decisions.
 - Code-execution evidence reviewed for this delivery: Repository CI unit/HTTP harness tests on `identity-service` (validators, OTP policy/challenge, registration password HTTP, recovery, §10 deactivation unavailable / Admin bearer fail-closed). Live Finnotech / outbound SMS / Visual KYC provider evidence: none in this delivery.
-- Implementation status: Partial — main-plane registration → email OTP → password → limited dashboard, recovery routing, and verification handoff status are implemented in-repo; full authentication acceptance is **not** claimed while destination/network OTP throttling parameters, D-121 SMS, Finnotech enablement, D-124 keys, and Admin operator scenarios remain unresolved or unwritten.
+- Implementation status: Partial — main-plane registration → email OTP → password → limited dashboard, recovery routing, and verification handoff status are implemented in-repo; full authentication acceptance is **not** claimed while destination/network OTP throttling parameters, Finnotech enablement after the D-139 selection, D-124 keys, and Admin operator scenarios remain unresolved or unwritten. Historical D-121 is not the current provider-selection status.
 - Phase 3 authorization: Not granted by this document alone (gate clearance is D-127; scope remains owner-directed).
 - Documentation-gate clearance: Cleared by Decision D-127 (this file does not re-clear or re-block it).
 
@@ -935,11 +935,11 @@ Public documentation of a service shall not be treated as proof that it is inclu
 | Bank-card/national-ID matching | `POST /kyc/v2/clients/{clientId}/cardOwnerVerification` | Matches a bank card with a national ID. Not a substitute for mobile matching, Visual KYC, or KYB. Not an approved new mandatory product step. |
 | Iranian mobile/national-ID ownership matching | Finnotech Shahkar verification service | Relevant service mapping for the ownership check. Confirm the applicable operation, schema, and project access before implementation. Does not replace SMS proof of access. |
 | Visual identity and liveness comparison | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Provider direct API used by Hamsu under D-118 (PWA capture → backend submit). Max video 5 MB; `client_credentials`; form-data. Not a Hamsu public API path. Hosted redirect is **not** the product journey. Enablement/scopes remain OPEN. Numeric thresholds OPEN; D-119 temporary human-review-only for score-only outcomes. |
-| Outbound SMS OTP (unverified candidate only — Decision D-121) | Finnotech Finnotext OTP public docs may be cited as a **candidate** reference only (business: https://docs.finnotech.ir/services/sms/finnotext-otp/ ; technical: https://docs.finnotech.ir/operations/facility-finnotext-otp-post). Do **not** copy unverified Elements into Hamsu contracts. | **Not selected.** Outbound SMS provider mapping for auth/recovery remains **OPEN** (D-121). Finnotech KYC/KYB selection does not select Finnotech as SMS provider. |
+| Outbound SMS OTP | Finnotech Finnotext OTP. Historical D-121 treated Finnotext as an unverified candidate. Decision D-139 selected it as the outbound SMS delivery provider. Decision D-140 records the send fields. | **Provider selected** by D-139. Live send is not enabled by selection. Hamsu still owns the challenge. Delivery acceptance is not possession. |
 | Company registration inquiry | `GET /kyb/v2/clients/{clientId}/companyInfo` | Supplies company-registration information. Does not independently establish CEO identity, the CEO/company relationship, or signing authority. |
 | Representative and signing authority | Separate corporate evidence and applicable Finnotech services | Confirm service access, fields, evidence coverage, and project decision rules. Do not infer authority from company lookup or board membership alone. |
 | Incoming SMS notification | Finnotech receive-SMS webhook; documented path `POST /sms/receive`; scope `facility:finnotext-inbox:post` | Receives incoming-message information. It is not an outbound OTP-dispatch operation. Receipt alone does not establish successful mobile verification or completion of an authentication or recovery challenge. |
-| Outbound SMS access-verification and authentication messages | Separately verified outbound SMS service (provider **not selected** — D-121) | Required Hamsu purposes and integration boundary are listed in Section 17.1.6. Provider-specific API details must not be invented. Incoming-SMS webhook shall not be mapped as outbound send. |
+| Outbound SMS access-verification and authentication messages | Finnotech Finnotext OTP, selected by D-139 for the purposes in Section 17.1.6 | Required Hamsu purposes and integration boundary are listed in Section 17.1.6. Incoming-SMS webhook shall not be mapped as outbound send. Selection does not enable the live call. |
 
 Provider API scopes identify access to provider operations. They shall not be confused with the platform's internal permissions for reviewing or approving verification cases.
 
@@ -960,7 +960,7 @@ Before implementation, the following shall be established using actual provider,
 - The services and evidence used to evaluate representative and signing authority.
 - Approved interpretation of visual-verification outputs, including thresholds and human-review handling where applicable.
 - SMTP host/credential **values** for Decision D-122 (supplied only via approved secret delivery; not a Docs provider-selection blocker once the SMTP contract in §17.1.7 is recorded).
-- Outbound SMS provider selection, contractual enablement, supported destinations, and operational readiness for the purposes in Section 17.1.6 (**OPEN** per Decision D-121; Finnotext OTP is an unverified candidate only). Per Decision **D-127**, this OPEN mapping is **non-blocking** for documentation-gate clearance, Linux infrastructure preparation, and coding setup; resolve dynamically during implementation when SMS capability is built.
+- Outbound SMS provider selection is confirmed by Decision D-139. Historical D-121 is not rewritten. Contractual enablement, supported destinations, credential provisioning, service configuration, service enablement, sandbox verification, production approval, and operational readiness for the purposes in Section 17.1.6 remain separate and are not established by selection. Per Decision **D-127**, remaining enablement is **non-blocking** for documentation-gate clearance, Linux infrastructure preparation, and coding setup; resolve dynamically during implementation when SMS capability is built.
 - The distinction between the documented incoming-SMS webhook and the separately required outbound sending operation. The webhook reference does not establish outbound OTP capability or project activation of that capability.
 - The operational procedure for authorized support review of non-Iranian identity documents and mobile numbers, including the distinction between manual mobile verification and SMS usability for authentication and recovery.
 - The evidence and procedure for identity re-verification before support-assisted email replacement.
@@ -1002,7 +1002,7 @@ These references identify provider documentation. They do not establish contract
 
 The incoming-SMS webhook reference documents receipt of incoming messages. It shall not be cited as the outbound OTP-sending operation or as independent evidence of successful mobile verification.
 
-The exact official reference for the selected outbound SMS operation shall be recorded after the operation and its suitability for the project have been verified. A guessed endpoint or an incoming-message reference shall not be used as a substitute. Finnotext OTP public pages may remain listed as an **unverified candidate** only (Decision D-121).
+The exact official reference for the selected outbound SMS operation is recorded by Decisions D-139 and D-140. A guessed endpoint or an incoming-message reference shall not be used as a substitute. Historical D-121 listed Finnotext OTP as an unverified candidate; that historical record is not rewritten.
 
 ### 17.1.6. Outbound SMS — required Hamsu use cases and integration boundary (Decision D-121)
 
@@ -1027,6 +1027,8 @@ The exact official reference for the selected outbound SMS operation shall be re
 - Do **not** invent provider-specific request/response fields, sender numbers, or Elements schemas in Hamsu product OpenAPI.
 
 Closing D-121’s OPEN mapping requires a later Decision naming the provider plus verified enablement evidence recorded in Docs.
+
+**Decision D-139 (2026-12-18):** The product owner selected Finnotech Finnotext OTP as the outbound SMS delivery provider for the purposes in the table above. D-121 is not rewritten. Hamsu still owns the challenge. Credential entry is the Admin workflow under `finnotech:manage`, not a source-code change. Provider selection is confirmed. Credentials provisioned, contracted scope confirmed, service configured, service enabled, sandbox verified, production approved, and operationally verified remain separate and are not established by this selection.
 
 ### 17.1.7. Email delivery — SMTP integration boundary (Decision D-122)
 
@@ -1121,7 +1123,7 @@ Acceptance criteria in this document describe expected behavior and future verif
 | Area | Status | Evidence / blocker |
 |---|---|---|
 | Registration start, duplicate → recovery routing, email OTP, password before first dashboard login | **Implemented** (main PWA + `identity-service`) | In-repo HTTP/UI; CI unit/HTTP harness |
-| Ordinary login OTP, password reset email path, username recovery routing (SMS deferred when D-121 OPEN) | **Implemented** with SMS path **externally unverified** | Recovery accepts enumeration-safe; SMS send blocked pending D-121 |
+| Ordinary login OTP, password reset email path, username recovery routing | **Implemented** with SMS path **externally unverified** | Recovery accepts enumeration-safe; D-139 selected Finnotext delivery; live SMS send remains gated |
 | Limited dashboard + session `X-Session-Id` (DB `auth_session`, idle/absolute checks) | **Implemented** | Session load rejects revoked/expired/idle rows; does not accept unverified Keycloak claims as product session proof |
 | Iranian ownership-match / SMS access / Visual KYC handoff displays | **Handoff status only** | `GET /api/v1/auth/session/me` + PWA `/verification`; Finnotech not executed without credentials/enablement |
 | §10 incomplete-registration deactivation | **Blocked / unavailable** | Always `DEACTIVATION_UNAVAILABLE` until obligation/contract/finance eligibility + D-124 key enforceable; Admin UI does not offer a successful-action form; Admin scenarios unwritten |

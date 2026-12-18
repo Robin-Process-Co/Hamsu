@@ -907,6 +907,15 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Audit:** Permission grant/revoke; non-secret settings changes; credential-replacement outcome (no secret values).
 - **Deferred / not implied:** dual-control, safe test-send destinations, rollback UX, TLS field catalog beyond documented non-secret settings (`admin-panel.md` §10). Does **not** imply `registration_email_delivery:view` (**D-133**).
 
+### `finnotech:manage` — Finnotech client credentials (Decision D-139)
+
+- **Description:** Manage Finnotech client ID, caller national ID, the approved sandbox or production host, individual service enablement switches, write-only client-secret replacement, and the approved sender and optional template configuration recorded by Decision D-140. Does not authorize KYC approval, SMS challenge verification, production enablement, or reading stored secrets.
+- **Day-one default:** `super_admin` only.
+- **Grantable:** Yes, through the existing permissions settings, without assigning full `super_admin`. Not implied by `smtp:manage`, `kyc:decide`, `registration_email_delivery:view`, or a role title.
+- **Exact catalog key:** **`finnotech:manage`**.
+- **Audit:** Grant and revoke; settings changes without secret, token, or national-ID values.
+- **Not implied:** a token check is not Shahkar, SMS, or video entitlement. Decision D-140 records the request fields. A service toggle still does not call a service that is not configured, and it does not approve an applicant. Provider selection is not credential provisioning, contracted-scope confirmation, service enablement, sandbox verification, production approval, or operational verification.
+
 ### `registration_email_delivery:view` — Registration verification-email delivery report (Decision D-133)
 
 - **Description:** View the Admin Panel report of **registration verification-email delivery attempts**. Authorized fields: delivery-attempt **status**, **timestamp**, **full recipient email address**, and **sanitized delivery error**. Does **not** authorize SMTP configuration or secret management (`smtp:manage`). Does **not** authorize Admin manual email verification, OTP resend, or exposure of OTP/token/message-body/SMTP-secret material.

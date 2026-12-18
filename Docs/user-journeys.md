@@ -187,7 +187,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 **Sequence:**
 
 1. National-ID / mobile ownership match (`verification_check` purpose ownership)—distinct from SMS access (e.g. Finnotech Shahkar-class operation when enabled).
-2. SMS to ownership-matched line → access verification (**D-121**: outbound SMS provider mapping **OPEN**; Finnotext OTP unverified candidate only; inbound webhook ≠ outbound).
+2. SMS to ownership-matched line → access verification (**D-121** supplemented by **D-139**: Finnotech Finnotext is the selected delivery provider. Historical D-121 is not rewritten. Inbound webhook ≠ outbound. Live send is not enabled by selection alone).
 3. Visual KYC (**Decision D-118**): capture live video in the Hamsu PWA/client; platform submits to Finnotech `compareLiveVideoWithNationalCard` (provider API, not Hamsu public API); enforce ≤5 MB. If the provider is in the documented unavailability window (~23:00–07:00) or otherwise unavailable: show “temporarily unavailable; try again later”, allow later retry, do **not** record identity rejection, and do **not** auto-queue/auto-resume (**D-120**).
 4. Map provider result categories (face-match, liveness, optional speech similarity) as evidence only. **Decision D-119 (temporary):** do not auto-approve or auto-reject solely on those scores; route to authorized human review under existing RBAC. Numeric thresholds remain **OPEN** until verified Elements/contract evidence is recorded.
 5. Mismatch → correction/support; technical/indeterminate/outage → not success and not definitive identity rejection.
@@ -448,7 +448,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 - Exhaustion terminal behavior details for reserve chain if underspecified in commitment/state-machine owners.
 - Full per-event recipient/template matrices still incomplete in `notifications.md` (IR-12)—journeys cite classes/channels already decided; template body text remains OPEN.
 - Exact HTTP/API error catalogs for offer and payment rejection reasons.
-- Finnotech contractual enablement/scopes for D-118 Visual KYC and KYB ops; outbound SMS provider mapping (D-121 OPEN); detailed jurisdiction corporate/CEO checklists (**D-123** OPEN—MVP §2.4 minimum only); visual KYC numeric thresholds (D-119 temporary human review); SMTP email credentials via secret delivery (D-122—not a Docs provider-selection blocker); exact RBAC Permission Catalog keys for email-replace / §10 deactivation (**D-124** OPEN—§15 capability boundaries only).
+- Finnotech contractual enablement/scopes for D-118 Visual KYC and KYB ops; outbound SMS delivery provider selected by D-139, with credentials, contracted scope, enablement, and operational verification still separate; detailed jurisdiction corporate/CEO checklists (**D-123** OPEN—MVP §2.4 minimum only); visual KYC numeric thresholds (D-119 temporary human review); SMTP email credentials via secret delivery (D-122—not a Docs provider-selection blocker); exact RBAC Permission Catalog keys for email-replace / §10 deactivation (**D-124** OPEN—§15 capability boundaries only).
 - Exact RBAC technical permission keys for non-Iranian mobile/identity review scopes, email replace, and incomplete-registration deactivation (`rbac.md` §15 pending).
 
 Add newly discovered inventable gaps here and escalate one at a time. Coverage of RA1–RA12 does not claim all future product journeys are complete.

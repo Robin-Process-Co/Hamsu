@@ -295,7 +295,7 @@ This plan is the authorized review of the published ports. It does not change th
 **Steps:**
 
 1. Distinguish **provider outage / missing project access / documented nightly Visual KYC unavailability (~23:00–07:00)** from **definitive identity rejection**—do not record technical failure as final reject (`user-registration-authentication.md` §8.4 / §11.4; **D-120**).
-2. Confirm Finnotech contractual enablement and outbound SMS mapping separately from any incoming-SMS webhook. KYC/KYB selection does not by itself select the SMS provider.
+2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Decision D-139 selected Finnotech Finnotext for outbound SMS delivery. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
 3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review).
 4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
 5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.

@@ -192,7 +192,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | C | **بازار و کاتالوگ** · Marketplace & Catalog | Opportunities, approvals, catalog, competition config, organizer governance | Same |
 | D | **مالی و ارز** · Financial & FX | Receipts, tariffs, FX | Same |
 | E | **تعهدات و قراردادها** · Commitments & Contracts | Deadlines, templates, e-sign integration, external contracts | Same |
-| F | **ارتباطات و ارائه‌دهندگان** · Communications & Providers | Templates, channel maps, SMTP, dispatch monitoring; SMS gateway **Excluded from live nav** until **D-121** + permissions/workflow approved | Same |
+| F | **ارتباطات و ارائه‌دهندگان** · Communications & Providers | Templates, channel maps, SMTP, dispatch monitoring; a generic SMS gateway editor remains **Excluded from live nav**. Decision D-139 selected Finnotech Finnotext for outbound SMS delivery; that selection does not approve a generic SMS gateway editor or place one in live nav | Same |
 | G | **امنیت، RBAC و ممیزی** · Security, RBAC & Audit | Permissions/custom roles, Admin accounts, audit search/export | **RBAC remains a first-class, visible destination** under this group |
 | H | **پیکربندی سامانه** · System Configuration | Drafts/publish, platform parameters | Same |
 
@@ -353,10 +353,10 @@ Convention for each row:
 |---|---|
 | **Title** | «پیکربندی ارائه‌دهنده احراز» / Verification providers |
 | **Route** | `/identity/config/providers` |
-| **Description** | Configure approved verification provider integration (Finnotech for applicable KYC/KYB), enablement scopes, and credentials under secret-store rules. |
-| **Roles / permissions** | `super_admin` (`kyc-eligibility.md` §11 affinity); credential handling follows architecture secret rules. |
-| **Key rules** | Do not imply every Finnotech catalog operation is enabled. Enablement scopes partly OPEN. |
-| **Status** | **Proposed** (config draft/publish) |
+| **Description** | Historical Proposed identity location for verification-provider configuration. Decision D-139 places the approved Finnotech credential screen at System Configuration → External Services → Finnotech, `/system/external-services/finnotech`, under `finnotech:manage`. This identity route is not a second operational destination. |
+| **Roles / permissions** | Credential administration uses `finnotech:manage`. Day-one holder `super_admin`. Grantable without assigning full `super_admin`. |
+| **Key rules** | Do not imply every Finnotech catalog operation is enabled. Configuring Finnotech is not KYC approval and is not production enablement. Live navigation still requires an implemented, authorized screen. |
+| **Status** | **Proposed** as a separate identity destination; do not add a duplicate live entry beside `/system/external-services/finnotech` |
 
 #### 3.2.9 Verification SLA / escalation monitoring
 
@@ -890,9 +890,9 @@ Convention for each row:
 | **Route** | `/communications/providers/sms` *(proposal-only path; not live nav)* |
 | **Description** | Future surface for **outbound SMS gateway** configuration used for authentication/notification SMS purposes. Distinct from **Finnotech KYC/KYB** identity-verification providers (`user-registration-authentication.md` §8; `kyc-eligibility.md`) and from Finnotech inbound SMS webhooks. |
 | **Roles / permissions** | Must be an **explicit** permission (template access ≠ credentials). Keys **OPEN** — default-deny. |
-| **Key rules** | Outbound SMS provider **mapping remains OPEN (D-121)** — selecting Finnotech for KYC does **not** select an SMS gateway; Finnotext OTP is an unverified candidate only (`notifications.md` §2; `user-registration-authentication.md` §17.1.6). Critical-class SMS off by default (**D-095**). Do **not** imply selected provider, usable credentials workflow, or implementation readiness. |
-| **Source** | **D-121**; `user-registration-authentication.md` §17.1.6; `notifications.md` §2, §10; contrast Finnotech KYC in §8 / `kyc-eligibility.md` |
-| **Status** | **Excluded** from live navigation until provider selection, required permissions, and operational workflow are owner-approved; retained here so the OPEN decision is not silent |
+| **Key rules** | Historical Decision D-121 left outbound SMS provider mapping open. Decision D-139 selected Finnotech Finnotext OTP as the outbound SMS **delivery** provider for the already approved authentication and recovery purposes. That selection does not approve this generic SMS gateway editor, provision credentials, confirm contracted scope, enable the service, or verify sandbox or production operation. Critical-class SMS stays off by default (**D-095**). Credential and sender administration for the selected provider belongs to `/system/external-services/finnotech` under `finnotech:manage`. |
+| **Source** | **D-121** (historical); **D-139**; **D-140**; `user-registration-authentication.md` §17.1.6; `notifications.md` §2, §10 |
+| **Status** | **Excluded** from live navigation. Provider selection is confirmed. A generic SMS gateway editor is not approved. |
 
 #### 3.6.9 In-app notification policy / triggers
 
@@ -912,11 +912,11 @@ Convention for each row:
 |---|---|
 | **Title** | (See Identity §3.2.8) «پیکربندی ارائه‌دهنده احراز» / Verification providers |
 | **Route** | `/identity/config/providers` |
-| **Description** | Finnotech (and related) **identity verification** provider configuration for KYC/KYB. Kept under Identity so it is not confused with outbound email SMTP or outbound SMS gateways. |
-| **Roles / permissions** | `super_admin` affinity for provider/config (`kyc-eligibility.md`); credential handling per architecture secrets. Exact keys OPEN where not catalogued. |
-| **Key rules** | Distinct from **D-121** outbound SMS and **D-122**/**D-128** SMTP. Do not imply SMS gateway selection. |
-| **Source** | `admin-panel.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md` §8 |
-| **Status** | **Proposed** |
+| **Description** | Cross-reference only. Finnotech credential administration is the D-139 screen at `/system/external-services/finnotech`. This identity path is not a second operational destination and is not a generic SMS gateway editor. |
+| **Roles / permissions** | `finnotech:manage` for the approved credential screen. |
+| **Key rules** | Distinct from **D-122**/**D-128** SMTP. D-139 selected Finnotext for SMS delivery; that does not approve `/communications/providers/sms`. |
+| **Source** | `admin-panel.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md` §8; **D-139** |
+| **Status** | **Proposed** cross-reference; not a live duplicate destination |
 
 ---
 
@@ -995,6 +995,8 @@ Convention for each row:
 ---
 
 ### 3.9 System Configuration — «پیکربندی سامانه»
+
+Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is not live navigation until it is implemented and the signed-in operator is authorized. It does not approve a generic SMS gateway editor.
 
 #### 3.9.1 Configuration drafts & publish
 
@@ -1088,7 +1090,7 @@ Convention for each row:
 | Second Super Admin create/promote | **D-130** |
 | Main-app registration / email-OTP verification UX inside Admin Panel | `user-registration-authentication.md` §1, §4.1 |
 | Admin “manual verify email”, “admin resend registration OTP”, or undocumented OTP-limit overrides | No authorizing Decision found in reviewed docs |
-| Outbound SMS gateway in **live** sidebar before **D-121** + permissions/workflow | **D-121**; `notifications.md` §2 |
+| Generic outbound SMS gateway editor in **live** sidebar | **D-139** selected Finnotext delivery; a generic SMS gateway editor remains unapproved; `notifications.md` §2 |
 
 ---
 
@@ -1104,7 +1106,7 @@ Do **not** treat the following as settled by this proposal. Prioritized for the 
 4. **Registration verification-email delivery report (§2.5 / D-133):** fields, full recipient email, **`registration_email_delivery:view`**, orthogonality to `smtp:manage`, delivery≠verification, and **180-day automatic retention** are **settled**. Still **OPEN:** export; advanced search/filter; provider SLAs; per-row view audit; broader non-registration dispatch monitoring.
 5. **Destination- and network-based OTP throttling parameters** (`user-registration-authentication.md` §5.2): numerical limits remain unresolved (distinct from the settled per-challenge table). Blocks claiming full OTP anti-abuse policy closure; not an Admin menu inventable default.
 6. **Whether any Admin override** of OTP expiry / attempt / resend rules is ever intended. No current Decision authorizes it; confirm **Excluded** permanently or open a Decision.
-7. **Outbound SMS provider selection (D-121)** and Admin SMS-gateway screen authorization (distinct from Finnotech KYC). Until decided: **Excluded** from live nav (§3.6.8).
+7. **Outbound SMS provider selection** is confirmed by **D-139** (Finnotech Finnotext delivery). Historical **D-121** remains the earlier open mapping. Admin authorization for a generic SMS-gateway editor is still not approved. Until that editor is approved: **Excluded** from live nav (§3.6.8). Finnotech credential administration is `/system/external-services/finnotech`.
 
 ### 6.2 Other OPEN items retained from prior proposal
 
