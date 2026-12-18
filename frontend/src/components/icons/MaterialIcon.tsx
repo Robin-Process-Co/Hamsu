@@ -91,3 +91,61 @@ export function IconCheck(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function IconMenu(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </BaseIcon>
+  );
+}
+
+export function IconClose(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 6l12 12" />
+      <path d="M18 6 6 18" />
+    </BaseIcon>
+  );
+}
+
+export function IconDashboard(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="4.5" rx="1.5" />
+      <rect x="13.5" y="11" width="7" height="9.5" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+    </BaseIcon>
+  );
+}
+
+export function IconVerified(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3 14.2 5l2.8-.4.8 2.7 2.4 1.6-1.2 2.6.4 2.8-2.7.8L14.2 19 12 21l-2.2-2-2.8.4-.8-2.7L3.8 15l1.2-2.6-.4-2.8 2.7-.8L9.8 5 12 3Z" />
+      <path d="m8.8 12.2 2.1 2.1 4.3-4.4" />
+    </BaseIcon>
+  );
+}
+
+export function IconSupport(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.5 9.5a2.5 2.5 0 0 1 4.7 1c0 1.6-2.2 1.8-2.2 3.2" />
+      <path d="M12 17h.01" />
+    </BaseIcon>
+  );
+}
+
+export function IconAccount(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="8.5" r="3" />
+      <path d="M5.5 19.5c1.2-3 3.4-4.5 6.5-4.5s5.3 1.5 6.5 4.5" />
+    </BaseIcon>
+  );
+}

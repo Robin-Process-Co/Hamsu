@@ -11,14 +11,18 @@ const ERRORS: Record<string, string> = {
 };
 
 /**
- * Ordinary sign-in starts the Authorization Code flow.
+ * Shown only after an authentication error, cancellation, expiry, or logout.
+ * A direct visit to /auth/login redirects to the Keycloak form before this renders.
  * The password is entered on the Keycloak screen, not posted to identity-service.
  */
 export function LoginForm() {
   const { t } = useTranslation(["auth", "common"]);
   const router = useRouter();
   const code = typeof router.query.error === "string" ? router.query.error : "";
-  const errorKey = ERRORS[code];
+  const errorKey = code ? (ERRORS[code] ?? "loginRejected") : "";
+  const loggedOut = router.query.logged_out === "1";
+  const expired = router.query.expired === "1";
+  const cancelled = router.query.cancelled === "1";
 
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
@@ -27,11 +31,27 @@ export function LoginForm() {
           {t(`auth:${errorKey}`)}
         </Alert>
       ) : null}
+      {loggedOut ? (
+        <Alert tone="info" title={t("auth:loginLoggedOutTitle")}>
+          {t("auth:loginLoggedOut")}
+        </Alert>
+      ) : null}
+      {expired ? (
+        <Alert tone="info" title={t("auth:loginExpiredTitle")}>
+          {t("auth:loginExpired")}
+        </Alert>
+      ) : null}
+      {cancelled ? (
+        <Alert tone="info" title={t("auth:loginCancelledTitle")}>
+          {t("auth:loginCancelled")}
+        </Alert>
+      ) : null}
       <Button
         type="button"
         block
         onClick={() => {
-          window.location.assign("/api/v1/auth/oidc/start");
+          const locale = router.locale === "en" ? "en" : "fa";
+          window.location.assign(`/api/v1/auth/oidc/start?ui_locales=${locale}`);
         }}
       >
         {t("auth:signIn")}

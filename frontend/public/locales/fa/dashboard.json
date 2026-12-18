@@ -7,5 +7,74 @@
   "verificationCtaTitle": "تکمیل تأیید",
   "verificationCtaBody": "تأیید هویت فردی یا تأیید شرکتی را وقتی مسیر آن در دسترس است ادامه دهید. صرف ثبت‌نام مشارکت را باز نمی‌کند.",
   "openVerification": "مشاهده وضعیت تأیید",
-  "signOut": "خروج"
+  "signOut": "خروج",
+  "navLabel": "ناوبری اصلی",
+  "openNav": "باز کردن ناوبری",
+  "closeNav": "بستن ناوبری",
+  "limitedHint": "دسترسی محدود",
+  "welcome": "خوش آمدید",
+  "participationBlocked": "مشارکت، پیشنهاد و معامله تا احراز شرایط مسدود است.",
+  "datePending": "تاریخ در حال محاسبه است",
+  "readinessTitle": "وضعیت حساب کاربری",
+  "actionsTitle": "اقدامات من",
+  "actionsEmpty": "در حال حاضر اقدامی برای انجام ندارید.",
+  "viewStatus": "مشاهده جزئیات",
+  "marketTitle": "تازه‌ترین فرصت‌ها",
+  "trackingTitle": "پیگیری پیشنهادها و فرصت‌ها",
+  "notificationsTitle": "آخرین اعلان‌ها",
+  "unavailableBody": "این بخش به سرویس تأییدشده‌ای متصل نیست. تا زمان اتصال، عدد یا رکورد تجاری نمایش داده نمی‌شود.",
+  "sectionError": "دریافت اطلاعات این بخش با مشکل مواجه شد.",
+  "offlineTitle": "داده زنده در دسترس نیست",
+  "offlineBody": "اتصال برقرار نیست. وضعیت رقابت یا حساب به‌عنوان داده لحظه‌ای نمایش داده نمی‌شود.",
+  "nav": {
+    "dashboard": "داشبورد",
+    "verification": "وضعیت تأیید",
+    "support": "راهنما و پشتیبانی"
+  },
+  "welcomeAction": {
+    "completeVerification": "تکمیل احراز هویت",
+    "viewReview": "مشاهده وضعیت بررسی"
+  },
+  "readinessItem": {
+    "email": "تأیید ایمیل",
+    "password": "تعیین رمز عبور",
+    "mobile": "ثبت موبایل"
+  },
+  "readinessState": {
+    "complete": "انجام شده",
+    "not_recorded": "ثبت نشده",
+    "documented": "گام مستند",
+    "case": "پرونده ثبت شده"
+  },
+  "category": {
+    "iranian_individual": "حساب فردی ایرانی",
+    "non_iranian_individual": "حساب فردی غیرایرانی",
+    "legal_entity_operator": "حساب شخص حقوقی"
+  },
+  "lifecycleValue": {
+    "pending_email": "در انتظار تأیید ایمیل",
+    "pending_password": "در انتظار رمز عبور",
+    "active_restricted": "فعال با دسترسی محدود",
+    "active": "فعال",
+    "deactivated_incomplete": "غیرفعال‌شده ناقص"
+  },
+  "caseStatus": {
+    "not_started": "شروع نشده",
+    "in_progress": "در حال انجام",
+    "under_review": "در حال بررسی",
+    "correction_required": "نیاز به اصلاح",
+    "approved": "تأیید شده",
+    "rejected": "رد شده",
+    "technical_failure": "خطای فنی"
+  },
+  "steps": {
+    "national_id_mobile_ownership_match": "تطبیق مالکیت کد ملی و موبایل",
+    "sms_access_verification": "تأیید دسترسی پیامکی خط تطبیق‌شده",
+    "visual_kyc_direct_api": "Visual KYC با ضبط در کلاینت همسو (D-118)",
+    "support_identity_review": "بررسی هویت توسط پشتیبانی مجاز",
+    "support_mobile_review": "بررسی موبایل توسط پشتیبانی مجاز",
+    "ceo_kyc": "KYC فردی مدیرعامل",
+    "company_kyb": "KYB شرکت",
+    "authority_verification": "احراز نماینده / اختیار امضا"
+  }
 }

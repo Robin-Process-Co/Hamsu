@@ -10,6 +10,7 @@ export type OidcStateRecord = {
   nonce: string;
   browserBindingHash: string;
   redirectUri: string;
+  uiLocale?: "fa" | "en";
 };
 
 export type LoginTransactionRecord = {
@@ -32,6 +33,7 @@ export async function saveLoginStart(input: {
   nonce: string;
   browserBinding: string;
   redirectUri: string;
+  uiLocale: "fa" | "en";
 }): Promise<void> {
   const stateRecord: OidcStateRecord = {
     transactionId: input.transactionId,
@@ -39,6 +41,7 @@ export async function saveLoginStart(input: {
     nonce: input.nonce,
     browserBindingHash: sha256Hex(input.browserBinding),
     redirectUri: input.redirectUri,
+    uiLocale: input.uiLocale,
   };
   const txRecord: LoginTransactionRecord = {
     state: input.state,

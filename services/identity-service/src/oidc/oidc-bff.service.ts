@@ -17,6 +17,7 @@ import { signSessionCsrf, verifySessionCsrf } from "./csrf";
 import { verifyIdToken } from "./id-token";
 import { bindingMatches, LoginTransactionService, unavailable } from "./login-transaction.service";
 import { consumeOidcState, newTransactionId, saveLoginStart } from "./login-transaction.store";
+import { localizedAppPath } from "./app-locale";
 import { originAllowed, publicAppUrl, redirectUri } from "./origins";
 import { createOidcState, createPkcePair } from "./pkce";
 
@@ -28,13 +29,14 @@ export class OidcBffService {
     private readonly transactions: LoginTransactionService,
   ) {}
 
-  async start(): Promise<{ location: string; cookies: string[] }> {
+  async start(uiLocales?: string): Promise<{ location: string; cookies: string[] }> {
     if (!this.keycloak.isConfigured() || !publicAppUrl()) throw unavailable();
     try {
       const callback = redirectUri();
       const { verifier, challenge } = createPkcePair();
       const { state, nonce, browserBinding } = createOidcState();
       const transactionId = newTransactionId();
+      const uiLocale = uiLocales === "en" ? "en" : "fa";
       await saveLoginStart({
         state,
         transactionId,
@@ -42,6 +44,7 @@ export class OidcBffService {
         nonce,
         browserBinding,
         redirectUri: callback,
+        uiLocale,
       });
       const location = this.keycloak.authorizationUrl({
         redirectUri: callback,
@@ -49,6 +52,7 @@ export class OidcBffService {
         nonce,
         codeChallenge: challenge,
         loginTransactionId: transactionId,
+        uiLocale,
       });
       return { location, cookies: [oidcBindingCookie(browserBinding)] };
     } catch (err) {
@@ -66,8 +70,8 @@ export class OidcBffService {
     cookieHeader?: string;
   }): Promise<{ location: string; cookies: string[] }> {
     const app = publicAppUrl();
-    const fail = (reason: string) => ({
-      location: `${app}/auth/login?error=${reason}`,
+    const fail = (reason: string, uiLocale?: "fa" | "en") => ({
+      location: localizedAppPath(app, uiLocale, `/auth/login?error=${reason}`),
       cookies: [clearCookie(OIDC_COOKIE)],
     });
     if (!app || !input.code || !input.state) return fail("state");
@@ -78,8 +82,9 @@ export class OidcBffService {
       return fail("unavailable");
     }
     if (!record) return fail("state");
+    const uiLocale = record.uiLocale === "en" ? "en" : "fa";
     const binding = readCookie(input.cookieHeader, OIDC_COOKIE);
-    if (!bindingMatches(binding, record.browserBindingHash)) return fail("state");
+    if (!bindingMatches(binding, record.browserBindingHash)) return fail("state", uiLocale);
     try {
       const tokens = await this.keycloak.exchangeAuthorizationCode({
         code: input.code,
@@ -114,7 +119,7 @@ export class OidcBffService {
         Math.floor(session.absoluteExpiresAt.getTime() / 1000),
       );
       return {
-        location: `${app}/dashboard`,
+        location: localizedAppPath(app, uiLocale, "/dashboard"),
         cookies: [
           clearCookie(OIDC_COOKIE),
           sessionCookie(session.sessionId, maxAge),
@@ -127,7 +132,7 @@ export class OidcBffService {
       } catch {
         /* the state is already consumed */
       }
-      return fail("rejected");
+      return fail("rejected", uiLocale);
     }
   }
 

@@ -10,8 +10,8 @@ export class OidcController {
 
   @Get("oidc/start")
   @ApiOperation({ summary: "DRAFT: start Authorization Code + PKCE sign-in (D-136)" })
-  async start(@Res() res: Response): Promise<void> {
-    const started = await this.oidc.start();
+  async start(@Res() res: Response, @Query("ui_locales") uiLocales?: string): Promise<void> {
+    const started = await this.oidc.start(uiLocales);
     res.setHeader("Set-Cookie", started.cookies);
     res.redirect(302, started.location);
   }

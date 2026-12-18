@@ -323,7 +323,9 @@ export class KeycloakService {
     nonce: string;
     codeChallenge: string;
     loginTransactionId: string;
+    uiLocale?: "fa" | "en";
   }): string {
+    const locale = input.uiLocale === "en" ? "en" : "fa";
     const params = new URLSearchParams({
       client_id: this.clientId,
       redirect_uri: input.redirectUri,
@@ -335,6 +337,8 @@ export class KeycloakService {
       code_challenge_method: "S256",
       prompt: "login",
       login_transaction: input.loginTransactionId,
+      ui_locales: locale,
+      kc_locale: locale,
     });
     const publicBase = (process.env.KEYCLOAK_PUBLIC_BASE_URL || this.baseUrl).replace(/\/$/, "");
     return `${publicBase}/realms/${this.realm}/protocol/openid-connect/auth?${params.toString()}`;

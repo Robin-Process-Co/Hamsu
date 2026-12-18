@@ -1,36 +1,47 @@
-<link rel="stylesheet" href="${url.resourcesPath}/css/login.css" />
-<section class="hamsu-card" dir="rtl">
-  <img class="hamsu-logo" src="${url.resourcesPath}/img/logo.png" alt="همسو" />
-  <h1>ورود به همسو</h1>
-  <p>رمز عبور را اینجا وارد کنید. کد تأیید در مرحله بعد است.</p>
-  <#if message?has_content && (message.type != 'warning' || !isAppInitiatedAction??)>
-    <p class="hamsu-error">${kcSanitize(message.summary)?no_esc}</p>
+<#import "template.ftl" as layout>
+<#global pageTitle = msg("loginTitle")>
+<#assign app = (client.baseUrl!'')>
+<#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
+<@layout.registrationLayout displayMessage=true; section>
+  <#if section = "header">
+    <h1>${msg("loginTitle")}</h1>
+    <p class="subtitle">${msg("loginSubtitle")}</p>
+  <#elseif section = "form">
+    <form action="${url.loginAction}" method="post">
+      <label for="username">${msg("email")}</label>
+      <input id="username" name="username" type="email" autocomplete="username" inputmode="email" value="${(login.username!'')}" required data-required="${msg("fieldRequired")}">
+      <label for="password">${msg("password")}</label>
+      <div class="password">
+        <input id="password" name="password" type="password" autocomplete="current-password" required data-required="${msg("fieldRequired")}">
+        <button type="button" id="toggle-password" aria-pressed="false" data-show="${msg("showPassword")}" data-hide="${msg("hidePassword")}">${msg("showPassword")}</button>
+      </div>
+      <button class="primary" type="submit" name="login">${msg("doSignIn")}</button>
+    </form>
+    <p class="links">
+      <a href="${app}/auth/recover/password">${msg("forgotPassword")}</a>
+      <a href="${app}/auth/recover/username">${msg("recoverEmail")}</a>
+      <a href="${app}/auth/register">${msg("register")}</a>
+    </p>
+    <script>
+      (function () {
+        var toggle = document.getElementById("toggle-password");
+        var password = document.getElementById("password");
+        document.querySelectorAll("input[data-required]").forEach(function (input) {
+          input.addEventListener("invalid", function () {
+            input.setCustomValidity(input.validity.valueMissing ? input.getAttribute("data-required") || "" : "");
+          });
+          input.addEventListener("input", function () {
+            input.setCustomValidity("");
+          });
+        });
+        if (!toggle || !password) return;
+        toggle.addEventListener("click", function () {
+          var visible = password.type === "text";
+          password.type = visible ? "password" : "text";
+          toggle.setAttribute("aria-pressed", visible ? "false" : "true");
+          toggle.textContent = toggle.getAttribute(visible ? "data-show" : "data-hide");
+        });
+      })();
+    </script>
   </#if>
-  <form action="${url.loginAction}" method="post">
-    <label for="username">ایمیل</label>
-    <input id="username" name="username" type="text" autocomplete="username" value="${(login.username!'')}" required />
-    <label for="password">رمز عبور</label>
-    <div class="hamsu-password">
-      <input id="password" name="password" type="password" autocomplete="current-password" required />
-      <button type="button" id="toggle-password" aria-pressed="false">نمایش رمز عبور</button>
-    </div>
-    <button class="hamsu-submit" type="submit" name="login">ورود</button>
-  </form>
-  <p class="hamsu-links">
-    <a href="${(client.baseUrl)!''}/auth/recover/password">بازیابی رمز عبور</a>
-    <a href="${(client.baseUrl)!''}/auth/register">ثبت‌نام</a>
-  </p>
-</section>
-<script>
-  (function () {
-    var button = document.getElementById("toggle-password");
-    var input = document.getElementById("password");
-    if (!button || !input) return;
-    button.addEventListener("click", function () {
-      var visible = input.type === "text";
-      input.type = visible ? "password" : "text";
-      button.textContent = visible ? "نمایش رمز عبور" : "پنهان کردن رمز عبور";
-      button.setAttribute("aria-pressed", visible ? "false" : "true");
-    });
-  })();
-</script>
+</@layout.registrationLayout>

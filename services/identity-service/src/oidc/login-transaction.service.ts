@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { timingSafeEqual } from "crypto";
 import { query } from "../db";
-import { OtpChallengeService } from "../otp/otp-challenge.service";
+import { IssuedOtp, OtpChallengeService } from "../otp/otp-challenge.service";
 import { sha256Hex } from "./pkce";
 import {
   deleteLoginTransaction,
@@ -45,14 +46,19 @@ export class LoginTransactionService {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Login transaction rejected" });
     }
     if (tx.challengeId && !tx.otpVerified) {
-      const resent = await this.otp.resend(tx.challengeId, LOGIN_OTP_PURPOSE);
-      await writeLoginTransaction(transactionId, {
-        ...tx,
-        accountId: account.userAccountId,
-        email,
-        challengeId: resent.challengeId,
-      });
-      return { challengeId: resent.challengeId };
+      try {
+        const resent = await this.otp.resend(tx.challengeId, LOGIN_OTP_PURPOSE);
+        await this.requireDelivered(resent.challengeId, resent.delivered);
+        await writeLoginTransaction(transactionId, {
+          ...tx,
+          accountId: account.userAccountId,
+          email,
+          challengeId: resent.challengeId,
+        });
+        return this.delivery(resent);
+      } catch (err) {
+        if (!this.closedChallenge(err)) throw err;
+      }
     }
     const issued = await this.otp.issueNewChallenge(
       {
@@ -62,6 +68,7 @@ export class LoginTransactionService {
       },
       LOGIN_OTP_PURPOSE,
     );
+    await this.requireDelivered(issued.challengeId, issued.delivered);
     await writeLoginTransaction(transactionId, {
       ...tx,
       accountId: account.userAccountId,
@@ -69,7 +76,7 @@ export class LoginTransactionService {
       challengeId: issued.challengeId,
       otpVerified: false,
     });
-    return { challengeId: issued.challengeId };
+    return this.delivery(issued);
   }
 
   async verify(transactionId: string, code: string): Promise<{ verified: true }> {
@@ -77,11 +84,29 @@ export class LoginTransactionService {
     if (!tx.challengeId || !tx.accountId) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
-    await this.otp.verifyOpenChallenge({
-      challengeId: tx.challengeId,
-      expectedPurpose: LOGIN_OTP_PURPOSE,
-      code,
-    });
+    try {
+      await this.otp.verifyOpenChallenge({
+        challengeId: tx.challengeId,
+        expectedPurpose: LOGIN_OTP_PURPOSE,
+        code,
+      });
+    } catch (err) {
+      if (err instanceof HttpException) {
+        const body = err.getResponse();
+        const record = typeof body === "object" && body ? (body as { code?: string; message?: string }) : {};
+        if (record.message === "Challenge expired") {
+          throw new BadRequestException({ code: "OTP_EXPIRED", message: "Challenge expired" });
+        }
+        if (record.code === "CHALLENGE_RESTRICTED" || err.getStatus() === 429) {
+          throw new HttpException(
+            { code: "OTP_RESTRICTED", message: "Verification temporarily restricted" },
+            err.getStatus(),
+          );
+        }
+        throw new BadRequestException({ code: "OTP_INVALID", message: "Invalid code" });
+      }
+      throw err;
+    }
     await writeLoginTransaction(transactionId, { ...tx, otpVerified: true });
     return { verified: true };
   }
@@ -121,19 +146,72 @@ export class LoginTransactionService {
   }
 
   private async requireActiveAccount(email: string): Promise<{ userAccountId: string }> {
-    const { rows } = await query<{ user_account_id: string }>(
-      `SELECT user_account_id FROM user_account
+    const { rows } = await query<{
+      user_account_id: string;
+      status: string;
+      deactivation_reason: string | null;
+      email_verified_at: Date | null;
+      registration_lifecycle: string;
+    }>(
+      `SELECT user_account_id, status, deactivation_reason, email_verified_at, registration_lifecycle
+       FROM user_account
        WHERE lower(email) = $1
-         AND status = 'active'
-         AND email_verified_at IS NOT NULL
-         AND registration_lifecycle <> 'deactivated_incomplete'
        LIMIT 1`,
       [email],
     );
-    if (!rows[0]) {
+    const row = rows[0];
+    if (!row) {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Login transaction rejected" });
     }
-    return { userAccountId: rows[0].user_account_id };
+    const ready =
+      row.status === "active" &&
+      row.email_verified_at != null &&
+      row.registration_lifecycle !== "deactivated_incomplete";
+    if (!ready) {
+      throw new UnauthorizedException({
+        code:
+          row.deactivation_reason === "password_replacement_required"
+            ? "ACCOUNT_PASSWORD_REPLACEMENT"
+            : "ACCOUNT_HOLD",
+        message: "Login transaction rejected",
+      });
+    }
+    return { userAccountId: row.user_account_id };
+  }
+
+  private closedChallenge(err: unknown): boolean {
+    if (!(err instanceof HttpException) || err.getStatus() === 429) return false;
+    const body = err.getResponse();
+    const message = typeof body === "object" && body ? (body as { message?: string }).message || "" : "";
+    return message === "Challenge invalid" || message === "Challenge expired";
+  }
+
+  private delivery(issued: IssuedOtp): {
+    challengeId: string;
+    delivered: true;
+    expiresAt: string;
+    resendAvailableAt: string;
+  } {
+    return {
+      challengeId: issued.challengeId,
+      delivered: true,
+      expiresAt: issued.expiresAt,
+      resendAvailableAt: issued.resendAvailableAt,
+    };
+  }
+
+  private async requireDelivered(challengeId: string, delivered: boolean): Promise<void> {
+    if (delivered) return;
+    await query(
+      `UPDATE auth_challenge
+       SET status = 'superseded', consumed_at = COALESCE(consumed_at, NOW())
+       WHERE challenge_id = $1 AND status = 'open'`,
+      [challengeId],
+    );
+    throw new ServiceUnavailableException({
+      code: "OTP_NOT_DELIVERED",
+      message: "Verification code was not sent",
+    });
   }
 }
 
