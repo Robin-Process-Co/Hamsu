@@ -315,7 +315,7 @@ The canonical baseline selects:
 - **Cache and auxiliary locks:** Shared Redis cluster or instance.
 - **Scheduler:** PostgreSQL-persisted jobs executed by service workers.
 - **Files:** **MinIO** (S3 API) for private encrypted buckets (Decision D-086). External AWS S3 may be a later deployment option without changing the S3 API contract.
-- **Identity provider:** Keycloak using OIDC (main plane; Admin Panel uses a separate IdP—D-055). Main-PWA client session/OIDC lifetimes follow Decision D-126.
+- **Identity provider:** Keycloak using OIDC (main plane; Admin Panel uses a separate IdP—D-055). Main-PWA client session/OIDC lifetimes follow Decision D-126. Decision D-136 places the ordinary-login Authorization Code client inside identity-service. Kong remains the gateway. The browser session is an opaque cookie, and PostgreSQL `auth_session` is the only application-session authority.
 - **Frontend:** Next.js PWA.
 - **Ranking updates:** Server-Sent Events.
 - **Logs, metrics, alerts, and SIEM:** Splunk.

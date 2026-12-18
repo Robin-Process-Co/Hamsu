@@ -293,8 +293,12 @@ Indexes: `(attempted_at DESC)` for listing; `(attempted_at)` for retention clean
 - `absolute_expires_at` TIMESTAMPTZ NOT NULL
 - `revoked_at` TIMESTAMPTZ NULL
 - `revoke_reason` TEXT NULL
+- `access_token_ciphertext` TEXT NULL (Decision D-136; AES-256-GCM ciphertext, never the raw token)
+- `refresh_token_ciphertext` TEXT NULL (Decision D-136)
+- `token_key_version` TEXT NULL
+- `access_token_expires_at` TIMESTAMPTZ NULL
 
-Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout.
+Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout. PostgreSQL remains the only application-session authority.
 
 ### 2.1H `security_reauth`
 

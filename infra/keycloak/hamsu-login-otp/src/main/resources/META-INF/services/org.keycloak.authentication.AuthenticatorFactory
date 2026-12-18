@@ -1,0 +1,2 @@
+com.hamsu.keycloak.HamsuLoginOtpAuthenticatorFactory
+com.hamsu.keycloak.HamsuLoginTransactionNoteAuthenticatorFactory

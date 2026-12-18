@@ -122,9 +122,14 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}
       # D-126 session mapping applied via realm import (15m / 30m idle / 12h absolute)
       KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      HAMSU_OTP_BASE_URL: http://identity-service:3001
+      HAMSU_LOGIN_TRANSACTION_SECRET: ${LOGIN_TRANSACTION_SECRET:-}
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./infra/keycloak/hamsu-main-realm.json:/opt/keycloak/data/import/hamsu-main-realm.json:ro
+      - ./infra/keycloak/themes/hamsu:/opt/keycloak/themes/hamsu:ro
+      - ./infra/keycloak/providers:/opt/keycloak/providers:ro
     ports:
       - "8080:8080"
     depends_on:
@@ -235,12 +240,20 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/0
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_PUBLIC_BASE_URL: ${KEYCLOAK_PUBLIC_BASE_URL:-}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-}
       KEYCLOAK_REALM: hamsu-main
       KEYCLOAK_CLIENT_ID: identity-service
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_IDENTITY_CLIENT_SECRET:-change-me-identity-service-client-secret}
       KEYCLOAK_PWA_CLIENT_ID: hamsu-pwa
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}
+      AUTH_TOKEN_ENCRYPTION_KEY: ${AUTH_TOKEN_ENCRYPTION_KEY:-}
+      AUTH_TOKEN_ACTIVE_KEY: ${AUTH_TOKEN_ACTIVE_KEY:-v1}
+      EDGE_CHANNEL_SECRET: ${EDGE_CHANNEL_SECRET:-}
+      LOGIN_TRANSACTION_SECRET: ${LOGIN_TRANSACTION_SECRET:-}
+      KEYCLOAK_CONFIGURE_LOGIN_FLOW: ${KEYCLOAK_CONFIGURE_LOGIN_FLOW:-true}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

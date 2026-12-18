@@ -1,11 +1,17 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Headers, Post, Res } from "@nestjs/common";
+import type { Response } from "express";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from "@nestjs/swagger";
+import {
+  assertSecurePasswordChannel,
+  SECURE_PASSWORD_CHANNEL_HEADER,
+} from "./secure-password-channel";
 import { IdentityErrorBodyDto } from "./dto/auth.dto";
 import {
   DuplicateIdentifierErrorDto,
@@ -16,6 +22,7 @@ import {
   VerifyRegistrationEmailOtpResponseDto,
 } from "./dto/registration.dto";
 import { AuthenticatedSessionResponseDto } from "./dto/session-tokens.dto";
+import { writeSessionCookies } from "./oidc/cookies";
 import { RegistrationService } from "./registration.service";
 
 /**
@@ -49,7 +56,25 @@ export class RegistrationController {
   @ApiOkResponse({ type: AuthenticatedSessionResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
-  setPassword(@Body() body: SetRegistrationPasswordDto) {
-    return this.registration.setPassword(body);
+  @ApiHeader({
+    name: "X-Hamsu-Registration-Secure",
+    required: true,
+    description: "Must be 1, set by the main-plane HTTPS edge.",
+  })
+  async setPassword(
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel: string | undefined,
+    @Headers("x-hamsu-edge-auth") edgeAuth: string | undefined,
+    @Body() body: SetRegistrationPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    assertSecurePasswordChannel(secureChannel, edgeAuth);
+    const result = await this.registration.setPassword(body);
+    writeSessionCookies(res, result.sessionId, result.absoluteExpiresAt);
+    return {
+      sessionEstablished: result.sessionEstablished,
+      userAccountId: result.userAccountId,
+      sessionId: result.sessionId,
+      tokens: null,
+    };
   }
 }

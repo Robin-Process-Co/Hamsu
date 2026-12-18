@@ -16,7 +16,8 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "SECURE_CHANNEL_REQUIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -85,10 +86,8 @@ export type SessionBundle = {
 };
 
 function apiBase(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-    "http://localhost:8000"
-  );
+  if (typeof window !== "undefined") return "";
+  return process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "";
 }
 
 function unwrapErrorBody(payload: Record<string, unknown>): {
@@ -99,6 +98,14 @@ function unwrapErrorBody(payload: Record<string, unknown>): {
   field?: string;
 } {
   const nested = payload.message;
+  if (Array.isArray(nested)) {
+    const text = nested.filter((item): item is string => typeof item === "string").join(" ");
+    return {
+      code: typeof payload.code === "string" ? payload.code : undefined,
+      message: text || undefined,
+      fieldErrors: payload.fieldErrors as Record<string, string> | undefined,
+    };
+  }
   if (nested && typeof nested === "object") {
     const n = nested as Record<string, unknown>;
     return {
@@ -148,6 +155,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         "DUPLICATE_IDENTIFIER",
         err.message || "Duplicate identifier",
         { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
+      );
+    }
+    if (err.code === "SECURE_CHANNEL_REQUIRED") {
+      throw new AuthIntegrationError(
+        "SECURE_CHANNEL_REQUIRED",
+        err.message || "Password submission requires a secure connection",
       );
     }
     if (response.status === 401) {
@@ -308,6 +321,46 @@ export type SessionMeResponse = {
     visualKyc: string;
   };
 };
+
+export type BrowserSession = {
+  userAccountId: string;
+  registrationLifecycle: string;
+  email: string;
+  csrfToken: string;
+  absoluteExpiresAt: string;
+};
+
+export async function fetchBrowserSession(): Promise<BrowserSession> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/session?activity=1`, {
+      headers: { Accept: "application/json", "X-Hamsu-Activity": "1" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Authentication API is unreachable.");
+  }
+  if (response.status === 401) {
+    throw new AuthIntegrationError("UNAUTHORIZED", "Session request failed");
+  }
+  if (!response.ok) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request failed");
+  }
+  return (await response.json()) as BrowserSession;
+}
+
+export async function logoutBrowserSession(csrfToken: string): Promise<void> {
+  await fetch(`${apiBase()}/api/v1/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Hamsu-CSRF": csrfToken,
+    },
+    body: "{}",
+  });
+}
 
 export async function fetchSessionMe(): Promise<SessionMeResponse> {
   const session = loadSession();
