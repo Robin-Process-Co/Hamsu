@@ -409,6 +409,8 @@ Indexes: `(verification_case_id, check_purpose)`.
 
 One check must not substitute for another (e.g. SMS access ≠ ownership; companyInfo ≠ CEO/authority).
 
+`verification_case.status` and `verification_check.result` are distinct. `under_review` is a documented case status in §2.5. It is not listed as a check result above. The applied identity migration `V7__verification_checks_kyc_kyb.sql` and the schema regression tests also accept `verification_check.result = under_review`. The unused leftover `V8__verification_check.sql` did not include that value and is not restored. No decision defines `under_review` as a check result. D-119 human review stores provider evidence and routes the case; it does not add a check-result value. Unresolved owner question: may a granular check record `result = under_review`, or does `under_review` remain only a case, ticket, or document review status while each check keeps an outcome from the list above? This note does not change the logical CHECK, the migration, or existing data.
+
 ### 2.6 `verification_document`
 
 - `verification_document_id` UUID PK
