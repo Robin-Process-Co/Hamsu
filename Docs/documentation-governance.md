@@ -1848,7 +1848,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `admin-menu.md` §2.5 / §3.6.4; `admin-panel.md` Communications; `rbac.md` §4.1 / §15; `notifications.md` §9 / §10; `audit-log.md`; `user-registration-authentication.md` §14.2; `architecture.md` §2.5; `operations-runbooks.md`; this Decision Log.
 - **Effect:** Settles registration-email delivery-report access, fields, delivery-vs-verification semantics, and **180-day** automatic retention without inventing export/advanced-filter/SLA policy and without authorizing SMTP secret exposure or Admin OTP verification.
 
-### D-134 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
+### D-141 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
 
 - **Date:** 2026-12-17
 - **Status:** Confirmed

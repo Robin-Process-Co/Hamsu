@@ -30,7 +30,7 @@ class FinalKycDecisionDto {
 }
 
 /**
- * Internal final-KYC command (D-134). Not routed by the public gateway.
+ * Internal final-KYC command (D-141). Not routed by the public gateway.
  * Caller authentication is the Admin backend client token, not an operator token.
  */
 @ApiTags("identity-kyc-command")

@@ -424,7 +424,7 @@ export class SupportService {
 
   /**
    * Final decide for a verification case (Visual KYC human review D-119, mobile review, etc.).
-   * D-134: Admin RBAC is enforced before this method is called. `actor.actorId` is
+   * D-141: Admin RBAC is enforced before this method is called. `actor.actorId` is
    * audit attribution only. This method does not read Admin RBAC or the actor role.
    */
   async decideVerificationCase(

@@ -102,7 +102,7 @@ export type AdminIdpToken = {
 
 /**
  * Verifies an Admin IdP JWT (signature, issuer, expiry). Does not map RBAC.
- * Final KYC decide must not treat this payload as a `kyc:decide` grant (D-134).
+ * Final KYC decide must not treat this payload as a `kyc:decide` grant (D-141).
  */
 export async function verifyAdminIdpToken(token: string): Promise<AdminIdpToken> {
   requireAdminIdpConfigured();
@@ -204,7 +204,7 @@ export function assertCanAccessRestrictedEvidence(actor: AdminActor): void {
 
 /**
  * Operator Admin IdP bearer for non-decide support routes (D-060).
- * Final KYC approve/reject does not use this guard (D-134).
+ * Final KYC approve/reject does not use this guard (D-141).
  * A client-supplied permission header is not consulted.
  */
 @Injectable()

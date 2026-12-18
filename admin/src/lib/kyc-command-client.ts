@@ -19,7 +19,7 @@ const UUID_RE =
 
 /**
  * Builds the identity command from the Admin session.
- * Browser operator id, role, and permission fields are ignored (D-134).
+ * Browser operator id, role, and permission fields are ignored (D-141).
  */
 export function finalKycCommandFromSession(
   sessionOperatorId: string,

@@ -237,7 +237,7 @@ export class SupportController {
   @ApiOperation({
     summary: "Retired final approve/reject path",
     description:
-      "Retired by D-134. An operator token does not apply a final KYC decision. No case mutation.",
+      "Retired by D-141. An operator token does not apply a final KYC decision. No case mutation.",
   })
   decide() {
     return this.rejectRetiredFinalDecide();
@@ -260,7 +260,7 @@ export class SupportController {
   @ApiOperation({
     summary: "Retired final decide path",
     description:
-      "Retired by D-134. An operator token does not apply a final KYC decision. No case mutation. The Admin backend calls POST /internal/identity/kyc/final-decision.",
+      "Retired by D-141. An operator token does not apply a final KYC decision. No case mutation. The Admin backend calls POST /internal/identity/kyc/final-decision.",
   })
   decideCase() {
     return this.rejectRetiredFinalDecide();

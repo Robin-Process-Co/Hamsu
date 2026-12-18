@@ -18,7 +18,7 @@ import {
  * Admin BFF for `/api/v1/identity/support/*` (architecture.md §8.5).
  * Requires completed Admin setup session (D-130) and rejects main-plane tokens.
  * Final decide checks current Admin RBAC, then calls identity with the
- * service client (D-134). Restricted evidence still requires kyc:decide.
+ * service client (D-141). Restricted evidence still requires kyc:decide.
  * Browser operator ids and permission headers are not authority.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

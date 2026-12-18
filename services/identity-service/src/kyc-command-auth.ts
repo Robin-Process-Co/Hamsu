@@ -9,7 +9,7 @@ import {
 } from "./admin-auth";
 
 /**
- * Final KYC command caller (D-134).
+ * Final KYC command caller (D-141).
  * The Admin IdP client `hamsu-admin-kyc-command` is the caller.
  * `azp` is the client identity Keycloak puts on the access token.
  * Audience is the dedicated `aud` value, not an operator role.
