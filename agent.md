@@ -136,3 +136,21 @@ For each task:
 - Record the deployed revision from the host or the deployment workflow. Do not treat a local commit as deployed.
 - Before deleting a directory, worktree, branch, stash, or uncommitted file, create and verify a preservation copy outside the project directories.
 - Do not clean, reset, stash, or overwrite another working tree to simplify the current task.
+
+### Single Workspace and Output Management
+
+- HamsuOilProject is the only authorized permanent project development directory.
+- Never create additional Git worktrees, clones, duplicate repositories or parallel development directories without explicit owner approval.
+- Never create additional directories in Documents, Desktop or beside the project directory.
+- Never automatically create timestamped directories.
+- Never create separate directories for project phases, audits, screenshots, reports, reviews, preservation, cleanup operations or backups.
+- Default to presenting reports directly in the Cursor conversation.
+- Do not generate PDF, CSV, Markdown or other review artifacts unless explicitly requested or required by approved project governance.
+- When an artifact is required, use an existing owner-approved destination.
+- Do not create a new output directory as a workaround.
+- Never place credentials, sensitive backups or operational archives inside the Git repository.
+- Preserve backup and recovery requirements before destructive operations.
+- Necessary application source directories inside the repository remain permitted.
+- Temporary isolated Linux or CI test resources remain permitted under the existing execution rules.
+- Remove only temporary resources created by the current task when they are no longer required.
+- Before completing every task, report whether any new persistent directories were created.
