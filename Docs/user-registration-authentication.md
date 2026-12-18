@@ -438,7 +438,7 @@ A bank-card check is not an approved mandatory registration or KYC step in this 
 | Operation | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` |
 | Scope | `kyc:compare-live-video-with-national-card-image:post` |
 | Grant type | `client_credentials` |
-| Input constraints (documented) | `form-data` (not JSON); video file maximum **5 MB**; national ID; birth date; national-card serial (or paper national-card tracking code per business page); tracking id |
+| Input constraints (documented) | `form-data` (not JSON); video file maximum **5 MB**; D-140 fields: required query `trackId`; multipart `video`, `nationalCode`, `birthDate` (`yyyy/mm/dd`), `serialNumber`; optional `speechText` |
 | Output categories (documented) | Face-match percentage; liveness indicator; optional spoken-text similarity when expected text is supplied; related tracking/media references as documented |
 | Availability window (business page) | Service unavailable approximately **23:00–07:00**; product UX during that window is Decision **D-120** |
 | Capture location (business page) | Video is recorded in the calling application or web page, then submitted |
@@ -933,11 +933,11 @@ Public documentation of a service shall not be treated as proof that it is inclu
 | Verification purpose | Finnotech reference | Documented role and project boundary |
 |---|---|---|
 | Bank-card/national-ID matching | `POST /kyc/v2/clients/{clientId}/cardOwnerVerification` | Matches a bank card with a national ID. Not a substitute for mobile matching, Visual KYC, or KYB. Not an approved new mandatory product step. |
-| Iranian mobile/national-ID ownership matching | Finnotech Shahkar verification service | Relevant service mapping for the ownership check. Confirm the applicable operation, schema, and project access before implementation. Does not replace SMS proof of access. |
-| Visual identity and liveness comparison | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Provider direct API used by Hamsu under D-118 (PWA capture → backend submit). Max video 5 MB; `client_credentials`; form-data. Not a Hamsu public API path. Hosted redirect is **not** the product journey. Enablement/scopes remain OPEN. Numeric thresholds OPEN; D-119 temporary human-review-only for score-only outcomes. |
+| Iranian mobile/national-ID ownership matching | `GET /facility/v2/clients/{clientId}/shahkar/verify` | D-140: query `mobile`, `nationalCode`, optional `trackId`. Scope `facility:shahkar:get`. A match requires transport success, `status=DONE`, and `result.isValid=true`. Does not replace SMS proof of access. Live call remains gated. |
+| Visual identity and liveness comparison | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Provider direct API used by Hamsu under D-118 (PWA capture → backend submit). D-140: required query `trackId`; multipart `video`, `nationalCode`, `birthDate` (`yyyy/mm/dd`), `serialNumber`; optional `speechText`. Max video 5 MB. Not a Hamsu public API path. Hosted redirect is **not** the product journey. Enablement/scopes remain OPEN. Numeric thresholds OPEN; D-119 temporary human-review-only for score-only outcomes. |
 | Outbound SMS OTP | Finnotech Finnotext OTP. Historical D-121 treated Finnotext as an unverified candidate. Decision D-139 selected it as the outbound SMS delivery provider. Decision D-140 records the send fields. | **Provider selected** by D-139. Live send is not enabled by selection. Hamsu still owns the challenge. Delivery acceptance is not possession. |
-| Company registration inquiry | `GET /kyb/v2/clients/{clientId}/companyInfo` | Supplies company-registration information. Does not independently establish CEO identity, the CEO/company relationship, or signing authority. |
-| Representative and signing authority | Separate corporate evidence and applicable Finnotech services | Confirm service access, fields, evidence coverage, and project decision rules. Do not infer authority from company lookup or board membership alone. |
+| Company registration inquiry | `GET /kyb/v2/clients/{clientId}/companyInfo` | D-140 query `companyId`. Supplies company-registration information. Does not independently establish CEO identity, the CEO/company relationship, or signing authority. Board members and authorized signatories use the same `companyId` query. Membership match uses `nationalCode` and `legalId`. A member match is not signing authority. |
+| Representative and signing authority | Separate corporate evidence and applicable Finnotech services | Confirm service access, fields, evidence coverage, and project decision rules. Do not infer authority from company lookup or board membership alone. OCR and identification inquiry stay optional unless an existing decision requires them. |
 | Incoming SMS notification | Finnotech receive-SMS webhook; documented path `POST /sms/receive`; scope `facility:finnotext-inbox:post` | Receives incoming-message information. It is not an outbound OTP-dispatch operation. Receipt alone does not establish successful mobile verification or completion of an authentication or recovery challenge. |
 | Outbound SMS access-verification and authentication messages | Finnotech Finnotext OTP, selected by D-139 for the purposes in Section 17.1.6 | Required Hamsu purposes and integration boundary are listed in Section 17.1.6. Incoming-SMS webhook shall not be mapped as outbound send. Selection does not enable the live call. |
 
@@ -1029,6 +1029,28 @@ The exact official reference for the selected outbound SMS operation is recorded
 Closing D-121’s OPEN mapping requires a later Decision naming the provider plus verified enablement evidence recorded in Docs.
 
 **Decision D-139 (2026-12-18):** The product owner selected Finnotech Finnotext OTP as the outbound SMS delivery provider for the purposes in the table above. D-121 is not rewritten. Hamsu still owns the challenge. Credential entry is the Admin workflow under `finnotech:manage`, not a source-code change. Provider selection is confirmed. Credentials provisioned, contracted scope confirmed, service configured, service enabled, sandbox verified, production approved, and operationally verified remain separate and are not established by this selection.
+
+**Decision D-140 (2026-12-18):** The send contract is `POST /facility/v2/clients/{clientId}/finnotextOtp` with required query `trackId` and JSON `from`, `to`, `message`, and optional `templateId`. Scope `facility:finnotext-otp:post`. The sender and optional template are Admin settings, not applicant input. A send still requires the service toggle, a stored sender, and a token that includes the scope. Acceptance of `numberOfRecords` and `numberOfParts` is not possession.
+
+The following statuses stay separate: provider selected; request contract verified; credentials provisioned; contracted scope confirmed; service configured; service enabled; sandbox verified; production approved; operationally verified. D-139 confirms provider selection. D-140 confirms the listed request contracts from the public OpenAPI document with digest `d57fa3e1c478528d3922dda67fb91f15abfe20b903a6e3d4ee3204a1a62b0db3`. None of the later statuses is confirmed by those decisions.
+
+Verified request contracts, not live enablement:
+
+| Operation | Method and path | Auth and scope | Required request fields |
+|---|---|---|---|
+| OAuth client credentials | `POST /dev/v2/oauth2/token` | Basic `clientId:clientSecret` | JSON `grant_type`, `nid`, `scopes` |
+| OAuth token refresh | OpenAPI path `POST /dev/v2/oauth2/token/refresh`; the operation description still says `POST /dev/v2/oauth2/token` | unresolved wire path | JSON `grant_type`, `token_type`, `refresh_token` |
+| Shahkar | `GET /facility/v2/clients/{clientId}/shahkar/verify` | Bearer; `facility:shahkar:get` | query `mobile`, `nationalCode`; optional `trackId` |
+| Finnotext OTP | `POST /facility/v2/clients/{clientId}/finnotextOtp` | Bearer; `facility:finnotext-otp:post` | required query `trackId`; JSON `from`, `to`, `message`; optional `templateId` |
+| Visual KYC | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Bearer; `kyc:compare-live-video-with-national-card-image:post` | required query `trackId`; multipart `video`, `nationalCode`, `birthDate`, `serialNumber`; optional `speechText`; video maximum 5 MB |
+| Company information | `GET /kyb/v2/clients/{clientId}/companyInfo` | Bearer; `kyb:company-info:get` | query `companyId`; optional `trackId` |
+| Board members | `GET /kyb/v2/clients/{clientId}/boardMembers` | Bearer; `kyb:board-members:get` | query `companyId`; optional `trackId` |
+| Authorized signatories | `GET /kyb/v2/clients/{clientId}/authorizedSignatories` | Bearer; `kyb:authorized-signatories:get` | query `companyId`; optional `trackId` |
+| Membership match | `GET /kyb/v2/clients/{clientId}/matchLegalIdWithMembers` | Bearer; `kyb:match-legal-id-with-members:get` | query `nationalCode`, `legalId`; optional `trackId` |
+| Identification inquiry | `GET /kyc/v2/clients/{clientId}/identificationInquiry` | Bearer; `kyc:identification-inquiry:get` | query `nationalCode`, `birthDate`; optional `trackId` |
+| OCR | `POST /kyc/v2/clients/{clientId}/ocr` | Bearer; `kyc:ocr-verification:post` | required query `trackId`; multipart `cardImage`, `type` |
+
+Refresh is not called. The refresh path conflict stays unresolved. OCR and identification inquiry stay optional unless an existing authoritative decision requires them. A membership match is not signing authority. Shahkar match requires transport success, `status=DONE`, and `result.isValid=true`. Visual KYC `birthDate` uses `yyyy/mm/dd`. Provider numeric score thresholds are not Hamsu approval rules. D-119 human review remains. The 23:00–07:00 unavailability timezone remains unconfirmed, so the server does not apply a local clock block.
 
 ### 17.1.7. Email delivery — SMTP integration boundary (Decision D-122)
 
