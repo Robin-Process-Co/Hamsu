@@ -17,6 +17,12 @@ async function run() {
   const files = listIdentityFlywaySqlFiles();
   assert.ok(files.includes("V5__registration_email_delivery_attempt.sql"));
   assert.ok(files.includes("V6__registration_email_delivery_status_check.sql"));
+  assert.ok(files.includes("V7__auth_session_token_ciphertext.sql"));
+  assert.ok(files.includes("V7__registration_password_continuation.sql"));
+  assert.ok(files.includes("V7__verification_checks_kyc_kyb.sql"));
+  assert.ok(files.includes("V8__verification_decision_audit.sql"));
+  assert.equal(files.includes("V8__verification_check.sql"), false);
+  assert.deepEqual(files, [...files].sort());
 
   // --- Fresh database ---
   await query(`
@@ -41,6 +47,29 @@ async function run() {
      ) AS exists`,
   );
   assert.equal(tableCheck[0].exists, true);
+
+  const { rows: continuation } = await query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.tables
+       WHERE table_name = 'registration_password_continuation'
+     ) AS exists`,
+  );
+  assert.equal(continuation[0].exists, true);
+
+  const { rows: ciphertext } = await query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'auth_session' AND column_name = 'access_token_ciphertext'
+     ) AS exists`,
+  );
+  assert.equal(ciphertext[0].exists, true);
+
+  const { rows: underReview } = await query<{ ok: boolean }>(
+    `SELECT pg_get_constraintdef(oid) LIKE '%under_review%' AS ok
+     FROM pg_constraint
+     WHERE conrelid = 'verification_check'::regclass AND contype = 'c'`,
+  );
+  assert.equal(underReview.some((row) => row.ok), true);
 
   // --- Restart / repeated bootstrap (already upgraded) ---
   const restart = await applyIdentitySchemaBootstrap();
