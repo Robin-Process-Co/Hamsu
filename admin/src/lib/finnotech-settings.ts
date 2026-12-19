@@ -1,5 +1,5 @@
-import { createHash } from "crypto";
-import { chmod, mkdir, open, readFile, rename, stat, unlink } from "fs/promises";
+import { createHash, randomBytes } from "crypto";
+import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from "fs/promises";
 import { dirname } from "path";
 import { writeAdminAudit } from "./admin-audit";
 
@@ -14,6 +14,9 @@ export function setFinnotechAuditWriter(next: AuditWriter | null): void {
 let settingsWriteFault = false;
 let crashAfterSecretStage = false;
 let crashAfterSettingsPublish = false;
+let writerHoldAfterStageMs = 0;
+let writerHoldAfterSettingsPublishMs = 0;
+let releaseHoldMs = 0;
 
 /** Test-only fault used to verify secret recovery after a failed settings write. */
 export function setFinnotechSettingsWriteFault(next: boolean): void {
@@ -28,6 +31,21 @@ export function setFinnotechCrashAfterSecretStage(next: boolean): void {
 /** Test-only crash after settings publication and before secret publication. */
 export function setFinnotechCrashAfterSettingsPublish(next: boolean): void {
   crashAfterSettingsPublish = next;
+}
+
+/** Test-only hold after staged files exist and before settings publication. */
+export function setFinnotechWriterHoldAfterStageMs(next: number): void {
+  writerHoldAfterStageMs = next;
+}
+
+/** Test-only hold after settings publication and before secret publication. */
+export function setFinnotechWriterHoldAfterSettingsPublishMs(next: number): void {
+  writerHoldAfterSettingsPublishMs = next;
+}
+
+/** Test-only hold after publication work and before lock release. */
+export function setFinnotechReleaseHoldMs(next: number): void {
+  releaseHoldMs = next;
 }
 
 /** Approved Finnotech hosts only (D-139). Arbitrary hosts are rejected. */
@@ -121,6 +139,13 @@ const EMPTY_SERVICES: Record<FinnotechServiceKey, boolean> = {
 const SECRET_MODE = 0o600;
 const SETTINGS_MODE = 0o640;
 const LOCK_WAIT_MS = 2_000;
+const LOCK_POLL_MS = 40;
+
+type LockRecord = {
+  pid: number;
+  token: string;
+  starttime: string;
+};
 
 function settingsPath(): string | undefined {
   return process.env.FINNOTECH_SETTINGS_PATH?.trim() || undefined;
@@ -246,11 +271,15 @@ async function replacePublished(from: string, to: string, mode: number): Promise
   await assertPrivateFile(to, mode);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Recovers a consistent published generation after interruption.
- * Readers never receive a mismatched secret/settings pair.
+ * Writer-lock only: readers must never rename or unlink staged files.
  */
-export async function recoverFinnotechPublication(): Promise<void> {
+async function recoverFinnotechPublicationUnlocked(): Promise<void> {
   const settings = settingsPath();
   const secretFile = secretPath();
   if (!settings || !secretFile) return;
@@ -281,18 +310,39 @@ export async function recoverFinnotechPublication(): Promise<void> {
   }
 }
 
+/** Writer recovery after process interruption. Ordinary readers must not call this. */
+export async function recoverFinnotechPublication(): Promise<void> {
+  await withSettingsLock(async () => {
+    await recoverFinnotechPublicationUnlocked();
+  });
+}
+
 async function readSecret(): Promise<string | null> {
   const path = secretPath();
   if (!path) return null;
-  await recoverFinnotechPublication();
   return readSecretFrom(path);
 }
 
 async function readStored(): Promise<StoredSettings> {
   const path = settingsPath();
   if (!path) return emptyStored();
-  await recoverFinnotechPublication();
   return (await readStoredFrom(path)) ?? emptyStored();
+}
+
+async function readConsistentPair(
+  attempt = 0,
+): Promise<{ stored: StoredSettings; secret: string | null }> {
+  const stored = await readStored();
+  const secret = await readSecret();
+  if (!pairConsistent(stored, secret)) {
+    throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
+  }
+  const again = await readStored();
+  if (again.configVersion !== stored.configVersion) {
+    if (attempt >= 8) throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
+    return readConsistentPair(attempt + 1);
+  }
+  return { stored, secret };
 }
 
 async function publishGeneration(stored: StoredSettings, secret: string | null): Promise<void> {
@@ -316,12 +366,154 @@ async function publishGeneration(stored: StoredSettings, secret: string | null):
   if (crashAfterSecretStage) {
     process.exit(91);
   }
+  if (writerHoldAfterStageMs > 0) {
+    await sleep(writerHoldAfterStageMs);
+  }
   await replacePublished(settingsNext, settings, SETTINGS_MODE);
   if (crashAfterSettingsPublish) {
     process.exit(92);
   }
+  if (writerHoldAfterSettingsPublishMs > 0) {
+    await sleep(writerHoldAfterSettingsPublishMs);
+  }
   if (secret) {
     await replacePublished(secretNext, secretFile, SECRET_MODE);
+  }
+}
+
+async function readProcessStarttime(pid: number): Promise<string | null> {
+  try {
+    const raw = await readFile(`/proc/${pid}/stat`, "utf8");
+    const close = raw.lastIndexOf(")");
+    if (close < 0) return null;
+    const fields = raw.slice(close + 2).trim().split(/\s+/);
+    return fields[19] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function ownerAlive(record: LockRecord): Promise<boolean> {
+  if (!Number.isInteger(record.pid) || record.pid <= 0) return false;
+  try {
+    process.kill(record.pid, 0);
+  } catch (err) {
+    if ((err as { code?: string }).code === "ESRCH") return false;
+  }
+  const starttime = await readProcessStarttime(record.pid);
+  if (!starttime) return true;
+  if (!record.starttime) return true;
+  return starttime === record.starttime;
+}
+
+async function readLockRecord(lockPath: string): Promise<LockRecord | null> {
+  try {
+    const parsed = JSON.parse(await readFile(lockPath, "utf8")) as Partial<LockRecord>;
+    if (
+      typeof parsed.pid !== "number" ||
+      typeof parsed.token !== "string" ||
+      typeof parsed.starttime !== "string"
+    ) {
+      return null;
+    }
+    return { pid: parsed.pid, token: parsed.token, starttime: parsed.starttime };
+  } catch (err) {
+    if ((err as { code?: string }).code === "ENOENT") return null;
+    return null;
+  }
+}
+
+async function createOwnedLock(lockPath: string, record: LockRecord): Promise<boolean> {
+  const pending = `${lockPath}.${record.token}`;
+  const handle = await open(pending, "wx", SECRET_MODE);
+  try {
+    await handle.writeFile(JSON.stringify(record), "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    await link(pending, lockPath);
+    return true;
+  } catch (err) {
+    if ((err as { code?: string }).code === "EEXIST") return false;
+    throw err;
+  } finally {
+    try {
+      await unlink(pending);
+    } catch {
+      // The pending owner record is no longer needed.
+    }
+  }
+}
+
+async function newLockRecord(): Promise<LockRecord> {
+  return {
+    pid: process.pid,
+    token: randomBytes(16).toString("hex"),
+    starttime: (await readProcessStarttime(process.pid)) || "",
+  };
+}
+
+async function discardAbandonedRecord(path: string, observed: LockRecord | null): Promise<void> {
+  const tomb = `${path}.${randomBytes(8).toString("hex")}.dead`;
+  try {
+    await rename(path, tomb);
+  } catch (err) {
+    if ((err as { code?: string }).code === "ENOENT") return;
+    throw err;
+  }
+  const moved = await readLockRecord(tomb);
+  const keep =
+    Boolean(observed && moved && moved.token !== observed.token) ||
+    Boolean(moved && (await ownerAlive(moved)));
+  if (keep) {
+    try {
+      await link(tomb, path);
+    } catch {
+      // A newer record already occupies the path.
+    }
+  }
+  try {
+    await unlink(tomb);
+  } catch {
+    // The isolated abandoned record is no longer needed.
+  }
+}
+
+async function reclaimAbandonedLock(lockPath: string, observed: LockRecord | null): Promise<void> {
+  const reclaimPath = `${lockPath}.reclaim`;
+  const reclaimRecord = await newLockRecord();
+  const claimed = await createOwnedLock(reclaimPath, reclaimRecord);
+  if (!claimed) {
+    const existing = await readLockRecord(reclaimPath);
+    if (!existing || !(await ownerAlive(existing))) {
+      await discardAbandonedRecord(reclaimPath, existing);
+    }
+    return;
+  }
+  try {
+    const current = await readLockRecord(lockPath);
+    if (observed && current && current.token !== observed.token) return;
+    if (current && (await ownerAlive(current))) return;
+    if (!current && !(await fileExists(lockPath))) return;
+    try {
+      await unlink(lockPath);
+    } catch {
+      // Another process already removed the abandoned lock.
+    }
+  } finally {
+    await releaseOwnedLock(reclaimPath, reclaimRecord.token);
+  }
+}
+
+async function releaseOwnedLock(lockPath: string, token: string): Promise<void> {
+  const current = await readLockRecord(lockPath);
+  if (!current || current.token !== token) return;
+  try {
+    await unlink(lockPath);
+  } catch {
+    // The owned lock was already removed.
   }
 }
 
@@ -330,40 +522,28 @@ async function withSettingsLock<T>(work: () => Promise<T>): Promise<T> {
   if (!path) throw new Error("FINNOTECH_STORAGE_UNCONFIGURED");
   const lockPath = `${path}.lock`;
   await mkdir(dirname(path), { recursive: true });
+  const record = await newLockRecord();
   const started = Date.now();
-  let handle: Awaited<ReturnType<typeof open>> | null = null;
-  while (!handle) {
-    try {
-      handle = await open(lockPath, "wx", SECRET_MODE);
-    } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code !== "EEXIST") {
-        throw new Error("FINNOTECH_UPDATE_CONFLICT");
-      }
-      try {
-        const lockInfo = await stat(lockPath);
-        if (Date.now() - lockInfo.mtimeMs > LOCK_WAIT_MS) {
-          await unlink(lockPath);
-          continue;
-        }
-      } catch {
-        // The lock disappeared between the exclusive create and this read.
-      }
-      if (Date.now() - started > LOCK_WAIT_MS) {
-        throw new Error("FINNOTECH_UPDATE_CONFLICT");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 40));
+  let owned = false;
+  while (!owned) {
+    owned = await createOwnedLock(lockPath, record);
+    if (owned) break;
+    const current = await readLockRecord(lockPath);
+    if (!current || !(await ownerAlive(current))) {
+      await reclaimAbandonedLock(lockPath, current);
     }
+    if (Date.now() - started > LOCK_WAIT_MS) {
+      throw new Error("FINNOTECH_UPDATE_CONFLICT");
+    }
+    await sleep(LOCK_POLL_MS);
   }
   try {
     return await work();
   } finally {
-    await handle.close();
-    try {
-      await unlink(lockPath);
-    } catch {
-      // A leftover lock is recovered on the next exclusive create timeout.
+    if (releaseHoldMs > 0) {
+      await sleep(releaseHoldMs);
     }
+    await releaseOwnedLock(lockPath, record.token);
   }
 }
 
@@ -430,11 +610,7 @@ export function isApprovedFinnotechHost(host: string): boolean {
 
 /** Reloads non-secret settings and secret presence from disk on every call. */
 export async function getFinnotechPublicSettings(): Promise<FinnotechPublicSettings> {
-  const stored = await readStored();
-  const secret = await readSecret();
-  if (!pairConsistent(stored, secret)) {
-    throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
-  }
+  const { stored, secret } = await readConsistentPair();
   return toPublic(stored, Boolean(secret));
 }
 
@@ -447,11 +623,7 @@ export async function loadFinnotechSecrets(): Promise<{
   credentialVersion: number;
   services: Record<FinnotechServiceKey, boolean>;
 } | null> {
-  const stored = await readStored();
-  const secret = await readSecret();
-  if (!pairConsistent(stored, secret)) {
-    throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
-  }
+  const { stored, secret } = await readConsistentPair();
   if (!stored.clientId || !stored.nid || !stored.environment || !secret) return null;
   return {
     clientId: stored.clientId,
@@ -479,6 +651,7 @@ export async function updateFinnotechSettings(input: {
 }): Promise<FinnotechPublicSettings> {
   if (!storageReady()) throw new Error("FINNOTECH_STORAGE_UNCONFIGURED");
   return withSettingsLock(async () => {
+    await recoverFinnotechPublicationUnlocked();
     const current = await readStored();
     const currentSecret = await readSecretFrom(secretPath()!);
     if (current.configVersion > 0 && typeof input.expectedVersion !== "number") {

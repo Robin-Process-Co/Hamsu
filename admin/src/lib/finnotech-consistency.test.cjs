@@ -245,6 +245,8 @@ function writerScript(actor, patch) {
   assert.equal(duringPublish.failedClosed, true);
   assert.equal(duringPublish.code, "FINNOTECH_CONFIG_INCONSISTENT");
   assert.equal(duringPublish.consumed, undefined);
+  await assert.rejects(() => settings.loadFinnotechSecrets(), /FINNOTECH_CONFIG_INCONSISTENT/);
+  await settings.recoverFinnotechPublication();
   const recoveredPublish = await settings.loadFinnotechSecrets();
   assert.equal(recoveredPublish.secret, "synth-secret-rotated");
   const publicAfter = await settings.getFinnotechPublicSettings();
