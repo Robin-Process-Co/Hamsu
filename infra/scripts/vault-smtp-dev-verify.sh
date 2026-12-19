@@ -43,7 +43,7 @@ else
     -v "$ROOT:$ROOT:ro" -v "$PASSWORD_FILE_HOST:$PASSWORD_FILE_HOST:ro" \
     -e SMTP_SECRET_BACKEND -e SMTP_PASSWORD_FILE -e SMTP_PASSWORD \
     -e EXPECTED_PASSWORD="$(tr -d '\r\n' < "$PASSWORD_FILE_HOST")" \
-    -w "$ROOT" node:26-alpine \
+    -w "$ROOT" node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 \
     node infra/vault/lab/prove-smtp-resolve.cjs || fail "resolve/no-env-fallback"
 fi
 pass "Vault mode does not fall back to SMTP_PASSWORD"
@@ -56,7 +56,7 @@ ALLOW_EMPTY=1 EXPECTED_PASSWORD='' \
        -v "$ROOT:$ROOT:ro" -v "$PASSWORD_FILE_HOST:$PASSWORD_FILE_HOST:ro" \
        -e SMTP_SECRET_BACKEND -e SMTP_PASSWORD_FILE -e SMTP_PASSWORD \
        -e ALLOW_EMPTY=1 -e EXPECTED_PASSWORD= \
-       -w "$ROOT" node:26-alpine \
+       -w "$ROOT" node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 \
        node infra/vault/lab/prove-smtp-resolve.cjs \
   || fail "empty file fail-closed"
 pass "empty/sealed path does not fall back to env"
