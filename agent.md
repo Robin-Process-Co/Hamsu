@@ -6,7 +6,7 @@ This file is the repository-root source of project-agent instructions, as design
 
 Before starting a task, read this file and the relevant authoritative Markdown files under `Docs/`. Follow any repository-level Cursor rule that explicitly points here. Do not create or maintain a second copy of these policies.
 
-Cursor rule discovery can vary by version and project setup. To ensure these instructions are applied, configure a small project rule under `.cursor/rules/` that tells Cursor to read and follow this root `agent.md`. Keep the rule as a pointer, not a duplicate policy.
+Cursor rule discovery can vary by version and project setup. To ensure these instructions are applied, use the existing project rule under `.cursor/rules/` to point to this root `agent.md`. If the pointer is missing, report it in chat and continue following this file. Do not create a rules folder or duplicate this policy automatically.
 
 ## 2. Authority and decision-making
 
@@ -114,43 +114,126 @@ Distinguish **configured**, **built**, and **deployed** versions in reports. Do 
 
 For each task:
 
-1. Identify the requested scope and the authoritative documents that govern it.
+1. Identify the requested scope and governing documents. Before editing or writing output, apply the workspace checks in §11.
 2. Check for open decisions, `TBD` items, dependencies, and conflicts before implementation.
 3. Apply §9 whenever the task touches dependencies, images, proxies, runtimes, or build tooling.
 4. Make the smallest coherent change; do not make unrelated changes.
 5. Update authoritative documentation in the same change when an approved decision or documented behavior changes.
 6. Run the relevant checks only on the remote VPS or in GitHub Actions.
 7. Review the diff, test results, generated API documentation when applicable, CI status, and security-scan results when applicable.
-8. Report what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.
+8. Report directly in chat under §11.5. State what changed, what was verified, and any remaining gaps. Distinguish verified results from assumptions or unverified claims.
 
 ## 11. Workspace and Git Governance
 
-- `C:\Users\Robin\Documents\HamsuOilProject` is the only primary development directory.
-- Before any edit, state the current directory, the current branch, and `git status`.
-- If the directory, branch, or working tree is not the one named in the task, stop and report. Do not switch branches to make the check pass.
-- Do not create, move, or remove a Git worktree without explicit owner approval.
-- Do not edit the same feature in two working trees at the same time.
-- Do not change an unrelated branch, including a worktree that happens to be open, unless the task names that branch.
-- Architecture decision identifiers are unique. Do not reuse a confirmed identifier for a different decision. Propose a new identifier and wait for owner approval before recording it.
-- Keep these states distinct in every report: local uncommitted work, committed local work, pushed work, merged work, and deployed work. A later state is not implied by an earlier one.
-- Record the deployed revision from the host or the deployment workflow. Do not treat a local commit as deployed.
-- Before deleting a directory, worktree, branch, stash, or uncommitted file, create and verify a preservation copy outside the project directories.
-- Do not clean, reset, stash, or overwrite another working tree to simplify the current task.
+### 11.1 One permanent development directory
 
-### Single Workspace and Output Management
+The only permanent Windows development checkout is `C:\Users\Robin\Documents\HamsuOilProject`. Use Git branches in this checkout for all development, documentation, fixes and integration.
 
-- HamsuOilProject is the only authorized permanent project development directory.
-- Never create additional Git worktrees, clones, duplicate repositories or parallel development directories without explicit owner approval.
-- Never create additional directories in Documents, Desktop or beside the project directory.
-- Never automatically create timestamped directories.
-- Never create separate directories for project phases, audits, screenshots, reports, reviews, preservation, cleanup operations or backups.
-- Default to presenting reports directly in the Cursor conversation.
-- Do not generate PDF, CSV, Markdown or other review artifacts unless explicitly requested or required by approved project governance.
-- When an artifact is required, use an existing owner-approved destination.
-- Do not create a new output directory as a workaround.
-- Never place credentials, sensitive backups or operational archives inside the Git repository.
-- Preserve backup and recovery requirements before destructive operations.
-- Necessary application source directories inside the repository remain permitted.
-- Temporary isolated Linux or CI test resources remain permitted under the existing execution rules.
-- Remove only temporary resources created by the current task when they are no longer required.
-- Before completing every task, report whether any new persistent directories were created.
+- Before editing, report the current directory, repository root, branch, HEAD and a sanitized summary of `git status --short --branch`. Check `git worktree list` before workspace operations.
+- If the root, branch or working tree differs from the task's target, pause the affected edits and report the discrepancy. Do not switch branches to make a check pass. Do not assume that `main` or the most recently modified file contains the integrated version.
+- Do not create, move or remove worktrees, clone the repository again, copy the project or maintain parallel development directories without explicit owner approval for that specific operation. Never edit the same feature in parallel checkouts.
+- Use the existing checkout even when a new phase begins. A request for a feature, test, audit, report, backup or review does not authorize an additional checkout or output folder.
+
+### 11.2 Directory creation rules
+
+**Default to creating zero new persistent directories.** Before running a command, check where it and its tools will write, including automatically generated output paths.
+
+| Location or purpose | Required behavior |
+|---|---|
+| Documents, Desktop, the repository parent, or another location outside the checkout | Do not create a project-related directory here. Do not redirect the same output to another unapproved location. |
+| Phase reports, audits, screenshots, browser traces, reviews, cleanup, exports, backups and preservation | Never create a folder for these, including hidden, numbered, nested, timestamped or task-specific folders. This also applies inside the repository. |
+| Product source, tests, required project documentation and configuration | Reuse the existing structure. Create a directory inside the checkout only when necessary for the authorized implementation and consistent with the owning project documents. |
+| Authorized Linux VPS and GitHub Actions | Section 4 permits isolated, temporary execution resources and normal build outputs. Keep them separate from persistent development copies, shared services and user data. Remove only disposable resources created by this run when no longer needed. |
+
+Do not use scripts, IDE settings, helper tools or automatic parent-directory creation to bypass these rules. If a persistent directory outside the permitted implementation scope is genuinely necessary, obtain explicit approval for its exact path and purpose before creating it. Continue independent work in the meantime.
+
+### 11.3 Reports and backups
+
+- Deliver findings, test results, measurements and summaries directly in the Cursor conversation by default. Do not generate separate PDF, CSV, Markdown, HTML, screenshot, log or archive deliverables unless requested by the owner or required by approved governance. Maintain authoritative project documentation as required by §§2 and 10.
+- For requested review files, use an existing owner-approved destination and unique filenames. Do not scatter files in Documents, on the Desktop or in the repository. Never overwrite earlier evidence unless the owner requested that exact replacement.
+- If no approved destination exists, provide the results in chat and ask only for the missing destination when a file is required. Do not create an output directory as a fallback.
+- Before deleting a persistent directory, worktree, branch, stash or uncommitted file, obtain authorization for the specific deletion and verify a recoverable preservation copy outside the repository. Use an existing approved location. Prefer one protected archive file over a new directory. Verify its contents and recovery before deletion. If preservation cannot be verified, stop the destructive step.
+- Keep credentials, secrets, sensitive backups and operational archives out of Git and chat. Use approved protected storage. Do not delete, move, consolidate or replace existing backup or report folders without explicit authorization.
+
+### 11.4 Git and decision integrity
+
+- Preserve existing user changes. Do not change unrelated branches or silently switch branches. Never clean, reset, stash, discard or overwrite another working tree to simplify a task.
+- Stage only reviewed, task-related paths or hunks. Keep unrelated changes in separate commits. Exclude temporary files, credentials, generated reports and local archives from product commits.
+- Do not merge, rewrite history or deploy without authorization for the operation. Verify the intended branch and any automatic deployment triggers before a remote update. Never deploy uncommitted code. GitHub synchronization of completed work follows §11.6.
+- Check the decision register and relevant references before proposing an identifier. Never reuse a confirmed identifier for another decision. Obtain owner approval before recording a new identifier.
+
+### 11.5 Completion check
+
+- Check the final Git status and compare it with the starting state. Account for generated and ignored output locations as well as tracked changes. Git status alone cannot establish whether folders were created outside the checkout.
+- State in chat whether any persistent directories were created. List each new path and its purpose, or report none when verified. Disclose any locations that could not be checked.
+- Distinguish uncommitted, locally committed, pushed, merged and deployed changes. Identify the tested revision and report any skipped checks. Verify deployed revisions from the host or deployment workflow before claiming deployment.
+- End every task with the Git and GitHub report required by §11.6. Do not report a task as fully completed while its approved implementation remains only on the local machine.
+- Do not create a report file or folder to document this check.
+
+### 11.6 Git and GitHub synchronization
+
+These rules apply to every development task in the authorized workspace. Local-only commits are not sufficient for task completion.
+
+**Before every task**, inspect and report:
+
+- `git status`
+- `git branch -vv`
+- `git remote -v`
+- `git worktree list`
+- `git fetch origin`
+- Current local and remote branch HEADs
+- Local commits not present on GitHub
+- Remote commits not present locally
+- Existing open Pull Requests
+- Relevant GitHub Actions deployment triggers
+
+The authorized development workspace remains `C:\Users\Robin\Documents\HamsuOilProject`. Do not create another checkout, clone or worktree. Do not create unauthorized branches.
+
+**Preserve and synchronize existing work.** Review all commits reachable from the current authorized branch that are not yet present on GitHub. Check outgoing history and staged changes for credentials, secrets, environment files, private keys, operational archives, sensitive screenshots, temporary files, unapproved generated artifacts and unrelated changes. Do not publish sensitive material. Do not automatically push preservation branches, experimental branches, stash references, backup branches or unrelated local branches.
+
+If the authorized branch does not exist on GitHub, publish it using its existing name and configure upstream tracking. If it already exists, verify that the push is a safe fast-forward update. Never use force push, never rewrite remote history, and never use destructive Git operations such as hard reset or branch deletion unless the owner explicitly authorizes that specific operation.
+
+Before pushing, confirm that publishing the branch will not trigger an unauthorized deployment. Do not merge into `main`. Do not push directly to `main`. Do not deploy automatically without owner authorization.
+
+**Mandatory task completion workflow:**
+
+1. Inspect the working tree before starting.
+2. Preserve unrelated modifications.
+3. Implement the approved scope.
+4. Run applicable tests, lint and builds.
+5. Review the complete task-specific diff.
+6. Create focused, descriptive commits for completed work. Do not silently accumulate local-only development work.
+7. Push completed commits to the authorized GitHub branch.
+8. Verify that local and remote commit SHAs match.
+9. Inspect GitHub Actions results for the pushed commit.
+10. Resolve task-related CI failures.
+11. Create or update the appropriate Pull Request for changes ready for review. Do not create duplicate Pull Requests.
+12. Report independent security or infrastructure failures separately without bypassing them.
+
+A successful local build does not replace GitHub CI. A successful push does not replace CI verification.
+
+**Mandatory final Git report** for every task:
+
+- Repository name
+- Working directory
+- Current branch
+- Starting HEAD
+- Ending HEAD
+- Commit list
+- Local HEAD SHA
+- Remote HEAD SHA
+- Local and remote synchronization status
+- Number of unpushed commits
+- Remaining uncommitted changes
+- GitHub branch URL
+- Pull Request URL
+- GitHub Actions run URLs
+- CI results
+- Security scan results
+- Merge status
+- Deployment status
+- New persistent directories
+
+Use these explicit completion states: `IMPLEMENTED`, `TESTED`, `COMMITTED`, `PUSHED`, `REMOTE VERIFIED`, `CI PASSED` / `CI FAILED` / `CI BLOCKED`, `READY FOR REVIEW`, `MERGED`, `DEPLOYED`.
+
+If GitHub access or synchronization is blocked, report the exact blocker and preserve the local work safely.
