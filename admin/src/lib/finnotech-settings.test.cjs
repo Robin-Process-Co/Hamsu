@@ -2,6 +2,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { spawnSync } = require("child_process");
 
 const { register } = require("ts-node");
 register({
@@ -163,6 +164,69 @@ function mode(file) {
   const reloaded = await settings.getFinnotechPublicSettings();
   assert.equal(reloaded.clientId, "client-one");
   assert.equal(reloaded.secretConfigured, true);
+
+  const child = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+      const path = require("path");
+      const { register } = require("ts-node");
+      register({
+        transpileOnly: true,
+        compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
+        project: ${JSON.stringify(path.join(__dirname, "../../tsconfig.json"))},
+      });
+      process.env.FINNOTECH_SETTINGS_PATH = ${JSON.stringify(settingsPath)};
+      process.env.FINNOTECH_CLIENT_SECRET_PATH = ${JSON.stringify(secretPath)};
+      const settings = require(${JSON.stringify(path.join(__dirname, "finnotech-settings.ts"))});
+      settings.getFinnotechPublicSettings().then((view) => {
+        process.stdout.write(JSON.stringify({
+          clientId: view.clientId,
+          credentialVersion: view.credentialVersion,
+          secretConfigured: view.secretConfigured,
+          host: view.host,
+        }));
+      }).catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+      `,
+    ],
+    { encoding: "utf8", cwd: path.join(__dirname, "../..") },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  const visible = JSON.parse(child.stdout);
+  assert.equal(visible.clientId, "client-one");
+  assert.equal(visible.secretConfigured, true);
+  assert.equal(visible.host, "https://api.finnotech.ir");
+
+  const concurrent = await Promise.allSettled([
+    settings.updateFinnotechSettings({
+      actorId: "actor-a",
+      clientId: "client-concurrent-a",
+      environment: "production",
+      secret: "",
+      services: emptyServices,
+      expectedVersion: visible.credentialVersion,
+    }),
+    settings.updateFinnotechSettings({
+      actorId: "actor-b",
+      clientId: "client-concurrent-b",
+      environment: "production",
+      secret: "",
+      services: emptyServices,
+      expectedVersion: visible.credentialVersion,
+    }),
+  ]);
+  const fulfilled = concurrent.filter((item) => item.status === "fulfilled");
+  const rejected = concurrent.filter((item) => item.status === "rejected");
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.match(String(rejected[0].reason), /FINNOTECH_UPDATE_CONFLICT/);
+
+  const source = fs.readFileSync(path.join(__dirname, "finnotech-settings.ts"), "utf8");
+  assert.equal(source.includes("/*turbopackIgnore: true*/"), true);
 
   settings.setFinnotechAuditWriter(null);
   fs.rmSync(dir, { recursive: true, force: true });

@@ -156,7 +156,7 @@ async function readSecret(): Promise<string | null> {
   if (!path) return null;
   if (!(await fileExists(path))) return null;
   await assertPrivateFile(path, SECRET_MODE);
-  const raw = await readFile(path, "utf8");
+  const raw = await readFile(/*turbopackIgnore: true*/ path, "utf8");
   const value = raw.replace(/\r?\n$/, "");
   return value.length > 0 ? value : null;
 }
@@ -193,7 +193,7 @@ async function readStored(): Promise<StoredSettings> {
   if (!(await fileExists(path))) return emptyStored();
   await assertPrivateFile(path, SETTINGS_MODE);
   try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as Partial<StoredSettings>;
+    const parsed = JSON.parse(await readFile(/*turbopackIgnore: true*/ path, "utf8")) as Partial<StoredSettings>;
     const environment =
       parsed.environment === "production" || parsed.environment === "sandbox"
         ? parsed.environment

@@ -179,6 +179,7 @@ assert.equal(shell.includes("aria-busy={access.retrying}"), true);
 const shellCss = fs.readFileSync(path.join(__dirname, "../components/AdminShell.module.css"), "utf8");
 assert.equal(shellCss.includes("overflow-wrap: anywhere"), true);
 assert.equal(shellCss.includes(".accountPanel .accountName"), true);
+assert.equal(shellCss.includes("min-width: min(12rem, calc(100vw - var(--space-8)))"), true);
 assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);
 assert.equal(shellCss.includes("white-space: nowrap"), true);
 
