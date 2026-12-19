@@ -151,6 +151,10 @@ assert.equal(access.includes('"/login"'), true);
 assert.equal(access.includes('"/setup/password"'), true);
 assert.equal(access.includes('"/setup/totp"'), true);
 assert.equal(access.includes("permissions: []"), true);
+assert.equal(access.includes("retrying: true"), true);
+
+const meApi = fs.readFileSync(path.join(__dirname, "../pages/api/auth/me.ts"), "utf8");
+assert.equal(meApi.includes("PERMISSION_LOOKUP_FAILED"), true);
 
 const grants = fs.readFileSync(path.join(__dirname, "../pages/api/rbac/grants.ts"), "utf8");
 assert.equal(grants.includes("sessionIsSuperAdminSingleton"), true);
@@ -169,6 +173,14 @@ assert.equal(shell.includes("aria-expanded"), true);
 assert.equal(shell.includes("aria-current"), true);
 assert.equal(shell.includes("clearAdminAccess"), true);
 assert.equal(shell.includes("SIDEBAR") || shell.includes("writeCollapsedPreference"), true);
+assert.equal(shell.includes("access.retrying"), true);
+assert.equal(shell.includes("aria-busy={access.retrying}"), true);
+
+const shellCss = fs.readFileSync(path.join(__dirname, "../components/AdminShell.module.css"), "utf8");
+assert.equal(shellCss.includes("overflow-wrap: anywhere"), true);
+assert.equal(shellCss.includes(".accountPanel .accountName"), true);
+assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);
+assert.equal(shellCss.includes("white-space: nowrap"), true);
 
 console.log("admin-shell-behavior.test.cjs: ok");
 console.log("integration not executed: unauthenticated browser, incomplete setup browser, direct unauthorized API, Main identity rejection");

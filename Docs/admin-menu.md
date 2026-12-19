@@ -357,7 +357,7 @@ Convention for each row:
 | **Route** | `/identity/config/providers` |
 | **Description** | Historical Proposed identity location for verification-provider configuration. Decision D-139 places the approved Finnotech credential screen at System Configuration → External Services → Finnotech, `/system/external-services/finnotech`, under `finnotech:manage`. This identity route is not a second operational destination. |
 | **Roles / permissions** | Credential administration uses `finnotech:manage`. Day-one holder `super_admin`. Grantable without assigning full `super_admin`. |
-| **Key rules** | Do not imply every Finnotech catalog operation is enabled. Configuring Finnotech is not KYC approval and is not production enablement. Live navigation still requires an implemented, authorized screen. |
+| **Key rules** | Do not imply every Finnotech catalog operation is enabled. Configuring Finnotech is not KYC approval and is not production enablement. The implemented credential screen is `/system/external-services/finnotech` and appears in live navigation only with current `finnotech:manage`. |
 | **Status** | **Proposed** as a separate identity destination; do not add a duplicate live entry beside `/system/external-services/finnotech` |
 
 #### 3.2.9 Verification SLA / escalation monitoring
@@ -998,7 +998,7 @@ Convention for each row:
 
 ### 3.9 System Configuration — «پیکربندی سامانه»
 
-Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is not live navigation until it is implemented and the signed-in operator is authorized. It does not approve a generic SMS gateway editor.
+Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is implemented. Live navigation shows it only when the signed-in operator currently holds `finnotech:manage`. It does not approve a generic SMS gateway editor.
 
 #### 3.9.1 Configuration drafts & publish
 

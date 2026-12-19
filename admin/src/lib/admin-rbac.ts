@@ -9,12 +9,16 @@ export const SMTP_MANAGE = "smtp:manage";
 /** Permission Catalog key — registration verification-email delivery report (D-133). */
 export const REGISTRATION_EMAIL_DELIVERY_VIEW = "registration_email_delivery:view";
 
+/** Permission Catalog key — Finnotech credential and service settings (D-139). */
+export const FINNOTECH_MANAGE = "finnotech:manage";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
  */
 export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   SMTP_MANAGE,
+  FINNOTECH_MANAGE,
   REGISTRATION_EMAIL_DELIVERY_VIEW,
 ];
 
@@ -28,6 +32,7 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   "organizer:clear_under_review",
   "organizer:reset_self_cancel_count",
   SMTP_MANAGE,
+  FINNOTECH_MANAGE,
   REGISTRATION_EMAIL_DELIVERY_VIEW,
 ];
 

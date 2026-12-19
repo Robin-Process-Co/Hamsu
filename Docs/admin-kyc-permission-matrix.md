@@ -16,7 +16,7 @@
 | Foreign identity queue | `/identity/foreign/identity` | Active Admin session | Separate from foreign mobile. Finalize still `kyc:decide`. |
 | Foreign mobile queue | `/identity/foreign/mobile` | Active Admin session | Independent decision from identity. |
 | Representative-change queue | `/identity/representatives` | Active Admin session | Finalize via case decide + `kyc:decide`. |
-| Provider enablement settings | `/identity/config/providers` | Singleton Super Admin | Versioned; no KYC bypass switch; Finnotech capabilities explicit. |
+| Finnotech credential and service settings | `/system/external-services/finnotech` | `finnotech:manage` | D-139 / D-140. Write-only client secret. Not a KYC decide grant. Historical `/identity/config/providers` is not a second operational destination. |
 | Document checklist settings | `/identity/config/documents` | Singleton Super Admin | Versioned per natural / legal / foreign. |
 | SLA settings (view) | `/identity/sla` | Active Admin session | Overdue list only when duration published. |
 | SLA settings (publish) | `PUT /api/identity/sla` | Singleton Super Admin | No invented pause rules or escalation recipients. |

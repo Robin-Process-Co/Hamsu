@@ -105,3 +105,10 @@
   border-radius: var(--radius-control);
   background: var(--surface-subtle);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    transition: none;
+  }
+}

@@ -263,6 +263,7 @@
   inset-inline-end: 0;
   z-index: 20;
   margin: 0;
+  min-width: 12rem;
   max-width: min(16rem, calc(100vw - var(--space-8)));
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--border-subtle);
@@ -271,7 +272,14 @@
   box-shadow: var(--shadow-overlay);
   font: var(--font-support);
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.accountPanel .accountName {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .menuButton,
@@ -322,6 +330,12 @@
 .accountName {
   color: var(--text-primary);
   font-weight: 600;
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .main {
@@ -562,6 +576,10 @@
     display: none;
   }
 
+  .accountName {
+    max-width: min(12rem, calc(100vw - 8rem));
+  }
+
   .accountButton {
     display: inline-flex;
   }
@@ -575,7 +593,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
-  .backdrop {
+  .backdrop,
+  .navLink,
+  .groupToggle,
+  .collapseButton {
     transition: none;
+    animation: none;
   }
 }

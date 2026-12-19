@@ -9,6 +9,7 @@ export type AdminAccessSnapshot = {
   username: string | null;
   permissions: readonly string[];
   isSingletonSuperAdmin: boolean;
+  retrying: boolean;
 };
 
 const EMPTY: AdminAccessSnapshot = {
@@ -16,6 +17,7 @@ const EMPTY: AdminAccessSnapshot = {
   username: null,
   permissions: [],
   isSingletonSuperAdmin: false,
+  retrying: false,
 };
 
 let snapshot: AdminAccessSnapshot = EMPTY;
@@ -65,12 +67,18 @@ function fetchAccess(
   if (mode === "initial" && snapshot.phase === "ready") return Promise.resolve();
   if (inflight && mode !== "retry") return inflight;
   const token = ++generation;
-  if (mode === "initial" || mode === "retry") {
+  if (mode === "retry") {
+    publish({
+      ...snapshot,
+      retrying: true,
+    });
+  } else if (mode === "initial") {
     publish({
       phase: "loading",
-      username: mode === "retry" ? snapshot.username : null,
+      username: null,
       permissions: [],
       isSingletonSuperAdmin: false,
+      retrying: false,
     });
   }
   const run = (async () => {
@@ -114,10 +122,11 @@ function fetchAccess(
         username: typeof me.username === "string" ? me.username : null,
         permissions,
         isSingletonSuperAdmin: me.isSuperAdmin === true,
+        retrying: false,
       });
     } catch {
       if (token !== generation) return;
-      publish({ ...EMPTY, phase: "error", username: snapshot.username });
+      publish({ ...EMPTY, phase: "error", username: snapshot.username, retrying: false });
     }
   })();
   // Keep the same promise in `inflight`. A `.finally()` wrapper is a different

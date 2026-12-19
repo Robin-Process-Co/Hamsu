@@ -1,0 +1,105 @@
+.stack {
+  display: grid;
+  gap: var(--section-gap);
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tab {
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--action-primary);
+  color: var(--text-inverse);
+  border-color: var(--action-primary);
+}
+
+.host {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--font-support);
+}
+
+.select {
+  width: 100%;
+  min-height: var(--control-height);
+}
+
+.select {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+}
+
+.serviceList {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.serviceCard {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.serviceHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.statusGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.statusGrid div {
+  min-width: 0;
+}
+
+.statusGrid dt {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.statusGrid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--font-support);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.identifier {
+  overflow-wrap: anywhere;
+}

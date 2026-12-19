@@ -24,8 +24,14 @@ export function OperationalLanding() {
       {access.phase === "error" ? (
         <div className={styles.error}>
           <StatusBanner tone="error">{ADMIN_COPY.accessError}</StatusBanner>
-          <Button type="button" variant="secondary" onClick={access.retry}>
-            {ADMIN_COPY.retry}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={access.retry}
+            disabled={access.retrying}
+            aria-busy={access.retrying}
+          >
+            {access.retrying ? "در حال تلاش مجدد…" : ADMIN_COPY.retry}
           </Button>
         </div>
       ) : null}

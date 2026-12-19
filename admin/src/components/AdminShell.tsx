@@ -88,6 +88,7 @@ type ShellAccess = {
   username: string | null;
   permissions: readonly string[];
   isSingletonSuperAdmin: boolean;
+  retrying: boolean;
   retry: () => void;
 };
 
@@ -509,8 +510,14 @@ export function AdminShellView(props: {
           {access.phase === "error" && !props.landing ? (
             <div className={styles.accessError}>
               <StatusBanner tone="error">{ADMIN_COPY.accessError}</StatusBanner>
-              <Button type="button" variant="secondary" onClick={access.retry}>
-                {ADMIN_COPY.retry}
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={access.retry}
+                disabled={access.retrying}
+                aria-busy={access.retrying}
+              >
+                {access.retrying ? "در حال تلاش مجدد…" : ADMIN_COPY.retry}
               </Button>
             </div>
           ) : null}
@@ -572,7 +579,7 @@ function shellPath(asPath: string, previewPath: string | string[] | undefined): 
 function NavAnchor(props: {
   href: string;
   label: string;
-  icon: "home" | "mail" | "smtp" | "permissions";
+  icon: "home" | "mail" | "smtp" | "permissions" | "services";
   active: boolean;
   itemId: string;
 }) {

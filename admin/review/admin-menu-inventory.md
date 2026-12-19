@@ -15,6 +15,7 @@
 | گزارش تحویل ایمیل ثبت‌نام | `/communications/registration-email-delivery` | `registration_email_delivery:view` |
 | پیکربندی SMTP | `/communications/providers/smtp` | `smtp:manage` |
 | تنظیمات مجوزها | `/security/permissions` | پرچم `isSuperAdmin` که فقط از `sessionIsSuperAdminSingleton` می‌آید؛ معادل `/security/rbac` نیست |
+| تنظیمات فین‌تک | `/system/external-services/finnotech` | `finnotech:manage` |
 
 صفحه `/security/permissions` سطح اعطای کلیدهای قابل‌اعطا را پیاده کرده است. ساخت نقش سفارشی در این صفحه نیست.
 

@@ -21,22 +21,27 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
-  | { type: "permission"; key: "smtp:manage" | "registration_email_delivery:view" }
+  | {
+      type: "permission";
+      key: "smtp:manage" | "registration_email_delivery:view" | "finnotech:manage";
+    }
   | { type: "singletonSuperAdmin" };
 
 export type AdminDestination = {
-  id: "home" | "registration-email-delivery" | "smtp" | "permission-grants";
+  id: "home" | "registration-email-delivery" | "smtp" | "permission-grants" | "finnotech";
   href: string;
   label: string;
   description: string;
   icon: AdminIconId;
   /** Null keeps the landing as a top-level link, not a one-item group. */
-  groupId: "communications" | "security" | null;
+  groupId: "communications" | "security" | "system" | null;
   access: AdminAccessRule;
+  /** Extra breadcrumb labels between the group and the current page. */
+  crumbTrail?: readonly string[];
 };
 
 export type AdminGroupId =
@@ -102,6 +107,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "permissions",
     groupId: "security",
     access: { type: "singletonSuperAdmin" },
+  },
+  {
+    id: "finnotech",
+    href: "/system/external-services/finnotech",
+    label: "تنظیمات فین‌تک",
+    description: "شناسه کلاینت، محیط و جایگزینی رمز فین‌تک را مدیریت کنید.",
+    icon: "services",
+    groupId: "system",
+    access: { type: "permission", key: "finnotech:manage" },
+    crumbTrail: ["سرویس‌های خارجی"],
   },
 ];
 
@@ -214,7 +229,8 @@ export function buildBreadcrumbs(
   for (const group of tree.groups) {
     const current = group.items.find((item) => isDestinationActive(path, item.href));
     if (current) {
-      return [home, { label: group.label }, { label: current.label, current: true }];
+      const trail = (current.crumbTrail || []).map((label) => ({ label }));
+      return [home, { label: group.label }, ...trail, { label: current.label, current: true }];
     }
   }
   return [home, { label: pageTitle, current: true }];

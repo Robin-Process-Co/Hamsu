@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import { useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import styles from "./Field.module.css";
 
 type CommonProps = {
@@ -45,6 +45,44 @@ export function TextInput(
         dir={ltr ? "ltr" : undefined}
         {...rest}
       />
+    </Field>
+  );
+}
+
+/** Write-only secret field. The stored value is never placed in the input. */
+export function SecretInput(
+  props: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+    label: string;
+    hint?: string;
+    error?: string | null;
+  },
+) {
+  const { label, hint, error, id, className, ...rest } = props;
+  const inputId = id || `field-${label.replace(/\s+/g, "-")}`;
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field label={label} htmlFor={inputId} hint={hint} error={error}>
+      <div className={styles.secretWrap}>
+        <input
+          id={inputId}
+          className={[styles.control, styles.secretControl, "ltr-isolate", className || ""]
+            .filter(Boolean)
+            .join(" ")}
+          dir="ltr"
+          type={visible ? "text" : "password"}
+          autoComplete="new-password"
+          {...rest}
+        />
+        <button
+          type="button"
+          className={styles.secretToggle}
+          aria-pressed={visible}
+          aria-controls={inputId}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? "پنهان کردن" : "نمایش"}
+        </button>
+      </div>
     </Field>
   );
 }
