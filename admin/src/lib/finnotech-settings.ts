@@ -1,4 +1,5 @@
-import { chmod, mkdir, open, readFile, rename, stat, unlink, writeFile } from "fs/promises";
+import { createHash } from "crypto";
+import { chmod, mkdir, open, readFile, rename, stat, unlink } from "fs/promises";
 import { dirname } from "path";
 import { writeAdminAudit } from "./admin-audit";
 
@@ -11,10 +12,22 @@ export function setFinnotechAuditWriter(next: AuditWriter | null): void {
 }
 
 let settingsWriteFault = false;
+let crashAfterSecretStage = false;
+let crashAfterSettingsPublish = false;
 
 /** Test-only fault used to verify secret recovery after a failed settings write. */
 export function setFinnotechSettingsWriteFault(next: boolean): void {
   settingsWriteFault = next;
+}
+
+/** Test-only crash after staged files exist and before settings publication. */
+export function setFinnotechCrashAfterSecretStage(next: boolean): void {
+  crashAfterSecretStage = next;
+}
+
+/** Test-only crash after settings publication and before secret publication. */
+export function setFinnotechCrashAfterSettingsPublish(next: boolean): void {
+  crashAfterSettingsPublish = next;
 }
 
 /** Approved Finnotech hosts only (D-139). Arbitrary hosts are rejected. */
@@ -67,6 +80,7 @@ export type FinnotechPublicSettings = {
   nidMasked: string | null;
   environment: FinnotechEnvironment | null;
   host: string | null;
+  configVersion: number;
   credentialVersion: number;
   secretConfigured: boolean;
   secureStorageReady: boolean;
@@ -86,10 +100,12 @@ type StoredSettings = {
   clientId: string;
   nid: string;
   environment: FinnotechEnvironment | "";
+  configVersion: number;
   credentialVersion: number;
   smsFrom: string;
   templateId: string;
   services: Record<FinnotechServiceKey, boolean>;
+  secretFingerprint: string;
 };
 
 const EMPTY_SERVICES: Record<FinnotechServiceKey, boolean> = {
@@ -123,11 +139,17 @@ function emptyStored(): StoredSettings {
     clientId: "",
     nid: "",
     environment: "",
+    configVersion: 0,
     credentialVersion: 0,
     smsFrom: "",
     templateId: "",
     services: { ...EMPTY_SERVICES },
+    secretFingerprint: "",
   };
+}
+
+function fingerprintSecret(secret: string): string {
+  return createHash("sha256").update(secret, "utf8").digest("hex");
 }
 
 function modeBits(mode: number): number {
@@ -151,9 +173,19 @@ async function fileExists(path: string): Promise<boolean> {
   }
 }
 
-async function readSecret(): Promise<string | null> {
-  const path = secretPath();
-  if (!path) return null;
+async function syncWrite(path: string, body: string, mode: number): Promise<void> {
+  const handle = await open(path, "w", mode);
+  try {
+    await handle.writeFile(body, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await chmod(path, mode);
+  await assertPrivateFile(path, mode);
+}
+
+async function readSecretFrom(path: string): Promise<string | null> {
   if (!(await fileExists(path))) return null;
   await assertPrivateFile(path, SECRET_MODE);
   const raw = await readFile(/*turbopackIgnore: true*/ path, "utf8");
@@ -161,56 +193,38 @@ async function readSecret(): Promise<string | null> {
   return value.length > 0 ? value : null;
 }
 
-async function writeSecret(secret: string): Promise<void> {
-  const path = secretPath();
-  if (!path) throw new Error("FINNOTECH_SECRET_PATH_UNCONFIGURED");
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(tmp, secret, { encoding: "utf8", mode: SECRET_MODE });
-  await chmod(tmp, SECRET_MODE);
-  await rename(tmp, path);
-  await chmod(path, SECRET_MODE);
-  await assertPrivateFile(path, SECRET_MODE);
-}
-
-async function restoreSecret(previous: string | null): Promise<void> {
-  const path = secretPath();
-  if (!path) return;
-  if (previous == null) {
-    try {
-      await unlink(path);
-    } catch {
-      // Missing file is the restored empty state.
-    }
-    return;
+function parseStored(raw: string): StoredSettings {
+  const parsed = JSON.parse(raw) as Partial<StoredSettings>;
+  const environment =
+    parsed.environment === "production" || parsed.environment === "sandbox"
+      ? parsed.environment
+      : "";
+  const services = { ...EMPTY_SERVICES };
+  for (const key of FINNOTECH_SERVICE_KEYS) {
+    services[key] = parsed.services?.[key] === true;
   }
-  await writeSecret(previous);
+  const credentialVersion = Number(parsed.credentialVersion) || 0;
+  const configVersion =
+    parsed.configVersion == null ? credentialVersion : Number(parsed.configVersion) || 0;
+  return {
+    clientId: typeof parsed.clientId === "string" ? parsed.clientId : "",
+    nid: typeof parsed.nid === "string" ? parsed.nid : "",
+    environment,
+    configVersion,
+    credentialVersion,
+    smsFrom: typeof parsed.smsFrom === "string" ? parsed.smsFrom : "",
+    templateId: typeof parsed.templateId === "string" ? parsed.templateId : "",
+    services,
+    secretFingerprint:
+      typeof parsed.secretFingerprint === "string" ? parsed.secretFingerprint : "",
+  };
 }
 
-async function readStored(): Promise<StoredSettings> {
-  const path = settingsPath();
-  if (!path) return emptyStored();
-  if (!(await fileExists(path))) return emptyStored();
+async function readStoredFrom(path: string): Promise<StoredSettings | null> {
+  if (!(await fileExists(path))) return null;
   await assertPrivateFile(path, SETTINGS_MODE);
   try {
-    const parsed = JSON.parse(await readFile(/*turbopackIgnore: true*/ path, "utf8")) as Partial<StoredSettings>;
-    const environment =
-      parsed.environment === "production" || parsed.environment === "sandbox"
-        ? parsed.environment
-        : "";
-    const services = { ...EMPTY_SERVICES };
-    for (const key of FINNOTECH_SERVICE_KEYS) {
-      services[key] = parsed.services?.[key] === true;
-    }
-    return {
-      clientId: typeof parsed.clientId === "string" ? parsed.clientId : "",
-      nid: typeof parsed.nid === "string" ? parsed.nid : "",
-      environment,
-      credentialVersion: Number(parsed.credentialVersion) || 0,
-      smsFrom: typeof parsed.smsFrom === "string" ? parsed.smsFrom : "",
-      templateId: typeof parsed.templateId === "string" ? parsed.templateId : "",
-      services,
-    };
+    return parseStored(await readFile(/*turbopackIgnore: true*/ path, "utf8"));
   } catch (err) {
     if (err instanceof Error && err.message === "FINNOTECH_FILE_PERMISSIONS_INVALID") {
       throw err;
@@ -219,17 +233,96 @@ async function readStored(): Promise<StoredSettings> {
   }
 }
 
-async function writeStored(stored: StoredSettings): Promise<void> {
-  if (settingsWriteFault) throw new Error("FINNOTECH_UPDATE_FAILED");
+function pairConsistent(stored: StoredSettings | null, secret: string | null): boolean {
+  if (!stored) return secret == null;
+  if (!stored.secretFingerprint) return true;
+  if (!secret) return false;
+  return fingerprintSecret(secret) === stored.secretFingerprint;
+}
+
+async function replacePublished(from: string, to: string, mode: number): Promise<void> {
+  await rename(from, to);
+  await chmod(to, mode);
+  await assertPrivateFile(to, mode);
+}
+
+/**
+ * Recovers a consistent published generation after interruption.
+ * Readers never receive a mismatched secret/settings pair.
+ */
+export async function recoverFinnotechPublication(): Promise<void> {
+  const settings = settingsPath();
+  const secretFile = secretPath();
+  if (!settings || !secretFile) return;
+  const settingsNext = `${settings}.next`;
+  const secretNext = `${secretFile}.next`;
+  const stored = await readStoredFrom(settings);
+  const secret = await readSecretFrom(secretFile);
+
+  if (!pairConsistent(stored, secret)) {
+    const stagedSecret = await readSecretFrom(secretNext);
+    if (
+      stored?.secretFingerprint &&
+      stagedSecret &&
+      fingerprintSecret(stagedSecret) === stored.secretFingerprint
+    ) {
+      await replacePublished(secretNext, secretFile, SECRET_MODE);
+    } else {
+      throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
+    }
+  }
+
+  for (const leftover of [settingsNext, secretNext]) {
+    try {
+      await unlink(leftover);
+    } catch {
+      // No staged file remains.
+    }
+  }
+}
+
+async function readSecret(): Promise<string | null> {
+  const path = secretPath();
+  if (!path) return null;
+  await recoverFinnotechPublication();
+  return readSecretFrom(path);
+}
+
+async function readStored(): Promise<StoredSettings> {
   const path = settingsPath();
-  if (!path) throw new Error("FINNOTECH_SETTINGS_PATH_UNCONFIGURED");
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(tmp, JSON.stringify(stored), { encoding: "utf8", mode: SETTINGS_MODE });
-  await chmod(tmp, SETTINGS_MODE);
-  await rename(tmp, path);
-  await chmod(path, SETTINGS_MODE);
-  await assertPrivateFile(path, SETTINGS_MODE);
+  if (!path) return emptyStored();
+  await recoverFinnotechPublication();
+  return (await readStoredFrom(path)) ?? emptyStored();
+}
+
+async function publishGeneration(stored: StoredSettings, secret: string | null): Promise<void> {
+  if (settingsWriteFault) throw new Error("FINNOTECH_UPDATE_FAILED");
+  const settings = settingsPath();
+  const secretFile = secretPath();
+  if (!settings || !secretFile) throw new Error("FINNOTECH_STORAGE_UNCONFIGURED");
+  await mkdir(dirname(settings), { recursive: true });
+  await mkdir(dirname(secretFile), { recursive: true });
+
+  const settingsNext = `${settings}.next`;
+  const secretNext = `${secretFile}.next`;
+  if (secret) {
+    await syncWrite(secretNext, secret, SECRET_MODE);
+  }
+  const published: StoredSettings = {
+    ...stored,
+    secretFingerprint: secret ? fingerprintSecret(secret) : "",
+  };
+  await syncWrite(settingsNext, JSON.stringify(published), SETTINGS_MODE);
+  if (crashAfterSecretStage) {
+    process.exit(91);
+  }
+  await replacePublished(settingsNext, settings, SETTINGS_MODE);
+  if (crashAfterSettingsPublish) {
+    process.exit(92);
+  }
+  if (secret) {
+    await replacePublished(secretNext, secretFile, SECRET_MODE);
+  }
 }
 
 async function withSettingsLock<T>(work: () => Promise<T>): Promise<T> {
@@ -307,6 +400,7 @@ function toPublic(stored: StoredSettings, secretConfigured: boolean): FinnotechP
     nidMasked: maskNid(stored.nid),
     environment: stored.environment || null,
     host: stored.environment ? FINNOTECH_HOSTS[stored.environment] : null,
+    configVersion: stored.configVersion,
     credentialVersion: stored.credentialVersion,
     secretConfigured,
     secureStorageReady: ready,
@@ -337,7 +431,11 @@ export function isApprovedFinnotechHost(host: string): boolean {
 /** Reloads non-secret settings and secret presence from disk on every call. */
 export async function getFinnotechPublicSettings(): Promise<FinnotechPublicSettings> {
   const stored = await readStored();
-  return toPublic(stored, Boolean(await readSecret()));
+  const secret = await readSecret();
+  if (!pairConsistent(stored, secret)) {
+    throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
+  }
+  return toPublic(stored, Boolean(secret));
 }
 
 export async function loadFinnotechSecrets(): Promise<{
@@ -345,17 +443,24 @@ export async function loadFinnotechSecrets(): Promise<{
   secret: string;
   nid: string;
   environment: FinnotechEnvironment;
+  configVersion: number;
   credentialVersion: number;
+  services: Record<FinnotechServiceKey, boolean>;
 } | null> {
   const stored = await readStored();
   const secret = await readSecret();
+  if (!pairConsistent(stored, secret)) {
+    throw new Error("FINNOTECH_CONFIG_INCONSISTENT");
+  }
   if (!stored.clientId || !stored.nid || !stored.environment || !secret) return null;
   return {
     clientId: stored.clientId,
     secret,
     nid: stored.nid,
     environment: stored.environment,
+    configVersion: stored.configVersion,
     credentialVersion: stored.credentialVersion,
+    services: stored.services,
   };
 }
 
@@ -375,9 +480,13 @@ export async function updateFinnotechSettings(input: {
   if (!storageReady()) throw new Error("FINNOTECH_STORAGE_UNCONFIGURED");
   return withSettingsLock(async () => {
     const current = await readStored();
+    const currentSecret = await readSecretFrom(secretPath()!);
+    if (current.configVersion > 0 && typeof input.expectedVersion !== "number") {
+      throw new Error("FINNOTECH_UPDATE_CONFLICT");
+    }
     if (
       typeof input.expectedVersion === "number" &&
-      input.expectedVersion !== current.credentialVersion
+      input.expectedVersion !== current.configVersion
     ) {
       throw new Error("FINNOTECH_UPDATE_CONFLICT");
     }
@@ -413,27 +522,21 @@ export async function updateFinnotechSettings(input: {
     for (const key of FINNOTECH_SERVICE_KEYS) {
       services[key] = input.services[key] === true;
     }
+    const nextSecret = secretProvided ? input.secret! : currentSecret;
     const next: StoredSettings = {
       clientId,
       nid,
       environment,
+      configVersion: current.configVersion + 1,
       credentialVersion: current.credentialVersion + (credentialsChanged ? 1 : 0),
       services,
       smsFrom: sanitizeSender(input.smsFrom, current.smsFrom),
       templateId: sanitizeTemplate(input.templateId, current.templateId),
+      secretFingerprint: nextSecret ? fingerprintSecret(nextSecret) : "",
     };
-    const previousSecret = await readSecret();
     try {
-      if (secretProvided) await writeSecret(input.secret!);
-      await writeStored(next);
+      await publishGeneration(next, nextSecret);
     } catch (err) {
-      if (secretProvided) {
-        try {
-          await restoreSecret(previousSecret);
-        } catch {
-          throw new Error("FINNOTECH_UPDATE_RECOVERY_FAILED");
-        }
-      }
       throw err instanceof Error ? err : new Error("FINNOTECH_UPDATE_FAILED");
     }
     await auditWriter({
@@ -443,7 +546,8 @@ export async function updateFinnotechSettings(input: {
       targetResourceId: "finnotech:default",
       ipAddress: input.ipAddress,
       detail: {
-        settingsVersion: next.credentialVersion,
+        settingsVersion: next.configVersion,
+        credentialVersion: next.credentialVersion,
         authMaterialUpdated: secretProvided,
         environment: next.environment || "unset",
         services: next.services,
@@ -451,7 +555,7 @@ export async function updateFinnotechSettings(input: {
         templateConfigured: Boolean(next.templateId),
       },
     });
-    return toPublic(next, Boolean(await readSecret()));
+    return toPublic(next, Boolean(nextSecret));
   });
 }
 
@@ -466,7 +570,7 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
   if (code === "FINNOTECH_FILE_PERMISSIONS_INVALID") {
     return { status: 503, code, message: "مجوز فایل پیکربندی فین‌تک معتبر نیست." };
   }
-  if (code === "FINNOTECH_SETTINGS_UNREADABLE") {
+  if (code === "FINNOTECH_SETTINGS_UNREADABLE" || code === "FINNOTECH_CONFIG_INCONSISTENT") {
     return { status: 503, code, message: "خواندن تنظیمات فین‌تک ممکن نشد." };
   }
   if (code === "FINNOTECH_UPDATE_RECOVERY_FAILED") {

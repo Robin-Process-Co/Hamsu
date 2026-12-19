@@ -86,6 +86,28 @@ export function clearLoginChallengeCookie(res: NextApiResponse): void {
   );
 }
 
+function headerValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] || "";
+  return value || "";
+}
+
+/**
+ * Cookie-authenticated Admin mutations require same-origin evidence.
+ * SameSite=Lax alone is not treated as CSRF proof.
+ */
+export function adminMutationOriginAllowed(
+  req: NextApiRequest,
+  allowedOrigin: string = process.env.ADMIN_PANEL_ORIGIN || "",
+): boolean {
+  const expected = allowedOrigin.trim().replace(/\/$/, "");
+  if (!expected) return false;
+  const origin = headerValue(req.headers.origin).trim().replace(/\/$/, "");
+  if (!origin || origin !== expected) return false;
+  const fetchSite = headerValue(req.headers["sec-fetch-site"]).trim().toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
+  return true;
+}
+
 export async function requireSession(
   req: NextApiRequest,
 ): Promise<AdminSession | null> {

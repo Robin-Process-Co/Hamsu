@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
+import { identityFinnotechConfigured } from "./finnotech-runtime";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -91,9 +92,7 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const finnotechConfigured = Boolean(
-      process.env.FINNOTECH_CLIENT_ID && process.env.FINNOTECH_CLIENT_SECRET,
-    );
+    const finnotechConfigured = await identityFinnotechConfigured();
 
     return {
       userAccountId,

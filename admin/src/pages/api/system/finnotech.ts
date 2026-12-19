@@ -11,7 +11,7 @@ import {
   type FinnotechServiceKey,
 } from "../../../lib/finnotech-settings";
 import { clearFinnotechTokenCache } from "../../../lib/finnotech-token";
-import { clientIp, requireSession } from "../../../lib/http";
+import { adminMutationOriginAllowed, clientIp, requireSession } from "../../../lib/http";
 
 function httpsRequest(req: NextApiRequest): boolean {
   const forwarded = req.headers["x-forwarded-proto"];
@@ -70,6 +70,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       });
       return;
     }
+    if (!adminMutationOriginAllowed(req)) {
+      res.status(403).json({
+        code: "CSRF_REJECTED",
+        message: "درخواست ذخیره از مبدأ نامعتبر رد شد.",
+      });
+      return;
+    }
     const body = (req.body || {}) as Record<string, unknown>;
     const servicesIn = (body.services || {}) as Partial<Record<FinnotechServiceKey, unknown>>;
     const services = {} as Record<FinnotechServiceKey, boolean>;
@@ -93,7 +100,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         templateId: typeof body.templateId === "string" ? body.templateId : undefined,
         services,
         expectedVersion:
-          typeof body.credentialVersion === "number" ? body.credentialVersion : undefined,
+          typeof body.configVersion === "number"
+            ? body.configVersion
+            : typeof body.credentialVersion === "number"
+              ? body.credentialVersion
+              : undefined,
       });
       clearFinnotechTokenCache();
       res.status(200).json(updated);

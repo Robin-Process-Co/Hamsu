@@ -20,6 +20,7 @@ if (String(process.env.NODE_ENV || "").toLowerCase() === "production") {
 
 process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE = "1";
 process.env.HAMSU_APP_ENV = process.env.HAMSU_APP_ENV || "test";
+process.env.ADMIN_PANEL_ORIGIN = process.env.ADMIN_PANEL_ORIGIN || "https://admin.iso.test";
 process.env.ADMIN_SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || "finnotech-integration-test-session-secret";
 
@@ -189,8 +190,37 @@ async function call(handler, sessionId, method, extra) {
     assert.equal(res.body.code, "SECURE_CHANNEL_REQUIRED");
   }
   {
-    const res = await call(finnotechHandler, sa.sessionId, "PUT", {
+    const rejected = await call(finnotechHandler, sa.sessionId, "PUT", {
       headers: { "x-forwarded-proto": "https", origin: "https://evil.example" },
+      body: {
+        clientId: "client-one",
+        nid: "0012345678",
+        environment: "sandbox",
+        host: "https://sandboxapi.finnotech.ir",
+        secret: "synth-secret-one",
+        smsFrom: "3000",
+        services: emptyServices,
+      },
+    });
+    assert.equal(rejected.statusCode, 403);
+    assert.equal(rejected.body.code, "CSRF_REJECTED");
+    const missingOrigin = await call(finnotechHandler, sa.sessionId, "PUT", {
+      headers: { "x-forwarded-proto": "https" },
+      body: {
+        clientId: "client-one",
+        nid: "0012345678",
+        environment: "sandbox",
+        secret: "synth-secret-one",
+        services: emptyServices,
+      },
+    });
+    assert.equal(missingOrigin.statusCode, 403);
+    assert.equal(missingOrigin.body.code, "CSRF_REJECTED");
+    const afterCsrf = await call(finnotechHandler, sa.sessionId, "GET");
+    assert.equal(afterCsrf.statusCode, 200);
+    assert.equal(afterCsrf.body.secretConfigured, false);
+    const res = await call(finnotechHandler, sa.sessionId, "PUT", {
+      headers: { "x-forwarded-proto": "https", origin: "https://admin.iso.test" },
       body: {
         clientId: "client-one",
         nid: "0012345678",
@@ -330,6 +360,19 @@ async function call(handler, sessionId, method, extra) {
     body: { clientId: "stolen", environment: "sandbox", services: emptyServices },
   });
   assert.equal(crossSite.statusCode, 401);
+
+  await resetDb();
+  const sa4 = await seedSuperAdmin();
+  const before = await call(finnotechHandler, sa4.sessionId, "GET");
+  const csrfCheck = await call(checkHandler, sa4.sessionId, "POST", {
+    headers: { "x-forwarded-proto": "https", origin: "https://evil.example" },
+    body: { scope: "facility:shahkar:get" },
+  });
+  assert.equal(csrfCheck.statusCode, 403);
+  assert.equal(csrfCheck.body.code, "CSRF_REJECTED");
+  const after = await call(finnotechHandler, sa4.sessionId, "GET");
+  assert.equal(after.body.configVersion, before.body.configVersion);
+  assert.equal(after.body.secretConfigured, before.body.secretConfigured);
 
   settings.setFinnotechAuditWriter(null);
   fs.rmSync(dir, { recursive: true, force: true });

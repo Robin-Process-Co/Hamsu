@@ -141,6 +141,73 @@ function jsonResponse(status, body) {
   });
   assert.equal(badExpiry.reason, "FINNOTECH_TOKEN_MALFORMED");
 
+  const fs = require("fs");
+  const os = require("os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hamsu-finnotech-token-"));
+  const settingsPath = path.join(dir, "settings.json");
+  const secretPath = path.join(dir, "client-secret");
+  process.env.FINNOTECH_SETTINGS_PATH = settingsPath;
+  process.env.FINNOTECH_CLIENT_SECRET_PATH = secretPath;
+  const settings = require("./finnotech-settings.ts");
+  settings.setFinnotechAuditWriter(async () => {});
+  await settings.updateFinnotechSettings({
+    actorId: "actor",
+    clientId: "client-one",
+    nid: "0012345678",
+    environment: "sandbox",
+    secret: "synth-secret",
+    services: {
+      shahkar: false,
+      smsOtp: false,
+      visualKyc: false,
+      companyInfo: false,
+      boardMembers: false,
+      authorizedSignatories: false,
+      membershipMatch: false,
+    },
+  });
+  let release;
+  const delayed = new Promise((resolve) => {
+    release = resolve;
+  });
+  token.setFinnotechTokenFetch(async () => {
+    await delayed;
+    return jsonResponse(200, {
+      status: "DONE",
+      result: { value: "late-token", lifeTime: 3_600_000, scopes: ["facility:shahkar:get"] },
+    });
+  });
+  const pending = token.checkFinnotechCredential({
+    environment: "sandbox",
+    clientId: "client-one",
+    secret: "synth-secret",
+    nid: "0012345678",
+    scope: "facility:shahkar:get",
+    credentialVersion: 1,
+  });
+  await settings.updateFinnotechSettings({
+    actorId: "actor",
+    clientId: "client-one",
+    environment: "sandbox",
+    secret: "synth-secret-rotated",
+    services: {
+      shahkar: false,
+      smsOtp: false,
+      visualKyc: false,
+      companyInfo: false,
+      boardMembers: false,
+      authorizedSignatories: false,
+      membershipMatch: false,
+    },
+    expectedVersion: 1,
+  });
+  release();
+  const stale = await pending;
+  assert.equal(stale.credentialCheck, "failed");
+  assert.equal(stale.reason, "FINNOTECH_TOKEN_STALE");
+  settings.setFinnotechAuditWriter(null);
+  fs.rmSync(dir, { recursive: true, force: true });
+
   const source = require("fs").readFileSync(path.join(__dirname, "finnotech-token.ts"), "utf8");
   assert.equal(source.includes("Refresh stays unused"), true);
   assert.equal(source.includes("grant_type: \"refresh_token\""), false);

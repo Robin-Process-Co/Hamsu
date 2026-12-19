@@ -8,7 +8,7 @@ import {
   publicFinnotechError,
 } from "../../../../lib/finnotech-settings";
 import { checkFinnotechCredential } from "../../../../lib/finnotech-token";
-import { clientIp, requireSession } from "../../../../lib/http";
+import { adminMutationOriginAllowed, clientIp, requireSession } from "../../../../lib/http";
 
 function httpsRequest(req: NextApiRequest): boolean {
   const forwarded = req.headers["x-forwarded-proto"];
@@ -49,6 +49,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(400).json({
       code: "SECURE_CHANNEL_REQUIRED",
       message: "مدیریت اعتبارنامه فین‌تک فقط روی HTTPS انجام می‌شود.",
+    });
+    return;
+  }
+  if (!adminMutationOriginAllowed(req)) {
+    res.status(403).json({
+      code: "CSRF_REJECTED",
+      message: "درخواست بررسی از مبدأ نامعتبر رد شد.",
     });
     return;
   }

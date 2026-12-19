@@ -1,4 +1,8 @@
-import { FINNOTECH_HOSTS, type FinnotechEnvironment } from "./finnotech-settings";
+import {
+  FINNOTECH_HOSTS,
+  loadFinnotechSecrets,
+  type FinnotechEnvironment,
+} from "./finnotech-settings";
 
 export type TokenCheckResult = {
   credentialCheck: "succeeded" | "failed";
@@ -134,6 +138,12 @@ async function acquire(
     // Refresh stays unused. The OpenAPI path is /dev/v2/oauth2/token/refresh, and the
     // operation description still says POST /dev/v2/oauth2/token. Do not call either.
     const entry = await postToken(environment, clientId, secret, nid, scope);
+    if (process.env.FINNOTECH_SETTINGS_PATH?.trim()) {
+      const current = await loadFinnotechSecrets();
+      if (!current || current.credentialVersion !== version) {
+        throw new Error("FINNOTECH_TOKEN_STALE");
+      }
+    }
     cache.set(key, entry);
     return entry;
   })().finally(() => {

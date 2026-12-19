@@ -107,12 +107,13 @@ function mode(file) {
     smsFrom: "3000",
     templateId: "otp-1",
     services: { ...emptyServices, shahkar: true },
-    expectedVersion: saved.credentialVersion,
+    expectedVersion: saved.configVersion,
   });
   assert.equal(preserved.secretConfigured, true);
   assert.equal(preserved.nidConfigured, true);
   assert.equal(fs.readFileSync(secretPath, "utf8"), "synth-secret-one");
   assert.equal(preserved.credentialVersion, saved.credentialVersion);
+  assert.equal(preserved.configVersion, saved.configVersion + 1);
 
   await assert.rejects(
     () =>
@@ -122,7 +123,7 @@ function mode(file) {
         environment: "sandbox",
         secret: "",
         services: emptyServices,
-        expectedVersion: saved.credentialVersion - 1,
+        expectedVersion: saved.configVersion,
       }),
     /FINNOTECH_UPDATE_CONFLICT/,
   );
@@ -134,10 +135,11 @@ function mode(file) {
     host: "https://api.finnotech.ir",
     secret: "synth-secret-two",
     services: emptyServices,
-    expectedVersion: preserved.credentialVersion,
+    expectedVersion: preserved.configVersion,
   });
   assert.equal(rotated.host, "https://api.finnotech.ir");
   assert.equal(rotated.credentialVersion, preserved.credentialVersion + 1);
+  assert.equal(rotated.configVersion, preserved.configVersion + 1);
   assert.equal(fs.readFileSync(secretPath, "utf8"), "synth-secret-two");
   const loaded = await settings.loadFinnotechSecrets();
   assert.equal(loaded.secret, "synth-secret-two");
@@ -184,6 +186,7 @@ function mode(file) {
         process.stdout.write(JSON.stringify({
           clientId: view.clientId,
           credentialVersion: view.credentialVersion,
+          configVersion: view.configVersion,
           secretConfigured: view.secretConfigured,
           host: view.host,
         }));
@@ -208,7 +211,7 @@ function mode(file) {
       environment: "production",
       secret: "",
       services: emptyServices,
-      expectedVersion: visible.credentialVersion,
+      expectedVersion: visible.configVersion,
     }),
     settings.updateFinnotechSettings({
       actorId: "actor-b",
@@ -216,7 +219,7 @@ function mode(file) {
       environment: "production",
       secret: "",
       services: emptyServices,
-      expectedVersion: visible.credentialVersion,
+      expectedVersion: visible.configVersion,
     }),
   ]);
   const fulfilled = concurrent.filter((item) => item.status === "fulfilled");

@@ -46,6 +46,7 @@ type Settings = {
   nidMasked: string | null;
   environment: "production" | "sandbox" | null;
   host: string | null;
+  configVersion: number;
   credentialVersion: number;
   secretConfigured: boolean;
   secureStorageReady: boolean;
@@ -208,7 +209,7 @@ export default function FinnotechSettingsPage() {
           smsFrom,
           templateId,
           services,
-          credentialVersion: view?.credentialVersion,
+          configVersion: view?.configVersion,
         }),
       });
       const body = await res.json().catch(() => ({}));
