@@ -90,6 +90,7 @@ jobs:
           printf 'x' > infra/secrets/postgres_admin_password
           docker compose -f docker-compose.dev.yml config >/dev/null
           bash infra/scripts/main-public-tls-dev.test.sh
+          bash infra/scripts/certbot-renewal.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
