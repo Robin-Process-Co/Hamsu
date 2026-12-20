@@ -35,11 +35,17 @@ type CacheEntry = {
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<CacheEntry>>();
 
-let tokenFetch: TokenFetch = (url, init) => fetch(url, init);
+/** Upper bound for one token request; a hung provider must not hold the Admin request. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
+const defaultFetch: TokenFetch = (url, init) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) });
+
+let tokenFetch: TokenFetch = defaultFetch;
 
 /** Test-only fetch replacement. Production keeps the platform fetch. */
 export function setFinnotechTokenFetch(next: TokenFetch | null): void {
-  tokenFetch = next ?? ((url, init) => fetch(url, init));
+  tokenFetch = next ?? defaultFetch;
 }
 
 export function clearFinnotechTokenCache(): void {
@@ -76,7 +82,9 @@ async function postToken(
   nid: string,
   scope: string,
 ): Promise<CacheEntry> {
-  const response = await tokenFetch(`${FINNOTECH_HOSTS[environment]}/dev/v2/oauth2/token`, {
+  let response: TokenHttpResponse;
+  try {
+    response = await tokenFetch(`${FINNOTECH_HOSTS[environment]}/dev/v2/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -88,6 +96,9 @@ async function postToken(
       scopes: scope,
     }),
   });
+  } catch {
+    throw new Error("FINNOTECH_TOKEN_NETWORK");
+  }
   if (response.status === 401 || response.status === 403) {
     throw new Error("FINNOTECH_TOKEN_REJECTED");
   }

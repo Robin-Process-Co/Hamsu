@@ -63,6 +63,8 @@ const emptyServices = {
   boardMembers: false,
   authorizedSignatories: false,
   membershipMatch: false,
+  identificationInquiry: false,
+  ocr: false,
 };
 
 function mockRes() {

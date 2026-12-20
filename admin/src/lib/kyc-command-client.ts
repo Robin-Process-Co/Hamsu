@@ -103,13 +103,52 @@ async function commandAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-function commandUrl(): string {
+type CommandName = "final-decision" | "request-missing-information";
+
+/**
+ * Internal command URL. `IDENTITY_KYC_COMMAND_URL` names the final-decision endpoint; the
+ * preliminary-review command is its sibling path on the same internal host.
+ */
+function commandUrl(name: CommandName = "final-decision"): string {
   const configured = process.env.IDENTITY_KYC_COMMAND_URL?.trim();
-  if (configured) return configured;
+  if (configured) return configured.replace(/final-decision$/, name);
   const base = (
     process.env.IDENTITY_SUPPORT_API_BASE || "http://identity-service:3001"
   ).replace(/\/$/, "");
-  return `${base}/internal/identity/kyc/final-decision`;
+  return `${base}/internal/identity/kyc/${name}`;
+}
+
+async function sendCommand(name: CommandName, payload: unknown): Promise<{ status: number; body: unknown }> {
+  const token = await commandAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(commandUrl(name), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new KycCommandUnavailable("Identity KYC command endpoint is unreachable");
+  }
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, body };
+}
+
+/**
+ * Preliminary review command (D-144 amendment). Sent only after the Admin backend checked
+ * current `kyc:preliminary:review`. Same service credential as the final decision.
+ */
+export async function dispatchRequestMissingInformation(command: {
+  verificationCaseId: string;
+  reason: string;
+  operatorId: string;
+}): Promise<{ status: number; body: unknown }> {
+  return sendCommand("request-missing-information", command);
 }
 
 /**
@@ -119,22 +158,5 @@ function commandUrl(): string {
 export async function dispatchFinalKycDecision(
   command: FinalKycCommand,
 ): Promise<{ status: number; body: unknown }> {
-  const token = await commandAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(commandUrl(), {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(command),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new KycCommandUnavailable("Identity KYC command endpoint is unreachable");
-  }
-  const body = await response.json().catch(() => ({}));
-  return { status: response.status, body };
+  return sendCommand("final-decision", command);
 }

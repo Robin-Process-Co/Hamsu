@@ -16,6 +16,8 @@ const SERVICE_LABELS = {
   boardMembers: "اعضای هیئت‌مدیره",
   authorizedSignatories: "صاحبان امضای مجاز",
   membershipMatch: "تطبیق عضویت",
+  identificationInquiry: "استعلام هویت (آماده، غیراجباری)",
+  ocr: "خواندن کارت ملی OCR (آماده، غیراجباری)",
 } as const;
 
 const SERVICE_SCOPES = {
@@ -26,6 +28,8 @@ const SERVICE_SCOPES = {
   boardMembers: "kyb:board-members:get",
   authorizedSignatories: "kyb:authorized-signatories:get",
   membershipMatch: "kyb:match-legal-id-with-members:get",
+  identificationInquiry: "kyc:identification-inquiry:get",
+  ocr: "kyc:ocr-verification:post",
 } as const;
 
 type ServiceKey = keyof typeof SERVICE_LABELS;
@@ -40,6 +44,8 @@ type ServiceStatus = {
   operationalVerification: ReadinessFlag;
 };
 
+type ServiceReadiness = { lastCheckedAt: string | null; message: string | null; operationalAt: string | null };
+
 type Settings = {
   clientId: string;
   nidConfigured: boolean;
@@ -53,6 +59,7 @@ type Settings = {
   secureStorageMessage?: string;
   services: Record<ServiceKey, boolean>;
   serviceStatus: Record<ServiceKey, ServiceStatus>;
+  readiness?: Record<ServiceKey, ServiceReadiness>;
   smsFrom: string;
   templateId: string;
   smsConfigured: boolean;
@@ -66,6 +73,8 @@ type CheckResult = {
   credentialCheck: "succeeded" | "failed";
   scopeEntitled: boolean | "unknown";
   proves: string;
+  message: string | null;
+  recorded?: boolean;
 };
 
 const EMPTY_SERVICES: Record<ServiceKey, boolean> = {
@@ -76,6 +85,8 @@ const EMPTY_SERVICES: Record<ServiceKey, boolean> = {
   boardMembers: false,
   authorizedSignatories: false,
   membershipMatch: false,
+  identificationInquiry: false,
+  ocr: false,
 };
 
 const TABS = [
@@ -226,15 +237,21 @@ export default function FinnotechSettingsPage() {
     }
   }
 
-  async function onCheck() {
+  async function refresh() {
+    const res = await fetch("/api/system/finnotech");
+    if (res.ok) setView((await res.json()) as Settings);
+  }
+
+  async function onCheck(scope: string = checkScope) {
     setError(null);
     setCheck(null);
+    setCheckScope(scope);
     setChecking(true);
     try {
       const res = await fetch("/api/system/finnotech/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: checkScope }),
+        body: JSON.stringify({ scope }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -242,6 +259,7 @@ export default function FinnotechSettingsPage() {
         return;
       }
       setCheck(body as CheckResult);
+      await refresh();
     } catch {
       setError("بررسی اتصال ممکن نشد.");
     } finally {
@@ -392,6 +410,12 @@ export default function FinnotechSettingsPage() {
                         : "دریافت توکن انجام نشد."}{" "}
                       اسکوپ در پاسخ: {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}.{" "}
                       {check.proves}
+                      {check.message ? (
+                        <>
+                          <br />
+                          {check.message}
+                        </>
+                      ) : null}
                     </StatusBanner>
                   ) : null}
                 </div>
@@ -406,7 +430,8 @@ export default function FinnotechSettingsPage() {
                   aria-labelledby="finnotech-tab-services"
                 >
                   <p className={panelStyles.muted}>
-                    هر کلید مستقل است. وضعیت نامشخص سبز یا موفق نمایش داده نمی‌شود. OCR و استعلام هویت اجباری نیستند.
+                    هر کلید مستقل است. وضعیت نامشخص سبز یا موفق نمایش داده نمی‌شود. OCR و استعلام هویت آماده‌اند ولی در هیچ مسیر متقاضی اجباری نیستند.
+                    «بررسی اعتبارنامه» و «مجوز قرارداد» از آخرین بررسی همین نسخهٔ اعتبارنامه می‌آیند؛ «تأیید عملیاتی» از آخرین فراخوانی واقعی سرویس هویت.
                   </p>
                   <ul className={styles.serviceList}>
                     {(Object.keys(SERVICE_LABELS) as ServiceKey[]).map((key) => {
@@ -449,6 +474,20 @@ export default function FinnotechSettingsPage() {
                               <dd>{flagLabel(status.operationalVerification)}</dd>
                             </div>
                           </dl>
+                          {view.readiness?.[key]?.message ? (
+                            <StatusBanner tone="warning">{view.readiness[key].message}</StatusBanner>
+                          ) : null}
+                          <div className={styles.actions}>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() => void onCheck(SERVICE_SCOPES[key])}
+                              disabled={checking || !view.configured}
+                              aria-busy={checking && checkScope === SERVICE_SCOPES[key]}
+                            >
+                              {checking && checkScope === SERVICE_SCOPES[key] ? "در حال بررسی…" : "بررسی اتصال این سرویس"}
+                            </Button>
+                          </div>
                         </li>
                       );
                     })}

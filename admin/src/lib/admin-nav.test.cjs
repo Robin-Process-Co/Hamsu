@@ -101,6 +101,17 @@ assert.deepEqual(orgsOnly, ["/", "/identity/parties"]);
 
 const kycDecideOnly = hrefs(ready(["kyc:decide"], false));
 assert.equal(kycDecideOnly.includes("/identity/parties"), false);
+// D-144 amendment: the queue destination needs explicit kyc:queue:view; kyc:decide does not imply it.
+assert.equal(kycDecideOnly.includes("/identity/kyc/queues"), false);
+assert.equal(hrefs(ready(["kyc:preliminary:review"], false)).includes("/identity/kyc/queues"), false);
+const queueOnly = hrefs(ready(["kyc:queue:view"], false));
+assert.deepEqual(queueOnly, ["/", "/identity/kyc/queues"]);
+const queueTree = buildNavTree(ready(["kyc:queue:view"], false));
+assert.equal(
+  queueTree.groups.some((group) => group.items.some((item) => item.href.startsWith("/identity/kyc/cases"))),
+  false,
+);
+assert.equal(headerContextLabel("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", queueTree), "هویت، احراز و پشتیبانی");
 
 const both = hrefs(
   ready(["smtp:manage", "registration_email_delivery:view"], false),

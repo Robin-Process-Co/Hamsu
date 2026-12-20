@@ -36,6 +36,23 @@ type CaseDetail = {
     providerOperation: string | null;
     result: string;
     recordedAt: string;
+    visual: {
+      faceVerification: string;
+      liveness: string;
+      speechSimilarity: string | null;
+      printLiveness: string | null;
+      replayLiveness: string | null;
+    } | null;
+    kyb: {
+      companyTitle: string | null;
+      registrationNo: string | null;
+      registrationStatus: string | null;
+      registrationDate: string | null;
+      subjectListed: boolean | null;
+      subjectRoles: string[];
+      signatureCategories: string[];
+      newspaperDate: string | null;
+    } | null;
   }>;
   history: Array<{
     action: string;
@@ -53,7 +70,9 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
-  KYC_COMMAND_UNAVAILABLE: "ثبت تصمیم نهایی فعلاً در دسترس نیست. تغییری اعمال نشد.",
+  KYC_COMMAND_UNAVAILABLE: "ارتباط با سرویس هویت فعلاً برقرار نیست. تغییری اعمال نشد.",
+  IDENTITY_READ_UNAVAILABLE: "خواندن پرونده ممکن نشد. تغییری اعمال نشد.",
+  NOT_FOUND: "پرونده پیدا نشد.",
   FORBIDDEN: "مجوز این اقدام موجود نیست.",
   VALIDATION: "دلیل را وارد کنید (حداکثر ۲۰۰۰ نویسه).",
 };
@@ -69,7 +88,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"approved" | "rejected" | null>(null);
+  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
 
   const load = useCallback(async () => {
     if (!caseId) return;
@@ -194,7 +213,10 @@ export default function KycCasePage() {
                       {detail.checks.map((check, i) => (
                         <tr key={`${check.checkPurpose}-${i}`}>
                           <td>{label(KYC_CHECK_LABELS, check.checkPurpose)}</td>
-                          <td>{label(KYC_RESULT_LABELS, check.result)}</td>
+                          <td>
+                            {label(KYC_RESULT_LABELS, check.result)}
+                            <Evidence check={check} />
+                          </td>
                           <td>{formatAdminTs(check.recordedAt)}</td>
                         </tr>
                       ))}
@@ -203,11 +225,11 @@ export default function KycCasePage() {
                 </div>
               )}
               <p className={styles.unavailable}>
-                امتیازهای ارائه‌دهنده ذخیره نمی‌شوند تا محل ذخیره‌سازی تصویب شود. آستانه عددی تعیین نشده است و تصمیم با بازبین است.
+                نتایج ارائه‌دهنده فقط شواهد بررسی‌اند. آستانه عددی تعیین نشده است و تصمیم با بازبین است.
               </p>
             </Panel>
 
-            {caps?.finalDecision ? (
+            {caps?.finalDecision || caps?.preliminaryReview ? (
               <Panel title="اقدام بازبین">
                 {!actionable ? (
                   <p className={panelStyles.body}>
@@ -224,6 +246,11 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.pager}>
+                      {caps.preliminaryReview ? (
+                        <Button variant="secondary" disabled={busy || !reasonOk} onClick={() => setConfirming("correction")}>
+                          درخواست اصلاح از متقاضی
+                        </Button>
+                      ) : null}
                       {caps.finalDecision ? (
                         <>
                           <Button
@@ -243,7 +270,23 @@ export default function KycCasePage() {
                         </>
                       ) : null}
                     </div>
-                    {confirming ? (
+                    {confirming === "correction" ? (
+                      <StatusBanner tone="info">
+                        پرونده برای اصلاح به متقاضی برمی‌گردد و دلیل به او نمایش داده می‌شود. این تصمیم نهایی نیست.{" "}
+                        <Button
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            act("request-missing-information", { reason }, "درخواست اصلاح ثبت شد.")
+                          }
+                        >
+                          ارسال درخواست
+                        </Button>{" "}
+                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                          انصراف
+                        </Button>
+                      </StatusBanner>
+                    ) : confirming ? (
                       <StatusBanner tone="warning">
                         {confirming === "approved" ? "تأیید نهایی" : "رد نهایی"} قابل بازگشت نیست.{" "}
                         <Button
@@ -287,5 +330,100 @@ export default function KycCasePage() {
         ) : null}
       </AdminShell>
     </>
+  );
+}
+
+const SIGNATURE_LABELS: Record<string, string> = {
+  obligatory: "امضای الزامی",
+  normal: "امضای عادی",
+  obligatory_and_normal: "امضای الزامی و عادی",
+};
+
+/** Provider evidence as returned; no threshold or verdict is derived (D-119). */
+function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
+  const v = check.visual;
+  const k = check.kyb;
+  if (!v && !k) return null;
+  return (
+    <dl className={styles.sectionList}>
+      {v ? (
+        <>
+          <dt>تطابق چهره</dt>
+          <dd className="ltr-isolate" dir="ltr">{v.faceVerification}</dd>
+          <dt>زنده‌بودن</dt>
+          <dd className="ltr-isolate" dir="ltr">{v.liveness}</dd>
+          {v.speechSimilarity != null ? (
+            <>
+              <dt>شباهت گفتار</dt>
+              <dd className="ltr-isolate" dir="ltr">{v.speechSimilarity}</dd>
+            </>
+          ) : null}
+          {v.printLiveness ? (
+            <>
+              <dt>تشخیص چاپ</dt>
+              <dd className="ltr-isolate" dir="ltr">{v.printLiveness}</dd>
+            </>
+          ) : null}
+          {v.replayLiveness ? (
+            <>
+              <dt>تشخیص بازپخش</dt>
+              <dd className="ltr-isolate" dir="ltr">{v.replayLiveness}</dd>
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {k ? (
+        <>
+          {k.companyTitle ? (
+            <>
+              <dt>نام شرکت</dt>
+              <dd>{k.companyTitle}</dd>
+            </>
+          ) : null}
+          {k.registrationNo ? (
+            <>
+              <dt>شماره ثبت</dt>
+              <dd className="ltr-isolate" dir="ltr">{k.registrationNo}</dd>
+            </>
+          ) : null}
+          {k.registrationStatus ? (
+            <>
+              <dt>وضعیت ثبتی</dt>
+              <dd>{k.registrationStatus}</dd>
+            </>
+          ) : null}
+          {k.registrationDate ? (
+            <>
+              <dt>تاریخ ثبت</dt>
+              <dd>{k.registrationDate}</dd>
+            </>
+          ) : null}
+          {k.subjectListed != null ? (
+            <>
+              <dt>مدیرعامل در فهرست</dt>
+              <dd>{k.subjectListed ? "بله" : "خیر"}</dd>
+            </>
+          ) : null}
+          {k.subjectRoles.length ? (
+            <>
+              <dt>سمت‌ها</dt>
+              <dd>{k.subjectRoles.join("، ")}</dd>
+            </>
+          ) : null}
+          {k.signatureCategories.length ? (
+            <>
+              <dt>نوع امضا</dt>
+              <dd>{k.signatureCategories.map((c) => SIGNATURE_LABELS[c] ?? c).join("، ")}</dd>
+            </>
+          ) : null}
+          {k.newspaperDate ? (
+            <>
+              <dt>تاریخ روزنامه رسمی</dt>
+              <dd>{k.newspaperDate}</dd>
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </dl>
   );
 }

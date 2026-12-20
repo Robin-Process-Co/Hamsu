@@ -11,7 +11,7 @@ import { sendPartiesError } from "../../../../../lib/parties-http";
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const caseId = firstQueryValue(req.query.caseId);
-  const access = await requireKycCapability(req, res, ["queueAccess", "finalDecision"], {
+  const access = await requireKycCapability(req, res, ["queueAccess", "preliminaryReview", "finalDecision"], {
     action: "admin.kyc.case.view",
     method: "GET",
     target: caseId || undefined,

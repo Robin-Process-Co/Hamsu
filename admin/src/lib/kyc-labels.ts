@@ -25,6 +25,10 @@ export const KYC_CHECK_LABELS: Record<string, string> = {
   company_info: "اطلاعات شرکت",
   ceo_relationship: "ارتباط مدیرعامل",
   signing_authority: "اختیار امضا",
+  company_registration: "اطلاعات ثبتی شرکت (فینوتک)",
+  ceo_board_listing: "حضور مدیرعامل در اعضای هیئت‌مدیره (فینوتک)",
+  ceo_member_match: "تطبیق عضویت مدیرعامل با شناسه ملی شرکت (فینوتک)",
+  authorized_signatory_listing: "حضور در فهرست صاحبان امضای مجاز (فینوتک)",
   support_identity_review: "بررسی هویت توسط پشتیبانی",
   support_mobile_review: "بررسی موبایل توسط پشتیبانی",
 };

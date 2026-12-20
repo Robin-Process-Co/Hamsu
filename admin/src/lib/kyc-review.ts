@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
-import { resolveAdminPermissions } from "./admin-rbac";
+import { KYC_PRELIMINARY_REVIEW, KYC_QUEUE_VIEW, resolveAdminPermissions } from "./admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { identityReadQuery } from "./identity-read-db";
 import { displayName, maskEmail } from "./parties-mask";
@@ -18,10 +18,9 @@ import { rejectMainTokenOnAdmin } from "./token-guard";
 export const KYC_DECIDE = "kyc:decide";
 
 /**
- * D-144 capabilities, resolved on every request. Queue access and preliminary review have
- * no Permission Catalog key (D-124 OPEN). No role, title or the singleton Super Admin holds
- * them implicitly, so they stay closed for everyone until a key is recorded. Final decision
- * is the explicit `kyc:decide` key (D-076), which does not imply the other two.
+ * D-144 capabilities, resolved on every request from three independent, explicit keys:
+ * `kyc:queue:view`, `kyc:preliminary:review` and `kyc:decide`. The singleton Super Admin holds
+ * them as explicit day-one defaults; others need a grant. None implies another.
  */
 export type KycCapabilities = {
   queueAccess: boolean;
@@ -32,18 +31,17 @@ export type KycCapabilities = {
 export async function resolveKycCapabilities(session: AdminSession): Promise<KycCapabilities> {
   const permissions = await resolveAdminPermissions(session);
   return {
-    queueAccess: false,
-    preliminaryReview: false,
+    queueAccess: permissions.includes(KYC_QUEUE_VIEW),
+    preliminaryReview: permissions.includes(KYC_PRELIMINARY_REVIEW),
     finalDecision: permissions.includes(KYC_DECIDE),
   };
 }
 
 /**
- * Case kinds with an approved review procedure: Iranian individual KYC (D-144).
- * Manual KYB (company, CEO relationship, signing authority) is pending owner approval.
- * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed.
+ * Case kinds with an approved review procedure: Iranian individual KYC and the three
+ * corporate cases (D-144 amendment). Non-Iranian review (§3.2.4 / §3.2.5) stays Proposed.
  */
-export const KYC_QUEUE_KINDS = ["iranian_individual_kyc"] as const;
+export const KYC_QUEUE_KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"] as const;
 
 export function isQueueKind(kind: string): boolean {
   return (KYC_QUEUE_KINDS as readonly string[]).includes(kind);
@@ -253,6 +251,24 @@ export type KycCaseDetail = {
     providerOperation: string | null;
     result: string;
     recordedAt: string;
+    /** Typed provider evidence for human review. No threshold is applied (D-119). */
+    visual: {
+      faceVerification: string;
+      liveness: string;
+      speechSimilarity: string | null;
+      printLiveness: string | null;
+      replayLiveness: string | null;
+    } | null;
+    kyb: {
+      companyTitle: string | null;
+      registrationNo: string | null;
+      registrationStatus: string | null;
+      registrationDate: string | null;
+      subjectListed: boolean | null;
+      subjectRoles: string[];
+      signatureCategories: string[];
+      newspaperDate: string | null;
+    } | null;
   }>;
   history: Array<{
     action: string;
@@ -298,10 +314,31 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
     provider_operation: string | null;
     result: string;
     recorded_at: Date;
+    face_verification: string | null;
+    liveness: string | null;
+    speech_similarity: string | null;
+    print_liveness: string | null;
+    replay_liveness: string | null;
+    kyb_operation: string | null;
+    company_title: string | null;
+    registration_no: string | null;
+    registration_status: string | null;
+    registration_date: string | null;
+    subject_listed: boolean | null;
+    subject_roles: string[] | null;
+    signature_categories: string[] | null;
+    newspaper_date: string | null;
   }>(
-    `SELECT check_purpose, provider_operation, result, recorded_at
-     FROM verification_check WHERE verification_case_id = $1
-     ORDER BY recorded_at ASC LIMIT 200`,
+    `SELECT k.check_purpose, k.provider_operation, k.result, k.recorded_at,
+            v.face_verification::text AS face_verification, v.liveness::text AS liveness,
+            v.speech_similarity::text AS speech_similarity, v.print_liveness, v.replay_liveness,
+            b.operation AS kyb_operation, b.company_title, b.registration_no, b.registration_status,
+            b.registration_date, b.subject_listed, b.subject_roles, b.signature_categories, b.newspaper_date
+     FROM verification_check k
+     LEFT JOIN visual_kyc_result v ON v.verification_check_id = k.verification_check_id
+     LEFT JOIN kyb_check_result b ON b.verification_check_id = k.verification_check_id
+     WHERE k.verification_case_id = $1
+     ORDER BY k.recorded_at ASC LIMIT 200`,
     [caseId],
   );
   const history = await identityReadQuery<{
@@ -339,6 +376,28 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
       providerOperation: k.provider_operation,
       result: k.result,
       recordedAt: new Date(k.recorded_at).toISOString(),
+      visual:
+        k.face_verification != null && k.liveness != null
+          ? {
+              faceVerification: k.face_verification,
+              liveness: k.liveness,
+              speechSimilarity: k.speech_similarity,
+              printLiveness: k.print_liveness,
+              replayLiveness: k.replay_liveness,
+            }
+          : null,
+      kyb: k.kyb_operation
+        ? {
+            companyTitle: k.company_title,
+            registrationNo: k.registration_no,
+            registrationStatus: k.registration_status,
+            registrationDate: k.registration_date,
+            subjectListed: k.subject_listed,
+            subjectRoles: k.subject_roles ?? [],
+            signatureCategories: k.signature_categories ?? [],
+            newspaperDate: k.newspaper_date,
+          }
+        : null,
     })),
     history: history.rows.map((h) => ({
       action: h.action,

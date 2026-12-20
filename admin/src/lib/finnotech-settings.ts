@@ -65,6 +65,8 @@ export const FINNOTECH_SERVICE_KEYS = [
   "boardMembers",
   "authorizedSignatories",
   "membershipMatch",
+  "identificationInquiry",
+  "ocr",
 ] as const;
 
 export type FinnotechServiceKey = (typeof FINNOTECH_SERVICE_KEYS)[number];
@@ -77,6 +79,9 @@ export const FINNOTECH_SERVICE_SCOPES: Record<FinnotechServiceKey, string> = {
   boardMembers: "kyb:board-members:get",
   authorizedSignatories: "kyb:authorized-signatories:get",
   membershipMatch: "kyb:match-legal-id-with-members:get",
+  // Prepared, never required by an applicant journey (D-140 §4).
+  identificationInquiry: "kyc:identification-inquiry:get",
+  ocr: "kyc:ocr-verification:post",
 };
 
 export const FINNOTECH_VERIFIED_SCOPES = FINNOTECH_SERVICE_KEYS.map(
@@ -135,6 +140,8 @@ const EMPTY_SERVICES: Record<FinnotechServiceKey, boolean> = {
   boardMembers: false,
   authorizedSignatories: false,
   membershipMatch: false,
+  identificationInquiry: false,
+  ocr: false,
 };
 
 const SECRET_MODE = 0o600;

@@ -15,6 +15,7 @@ import {
   buildBreadcrumbs,
   buildNavTree,
   headerContextLabel,
+  destinationMatches,
   isDestinationActive,
   normalizePath,
   type AdminGroupId,
@@ -370,7 +371,7 @@ export function AdminShellView(props: {
                       href={item.href}
                       label={item.label}
                       icon={item.icon}
-                      active={isDestinationActive(path, item.href)}
+                      active={destinationMatches(path, item)}
                       itemId={`${baseId}-${item.id}`}
                     />
                   ))}
@@ -399,7 +400,7 @@ export function AdminShellView(props: {
                       href={item.href}
                       label={item.label}
                       icon={item.icon}
-                      active={isDestinationActive(path, item.href)}
+                      active={destinationMatches(path, item)}
                       itemId={`${baseId}-${item.id}`}
                     />
                   ))}

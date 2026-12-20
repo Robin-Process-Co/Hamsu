@@ -124,6 +124,20 @@ export async function ensureAdminSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS admin_permission_grant_active_idx
           ON admin_permission_grant (grantee_keycloak_user_id, permission_key)
           WHERE revoked_at IS NULL;
+
+        -- Latest Finnotech token check per scope and credential version (D-139 readiness).
+        -- Holds outcomes only; never a token, secret or caller national ID.
+        CREATE TABLE IF NOT EXISTS admin_finnotech_service_check (
+          scope TEXT NOT NULL,
+          credential_version INTEGER NOT NULL,
+          environment TEXT NOT NULL CHECK (environment IN ('sandbox', 'production')),
+          credential_check TEXT NOT NULL CHECK (credential_check IN ('succeeded', 'failed')),
+          scope_entitled TEXT NOT NULL CHECK (scope_entitled IN ('yes', 'no', 'unknown')),
+          reason TEXT NULL,
+          checked_at TIMESTAMPTZ NOT NULL,
+          checked_by TEXT NOT NULL,
+          PRIMARY KEY (scope, credential_version, environment)
+        );
       `);
     })().catch((err) => {
       schemaReady = null;

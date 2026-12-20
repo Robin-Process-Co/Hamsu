@@ -18,6 +18,12 @@ export const IDENTITY_USERS_VIEW = "identity:users:view";
 /** Permission Catalog key — read-only Admin organizations directory (D-142). */
 export const IDENTITY_ORGANIZATIONS_VIEW = "identity:organizations:view";
 
+/** Permission Catalog key — KYC/KYB review queues and case workspace view (D-144 amendment). */
+export const KYC_QUEUE_VIEW = "kyc:queue:view";
+
+/** Permission Catalog key — preliminary review: request missing information (D-144 amendment). */
+export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
@@ -28,6 +34,8 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   REGISTRATION_EMAIL_DELIVERY_VIEW,
   IDENTITY_USERS_VIEW,
   IDENTITY_ORGANIZATIONS_VIEW,
+  KYC_QUEUE_VIEW,
+  KYC_PRELIMINARY_REVIEW,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */
@@ -44,6 +52,8 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   REGISTRATION_EMAIL_DELIVERY_VIEW,
   IDENTITY_USERS_VIEW,
   IDENTITY_ORGANIZATIONS_VIEW,
+  KYC_QUEUE_VIEW,
+  KYC_PRELIMINARY_REVIEW,
 ];
 
 export function isGrantablePermission(key: string): boolean {
