@@ -16,6 +16,15 @@ setup_tree() {
   cp "$ROOT_DIR/infra/nginx/main-https.conf.template" "$WORK/infra/nginx/"
   cp "$ROOT_DIR/infra/nginx/main-https-disabled.conf" "$WORK/infra/nginx/"
   cp "$ROOT_DIR/infra/nginx/edge.conf" "$WORK/infra/nginx/edge.conf"
+  cp "$ROOT_DIR/infra/nginx/admin-http.conf.template" "$WORK/infra/nginx/"
+  cp "$ROOT_DIR/infra/nginx/admin-https.conf.template" "$WORK/infra/nginx/"
+  cp "$ROOT_DIR/infra/nginx/admin-https-disabled.conf" "$WORK/infra/nginx/"
+  cp "$ROOT_DIR/infra/nginx/admin-legacy-redirect.conf.template" "$WORK/infra/nginx/"
+  cat > "$WORK/infra/nginx/admin-public.env" <<'EOF'
+ADMIN_PUBLIC_HOST=norvex407.site
+ADMIN_PUBLIC_IPV4=149.33.57.212
+ADMIN_LEGACY_HOST=admin.149-33-57-212.sslip.io
+EOF
   printf 'admin-cert\n' > "$WORK/var/certbot/conf/live/admin.example/fullchain.pem"
   cat > "$WORK/infra/nginx/main-public.env" <<'EOF'
 MAIN_PUBLIC_HOST=app-hamsu.com
@@ -24,6 +33,8 @@ EOF
   export HAMSU_ROOT="$WORK"
   export HAMSU_TLS_UNDER_TEST=1
   export HAMSU_CRON_FILE="$WORK/cron"
+  export HAMSU_LEGACY_CRON_FILE="$WORK/legacy-cron"
+  unset TLS_PROFILE
   export DNS_MODE="${1:-all_ok}"
   # shellcheck disable=SC1091
   source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
@@ -212,9 +223,9 @@ printf 'MARKER-HEALTHY ssl_certificate server_name app-hamsu.com;\n' > "$WORK/va
 issue_cert
 if grep -q "ssl_certificate " "$WORK/var/nginx/hamsu/main-https.conf" \
   && [[ "$ISSUES" -eq 1 && "$PULLS" -eq 1 ]] \
-  && grep -q -- "--cert-name app-hamsu.com" "$WORK/cron" \
-  && grep -q "nginx -t &&" "$WORK/cron" \
-  && grep -q "flock -n" "$WORK/cron" \
+  && grep -q -- "^17 3,15 \* \* \* root /bin/bash .*certbot-renewal.sh renew app-hamsu.com " "$WORK/cron" \
+  && ! grep -q "admin" "$WORK/cron" \
+  && ! grep -q "nginx -s reload" "$WORK/cron" \
   && [[ "$(cat "$WORK/var/certbot/conf/live/admin.example/fullchain.pem")" == "admin-cert" ]]; then
   pass "repeated issue keeps main renewal scoped away from Admin"
 else
@@ -482,7 +493,6 @@ setup_tree all_ok
 tls_init
 # The Admin script passes the host variable through to certbot. Match that text literally.
 # shellcheck disable=SC2016
-admin_cert_arg='--cert-name "$ADMIN_HOST"'
 docker() { printf '%s\n' "$*" > "$WORK/docker-args"; return 0; }
 set +e
 certbot_renew_real --dry-run >/dev/null 2>&1
@@ -493,9 +503,9 @@ if [[ "$renew_rc" -eq 0 ]] \
   && grep -q "renew" "$WORK/docker-args" \
   && ! grep -q "admin.example" "$WORK/docker-args" \
   && [[ "$(cat "$WORK/var/certbot/conf/live/admin.example/fullchain.pem")" == "admin-cert" ]] \
-  && grep -q 'flock -n 9' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
-  && grep -F -q -- "$admin_cert_arg" "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
-  && ! grep -E '^[^#]*[[:space:]]renew([[:space:]]|$)' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh"; then
+  && grep -q 'flock -n 9' "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh" \
+  && grep -q '^export TLS_PROFILE=admin$' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh" \
+  && ! grep -E '^[^#]*(force-recreate|docker run|app-hamsu\.com)' "$ROOT_DIR/infra/scripts/admin-public-tls-dev.sh"; then
   pass "main and Admin renewal commands stay on their own certificates"
 else
   fail "main and Admin renewal commands stay on their own certificates"
@@ -562,6 +572,103 @@ if grep -q '^FROM certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc8
 else
   fail "main certbot image is the hardened build of v5.12.1 pinned by digest"
 fi
+
+# ---- Admin profile (norvex407.site) ----
+admin_tree() {
+  setup_tree "${1:-all_ok}"
+  export TLS_PROFILE=admin
+  mkdir -p "$WORK/var/certbot/conf/live/admin.149-33-57-212.sslip.io"
+  printf 'legacy-admin-cert\n' > "$WORK/var/certbot/conf/live/admin.149-33-57-212.sslip.io/fullchain.pem"
+  cat > "$WORK/var/nginx/hamsu/admin-https.conf" <<'EOF'
+server {
+    listen 443 ssl;
+    server_name admin.149-33-57-212.sslip.io;
+    ssl_certificate     /etc/letsencrypt/live/admin.149-33-57-212.sslip.io/fullchain.pem;
+    location / { proxy_pass http://admin_panel; }
+}
+EOF
+  printf 'MAIN-HTTPS-UNTOUCHED ssl_certificate server_name app-hamsu.com;\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+  mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+  printf 'main-cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+  printf 'PUBLIC_APP_URL=https://app-hamsu.com\nADMIN_PANEL_ORIGIN=https://admin.149-33-57-212.sslip.io\n' > "$WORK/.env"
+  ISSUED_HOST=""
+  certbot_issue() { ISSUES=$((ISSUES + 1)); ISSUED_HOST="$MAIN_HOST"; mkdir -p "$CERT_LIVE"; printf 'c\n' > "$CERT_LIVE/fullchain.pem"; printf 'k\n' > "$CERT_LIVE/privkey.pem"; }
+}
+
+admin_tree
+check_out
+if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"host=norvex407.site"* ]]; then
+  pass "Admin profile checks the approved Admin hostname"
+else
+  fail "Admin profile checks the approved Admin hostname"
+fi
+
+admin_tree
+prepare_edge >/dev/null
+if grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-http.conf" \
+  && grep -q "server_name admin.149-33-57-212.sslip.io;" "$WORK/var/nginx/hamsu/admin-http.conf" \
+  && grep -q 'return 403' "$WORK/var/nginx/hamsu/admin-http.conf" \
+  && grep -q "proxy_pass http://admin_panel" "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && grep -q "MAIN-HTTPS-UNTOUCHED" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && [[ ! -f "$WORK/var/nginx/hamsu/main-http.conf" ]]; then
+  pass "Admin prepare keeps the legacy Admin server and both Admin HTTP names, and leaves Main alone"
+else
+  fail "Admin prepare keeps the legacy Admin server and both Admin HTTP names, and leaves Main alone"
+fi
+
+admin_tree
+issue_cert >/dev/null
+if [[ "$ISSUED_HOST" == "norvex407.site" ]] \
+  && grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && grep -q "X-Hamsu-Plane admin" "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && grep -q "server_name admin.149-33-57-212.sslip.io;" "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && grep -q "MAIN-HTTPS-UNTOUCHED" "$WORK/var/nginx/hamsu/main-https.conf" \
+  && grep -qx "ADMIN_PANEL_ORIGIN=https://norvex407.site" "$WORK/.env" \
+  && grep -qx "ADMIN_PUBLIC_HOST=norvex407.site" "$WORK/.env" \
+  && grep -qx "ADMIN_COOKIE_SECURE=true" "$WORK/.env" \
+  && grep -qx "PUBLIC_APP_URL=https://app-hamsu.com" "$WORK/.env" \
+  && ! grep -q "ADMIN_MIDDLEWARE_ORIGIN" "$WORK/.env" \
+  && [[ "$(cat "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem")" == "main-cert" ]] \
+  && grep -q "^17 3,15 .*renew app-hamsu.com " "$WORK/cron" \
+  && grep -q "^47 3,15 .*renew norvex407.site " "$WORK/cron" \
+  && grep -q "^7 6 .* monitor " "$WORK/cron"; then
+  pass "Admin issue activates norvex407.site, keeps the legacy server, sets only Admin origins, and schedules both certificates"
+else
+  fail "Admin issue activates norvex407.site, keeps the legacy server, sets only Admin origins, and schedules both certificates"
+fi
+
+admin_tree
+printf 'old main-only job\n' > "$WORK/legacy-cron"
+issue_cert >/dev/null
+if [[ ! -f "$WORK/legacy-cron" ]] && [[ "$(grep -c 'certbot-renewal.sh renew' "$WORK/cron")" -eq 2 ]]; then
+  pass "the earlier main-only cron is replaced so no schedule is duplicated"
+else
+  fail "the earlier main-only cron is replaced so no schedule is duplicated"
+fi
+
+admin_tree
+issue_cert >/dev/null
+legacy_redirect >/dev/null
+if grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && grep -q 'return 301 https://norvex407.site$uri;' "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && ! grep -q 'request_uri' <(sed -n '/server_name admin.149-33-57-212.sslip.io;/,/^}/p' "$WORK/var/nginx/hamsu/admin-https.conf") \
+  && ! grep -q 'proxy_pass' <(sed -n '/server_name admin.149-33-57-212.sslip.io;/,/^}/p' "$WORK/var/nginx/hamsu/admin-https.conf") \
+  && [[ "$(grep -c 'proxy_pass http://admin_panel' "$WORK/var/nginx/hamsu/admin-https.conf")" -ge 1 ]]; then
+  pass "legacy Admin hostname only redirects navigation, without the query string or a proxy"
+else
+  fail "legacy Admin hostname only redirects navigation, without the query string or a proxy"
+fi
+
+setup_tree all_ok
+set +e
+legacy_out="$(legacy_redirect 2>&1)"; legacy_rc=$?
+set -e
+if [[ "$legacy_rc" -ne 0 && "$legacy_out" == *"only to the Admin profile"* ]]; then
+  pass "legacy redirect is refused for the Main profile"
+else
+  fail "legacy redirect is refused for the Main profile"
+fi
+unset TLS_PROFILE
 
 printf 'results pass=%s fail=%s\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

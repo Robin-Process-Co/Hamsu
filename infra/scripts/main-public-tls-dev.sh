@@ -1,27 +1,48 @@
 #!/usr/bin/env bash
-# Development HTTPS for https://app-hamsu.com/ (D-135).
+# Development HTTPS for the canonical public hostnames.
+#   TLS_PROFILE=main  (default): https://app-hamsu.com/ (D-135)
+#   TLS_PROFILE=admin           : https://norvex407.site/ (Admin domain decision), via admin-public-tls-dev.sh
 # check: DNS only. prepare: edge files, no certbot. issue: certificate after DNS matches.
-# Does not change the Admin hostname, certificates, authentication, or containers.
+# legacy-redirect (admin only): send the old sslip Admin hostname to the canonical one.
+# A profile never touches the other plane's hostname, certificate, or containers.
 # Does not print environment values or private keys.
 set -euo pipefail
 
 tls_init() {
   ROOT="${HAMSU_ROOT:-${ROOT:-/opt/hamsu}}"
-  CONFIG_FILE="${HAMSU_PUBLIC_CONFIG:-$ROOT/infra/nginx/main-public.env}"
+  TLS_PROFILE="${TLS_PROFILE:-main}"
+  local prefix plane
+  case "$TLS_PROFILE" in
+    main) prefix=MAIN; plane=main ;;
+    admin) prefix=ADMIN; plane=admin ;;
+    *) echo "BLOCKER: unknown TLS profile"; return 2 ;;
+  esac
+  CONFIG_FILE="${HAMSU_PUBLIC_CONFIG:-$ROOT/infra/nginx/${plane}-public.env}"
   if [[ ! -f "$CONFIG_FILE" ]]; then
     echo "BLOCKER: approved public address file missing"
     return 2
   fi
-  local cfg_host cfg_ip
-  cfg_host="$(awk -F= '$1=="MAIN_PUBLIC_HOST" {print $2}' "$CONFIG_FILE")"
-  cfg_ip="$(awk -F= '$1=="MAIN_PUBLIC_IPV4" {print $2}' "$CONFIG_FILE")"
+  local cfg_host cfg_ip requested
+  cfg_host="$(awk -F= -v k="${prefix}_PUBLIC_HOST" '$1==k {print $2}' "$CONFIG_FILE")"
+  cfg_ip="$(awk -F= -v k="${prefix}_PUBLIC_IPV4" '$1==k {print $2}' "$CONFIG_FILE")"
   if [[ -z "$cfg_host" || -z "$cfg_ip" ]]; then
     echo "BLOCKER: approved public address file is incomplete"
     return 2
   fi
-  if [[ -n "${MAIN_PUBLIC_HOST:-}" && "${MAIN_PUBLIC_HOST}" != "$cfg_host" ]]; then
-    echo "BLOCKER: MAIN_PUBLIC_HOST does not match the approved host"
+  local requested_var="${prefix}_PUBLIC_HOST"
+  requested="${!requested_var:-}"
+  if [[ -n "$requested" && "$requested" != "$cfg_host" ]]; then
+    echo "BLOCKER: ${prefix}_PUBLIC_HOST does not match the approved host"
     return 2
+  fi
+  # Previous development hostname kept for transition (Admin only).
+  LEGACY_HOST="$(awk -F= -v k="${prefix}_LEGACY_HOST" '$1==k {print $2}' "$CONFIG_FILE")"
+  PLANE="$plane"
+  PLACEHOLDER="__${prefix}_PUBLIC_HOST__"
+  if [[ "$plane" == main ]]; then
+    TRANSITION_RE='server_name app\..*\.sslip\.io;'
+  else
+    TRANSITION_RE='server_name admin\..*\.sslip\.io;'
   fi
   MAIN_HOST="$cfg_host"
   APPROVED_IPV4="$cfg_ip"
@@ -32,15 +53,16 @@ tls_init() {
   ORIGIN="https://${MAIN_HOST}"
   # D-132: hardened local image built from infra/docker/certbot/Dockerfile, which pins
   # certbot v5.12.1 (latest upstream stable, 2026-12-17) by Docker Hub index digest.
-  # Used for the main certificate only. The Admin script keeps its own image.
+  # Shared by the main and Admin profiles and by scheduled renewal.
   CERTBOT_IMAGE="${CERTBOT_IMAGE:-hamsu/certbot:5.12.1}"
   CERTBOT_CONTEXT="$ROOT/infra/docker/certbot"
   COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
   CERT_LIVE="$ROOT/var/certbot/conf/live/${MAIN_HOST}"
-  HTTPS_CONF="$ROOT/var/nginx/hamsu/main-https.conf"
-  HTTP_CONF="$ROOT/var/nginx/hamsu/main-http.conf"
+  HTTPS_CONF="$ROOT/var/nginx/hamsu/${plane}-https.conf"
+  HTTP_CONF="$ROOT/var/nginx/hamsu/${plane}-http.conf"
   LOCK_FILE="$ROOT/var/certbot/operation.lock"
-  CRON_FILE="${HAMSU_CRON_FILE:-/etc/cron.d/hamsu-main-certbot}"
+  CRON_FILE="${HAMSU_CRON_FILE:-/etc/cron.d/hamsu-certbot}"
+  LEGACY_CRON_FILE="${HAMSU_LEGACY_CRON_FILE:-/etc/cron.d/hamsu-main-certbot}"
   ENV_FILE="$ROOT/.env"
   mkdir -p "$ROOT/var/nginx/hamsu" "$ROOT/var/certbot/www" "$ROOT/var/certbot/conf"
 }
@@ -460,18 +482,19 @@ main_https_active() {
   [[ -f "$HTTPS_CONF" ]] || return 1
   grep -q "ssl_certificate " "$HTTPS_CONF" || return 1
   grep -q "Placeholder until" "$HTTPS_CONF" && return 1
+  grep -q "Placeholder when" "$HTTPS_CONF" && return 1
   grep -q "disabled until" "$HTTPS_CONF" && return 1
   return 0
 }
 
 transition_https_conf() {
-  printf '%s\n' "$ROOT/var/nginx/hamsu/main-https-sslip.conf"
+  printf '%s\n' "$ROOT/var/nginx/hamsu/${PLANE}-https-sslip.conf"
 }
 
 preserve_transition_https() {
   local dest
   dest="$(transition_https_conf)"
-  if [[ -f "$HTTPS_CONF" ]] && grep -q 'server_name app\..*\.sslip\.io;' "$HTTPS_CONF" && ! grep -q "server_name ${MAIN_HOST};" "$HTTPS_CONF"; then
+  if [[ -f "$HTTPS_CONF" ]] && grep -q "$TRANSITION_RE" "$HTTPS_CONF" && ! grep -q "server_name ${MAIN_HOST};" "$HTTPS_CONF"; then
     cp -a "$HTTPS_CONF" "$dest"
   fi
 }
@@ -488,6 +511,9 @@ backup_tree() {
   fi
   if [[ -f "$CRON_FILE" ]]; then
     cp -a "$CRON_FILE" "$BACKUP_DIR/cron"
+  fi
+  if [[ -f "$LEGACY_CRON_FILE" ]]; then
+    cp -a "$LEGACY_CRON_FILE" "$BACKUP_DIR/legacy-cron"
   fi
 }
 
@@ -510,18 +536,27 @@ restore_cron() {
   elif [[ -f "$CRON_FILE" ]]; then
     rm -f "$CRON_FILE"
   fi
+  if [[ -f "$BACKUP_DIR/legacy-cron" ]]; then
+    cp -a "$BACKUP_DIR/legacy-cron" "$LEGACY_CRON_FILE"
+  fi
 }
 
+# Admin keeps the previous hostname's HTTP server (ACME + redirect) next to the
+# canonical one, so that name never falls through to the Main default server.
 render_http() {
-  sed "s/__MAIN_PUBLIC_HOST__/${MAIN_HOST}/g" "$ROOT/infra/nginx/main-http.conf.template" > "$HTTP_CONF"
+  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
+  if [[ -n "${LEGACY_HOST:-}" ]]; then
+    printf '\n' >> "$HTTP_CONF"
+    sed "s/${PLACEHOLDER}/${LEGACY_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" >> "$HTTP_CONF"
+  fi
 }
 
 render_https() {
-  sed "s/__MAIN_PUBLIC_HOST__/${MAIN_HOST}/g" "$ROOT/infra/nginx/main-https.conf.template" > "$HTTPS_CONF"
+  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-https.conf.template" > "$HTTPS_CONF"
 }
 
 install_https_stub() {
-  cp "$ROOT/infra/nginx/main-https-disabled.conf" "$HTTPS_CONF"
+  cp "$ROOT/infra/nginx/${PLANE}-https-disabled.conf" "$HTTPS_CONF"
 }
 
 nginx_test() {
@@ -606,13 +641,17 @@ certbot_renew() {
 }
 
 write_env_values() {
-  python3 - "$ENV_FILE" \
-    PUBLIC_APP_URL "$ORIGIN" \
-    PWA_ORIGIN "$ORIGIN" \
-    CORS_ORIGINS "$ORIGIN" \
-    KEYCLOAK_PUBLIC_BASE_URL "$ORIGIN" \
-    KEYCLOAK_ISSUER "${ORIGIN}/realms/hamsu-main" \
-    OIDC_REDIRECT_URI "${ORIGIN}/api/v1/auth/oidc/callback" <<'PY'
+  local pairs
+  if [[ "$PLANE" == admin ]]; then
+    # Admin origin keys only. ADMIN_MIDDLEWARE_ORIGIN stays on the in-container loopback.
+    pairs=(ADMIN_PUBLIC_HOST "$MAIN_HOST" ADMIN_PUBLIC_URL "$ORIGIN"
+      ADMIN_PANEL_ORIGIN "$ORIGIN" ADMIN_COOKIE_SECURE true)
+  else
+    pairs=(PUBLIC_APP_URL "$ORIGIN" PWA_ORIGIN "$ORIGIN" CORS_ORIGINS "$ORIGIN"
+      KEYCLOAK_PUBLIC_BASE_URL "$ORIGIN" KEYCLOAK_ISSUER "${ORIGIN}/realms/hamsu-main"
+      OIDC_REDIRECT_URI "${ORIGIN}/api/v1/auth/oidc/callback")
+  fi
+  python3 - "$ENV_FILE" "${pairs[@]}" <<'PY'
 import os, stat, sys
 path, pairs = sys.argv[1], list(zip(sys.argv[2::2], sys.argv[3::2]))
 keys = {k for k, _ in pairs}
@@ -646,22 +685,43 @@ os.replace(tmp, path)
 PY
 }
 
+# One schedule file for every approved certificate that exists on disk.
+# Times are UTC (the host timezone is Etc/UTC). Each certificate is checked twice a day,
+# at minutes that never overlap, and renews only when certbot finds it due.
+schedule_slot() {
+  case "$1" in
+    main) printf '17 3,15' ;;
+    admin) printf '47 3,15' ;;
+  esac
+}
+
 write_cron() {
-  local tmp dir
+  local tmp dir plane f key name runner
   dir="$(dirname "$CRON_FILE")"
   mkdir -p "$dir"
   tmp="${CRON_FILE}.tmp"
-  cat > "$tmp" <<EOF
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-17 3 * * * root flock -n ${LOCK_FILE} bash -c 'cd ${ROOT} && docker run --rm -v ${ROOT}/var/certbot/www:/var/www/certbot -v ${ROOT}/var/certbot/conf:/etc/letsencrypt ${CERTBOT_IMAGE} renew --cert-name ${MAIN_HOST} --webroot -w /var/www/certbot --quiet && docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml exec -T edge-proxy nginx -t && docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml exec -T edge-proxy nginx -s reload'
-EOF
-  if [[ -f "$CRON_FILE" ]]; then
-    chmod --reference="$CRON_FILE" "$tmp" 2>/dev/null || chmod 644 "$tmp"
-  else
-    chmod 644 "$tmp"
-  fi
+  runner="${ROOT}/infra/scripts/certbot-renewal.sh"
+  {
+    printf 'SHELL=/bin/bash\n'
+    printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n'
+    printf '# Hamsu certificate renewal and expiry monitoring. Times are UTC.\n'
+    for plane in main admin; do
+      f="$ROOT/infra/nginx/${plane}-public.env"
+      [[ -f "$f" ]] || continue
+      key="$(printf '%s' "$plane" | tr '[:lower:]' '[:upper:]')_PUBLIC_HOST"
+      name="$(awk -F= -v k="$key" '$1==k {print $2}' "$f")"
+      [[ -n "$name" && -d "$ROOT/var/certbot/conf/live/${name}" ]] || continue
+      printf '%s * * * root /bin/bash %s renew %s 2>&1 >/dev/null | /usr/bin/logger -t hamsu-certbot\n' \
+        "$(schedule_slot "$plane")" "$runner" "$name"
+    done
+    printf '7 6 * * * root /bin/bash %s monitor 2>&1 >/dev/null | /usr/bin/logger -t hamsu-certbot\n' "$runner"
+  } > "$tmp"
+  chmod 644 "$tmp"
   mv -f "$tmp" "$CRON_FILE"
+  # The earlier main-only job reloaded the edge after every no-op renew. Remove it.
+  if [[ "$LEGACY_CRON_FILE" != "$CRON_FILE" ]]; then
+    rm -f "$LEGACY_CRON_FILE"
+  fi
 }
 
 activate_https() {
@@ -671,7 +731,7 @@ activate_https() {
   preserve_transition_https
   render_https
   transition="$(transition_https_conf)"
-  if [[ -f "$transition" ]] && ! grep -q 'server_name app\..*\.sslip\.io;' "$HTTPS_CONF"; then
+  if [[ -f "$transition" ]] && ! grep -q "$TRANSITION_RE" "$HTTPS_CONF"; then
     printf '\n' >> "$HTTPS_CONF"
     cat "$transition" >> "$HTTPS_CONF"
   fi
@@ -744,8 +804,12 @@ issue_cert() {
     echo "RECOVERABLE: HTTPS for ${MAIN_HOST} is active and was left in place. Cron installation failed. Previous environment and cron were restored. Backup retained at ${BACKUP_DIR}."
     return 1
   fi
-  echo "main_tls_issue: PASS ${ORIGIN}"
-  echo "NEXT: recreate identity-service with both Compose files so the new public URLs load. Do not recreate Admin."
+  echo "${PLANE}_tls_issue: PASS ${ORIGIN}"
+  if [[ "$PLANE" == admin ]]; then
+    echo "NEXT: recreate admin-panel only (both Compose files, --no-deps --no-build), then nginx -t and reload the edge. Do not recreate Main services."
+  else
+    echo "NEXT: recreate identity-service with both Compose files so the new public URLs load. Do not recreate Admin."
+  fi
 }
 
 # D-136.10: keep the already issued development origin available through environment
@@ -789,6 +853,43 @@ issue_development_origin() {
   echo "MAIN_DEV_REGISTER_URL=https://${host}/auth/register"
 }
 
+# Admin transition: after the canonical Admin hostname is verified, the previous
+# sslip hostname keeps its own certificate but only redirects ordinary navigation.
+# The query string is dropped so codes, tokens, or OTPs never cross hosts.
+legacy_redirect() {
+  local previous
+  tls_init
+  if [[ "$PLANE" != admin || -z "${LEGACY_HOST:-}" ]]; then
+    echo "BLOCKER: legacy-redirect applies only to the Admin profile with a recorded legacy host"
+    return 2
+  fi
+  acquire_lock || return 1
+  https_is_live || { echo "BLOCKER: canonical Admin HTTPS is not active"; return 1; }
+  [[ -s "$ROOT/var/certbot/conf/live/${LEGACY_HOST}/fullchain.pem" ]] || {
+    echo "BLOCKER: legacy certificate missing; nothing to redirect"
+    return 1
+  }
+  backup_tree
+  previous="${BACKUP_DIR}/https-before-legacy-redirect.conf"
+  cp -a "$HTTPS_CONF" "$previous"
+  render_https
+  printf '\n' >> "$HTTPS_CONF"
+  sed -e "s/__ADMIN_LEGACY_HOST__/${LEGACY_HOST}/g" -e "s/__ADMIN_PUBLIC_HOST__/${MAIN_HOST}/g" \
+    "$ROOT/infra/nginx/admin-legacy-redirect.conf.template" >> "$HTTPS_CONF"
+  if ! nginx_test; then
+    cp -a "$previous" "$HTTPS_CONF"
+    echo "FAIL: nginx -t rejected the legacy redirect; previous file restored; not reloaded; backup retained at ${BACKUP_DIR}"
+    return 1
+  fi
+  if ! nginx_reload; then
+    cp -a "$previous" "$HTTPS_CONF"
+    nginx_test && nginx_reload || true
+    echo "FAIL: reload failed; previous file restored; backup retained at ${BACKUP_DIR}"
+    return 1
+  fi
+  echo "admin_tls_legacy_redirect: PASS ${LEGACY_HOST} -> ${ORIGIN}"
+}
+
 main() {
   local cmd="${1:-check}"
   case "$cmd" in
@@ -796,8 +897,9 @@ main() {
     prepare) prepare_edge ;;
     issue) issue_cert ;;
     dev-issue) issue_development_origin ;;
+    legacy-redirect) legacy_redirect ;;
     *)
-      echo "usage: $0 {check|prepare|issue|dev-issue}" >&2
+      echo "usage: $0 {check|prepare|issue|dev-issue|legacy-redirect}" >&2
       return 1
       ;;
   esac
