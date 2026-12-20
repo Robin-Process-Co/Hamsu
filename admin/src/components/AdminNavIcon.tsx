@@ -49,6 +49,16 @@ function paths(name: AdminIconId) {
       </>
     );
   }
+  if (name === "parties") {
+    return (
+      <>
+        <circle {...common} cx="7" cy="7.5" r="2.2" />
+        <path {...common} d="M3.5 15.5c.4-2.4 2-3.6 3.5-3.6s3.1 1.2 3.5 3.6" />
+        <rect {...common} x="11.2" y="8.2" width="5.3" height="7.3" rx="0.8" />
+        <path {...common} d="M12.4 10.4h2.9M12.4 12.4h2.9" />
+      </>
+    );
+  }
   if (name === "services") {
     return (
       <>

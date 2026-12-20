@@ -18,6 +18,7 @@ import {
   isDestinationActive,
   normalizePath,
   type AdminGroupId,
+  type AdminIconId,
 } from "../lib/admin-nav";
 import {
   readCollapsedPreference,
@@ -579,7 +580,7 @@ function shellPath(asPath: string, previewPath: string | string[] | undefined): 
 function NavAnchor(props: {
   href: string;
   label: string;
-  icon: "home" | "mail" | "smtp" | "permissions" | "services";
+  icon: AdminIconId;
   active: boolean;
   itemId: string;
 }) {

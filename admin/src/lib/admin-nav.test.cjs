@@ -92,6 +92,16 @@ assert.equal(kycOnly.includes("/system/external-services/finnotech"), false);
 const finnotechOnly = hrefs(ready(["finnotech:manage"], false));
 assert.deepEqual(finnotechOnly, ["/", "/system/external-services/finnotech"]);
 
+const usersOnly = hrefs(ready(["identity:users:view"], false));
+assert.deepEqual(usersOnly, ["/", "/identity/parties"]);
+assert.equal(usersOnly.includes("/identity/kyc/queues"), false);
+
+const orgsOnly = hrefs(ready(["identity:organizations:view"], false));
+assert.deepEqual(orgsOnly, ["/", "/identity/parties"]);
+
+const kycDecideOnly = hrefs(ready(["kyc:decide"], false));
+assert.equal(kycDecideOnly.includes("/identity/parties"), false);
+
 const both = hrefs(
   ready(["smtp:manage", "registration_email_delivery:view"], false),
 );

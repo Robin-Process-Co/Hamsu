@@ -21,24 +21,39 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
   | {
       type: "permission";
-      key: "smtp:manage" | "registration_email_delivery:view" | "finnotech:manage";
+      key:
+        | "smtp:manage"
+        | "registration_email_delivery:view"
+        | "finnotech:manage"
+        | "identity:users:view"
+        | "identity:organizations:view";
+    }
+  | {
+      type: "anyPermission";
+      keys: readonly ["identity:users:view", "identity:organizations:view"];
     }
   | { type: "singletonSuperAdmin" };
 
 export type AdminDestination = {
-  id: "home" | "registration-email-delivery" | "smtp" | "permission-grants" | "finnotech";
+  id:
+    | "home"
+    | "parties"
+    | "registration-email-delivery"
+    | "smtp"
+    | "permission-grants"
+    | "finnotech";
   href: string;
   label: string;
   description: string;
   icon: AdminIconId;
   /** Null keeps the landing as a top-level link, not a one-item group. */
-  groupId: "communications" | "security" | "system" | null;
+  groupId: "identity" | "communications" | "security" | "system" | null;
   access: AdminAccessRule;
   /** Extra breadcrumb labels between the group and the current page. */
   crumbTrail?: readonly string[];
@@ -80,6 +95,18 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "home",
     groupId: null,
     access: { type: "activeSession" },
+  },
+  {
+    id: "parties",
+    href: "/identity/parties",
+    label: "کاربران و شرکت‌ها",
+    description: "فهرست فقط‌خواندنی حساب‌های کاربری و شرکت‌ها را بررسی کنید.",
+    icon: "parties",
+    groupId: "identity",
+    access: {
+      type: "anyPermission",
+      keys: ["identity:users:view", "identity:organizations:view"],
+    },
   },
   {
     id: "registration-email-delivery",
@@ -168,6 +195,9 @@ export function destinationVisible(
   if (context.status !== "ready") return false;
   if (destination.access.type === "permission") {
     return context.permissions.includes(destination.access.key);
+  }
+  if (destination.access.type === "anyPermission") {
+    return destination.access.keys.some((key) => context.permissions.includes(key));
   }
   return context.isSingletonSuperAdmin === true;
 }
