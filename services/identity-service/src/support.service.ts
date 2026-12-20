@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -23,20 +22,10 @@ const REVIEW_CHECK_PURPOSE: Record<string, string> = {
 
 /**
  * Case kinds with an approved review procedure (D-144 / admin-menu.md §3.2.2–§3.2.3).
+ * Manual KYB (company, CEO relationship, signing authority) is pending owner approval.
  * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed.
  */
-export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set([
-  "iranian_individual_kyc",
-  "company_kyb",
-  "ceo_kyc",
-  "authority",
-]);
-
-/**
- * Audit basis for preliminary review until D-124 catalogs a key (D-144).
- * A recorded basis label, not a Permission Catalog key.
- */
-export const PRELIMINARY_REVIEW_BASIS = "singleton_super_admin";
+export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set(["iranian_individual_kyc"]);
 
 /**
  * Main-plane support command operations (§12 review queues).
@@ -160,16 +149,6 @@ export class SupportService {
          ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
         [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", input.outcome],
       );
-      if (c.case_kind === "authority") {
-        // Records the reviewed signing-authority outcome only. Activation as
-        // representative (is_active_v1) is a separate TASK 10 procedure.
-        await client.query(
-          `UPDATE representative_authority
-           SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
-           WHERE representative_authority_id = $1`,
-          [c.party_id, input.outcome === "approved" ? "established" : "rejected", operatorId],
-        );
-      }
       await this.writeDecisionAudit(client, {
         caseId: c.verification_case_id,
         action: input.outcome === "approved" ? "approve" : "reject",
@@ -187,19 +166,17 @@ export class SupportService {
 
   /**
    * Preliminary review: return a submitted case to the applicant for correction (D-144).
-   * Not a final decision. Until D-124 catalogs a key, only the singleton Super Admin may do
-   * this; identity also requires the Admin realm `super_admin` role on the operator token.
+   * Not a final decision. The capability has no Permission Catalog key (D-124 OPEN), so no
+   * HTTP route reaches this method and no role implies it. `authorizationBasis` must name the
+   * recorded key once one exists; it is stored in the decision audit.
    */
   async requestMissingInformation(
-    actor: AdminActor,
-    input: { verificationCaseId: string; reason: string },
+    actorId: string,
+    input: { verificationCaseId: string; reason: string; authorizationBasis: string },
   ) {
-    if (!actor.roles.includes("super_admin")) {
-      throw new ForbiddenException({ code: "FORBIDDEN", message: "Preliminary review is not permitted" });
-    }
     const reason = input.reason.trim();
-    if (!reason) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+    if (!reason || !input.authorizationBasis.trim()) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Reason and authorization basis required" });
     }
     return withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);
@@ -217,8 +194,8 @@ export class SupportService {
         action: "request_missing_info",
         outcome: null,
         reason,
-        actorId: actor.actorId,
-        permissionKeyUsed: PRELIMINARY_REVIEW_BASIS,
+        actorId,
+        permissionKeyUsed: input.authorizationBasis,
         caseKind: c.case_kind,
         previousStatus: c.status,
         newStatus: "correction_required",

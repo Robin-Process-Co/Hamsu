@@ -1,23 +1,15 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from "@nestjs/swagger";
-import { IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsString, IsUUID, MinLength } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AdminBearerGuard, type AdminActor } from "./admin-auth";
 import { SupportService } from "./support.service";
-
-class RequestMissingInformationDto {
-  @ApiProperty({ description: "Shown to the applicant as the correction reason" })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(2000)
-  reason!: string;
-}
 
 class DeactivateIncompleteDto {
   @ApiProperty({ format: "uuid" })
@@ -93,24 +85,6 @@ export class SupportController {
   @ApiOperation({ summary: "Ensure a non-Iranian identity case exists for review" })
   ensureCase(@Body() body: EnsureCaseDto) {
     return this.support.ensureNonIranianIdentityCase(body.userAccountId);
-  }
-
-  @Post("verification/cases/:caseId/request-missing-information")
-  @HttpCode(200)
-  @ApiOperation({
-    summary: "Preliminary review: return a submitted case for correction (D-144)",
-    description:
-      "Not a final decision. Requires the Admin realm super_admin role until D-124 catalogs a key. Audited.",
-  })
-  requestMissingInformation(
-    @Req() req: Request & { adminActor?: AdminActor },
-    @Param("caseId", new ParseUUIDPipe()) caseId: string,
-    @Body() body: RequestMissingInformationDto,
-  ) {
-    return this.support.requestMissingInformation(this.actor(req), {
-      verificationCaseId: caseId,
-      reason: body.reason,
-    });
   }
 
   @Post("registration/deactivate-incomplete")

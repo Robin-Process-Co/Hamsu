@@ -58,8 +58,9 @@ function caseClosedError(status: string): HttpException {
 
 /**
  * Main-plane KYC/KYB applicant journeys.
- * Ownership, possession, Visual KYC, company evidence, and signing authority stay
- * separate checks. No step approves a case, and nothing here computes eligibility.
+ * Ownership, possession and Visual KYC stay separate checks. Company KYB, CEO relationship
+ * and signing authority have no applicant submission until the manual KYB procedure and the
+ * company identifier are approved. No step approves a case, and nothing here computes eligibility.
  */
 @Injectable()
 export class KycService {
@@ -114,7 +115,7 @@ export class KycService {
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyType: "natural_person" | "legal_entity";
       partyId: string;
       provider: string | null;
       status: string;
@@ -389,13 +390,14 @@ export class KycService {
           });
           return { kind: "unavailable" as const };
         }
-        // Scores are provider evidence for human review only (D-119); kept as decimal strings.
+        // provider_payload_ref keeps only the provider track reference. Score storage has no
+        // approved field yet, so returned scores are not persisted (D-119, data-models §2.5A).
         await this.recordCheck(client, {
           caseId,
           purpose: "visual_kyc",
           operation: "compare_live_video_with_national_card",
           result: "pending",
-          payloadRef: JSON.stringify({ trackId: outcome.trackId, ...outcome.evidence }),
+          payloadRef: outcome.trackId,
         });
         await client.query(
           `UPDATE verification_case SET status = 'under_review', updated_at = NOW()
@@ -420,78 +422,12 @@ export class KycService {
     }
   }
 
-  /**
-   * Legal entity: company KYB and signing authority are submitted for manual review as
-   * independent cases. Finnotech KYB calls stay closed until a company identifier is approved.
-   */
-  async submitCompanyVerification(userAccountId: string) {
-    await this.requireCategory(userAccountId, "legal_entity_operator");
-    const org = await query<{ organization_id: string }>(
-      `SELECT organization_id FROM organization_operator WHERE user_account_id = $1`,
-      [userAccountId],
-    );
-    const organizationId = org.rows[0]?.organization_id;
-    if (!organizationId) {
-      throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
-    }
-
-    return withTransaction(async (client) => {
-      const company = await this.submitForReview(client, {
-        userAccountId,
-        kind: "company_kyb",
-        partyType: "legal_entity",
-        partyId: organizationId,
-        purpose: "company_info",
-      });
-      // CEO relationship is reviewed separately from company evidence and signing authority.
-      const ceo = await this.submitForReview(client, {
-        userAccountId,
-        kind: "ceo_kyc",
-        partyType: "legal_entity",
-        partyId: organizationId,
-        purpose: "ceo_relationship",
-      });
-
-      await this.lockApplicantCase(client, userAccountId, "authority");
-      const latestAuthority = await this.latestCase(client, userAccountId, "authority");
-      let authorityStatus = latestAuthority?.status ?? null;
-      if (!latestAuthority || latestAuthority.status === "correction_required") {
-        let partyId: string;
-        if (latestAuthority) {
-          const party = await client.query<{ party_id: string }>(
-            `SELECT party_id FROM verification_case WHERE verification_case_id = $1`,
-            [latestAuthority.verification_case_id],
-          );
-          partyId = party.rows[0].party_id;
-        } else {
-          partyId = randomUUID();
-          // Pending authority evidence only: not active, not a representative change, no signing power.
-          await client.query(
-            `INSERT INTO representative_authority (
-               representative_authority_id, organization_id, user_account_id, status,
-               is_active_v1, signing_authority_status, created_at, updated_at
-             ) VALUES ($1,$2,$3,'pending',FALSE,'pending',NOW(),NOW())`,
-            [partyId, organizationId, userAccountId],
-          );
-        }
-        authorityStatus = await this.moveToReview(client, latestAuthority, {
-          userAccountId,
-          kind: "authority",
-          partyType: "representative_authority",
-          partyId,
-          purpose: "signing_authority",
-        });
-      }
-      return { companyKybStatus: company, ceoStatus: ceo, authorityStatus };
-    });
-  }
-
   private async submitForReview(
     client: PoolClient,
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyType: "natural_person" | "legal_entity";
       partyId: string;
       purpose: string;
     },
@@ -508,7 +444,7 @@ export class KycService {
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyType: "natural_person" | "legal_entity";
       partyId: string;
       purpose: string;
     },

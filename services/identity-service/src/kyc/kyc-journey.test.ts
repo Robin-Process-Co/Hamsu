@@ -16,14 +16,13 @@ import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
-import type { AdminActor } from "../admin-auth";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
 import { KycService } from "./kyc.service";
 
 const SECRET = "synth-journey-secret-4410";
 const NATIONAL_ID = "0012345678";
-const SUPER: AdminActor = { actorId: "op-super", roles: ["super_admin"], permissions: [] };
-const PLAIN: AdminActor = { actorId: "op-plain", roles: [], permissions: [] };
+/** Synthetic basis label: no Permission Catalog key exists for preliminary review (D-124 OPEN). */
+const BASIS = "synthetic-test-basis";
 
 function code(err: unknown): string {
   if (!(err instanceof HttpException)) return `not-http:${String(err)}`;
@@ -227,9 +226,21 @@ async function run() {
   assert.equal(me?.mobile.accessVerified, true);
   assert.equal(me?.verificationCases.find((c) => c.caseKind === "iranian_individual_kyc")?.status, "under_review");
 
-  // Preliminary review: role required, then correction with reason visible to applicant.
-  await rejectsCode(() => support.requestMissingInformation(PLAIN, { verificationCaseId: caseId, reason: "x" }), "FORBIDDEN");
-  await support.requestMissingInformation(SUPER, { verificationCaseId: caseId, reason: "Video is too dark" });
+  // Visual KYC keeps only the provider track reference: scores have no approved field.
+  const refs = await query<{ provider_payload_ref: string | null }>(
+    `SELECT provider_payload_ref FROM verification_check WHERE verification_case_id = $1 AND check_purpose = 'visual_kyc' AND result = 'pending'`,
+    [caseId],
+  );
+  assert.equal(refs.rows.length, 1);
+  assert.match(String(refs.rows[0].provider_payload_ref), /^[A-Za-z0-9-]{8,64}$/, "reference only, no JSON or scores");
+
+  // Preliminary review mechanism (no HTTP route reaches it until D-124 records a key):
+  // an explicit basis is required; the correction reason is visible to the applicant.
+  await rejectsCode(
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "x", authorizationBasis: " " }),
+    "VALIDATION",
+  );
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "Video is too dark", authorizationBasis: BASIS });
   me = await status.forUser(ir);
   const corr = me?.verificationCases.find((c) => c.caseKind === "iranian_individual_kyc");
   assert.equal(corr?.status, "correction_required");
@@ -258,7 +269,7 @@ async function run() {
   assert.deepEqual(
     audit.rows.map((r) => [r.action, r.permission_key_used, r.decided_by_actor_id, r.new_status]),
     [
-      ["request_missing_info", "singleton_super_admin", "op-super", "correction_required"],
+      ["request_missing_info", BASIS, "op-prelim", "correction_required"],
       ["approve", "kyc:decide", "op-decider", "approved"],
     ],
   );
@@ -287,7 +298,10 @@ async function run() {
   await rejectsCode(() => kyc.submitPassport(ni2, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "DUPLICATE_PASSPORT");
   await rejectsCode(() => kyc.submitPassport(ni, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "CASE_UNDER_REVIEW");
   const niCase = (await caseRow(ni, "non_iranian_identity"))[0].verification_case_id;
-  await rejectsCode(() => support.requestMissingInformation(SUPER, { verificationCaseId: niCase, reason: "x" }), "CASE_KIND_NOT_REVIEWABLE");
+  await rejectsCode(
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: niCase, reason: "x", authorizationBasis: BASIS }),
+    "CASE_KIND_NOT_REVIEWABLE",
+  );
   await rejectsCode(
     () => support.decideVerificationCase("op-decider", { verificationCaseId: niCase, outcome: "approved", reason: "x" }),
     "CASE_KIND_NOT_REVIEWABLE",
@@ -306,27 +320,25 @@ async function run() {
      VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`,
     [le, org],
   );
-  providerCalls = 0;
-  const results = await Promise.all([1, 2, 3].map(() => kyc.submitCompanyVerification(le)));
-  assert.equal(providerCalls, 0, "no Finnotech KYB inquiry without an approved company identifier");
-  for (const r of results) {
-    assert.equal(r.companyKybStatus, "under_review");
-    assert.equal(r.ceoStatus, "under_review");
-  }
-  for (const kind of ["company_kyb", "ceo_kyc", "authority"]) {
-    assert.equal((await caseRow(le, kind)).length, 1, `exactly one ${kind} case under concurrency`);
-  }
-  const authCase = (await caseRow(le, "authority"))[0].verification_case_id;
-  await support.decideVerificationCase("op-decider", { verificationCaseId: authCase, outcome: "approved", reason: "Signatory evidence reviewed" });
-  const ra = await query<{ signing_authority_status: string; is_active_v1: boolean; status: string }>(
-    `SELECT signing_authority_status, is_active_v1, status FROM representative_authority WHERE user_account_id = $1`,
-    [le],
+  // Manual KYB is pending owner approval: no applicant submission and no reviewer action.
+  assert.equal(typeof (kyc as unknown as Record<string, unknown>).submitCompanyVerification, "undefined");
+  const kybCase = uuidv4();
+  await query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     VALUES ($1,'legal_entity',$2,$3,'company_kyb','under_review',NOW(),NOW())`,
+    [kybCase, org, le],
   );
-  assert.equal(ra.rows.length, 1);
-  assert.equal(ra.rows[0].signing_authority_status, "established");
-  assert.equal(ra.rows[0].is_active_v1, false, "activation is a separate TASK 10 procedure");
-  assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review", "authority approval does not approve KYB");
-  assert.equal((await caseRow(le, "ceo_kyc"))[0].status, "under_review", "authority approval does not approve the CEO relationship");
+  providerCalls = 0;
+  await rejectsCode(
+    () => support.decideVerificationCase("op-decider", { verificationCaseId: kybCase, outcome: "approved", reason: "x" }),
+    "CASE_KIND_NOT_REVIEWABLE",
+  );
+  await rejectsCode(
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: kybCase, reason: "x", authorizationBasis: BASIS }),
+    "CASE_KIND_NOT_REVIEWABLE",
+  );
+  assert.equal(providerCalls, 0, "no Finnotech KYB inquiry");
+  assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review");
   me = await status.forUser(le);
   assert.equal(me?.participationBlocked, true);
 

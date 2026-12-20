@@ -221,24 +221,4 @@ export class KycController {
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     return this.kyc.submitPassport(userId, body);
   }
-
-  @Post("company/submit")
-  @HttpCode(200)
-  @apply(...MUTATION_HEADERS)
-  @ApiOperation({
-    summary: "Legal entity: submit company KYB and signing authority for manual review",
-    description:
-      "Creates independent company_kyb and authority cases. Provider KYB inquiries stay closed until a " +
-      "company identifier field is approved. Does not grant signing authority or participation.",
-  })
-  @ApiOkResponse({ description: "{ companyKybStatus, authorityStatus }" })
-  async company(
-    @Headers("cookie") cookieHeader?: string,
-    @Headers("x-hamsu-csrf") csrfHeader?: string,
-    @Headers("origin") origin?: string,
-    @Headers("referer") referer?: string,
-  ) {
-    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
-    return this.kyc.submitCompanyVerification(userId);
-  }
 }
