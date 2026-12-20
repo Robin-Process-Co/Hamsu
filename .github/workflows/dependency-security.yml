@@ -83,6 +83,9 @@ jobs:
           - name: node26-runtime-hardened
             build_context: infra/docker/node26-runtime
             image_tag: hamsu/node26-runtime:ci
+          - name: certbot-hardened
+            build_context: infra/docker/certbot
+            image_tag: hamsu/certbot:ci
           - name: keycloak
             build_context: ""
             image_tag: quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51
