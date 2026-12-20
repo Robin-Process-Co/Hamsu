@@ -1,5 +1,6 @@
 /**
- * D-141 / D-144 Admin KYC queue, case workspace, preliminary review and final decision.
+ * D-141 / D-144 Admin KYC queue, case workspace and final decision. Queue access and
+ * preliminary review have no catalog key (D-124 OPEN) and stay closed for everyone.
  * Requires disposable ADMIN_DB_URL, IDENTITY_DATABASE_URL, IDENTITY_DATABASE_READ_URL.
  * Identity command and Admin IdP token endpoints are faked; no live IdP or provider.
  */
@@ -34,7 +35,6 @@ const { closeIdentityReadPoolForTests } = require("./identity-read-db.ts");
 
 const queuesHandler = require("../pages/api/identity/kyc/queues.ts").default;
 const caseHandler = require("../pages/api/identity/kyc/cases/[caseId].ts").default;
-const requestInfoHandler = require("../pages/api/identity/kyc/cases/[caseId]/request-missing-information.ts").default;
 const decisionHandler = require("../pages/api/identity/kyc/cases/[caseId]/decision.ts").default;
 const supportProxy = require("../pages/api/support/[...path].ts").default;
 
@@ -125,12 +125,13 @@ async function seedIdentity() {
         [users[key], category, `${key}.applicant@example.test`, key === "ni"],
       );
     }
-    const cases = { ir: randomUUID(), ni: randomUUID(), decided: randomUUID() };
+    const cases = { ir: randomUUID(), ni: randomUUID(), decided: randomUUID(), kyb: randomUUID() };
     const insertCase = `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id,
         case_kind, status, created_at, updated_at) VALUES ($1,'natural_person',$2,$2,$3,$4,NOW(),NOW())`;
     await pool.query(insertCase, [cases.ir, users.ir, "iranian_individual_kyc", "under_review"]);
     await pool.query(insertCase, [cases.ni, users.ni, "non_iranian_identity", "under_review"]);
     await pool.query(insertCase, [cases.decided, users.ni, "iranian_individual_kyc", "approved"]);
+    await pool.query(insertCase, [cases.kyb, users.ir, "company_kyb", "under_review"]);
     await pool.query(
       `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation,
          result, provider_payload_ref, recorded_at)
@@ -194,79 +195,53 @@ async function run() {
     assert.equal(main.statusCode, 403);
   }
 
-  // kyc:decide does not imply queue access or preliminary review (D-144).
-  {
-    const res = mockRes();
-    await queuesHandler(mockReq({ sessionId: opSession }), res);
-    assert.equal(res.statusCode, 403);
-    const view = mockRes();
-    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), view);
-    assert.equal(view.statusCode, 403);
-    const prelim = mockRes();
-    await requestInfoHandler(mockReq({ sessionId: opSession, method: "POST", query: { caseId: cases.ir }, body: { reason: "x" } }), prelim);
-    assert.equal(prelim.statusCode, 403);
-    assert.ok((await adminAuditCount("admin.kyc.queue.list.denied", "denied")) >= 1);
-  }
+  // A third operator with no KYC grant at all.
+  const plainId = `plain-${randomUUID()}`;
+  const plainSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: plainId, username: "op_plain" });
 
-  // Super Admin queue: approved kinds only, pagination, validation, no sensitive search.
-  {
+  // Queue access has no catalog key: closed for everyone, the singleton Super Admin included.
+  for (const sid of [saSession, opSession, plainSession]) {
     const res = mockRes();
-    await queuesHandler(mockReq({ sessionId: saSession, query: { limit: "25", offset: "0" } }), res);
+    await queuesHandler(mockReq({ sessionId: sid }), res);
+    assert.equal(res.statusCode, 403, "queue access is not implied by any role or key");
+  }
+  assert.ok((await adminAuditCount("admin.kyc.queue.list.denied", "denied")) >= 3);
+
+  // Preliminary review has no route at all until a key is recorded.
+  assert.equal(
+    fs.existsSync(path.join(__dirname, "../pages/api/identity/kyc/cases/[caseId]/request-missing-information.ts")),
+    false,
+  );
+
+  // Case detail: readable by current kyc:decide holders only; no stored scores are returned.
+  {
+    const denied = mockRes();
+    await caseHandler(mockReq({ sessionId: plainSession, query: { caseId: cases.ir } }), denied);
+    assert.equal(denied.statusCode, 403);
+    const res = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(res.body.total, 1);
-    assert.equal(res.body.items[0].verificationCaseId, cases.ir);
-    assert.equal(res.body.items.some((i) => i.verificationCaseId === cases.ni), false, "non-Iranian review stays Proposed");
-    assert.equal(res.body.items[0].emailMasked.includes("ir.applicant@"), false);
-    assert.deepEqual(res.body.capabilities, { queueAccess: true, preliminaryReview: true, finalDecision: true });
-    for (const bad of [{ limit: "7" }, { kind: "non_iranian_identity" }, { caseId: "nope" }, { nationalId: "0012345678" }, { status: "approved" }]) {
+    assert.deepEqual(res.body.capabilities, { queueAccess: false, preliminaryReview: false, finalDecision: true });
+    assert.equal(res.body.case.checks.length, 1);
+    assert.equal("evidence" in res.body.case.checks[0], false);
+    const json = JSON.stringify(res.body);
+    assert.equal(json.includes("0.91"), false);
+    assert.equal(json.includes("<script>"), false);
+    const sa = mockRes();
+    await caseHandler(mockReq({ sessionId: saSession, query: { caseId: cases.ir } }), sa);
+    assert.equal(sa.statusCode, 200, "day-one kyc:decide (D-076) is explicit");
+    // Non-Iranian review stays Proposed; manual KYB is pending owner approval.
+    for (const hidden of [cases.ni, cases.kyb]) {
       const r = mockRes();
-      await queuesHandler(mockReq({ sessionId: saSession, query: bad }), r);
-      assert.equal(r.statusCode, 400, JSON.stringify(bad));
+      await caseHandler(mockReq({ sessionId: opSession, query: { caseId: hidden } }), r);
+      assert.equal(r.statusCode, 404);
+      const d = mockRes();
+      await decisionHandler(
+        mockReq({ sessionId: opSession, method: "POST", query: { caseId: hidden }, body: { outcome: "approved", reason: "x" } }),
+        d,
+      );
+      assert.ok([404, 503].includes(d.statusCode), String(d.statusCode));
     }
-    const byId = mockRes();
-    await queuesHandler(mockReq({ sessionId: saSession, query: { caseId: cases.ir } }), byId);
-    assert.equal(byId.body.total, 1);
-  }
-
-  // Case detail: evidence only for kyc:decide holders, sanitized; non-Iranian case is not exposed.
-  {
-    const res = mockRes();
-    await caseHandler(mockReq({ sessionId: saSession, query: { caseId: cases.ir } }), res);
-    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    const evidence = res.body.case.checks[0].evidence;
-    assert.equal(evidence.faceVerification, "0.91");
-    assert.equal(evidence.liveness, null, "non-decimal provider values are dropped");
-    assert.equal(JSON.stringify(res.body).includes("<script>"), false);
-    const ni = mockRes();
-    await caseHandler(mockReq({ sessionId: saSession, query: { caseId: cases.ni } }), ni);
-    assert.equal(ni.statusCode, 404);
-  }
-
-  // Preliminary review: same-origin required; forwards the operator token to identity support.
-  {
-    const cross = mockRes();
-    await requestInfoHandler(
-      mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { reason: "x" }, origin: false }),
-      cross,
-    );
-    assert.equal(cross.statusCode, 403);
-    const empty = mockRes();
-    await requestInfoHandler(mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { reason: " " } }), empty);
-    assert.equal(empty.statusCode, 400);
-    const niRes = mockRes();
-    await requestInfoHandler(mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ni }, body: { reason: "x" } }), niRes);
-    assert.equal(niRes.statusCode, 404);
-
-    identityCalls.length = 0;
-    identityReply = { status: 200, body: { status: "correction_required" } };
-    const ok = mockRes();
-    await requestInfoHandler(
-      mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { reason: "Video too dark" } }),
-      ok,
-    );
-    // The fixture session holds no operator access token: nothing is forwarded without one.
-    assert.equal(ok.statusCode, 401, JSON.stringify(ok.body));
-    assert.equal(identityCalls.length, 0);
   }
 
   // Final decision: fails closed without the command secret file; nothing is sent to identity.
@@ -333,20 +308,24 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "failure"), failuresBefore + 1);
   }
 
-  // Revocation applies on the next request: losing the singleton removes queue access at once.
+  // Revocation applies on the next request: a revoked grant and a changed singleton both
+  // remove kyc:decide at once, and nothing is sent to identity.
   {
+    await query(`UPDATE admin_permission_grant SET revoked_at = NOW() WHERE grantee_keycloak_user_id = $1`, [opId]);
     await query(`UPDATE admin_super_admin_singleton SET keycloak_user_id = $1 WHERE singleton_key = 'super_admin'`, [`other-${randomUUID()}`]);
-    const res = mockRes();
-    await queuesHandler(mockReq({ sessionId: saSession }), res);
-    assert.ok([401, 403].includes(res.statusCode), String(res.statusCode));
-    const decide = mockRes();
-    identityCalls.length = 0;
-    await decisionHandler(
-      mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "x" } }),
-      decide,
-    );
-    assert.ok([401, 403].includes(decide.statusCode), String(decide.statusCode));
-    assert.equal(identityCalls.length, 0);
+    for (const sid of [opSession, saSession]) {
+      const decide = mockRes();
+      identityCalls.length = 0;
+      await decisionHandler(
+        mockReq({ sessionId: sid, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "x" } }),
+        decide,
+      );
+      assert.ok([401, 403].includes(decide.statusCode), String(decide.statusCode));
+      assert.equal(identityCalls.length, 0);
+      const view = mockRes();
+      await caseHandler(mockReq({ sessionId: sid, query: { caseId: cases.ir } }), view);
+      assert.ok([401, 403].includes(view.statusCode), String(view.statusCode));
+    }
   }
 
   // The generic support proxy no longer forwards KYC decisions.

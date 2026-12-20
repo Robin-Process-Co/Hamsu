@@ -36,7 +36,6 @@ type CaseDetail = {
     providerOperation: string | null;
     result: string;
     recordedAt: string;
-    evidence: Record<string, string | null> | null;
   }>;
   history: Array<{
     action: string;
@@ -50,14 +49,6 @@ type CaseDetail = {
 };
 
 type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDecision: boolean };
-
-const EVIDENCE_LABELS: Record<string, string> = {
-  faceVerification: "تطبیق چهره",
-  liveness: "زنده‌بودن",
-  speechSimilarity: "شباهت گفتار",
-  printLiveness: "تشخیص چاپ",
-  replayLiveness: "تشخیص بازپخش",
-};
 
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
@@ -126,6 +117,7 @@ export default function KycCasePage() {
       if (!res.ok) {
         const code = typeof body.code === "string" ? body.code : "";
         setError(ERROR_TEXT[code] || `اقدام انجام نشد (${res.status}).`);
+        setConfirming(null);
         return;
       }
       setNotice(success);
@@ -134,6 +126,7 @@ export default function KycCasePage() {
       await load();
     } catch {
       setError("سرویس در دسترس نیست. تغییری اعمال نشد.");
+      setConfirming(null);
     } finally {
       setBusy(false);
     }
@@ -151,9 +144,7 @@ export default function KycCasePage() {
         title="پرونده احراز"
         support="بررسی شواهد و ثبت اقدام. تأیید هویت، صلاحیت مشارکت را فعال نمی‌کند."
         pageAction={
-          <Link href="/identity/kyc/queues">
-            بازگشت به صف
-          </Link>
+          caps?.queueAccess ? <Link href="/identity/kyc/queues">بازگشت به صف</Link> : undefined
         }
       >
         {denied ? <StatusBanner tone="error">مجوز مشاهده این پرونده موجود نیست.</StatusBanner> : null}
@@ -197,7 +188,6 @@ export default function KycCasePage() {
                         <th>بررسی</th>
                         <th>نتیجه</th>
                         <th>زمان</th>
-                        <th>شواهد ارائه‌دهنده</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -206,20 +196,6 @@ export default function KycCasePage() {
                           <td>{label(KYC_CHECK_LABELS, check.checkPurpose)}</td>
                           <td>{label(KYC_RESULT_LABELS, check.result)}</td>
                           <td>{formatAdminTs(check.recordedAt)}</td>
-                          <td>
-                            {check.evidence ? (
-                              <ul className={styles.sectionList}>
-                                {Object.entries(check.evidence).map(([k, v]) => (
-                                  <li key={k}>
-                                    {EVIDENCE_LABELS[k] ?? k}:{" "}
-                                    <span className="ltr-isolate" dir="ltr">{v ?? "—"}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : (
-                              <span className={styles.unavailable}>—</span>
-                            )}
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -227,11 +203,11 @@ export default function KycCasePage() {
                 </div>
               )}
               <p className={styles.unavailable}>
-                آستانه عددی برای امتیازها تعیین نشده است. تصمیم با بازبین است.
+                امتیازهای ارائه‌دهنده ذخیره نمی‌شوند تا محل ذخیره‌سازی تصویب شود. آستانه عددی تعیین نشده است و تصمیم با بازبین است.
               </p>
             </Panel>
 
-            {caps && (caps.preliminaryReview || caps.finalDecision) ? (
+            {caps?.finalDecision ? (
               <Panel title="اقدام بازبین">
                 {!actionable ? (
                   <p className={panelStyles.body}>
@@ -248,17 +224,6 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.pager}>
-                      {caps.preliminaryReview ? (
-                        <Button
-                          variant="secondary"
-                          disabled={busy || !reasonOk}
-                          onClick={() =>
-                            act("request-missing-information", { reason }, "پرونده برای اصلاح به متقاضی بازگشت.")
-                          }
-                        >
-                          درخواست تکمیل اطلاعات
-                        </Button>
-                      ) : null}
                       {caps.finalDecision ? (
                         <>
                           <Button

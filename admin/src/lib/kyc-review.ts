@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
-import { resolveAdminPermissions, sessionIsSuperAdminSingleton } from "./admin-rbac";
+import { resolveAdminPermissions } from "./admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { identityReadQuery } from "./identity-read-db";
 import { displayName, maskEmail } from "./parties-mask";
@@ -18,9 +18,10 @@ import { rejectMainTokenOnAdmin } from "./token-guard";
 export const KYC_DECIDE = "kyc:decide";
 
 /**
- * D-144 capabilities. Queue access and preliminary review have no catalog key yet
- * (D-124 OPEN), so only the singleton Super Admin holds them. `kyc:decide` alone
- * does not imply either.
+ * D-144 capabilities, resolved on every request. Queue access and preliminary review have
+ * no Permission Catalog key (D-124 OPEN). No role, title or the singleton Super Admin holds
+ * them implicitly, so they stay closed for everyone until a key is recorded. Final decision
+ * is the explicit `kyc:decide` key (D-076), which does not imply the other two.
  */
 export type KycCapabilities = {
   queueAccess: boolean;
@@ -29,27 +30,20 @@ export type KycCapabilities = {
 };
 
 export async function resolveKycCapabilities(session: AdminSession): Promise<KycCapabilities> {
-  const [singleton, permissions] = await Promise.all([
-    sessionIsSuperAdminSingleton(session),
-    resolveAdminPermissions(session),
-  ]);
+  const permissions = await resolveAdminPermissions(session);
   return {
-    queueAccess: singleton,
-    preliminaryReview: singleton,
+    queueAccess: false,
+    preliminaryReview: false,
     finalDecision: permissions.includes(KYC_DECIDE),
   };
 }
 
 /**
- * Case kinds in the approved §3.2.2 queues (D-144): Iranian individual and corporate.
- * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed and are not exposed.
+ * Case kinds with an approved review procedure: Iranian individual KYC (D-144).
+ * Manual KYB (company, CEO relationship, signing authority) is pending owner approval.
+ * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed.
  */
-export const KYC_QUEUE_KINDS = [
-  "iranian_individual_kyc",
-  "company_kyb",
-  "ceo_kyc",
-  "authority",
-] as const;
+export const KYC_QUEUE_KINDS = ["iranian_individual_kyc"] as const;
 
 export function isQueueKind(kind: string): boolean {
   return (KYC_QUEUE_KINDS as readonly string[]).includes(kind);
@@ -93,9 +87,10 @@ async function auditDenied(actorId: string, action: string, req: NextApiRequest,
 export async function requireKycCapability(
   req: NextApiRequest,
   res: NextApiResponse,
-  capability: Capability,
+  capability: Capability | readonly Capability[],
   audit: { action: string; method: "GET" | "POST"; target?: string },
 ): Promise<{ session: AdminSession; capabilities: KycCapabilities } | null> {
+  const required: readonly Capability[] = typeof capability === "string" ? [capability] : capability;
   if (req.method !== audit.method) {
     res.status(405).json({ code: "METHOD_NOT_ALLOWED" });
     return null;
@@ -129,8 +124,8 @@ export async function requireKycCapability(
     res.status(503).json({ code: "PERMISSION_LOOKUP_FAILED", message: "Permission lookup failed" });
     return null;
   }
-  if (!capabilities[capability]) {
-    await auditDenied(session.keycloakUserId, audit.action, req, `missing_${capability}`, audit.target);
+  if (!required.some((c) => capabilities[c])) {
+    await auditDenied(session.keycloakUserId, audit.action, req, `missing_${required.join("_or_")}`, audit.target);
     res.status(403).json({ code: "FORBIDDEN", message: "This KYC capability is not granted" });
     return null;
   }
@@ -238,30 +233,6 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
   };
 }
 
-const EVIDENCE_KEYS = [
-  "faceVerification",
-  "liveness",
-  "speechSimilarity",
-  "printLiveness",
-  "replayLiveness",
-] as const;
-
-/** Parses stored Visual KYC evidence. Only known decimal fields are returned. */
-export function parseVisualEvidence(ref: string | null): Record<string, string | null> | null {
-  if (!ref || !ref.startsWith("{")) return null;
-  try {
-    const parsed = JSON.parse(ref) as Record<string, unknown>;
-    const out: Record<string, string | null> = {};
-    for (const key of EVIDENCE_KEYS) {
-      const v = parsed[key];
-      out[key] = typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) ? v : null;
-    }
-    return out;
-  } catch {
-    return null;
-  }
-}
-
 export type KycCaseDetail = {
   verificationCaseId: string;
   caseKind: string;
@@ -282,8 +253,6 @@ export type KycCaseDetail = {
     providerOperation: string | null;
     result: string;
     recordedAt: string;
-    /** Visual KYC provider scores. Present only for final deciders (D-119 human review). */
-    evidence: Record<string, string | null> | null;
   }>;
   history: Array<{
     action: string;
@@ -296,7 +265,7 @@ export type KycCaseDetail = {
   }>;
 };
 
-export async function getKycCase(caseId: string, includeEvidence: boolean): Promise<KycCaseDetail | null> {
+export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> {
   if (!isUuid(caseId)) throw new PartiesValidationError("Case id must be a UUID");
   const caseRes = await identityReadQuery<{
     verification_case_id: string;
@@ -328,10 +297,9 @@ export async function getKycCase(caseId: string, includeEvidence: boolean): Prom
     check_purpose: string;
     provider_operation: string | null;
     result: string;
-    provider_payload_ref: string | null;
     recorded_at: Date;
   }>(
-    `SELECT check_purpose, provider_operation, result, provider_payload_ref, recorded_at
+    `SELECT check_purpose, provider_operation, result, recorded_at
      FROM verification_check WHERE verification_case_id = $1
      ORDER BY recorded_at ASC LIMIT 200`,
     [caseId],
@@ -371,7 +339,6 @@ export async function getKycCase(caseId: string, includeEvidence: boolean): Prom
       providerOperation: k.provider_operation,
       result: k.result,
       recordedAt: new Date(k.recorded_at).toISOString(),
-      evidence: includeEvidence && k.check_purpose === "visual_kyc" ? parseVisualEvidence(k.provider_payload_ref) : null,
     })),
     history: history.rows.map((h) => ({
       action: h.action,

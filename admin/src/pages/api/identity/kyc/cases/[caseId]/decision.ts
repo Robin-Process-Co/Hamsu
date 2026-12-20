@@ -41,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     // Only approved §3.2.2 case kinds may be decided here (D-144).
-    if (!(await getKycCase(caseId, false))) {
+    if (!(await getKycCase(caseId))) {
       res.status(404).json({ code: "NOT_FOUND", message: "Case not found" });
       return;
     }
