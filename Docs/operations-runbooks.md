@@ -251,6 +251,22 @@ This plan is the authorized review of the published ports. It does not change th
 
 ---
 
+### 1.10 Admin runtime provisioning — KYC command client, identity read role, Finnotech files (D-139 / D-141 / D-142 / D-144)
+
+One-time environment step. Afterwards Finnotech onboarding needs Admin configuration only (`/system/external-services/finnotech`); no code change, file edit or rebuild.
+
+1. Prerequisites: the Vault overlay is bootstrapped (§1.2.3), `keycloak-admin` and `postgres` are healthy, and identity has applied its schema through `V9__kyc_kyb_provider_evidence.sql`.
+2. Run on the authorized host, from the deployment root:
+   `bash infra/scripts/admin-runtime-provision.sh`
+   It is idempotent and prints outcomes only:
+   - `infra/runtime/finnotech` owned by root, mode `0750`. Admin writes `settings.json` (`0640`) and `client-secret` (`0600`) there; identity mounts it read-only and re-reads it on use.
+   - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
+   - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read; `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
+   - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
+3. Restart `admin-panel` once after the first run.
+4. Rotation: `--rotate-kyc-secret` regenerates the Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately.
+5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save.
+
 ## 2. Backup and restore
 
 ### 2.1 Targets (from `architecture.md` §12)

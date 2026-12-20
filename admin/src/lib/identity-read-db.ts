@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { Pool, type QueryResultRow } from "pg";
 
 let identityReadPool: Pool | null = null;
@@ -6,12 +7,28 @@ let readOnlyProof: Promise<void> | null = null;
 const MUTATING_PRIVILEGES = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"] as const;
 
 /**
+ * Read connection URL: IDENTITY_DATABASE_READ_URL, else the Vault-rendered file named by
+ * IDENTITY_DATABASE_READ_URL_FILE. Never falls back to a writable URL; the value is not logged.
+ */
+function identityReadUrl(): string | undefined {
+  const direct = process.env.IDENTITY_DATABASE_READ_URL?.trim();
+  if (direct) return direct;
+  const file = process.env.IDENTITY_DATABASE_READ_URL_FILE?.trim();
+  if (!file) return undefined;
+  try {
+    return readFileSync(file, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Dedicated D-058 / D-142 identity read pool.
- * Uses IDENTITY_DATABASE_READ_URL only. Does not fall back to a writable URL.
+ * Uses the read-only URL only. Does not fall back to a writable URL.
  */
 export function getIdentityReadPool(): Pool {
   if (!identityReadPool) {
-    const url = process.env.IDENTITY_DATABASE_READ_URL;
+    const url = identityReadUrl();
     if (!url) {
       throw new Error("IDENTITY_DATABASE_READ_URL_UNCONFIGURED");
     }

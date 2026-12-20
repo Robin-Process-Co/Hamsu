@@ -23,6 +23,9 @@ assert.equal(GRANTABLE_PERMISSION_KEYS.includes("smtp:manage"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("registration_email_delivery:view"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:users:view"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:organizations:view"), true);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:queue:view"), true);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:preliminary:review"), true);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:decide"), false);
 assert.equal(SMTP_MANAGE, "smtp:manage");
 assert.equal(REGISTRATION_EMAIL_DELIVERY_VIEW, "registration_email_delivery:view");
 
@@ -45,8 +48,9 @@ const page = fs.readFileSync(
   "utf8",
 );
 assert.equal(page.includes("تنظیمات فین‌تک"), true);
-assert.equal(page.includes("identificationInquiry"), false);
-assert.equal(page.includes("ocr"), false);
+// Prepared adapters are shown as optional services, never as an applicant requirement.
+assert.equal(page.includes("identificationInquiry"), true);
+assert.equal(page.includes("kyc:ocr-verification:post"), true);
 assert.equal(page.includes("/identity/config/providers"), false);
 assert.equal(page.includes("localStorage"), false);
 assert.equal(page.includes("sessionStorage"), false);

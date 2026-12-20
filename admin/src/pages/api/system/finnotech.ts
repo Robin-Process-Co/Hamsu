@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "../../../lib/admin-audit";
 import { requireExplicitPermission } from "../../../lib/admin-permission-gate";
+import { withFinnotechReadiness } from "../../../lib/finnotech-readiness";
 import { FINNOTECH_MANAGE } from "../../../lib/admin-rbac";
 import {
   FINNOTECH_SERVICE_KEYS,
@@ -54,7 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === "GET") {
     try {
-      res.status(200).json(await getFinnotechPublicSettings());
+      res.status(200).json(await withFinnotechReadiness(await getFinnotechPublicSettings()));
     } catch (err) {
       const pub = publicFinnotechError(err);
       res.status(pub.status).json({ code: pub.code, message: pub.message });
@@ -107,7 +108,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
               : undefined,
       });
       clearFinnotechTokenCache();
-      res.status(200).json(updated);
+      res.status(200).json(await withFinnotechReadiness(updated));
     } catch (err) {
       await writeAdminAudit({
         adminActorId: session.keycloakUserId,

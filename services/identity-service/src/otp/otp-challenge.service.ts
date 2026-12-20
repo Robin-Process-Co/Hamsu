@@ -24,6 +24,15 @@ import {
   isRestricted,
 } from "./otp-policy";
 
+/**
+ * Optional non-email delivery for a challenge (e.g. Finnotext SMS possession, D-139).
+ * Receives the plaintext code once; must not log it.
+ */
+export type OtpSender = (code: string) => Promise<{ delivered: boolean }>;
+
+/** Purposes delivered only through an explicit sender; email resend is refused. */
+export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access"]);
+
 export type IssuedOtp = {
   challengeId: string;
   /** True only when the configured SMTP transport accepted the message. */
@@ -80,11 +89,12 @@ export class OtpChallengeService {
   async issueNewChallenge(
     scope: IssueScope,
     mailPurposeLabel: string,
+    sender?: OtpSender,
   ): Promise<IssuedOtp> {
     return withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date(), undefined, sender);
     });
   }
 
@@ -226,6 +236,11 @@ export class OtpChallengeService {
       if (prior.status !== "open" || prior.consumed_at) {
         throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
       }
+      // Sender-delivered challenges (SMS possession) are never re-sent by email:
+      // that would let email access stand in for mobile possession.
+      if (SENDER_ONLY_PURPOSES.has(prior.purpose)) {
+        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+      }
 
       const deliveryAddress = await this.resolveDeliveryAddress(client, prior);
       if (!deliveryAddress) {
@@ -314,6 +329,7 @@ export class OtpChallengeService {
     mailPurposeLabel: string,
     now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
+    sender?: OtpSender,
   ): Promise<IssuedOtp> {
     const code = generateOtpCode();
     const challengeId = uuidv4();
@@ -342,6 +358,23 @@ export class OtpChallengeService {
           : null,
       ],
     );
+
+    if (sender) {
+      const sent = await sender(code);
+      if (!sent.delivered) {
+        // An undelivered code cannot prove possession; close it so it cannot be guessed.
+        await client.query(
+          `UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`,
+          [challengeId],
+        );
+      }
+      return {
+        challengeId,
+        delivered: sent.delivered,
+        expiresAt: expires.toISOString(),
+        resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
+      };
+    }
 
     const sendResult = await sendOtpEmail(
       scope.deliveryAddress,

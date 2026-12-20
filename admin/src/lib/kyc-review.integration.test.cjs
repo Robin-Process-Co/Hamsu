@@ -1,0 +1,450 @@
+/**
+ * D-141 / D-144 Admin KYC queue, case workspace, preliminary review and final decision.
+ * Three independent keys: kyc:queue:view, kyc:preliminary:review, kyc:decide (D-144 amendment);
+ * the singleton Super Admin holds all three as explicit day-one defaults.
+ * Requires disposable ADMIN_DB_URL, IDENTITY_DATABASE_URL, IDENTITY_DATABASE_READ_URL.
+ * Identity command and Admin IdP token endpoints are faked; no live IdP or provider.
+ */
+const assert = require("assert");
+const { randomUUID } = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL || !process.env.IDENTITY_DATABASE_READ_URL) {
+  console.error("kyc-review.integration.test.cjs: ADMIN_DB_URL, IDENTITY_DATABASE_URL, IDENTITY_DATABASE_READ_URL required");
+  process.exit(1);
+}
+
+process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE = "1";
+process.env.ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "d133-integration-test-session-secret-32b";
+process.env.ADMIN_PANEL_ORIGIN = "https://admin.example.test";
+process.env.ADMIN_OIDC_ISSUER = "http://keycloak-admin:8080/realms/hamsu-admin";
+process.env.IDENTITY_SUPPORT_API_BASE = "http://identity-service:3001";
+
+const { register } = require("ts-node");
+register({
+  transpileOnly: true,
+  compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+
+const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { sessionCookieName } = require("./admin-auth-service.ts");
+const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
+const { closeIdentityReadPoolForTests } = require("./identity-read-db.ts");
+
+const queuesHandler = require("../pages/api/identity/kyc/queues.ts").default;
+const caseHandler = require("../pages/api/identity/kyc/cases/[caseId].ts").default;
+const decisionHandler = require("../pages/api/identity/kyc/cases/[caseId]/decision.ts").default;
+const prelimHandler = require("../pages/api/identity/kyc/cases/[caseId]/request-missing-information.ts").default;
+const supportProxy = require("../pages/api/support/[...path].ts").default;
+
+const COMMAND_SECRET = "synthetic-command-client-secret-88";
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+    setHeader() {},
+    getHeader() {
+      return undefined;
+    },
+  };
+}
+
+function mockReq({ sessionId, method = "GET", query = {}, body = {}, headers = {}, origin = true } = {}) {
+  const cookie = sessionId ? `${sessionCookieName()}=${encodeURIComponent(sessionId)}` : "";
+  return {
+    method,
+    query,
+    body,
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      ...(origin && method !== "GET" ? { origin: "https://admin.example.test", "sec-fetch-site": "same-origin" } : {}),
+      ...headers,
+    },
+    socket: { remoteAddress: "127.0.0.1" },
+  };
+}
+
+function fakeJwt(payload) {
+  const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url");
+  return `${header}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
+}
+
+const identityCalls = [];
+let identityReply = { status: 200, body: { decided: true } };
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  identityCalls.push({ url: String(url), init });
+  if (String(url).endsWith("/protocol/openid-connect/token")) {
+    const params = new URLSearchParams(String(init.body));
+    if (params.get("client_secret") !== COMMAND_SECRET) {
+      return new Response("{}", { status: 401 });
+    }
+    return new Response(JSON.stringify({ access_token: "synthetic-command-token" }), { status: 200 });
+  }
+  return new Response(JSON.stringify(identityReply.body), { status: identityReply.status });
+};
+
+async function seedIdentity() {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    const dir = path.join(__dirname, "../../../services/identity-service/flyway/sql");
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+      await pool.query(fs.readFileSync(path.join(dir, file), "utf8"));
+    }
+    for (const table of [
+      "verification_decision_audit",
+      "visual_kyc_result",
+      "kyb_check_result",
+      "verification_check",
+      "verification_case",
+      "representative_authority",
+      "organization_operator",
+      "organization",
+      "mobile_contact",
+      "passport_document",
+      "iranian_national_identity",
+      "user_account",
+    ]) {
+      await pool.query(`DELETE FROM ${table}`);
+    }
+    const users = { ir: randomUUID(), ni: randomUUID() };
+    for (const [key, category] of [["ir", "iranian_individual"], ["ni", "non_iranian_individual"]]) {
+      await pool.query(
+        `INSERT INTO user_account (user_account_id, account_category, email, first_name, last_name,
+           registration_lifecycle, status, is_foreign, created_at, updated_at)
+         VALUES ($1,$2,$3,'Synthetic','Applicant','active_restricted','active',$4,NOW(),NOW())`,
+        [users[key], category, `${key}.applicant@example.test`, key === "ni"],
+      );
+    }
+    const cases = { ir: randomUUID(), ni: randomUUID(), decided: randomUUID(), kyb: randomUUID() };
+    const insertCase = `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id,
+        case_kind, status, created_at, updated_at) VALUES ($1,'natural_person',$2,$2,$3,$4,NOW(),NOW())`;
+    await pool.query(insertCase, [cases.ir, users.ir, "iranian_individual_kyc", "under_review"]);
+    await pool.query(insertCase, [cases.ni, users.ni, "non_iranian_identity", "under_review"]);
+    await pool.query(insertCase, [cases.decided, users.ni, "iranian_individual_kyc", "approved"]);
+    await pool.query(insertCase, [cases.kyb, users.ir, "company_kyb", "under_review"]);
+    const visualCheck = randomUUID();
+    await pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at)
+       VALUES ($1,$2,'visual_kyc','compare_live_video_with_national_card','pending',$3,NOW())`,
+      [visualCheck, cases.ir, randomUUID()],
+    );
+    await pool.query(
+      `INSERT INTO visual_kyc_result (verification_check_id, face_verification, liveness, speech_similarity,
+         print_liveness, replay_liveness, registry_tracking_code, recorded_at)
+       VALUES ($1, 0.91, 0.88, NULL, '<script>x</script>', NULL, 'TRK', NOW())`,
+      [visualCheck],
+    );
+    const kybCheck = randomUUID();
+    await pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at)
+       VALUES ($1,$2,'company_registration','kyb_company_info','passed',$3,NOW())`,
+      [kybCheck, cases.kyb, randomUUID()],
+    );
+    await pool.query(
+      `INSERT INTO kyb_check_result (verification_check_id, operation, company_title, registration_no,
+         registration_status, recorded_at)
+       VALUES ($1,'company_info','Synthetic Oil Co','555','active',NOW())`,
+      [kybCheck],
+    );
+    return { users, cases };
+  } finally {
+    await pool.end();
+  }
+}
+
+async function adminAuditCount(action, status) {
+  const { rows } = await query(
+    `SELECT COUNT(*)::int AS c FROM admin_panel_audit WHERE action = $1 AND status = $2`,
+    [action, status],
+  );
+  return rows[0].c;
+}
+
+async function run() {
+  const { cases } = await seedIdentity();
+
+  await ensureAdminSchema();
+  for (const table of ["admin_panel_audit", "admin_permission_grant", "admin_auth_session", "admin_super_admin_singleton"]) {
+    await query(`DELETE FROM ${table}`);
+  }
+  const saId = `sa-${randomUUID()}`;
+  await query(
+    `INSERT INTO admin_super_admin_singleton (singleton_key, keycloak_user_id, username, password_changed_at,
+       totp_verified_at, created_at, updated_at) VALUES ('super_admin',$1,'sa_kyc',NOW(),NOW(),NOW(),NOW())`,
+    [saId],
+  );
+  const saSession = randomUUID();
+  await query(
+    `INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at,
+       absolute_expires_at, revoked_at, username)
+     VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,'sa_kyc')`,
+    [saSession, saId],
+  );
+
+  // An operator holding kyc:decide (explicit row) but not the singleton.
+  const opId = `op-${randomUUID()}`;
+  const opSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: opId, username: "op_kyc" });
+  await query(
+    `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key,
+       granted_by_keycloak_user_id, granted_at) VALUES ($1,$2,'kyc:decide',$3,NOW())`,
+    [randomUUID(), opId, saId],
+  );
+
+  // Unauthenticated and Main tokens are refused.
+  {
+    const res = mockRes();
+    await queuesHandler(mockReq({}), res);
+    assert.equal(res.statusCode, 401);
+    const main = mockRes();
+    await queuesHandler(
+      mockReq({ headers: { authorization: `Bearer ${fakeJwt({ iss: "http://kc/realms/hamsu-main", azp: "hamsu-pwa" })}` } }),
+      main,
+    );
+    assert.equal(main.statusCode, 403);
+  }
+
+  // A third operator with no KYC grant at all; a queue-only and a preliminary-only operator.
+  const plainId = `plain-${randomUUID()}`;
+  const plainSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: plainId, username: "op_plain" });
+  const queueId = `queue-${randomUUID()}`;
+  const queueSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: queueId, username: "op_queue" });
+  const prelimId = `prelim-${randomUUID()}`;
+  const prelimSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: prelimId, username: "op_prelim" });
+  for (const [grantee, key] of [[queueId, "kyc:queue:view"], [prelimId, "kyc:preliminary:review"]]) {
+    await query(
+      `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key,
+         granted_by_keycloak_user_id, granted_at) VALUES ($1,$2,$3,$4,NOW())`,
+      [randomUUID(), grantee, key, saId],
+    );
+  }
+
+  // Queue: explicit kyc:queue:view only; kyc:decide and preliminary review do not imply it.
+  for (const sid of [opSession, plainSession, prelimSession]) {
+    const res = mockRes();
+    await queuesHandler(mockReq({ sessionId: sid }), res);
+    assert.equal(res.statusCode, 403, "queue access needs kyc:queue:view");
+  }
+  assert.ok((await adminAuditCount("admin.kyc.queue.list.denied", "denied")) >= 3);
+  for (const sid of [saSession, queueSession]) {
+    const res = mockRes();
+    await queuesHandler(mockReq({ sessionId: sid }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const ids = res.body.items.map((item) => item.verificationCaseId);
+    assert.ok(ids.includes(cases.ir));
+    assert.ok(ids.includes(cases.kyb), "corporate cases are queued");
+    assert.equal(ids.includes(cases.ni), false, "non-Iranian review stays Proposed");
+    assert.equal(ids.includes(cases.decided), false);
+    assert.equal(res.body.counts.company_kyb, 1);
+  }
+
+  // Case detail: any of the three capabilities opens it; typed provider evidence is returned
+  // as stored decimals; text is returned as data (React escapes it).
+  {
+    const denied = mockRes();
+    await caseHandler(mockReq({ sessionId: plainSession, query: { caseId: cases.ir } }), denied);
+    assert.equal(denied.statusCode, 403);
+    const res = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.capabilities, { queueAccess: false, preliminaryReview: false, finalDecision: true });
+    assert.equal(res.body.case.checks.length, 1);
+    assert.equal(res.body.case.checks[0].visual.faceVerification, "0.91");
+    assert.equal(res.body.case.checks[0].visual.liveness, "0.88");
+    assert.equal(res.body.case.checks[0].visual.speechSimilarity, null);
+    assert.equal(res.body.case.checks[0].kyb, null);
+    const prelimView = mockRes();
+    await caseHandler(mockReq({ sessionId: prelimSession, query: { caseId: cases.kyb } }), prelimView);
+    assert.equal(prelimView.statusCode, 200);
+    assert.deepEqual(prelimView.body.capabilities, { queueAccess: false, preliminaryReview: true, finalDecision: false });
+    assert.equal(prelimView.body.case.checks[0].kyb.companyTitle, "Synthetic Oil Co");
+    assert.equal(prelimView.body.case.checks[0].visual, null);
+    const sa = mockRes();
+    await caseHandler(mockReq({ sessionId: saSession, query: { caseId: cases.ir } }), sa);
+    assert.equal(sa.statusCode, 200);
+    assert.deepEqual(sa.body.capabilities, { queueAccess: true, preliminaryReview: true, finalDecision: true });
+    // Non-Iranian review stays Proposed.
+    const r = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ni } }), r);
+    assert.equal(r.statusCode, 404);
+    const d = mockRes();
+    await decisionHandler(
+      mockReq({ sessionId: opSession, method: "POST", query: { caseId: cases.ni }, body: { outcome: "approved", reason: "x" } }),
+      d,
+    );
+    assert.ok([404, 503].includes(d.statusCode), String(d.statusCode));
+  }
+
+  // Preliminary review: kyc:preliminary:review only; kyc:decide does not imply it.
+  {
+    identityCalls.length = 0;
+    const noKey = mockRes();
+    await prelimHandler(
+      mockReq({ sessionId: opSession, method: "POST", query: { caseId: cases.ir }, body: { reason: "Too dark" } }),
+      noKey,
+    );
+    assert.equal(noKey.statusCode, 403);
+    const crossOrigin = mockRes();
+    await prelimHandler(
+      mockReq({ sessionId: prelimSession, method: "POST", origin: false, query: { caseId: cases.ir }, body: { reason: "Too dark" } }),
+      crossOrigin,
+    );
+    assert.equal(crossOrigin.statusCode, 403);
+    const empty = mockRes();
+    await prelimHandler(mockReq({ sessionId: prelimSession, method: "POST", query: { caseId: cases.ir }, body: { reason: " " } }), empty);
+    assert.equal(empty.statusCode, 400);
+    delete process.env.KYC_COMMAND_CLIENT_SECRET_FILE;
+    const closed = mockRes();
+    await prelimHandler(mockReq({ sessionId: prelimSession, method: "POST", query: { caseId: cases.ir }, body: { reason: "Too dark" } }), closed);
+    assert.equal(closed.statusCode, 503);
+    assert.equal(identityCalls.length, 0, "nothing reaches identity without a check or credential");
+  }
+
+  // Final decision: fails closed without the command secret file; nothing is sent to identity.
+  {
+    delete process.env.KYC_COMMAND_CLIENT_SECRET_FILE;
+    identityCalls.length = 0;
+    const res = mockRes();
+    await decisionHandler(
+      mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "ok" } }),
+      res,
+    );
+    assert.equal(res.statusCode, 503);
+    assert.equal(identityCalls.length, 0);
+  }
+
+  // With the secret file: client-credentials token, then the internal command with session operator id.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hamsu-kyc-command-"));
+  const secretFile = path.join(dir, "secret");
+  fs.writeFileSync(secretFile, COMMAND_SECRET, { mode: 0o600 });
+  process.env.KYC_COMMAND_CLIENT_SECRET_FILE = secretFile;
+  {
+    identityCalls.length = 0;
+    identityReply = { status: 200, body: { decided: true, outcome: "approved" } };
+    const res = mockRes();
+    await decisionHandler(
+      mockReq({
+        sessionId: saSession,
+        method: "POST",
+        query: { caseId: cases.ir },
+        body: { outcome: "approved", reason: "Evidence reviewed", operatorId: "forged", permissions: ["*"], verificationCaseId: cases.ni },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.equal(identityCalls.length, 2);
+    const tokenParams = new URLSearchParams(String(identityCalls[0].init.body));
+    assert.equal(tokenParams.get("grant_type"), "client_credentials");
+    assert.equal(tokenParams.get("client_id"), "hamsu-admin-kyc-command");
+    assert.ok(identityCalls[1].url.endsWith("/internal/identity/kyc/final-decision"));
+    assert.equal(identityCalls[1].init.headers.Authorization, "Bearer synthetic-command-token");
+    const command = JSON.parse(identityCalls[1].init.body);
+    assert.deepEqual(command, {
+      verificationCaseId: cases.ir,
+      outcome: "approved",
+      reason: "Evidence reviewed",
+      operatorId: saId,
+    });
+    assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "success"), 1);
+    const audit = await query(`SELECT detail::text AS d FROM admin_panel_audit WHERE action = 'admin.kyc.case.final_decision'`);
+    assert.equal(audit.rows[0].d.includes(COMMAND_SECRET), false);
+    assert.equal(audit.rows[0].d.includes("synthetic-command-token"), false);
+  }
+
+  // Preliminary review command: same client credential, own internal path, session operator id.
+  {
+    identityCalls.length = 0;
+    identityReply = { status: 200, body: { status: "correction_required" } };
+    const res = mockRes();
+    await prelimHandler(
+      mockReq({
+        sessionId: prelimSession,
+        method: "POST",
+        query: { caseId: cases.kyb },
+        body: { reason: "Registry status unclear", operatorId: "forged", authorizationBasis: "kyc:decide" },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.ok(identityCalls[1].url.endsWith("/internal/identity/kyc/request-missing-information"));
+    assert.deepEqual(JSON.parse(identityCalls[1].init.body), {
+      verificationCaseId: cases.kyb,
+      reason: "Registry status unclear",
+      operatorId: prelimId,
+    });
+    assert.equal(await adminAuditCount("admin.kyc.case.request_missing_information", "success"), 1);
+  }
+
+  // Identity conflict is passed through and audited as a failure.
+  {
+    const failuresBefore = await adminAuditCount("admin.kyc.case.final_decision", "failure");
+    identityReply = { status: 409, body: { code: "CASE_ALREADY_DECIDED" } };
+    const res = mockRes();
+    await decisionHandler(
+      mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { outcome: "rejected", reason: "again" } }),
+      res,
+    );
+    assert.equal(res.statusCode, 409);
+    assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "failure"), failuresBefore + 1);
+  }
+
+  // Revocation applies on the next request: a revoked grant and a changed singleton both
+  // remove kyc:decide at once, and nothing is sent to identity.
+  {
+    await query(`UPDATE admin_permission_grant SET revoked_at = NOW() WHERE grantee_keycloak_user_id = $1`, [opId]);
+    await query(`UPDATE admin_super_admin_singleton SET keycloak_user_id = $1 WHERE singleton_key = 'super_admin'`, [`other-${randomUUID()}`]);
+    for (const sid of [opSession, saSession]) {
+      const decide = mockRes();
+      identityCalls.length = 0;
+      await decisionHandler(
+        mockReq({ sessionId: sid, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "x" } }),
+        decide,
+      );
+      assert.ok([401, 403].includes(decide.statusCode), String(decide.statusCode));
+      assert.equal(identityCalls.length, 0);
+      const view = mockRes();
+      await caseHandler(mockReq({ sessionId: sid, query: { caseId: cases.ir } }), view);
+      assert.ok([401, 403].includes(view.statusCode), String(view.statusCode));
+    }
+  }
+
+  // The generic support proxy no longer forwards KYC decisions.
+  {
+    const res = mockRes();
+    await supportProxy(
+      mockReq({
+        sessionId: opSession,
+        method: "POST",
+        query: { path: ["verification", "non-iranian-identity", "decide"] },
+        body: { outcome: "approved" },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 404);
+  }
+
+  globalThis.fetch = realFetch;
+  await getAdminPool().end();
+  await closeIdentityReadPoolForTests();
+  console.log("kyc-review.integration.test.cjs: ok");
+}
+
+run().catch(async (err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -409,6 +409,36 @@ Indexes: `(verification_case_id, check_purpose)`.
 
 One check must not substitute for another (e.g. SMS access ≠ ownership; companyInfo ≠ CEO/authority).
 
+`provider_payload_ref` holds a reference only: a provider track ID or the Hamsu challenge ID. It is not repurposed as an evidence store. Typed provider evidence lives in §2.5B and §2.5C (D-144 amendment 2026-12-21). The field never holds the video, card images, the national ID, an OTP, or a secret.
+
+KYB check purposes (D-140 amendment): `company_registration` (`kyb_company_info`, case `company_kyb`), `ceo_board_listing` (`kyb_board_members`, case `ceo_kyc`), `ceo_member_match` (`kyb_match_legal_id_with_members`, case `ceo_kyc`; not recorded while member match is a pending contract, D-140 amendment 2026-12-21 finalize), `authorized_signatory_listing` (`kyb_authorized_signatories`, case `authority`). A found company is `passed`; a listing is `matched` or `mismatched` for the CEO national code; a well-formed provider refusal is `indeterminate`; a malformed body, a rejected access token or a provider outage is `technical_failure`.
+
+### 2.5B `visual_kyc_result`
+
+Typed Visual KYC provider evidence for human review (D-119). No threshold is applied.
+
+- `verification_check_id` UUID PK FK → `verification_check.verification_check_id`
+- `face_verification` NUMERIC NOT NULL
+- `liveness` NUMERIC NOT NULL
+- `speech_similarity` NUMERIC NULL
+- `print_liveness` TEXT NULL, `replay_liveness` TEXT NULL (stored as returned)
+- `registry_tracking_code` TEXT NULL
+- `recorded_at` TIMESTAMPTZ NOT NULL
+
+### 2.5C `kyb_check_result`
+
+Facts from one KYB lookup. No national IDs of other people and no raw provider body are stored.
+
+- `verification_check_id` UUID PK FK → `verification_check.verification_check_id`
+- `operation` TEXT NOT NULL CHECK (`company_info` | `board_members` | `authorized_signatories` | `membership_match`)
+- `company_title`, `registration_no`, `registration_status`, `registration_date` TEXT NULL
+- `subject_listed` BOOLEAN NULL (the CEO national code appears in the listing, or `isMatched`)
+- `subject_roles` TEXT[] NULL, `signature_categories` TEXT[] NULL (`obligatory` | `normal` | `obligatory_and_normal`)
+- `newspaper_date` TEXT NULL
+- `recorded_at` TIMESTAMPTZ NOT NULL
+
+KYB identifiers entered by the operator: `organization.company_national_id` TEXT NULL (11 digits) and `organization_operator.ceo_national_code` TEXT NULL (10 digits). They cannot change after a corporate case leaves the applicant-actionable states. Identity stores them; Admin reads them only through D-058 controlled reads.
+
 `verification_case.status` and `verification_check.result` are distinct. `under_review` is a documented case status in §2.5. It is not listed as a check result above. The applied identity migration `V7__verification_checks_kyc_kyb.sql` and the schema regression tests also accept `verification_check.result = under_review`. The unused leftover `V8__verification_check.sql` did not include that value and is not restored. No decision defines `under_review` as a check result. D-119 human review stores provider evidence and routes the case; it does not add a check-result value. Unresolved owner question: may a granular check record `result = under_review`, or does `under_review` remain only a case, ticket, or document review status while each check keeps an outcome from the list above? This note does not change the logical CHECK, the migration, or existing data.
 
 ### 2.6 `verification_document`

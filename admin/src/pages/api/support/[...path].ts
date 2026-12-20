@@ -1,12 +1,16 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { rejectMainTokenOnAdmin } from "../../../lib/token-guard";
 import { identitySupportFetch } from "../../../lib/support-api";
-import { requireSession } from "../../../lib/http";
+import { adminMutationOriginAllowed, requireSession } from "../../../lib/http";
 
 /**
- * Admin BFF for `/api/v1/identity/support/*` (architecture.md §8.5).
+ * Admin BFF for identity support tickets (architecture.md §8.5).
  * Requires completed Admin setup session (D-130) and rejects main-plane tokens.
+ * Only allowlisted operations are forwarded. KYC review and decisions use the
+ * dedicated `/api/identity/kyc/*` routes with server-side capability checks (D-141 / D-144).
  */
+const FORWARDED: ReadonlySet<string> = new Set(["GET tickets", "POST tickets"]);
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await requireSession(req);
   if (!session) {
@@ -18,6 +22,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       code: "SETUP_INCOMPLETE",
       message: "Administrative APIs are unavailable until password change and verified TOTP complete",
     });
+    return;
+  }
+
+  const parts = req.query.path;
+  const suffix = Array.isArray(parts) ? parts.join("/") : String(parts || "");
+  const method = req.method || "GET";
+  if (!FORWARDED.has(`${method} ${suffix}`)) {
+    res.status(404).json({ code: "NOT_FOUND", message: "Support operation not available" });
+    return;
+  }
+  if (method === "POST" && !adminMutationOriginAllowed(req)) {
+    res.status(403).json({ code: "FORBIDDEN", message: "Cross-origin request rejected" });
     return;
   }
 
@@ -49,10 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Let identity-service perform authoritative validation.
   }
 
-  const parts = req.query.path;
-  const suffix = Array.isArray(parts) ? parts.join("/") : String(parts || "");
   const target = `/api/v1/identity/support/${suffix}`;
-  const method = req.method || "GET";
   try {
     const result = await identitySupportFetch(target, {
       method,

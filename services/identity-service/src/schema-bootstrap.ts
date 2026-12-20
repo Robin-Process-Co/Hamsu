@@ -42,9 +42,7 @@ export async function applyIdentitySchemaBootstrap(
     );
   }
 
-  const files = readdirSync(sqlDir)
-    .filter((f) => /^V\d+__.*\.sql$/i.test(f))
-    .sort();
+  const files = listIdentityFlywaySqlFiles(sqlDir);
 
   const applied: string[] = [];
   const skipped: string[] = [];
@@ -70,11 +68,22 @@ export async function applyIdentitySchemaBootstrap(
   return { applied, skipped };
 }
 
+/**
+ * Flyway order: numeric version first (V9 before V10), then file name for files that share a
+ * version (the historical V7 trio keeps its recorded lexical order).
+ */
+export function compareFlywaySqlFiles(a: string, b: string): number {
+  const va = Number(/^V(\d+)__/i.exec(a)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  const vb = Number(/^V(\d+)__/i.exec(b)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  if (va !== vb) return va - vb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function listIdentityFlywaySqlFiles(
   sqlDir: string = join(__dirname, "..", "flyway", "sql"),
 ): string[] {
   if (!existsSync(sqlDir)) return [];
   return readdirSync(sqlDir)
     .filter((f) => /^V\d+__.*\.sql$/i.test(f))
-    .sort();
+    .sort(compareFlywaySqlFiles);
 }

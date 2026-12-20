@@ -164,6 +164,8 @@ function jsonResponse(status, body) {
       boardMembers: false,
       authorizedSignatories: false,
       membershipMatch: false,
+      identificationInquiry: false,
+      ocr: false,
     },
   });
   let release;
@@ -198,6 +200,8 @@ function jsonResponse(status, body) {
       boardMembers: false,
       authorizedSignatories: false,
       membershipMatch: false,
+      identificationInquiry: false,
+      ocr: false,
     },
     expectedVersion: 1,
   });

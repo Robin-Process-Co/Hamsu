@@ -13,12 +13,13 @@ import {
   CSRF_COOKIE,
   readCookie,
 } from "./cookies";
-import { signSessionCsrf, verifySessionCsrf } from "./csrf";
+import { assertBrowserMutation, type BrowserMutationInput } from "./browser-session";
+import { signSessionCsrf } from "./csrf";
 import { verifyIdToken } from "./id-token";
 import { bindingMatches, LoginTransactionService, unavailable } from "./login-transaction.service";
 import { consumeOidcState, newTransactionId, saveLoginStart } from "./login-transaction.store";
 import { localizedAppPath } from "./app-locale";
-import { originAllowed, publicAppUrl, redirectUri } from "./origins";
+import { publicAppUrl, redirectUri } from "./origins";
 import { createOidcState, createPkcePair } from "./pkce";
 
 @Injectable()
@@ -199,24 +200,8 @@ export class OidcBffService {
     return [clearCookie(SESSION_COOKIE), clearCookie(CSRF_COOKIE), clearCookie(OIDC_COOKIE)];
   }
 
-  private assertMutation(input: {
-    cookieHeader?: string;
-    csrfHeader?: string;
-    origin?: string;
-    referer?: string;
-  }): void {
-    if (!originAllowed(input.origin, input.referer)) {
-      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Origin rejected" });
-    }
-    const sessionId = readCookie(input.cookieHeader, SESSION_COOKIE);
-    const header = input.csrfHeader;
-    const cookie = readCookie(input.cookieHeader, CSRF_COOKIE);
-    if (!sessionId || !header || !cookie || header !== cookie) {
-      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
-    }
-    if (!verifySessionCsrf(header, sessionId, Math.floor(Date.now() / 1000))) {
-      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
-    }
+  private assertMutation(input: BrowserMutationInput): void {
+    assertBrowserMutation(input);
   }
 
   private async requireSession(cookieHeader: string | undefined) {

@@ -1,0 +1,455 @@
+/**
+ * Applicant → reviewer KYC/KYB journeys on an isolated database (DATABASE_URL).
+ * Fake Finnotech transport and synthetic identities only: no SMS, no live provider,
+ * no real documents or biometrics. Verifies persistence, correction and resubmission,
+ * duplicates, concurrency, outages, audit rows, and secret / OTP redaction.
+ */
+import { strict as assert } from "assert";
+import { chmodSync, mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { HttpException } from "@nestjs/common";
+import { v4 as uuidv4 } from "uuid";
+import { query } from "../db";
+import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
+import { OtpChallengeService } from "../otp/otp-challenge.service";
+import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { SupportService } from "../support.service";
+import { VerificationStatusService } from "../verification-status.service";
+import { setFinnotechKycFetch } from "./finnotech-kyc.client";
+import { KycService } from "./kyc.service";
+
+const SECRET = "synth-journey-secret-4410";
+const NATIONAL_ID = "0012345678";
+/** Permission Catalog key for preliminary review (D-144 amendment). */
+const BASIS = "kyc:preliminary:review";
+const COMPANY_ID = "10101010101";
+const CEO_CODE = "0087654321";
+
+function code(err: unknown): string {
+  if (!(err instanceof HttpException)) return `not-http:${String(err)}`;
+  const body = err.getResponse() as { code?: string };
+  return body?.code ?? "";
+}
+
+async function rejectsCode(fn: () => Promise<unknown>, expected: string) {
+  await assert.rejects(fn, (err: unknown) => {
+    assert.equal(code(err), expected);
+    return true;
+  });
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+let providerMode: "ok" | "down" = "ok";
+let shahkarValid: boolean | "throw" = true;
+let lastSms = "";
+let providerCalls = 0;
+/** KYB operation names (path tail) that fail with a transport error. */
+const kybDown = new Set<string>();
+const kybCalls: string[] = [];
+
+function installFakeProvider() {
+  setFinnotechKycFetch(async (url, init) => {
+    providerCalls += 1;
+    const path = new URL(url).pathname;
+    if (path.endsWith("/oauth2/token")) {
+      return json({ status: "DONE", result: { value: "synthetic-token", lifeTime: 600_000 } });
+    }
+    if (providerMode === "down") throw new Error("ECONNREFUSED");
+    if (path.endsWith("/shahkar/verify")) {
+      if (shahkarValid === "throw") throw new Error("ETIMEDOUT");
+      return json({ status: "DONE", result: { isValid: shahkarValid } });
+    }
+    if (path.endsWith("/finnotextOtp")) {
+      lastSms = String(JSON.parse(String(init?.body)).message);
+      return json({ status: "DONE", result: { numberOfRecords: 1 } });
+    }
+    if (path.endsWith("/compareLiveVideoWithNationalCard")) {
+      return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
+    }
+    const kyb = /\/kyb\/v2\/clients\/[^/]+\/(\w+)$/.exec(path)?.[1];
+    if (kyb) {
+      kybCalls.push(kyb);
+      if (kybDown.has(kyb)) throw new Error("ETIMEDOUT");
+      const q = new URL(url).searchParams;
+      if (kyb === "companyInfo") {
+        return json({ status: "DONE", result: { companyId: Number(q.get("companyId")), title: "شرکت نمونه", registrationNo: "555", status: "فعال" } });
+      }
+      if (kyb === "boardMembers") {
+        return json({ status: "DONE", result: { boardMembers: [{ nationalId: CEO_CODE, roleName: "مدیرعامل" }], shareHolders: [] } });
+      }
+      if (kyb === "authorizedSignatories") {
+        return json({ status: "DONE", result: { companyTitle: "شرکت نمونه", lastNewspaperDate: "1403/02/02", signholdersStatus: { obligatorySignature: { holders: [{ nationalId: CEO_CODE, title: "مدیرعامل" }] } } } });
+      }
+      if (kyb === "matchLegalIdWithMembers") {
+        return json({ status: "DONE", result: { isMatched: q.get("nationalCode") === CEO_CODE && q.get("legalId") === COMPANY_ID, positions: [{ positionName: "مدیرعامل" }] } });
+      }
+    }
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+function writeSettings(dir: string, services: Record<string, boolean>, version: number) {
+  const path = join(dir, "settings.json");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      clientId: "synthetic-client",
+      nid: "0099999999",
+      environment: "sandbox",
+      configVersion: version,
+      credentialVersion: 1,
+      smsFrom: "30001234",
+      templateId: "",
+      services: {
+        shahkar: true,
+        smsOtp: true,
+        visualKyc: true,
+        companyInfo: false,
+        boardMembers: false,
+        authorizedSignatories: false,
+        membershipMatch: false,
+        identificationInquiry: false,
+        ocr: false,
+        ...services,
+      },
+      secretFingerprint: "",
+    }),
+  );
+  chmodSync(path, 0o640);
+  clearIdentityFinnotechTokenCache();
+}
+
+async function seedUser(category: string, label: string): Promise<string> {
+  const id = uuidv4();
+  await query(
+    `INSERT INTO user_account (
+       user_account_id, account_category, email, email_verified_at, password_set_at, password_hash,
+       first_name, last_name, registration_lifecycle, status, is_foreign, created_at, updated_at
+     ) VALUES ($1,$2,$3,NOW(),NOW(),'x','Synthetic',$4,'active_restricted','active',$5,NOW(),NOW())`,
+    [id, category, `${label}@example.test`, label, category === "non_iranian_individual"],
+  );
+  return id;
+}
+
+async function seedMobile(userId: string, e164: string) {
+  await query(
+    `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, is_primary, recorded_at)
+     VALUES ($1,$2,$3,'IR',TRUE,NOW())`,
+    [uuidv4(), userId, e164],
+  );
+}
+
+async function caseRow(userId: string, kind: string) {
+  const { rows } = await query<{ verification_case_id: string; status: string; decision_reason: string | null }>(
+    `SELECT verification_case_id, status, decision_reason FROM verification_case
+     WHERE user_account_id = $1 AND case_kind = $2 ORDER BY created_at DESC`,
+    [userId, kind],
+  );
+  return rows;
+}
+
+const video = () => ({ video: Buffer.from("synthetic-video-bytes"), contentType: "video/webm", birthDate: "1371/06/18", serialNumber: "abc123456" });
+
+async function run() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for kyc-journey.test.ts");
+  await resetIdentitySchemaForTests();
+
+  const dir = mkdtempSync(join(tmpdir(), "hamsu-kyc-journey-"));
+  process.env.FINNOTECH_SETTINGS_PATH = join(dir, "settings.json");
+  process.env.FINNOTECH_CLIENT_SECRET_PATH = join(dir, "client-secret");
+  writeFileSync(join(dir, "client-secret"), SECRET);
+  chmodSync(join(dir, "client-secret"), 0o600);
+  writeSettings(dir, {}, 1);
+  installFakeProvider();
+
+  // Capture service output to prove no secret, OTP, or national ID is logged.
+  const logged: string[] = [];
+  const origOut = process.stdout.write.bind(process.stdout);
+  const origErr = process.stderr.write.bind(process.stderr);
+  process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+    logged.push(String(chunk));
+    return (origOut as (...a: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => {
+    logged.push(String(chunk));
+    return (origErr as (...a: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stderr.write;
+
+  const otp = new OtpChallengeService();
+  const kyc = new KycService(otp);
+  const support = new SupportService();
+  const status = new VerificationStatusService();
+
+  // ---------- Iranian individual ----------
+  const ir = await seedUser("iranian_individual", "ir1");
+  await query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,$2,NOW())`, [ir, NATIONAL_ID]);
+  await seedMobile(ir, "+989121234567");
+
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "PREREQUISITES_INCOMPLETE");
+  await rejectsCode(() => kyc.startMobilePossession(ir), "OWNERSHIP_REQUIRED");
+  await rejectsCode(() => kyc.submitPassport(ir, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "CATEGORY_MISMATCH");
+
+  // Disabled provider: nothing is called and nothing changes.
+  writeSettings(dir, { shahkar: false }, 2);
+  providerCalls = 0;
+  await rejectsCode(() => kyc.startOwnershipMatch(ir), "PROVIDER_NOT_ENABLED");
+  assert.equal(providerCalls, 0);
+  writeSettings(dir, {}, 3);
+
+  // Provider outage is a technical failure, not a mismatch; retry later matches.
+  shahkarValid = "throw";
+  assert.equal((await kyc.startOwnershipMatch(ir)).ownershipMatchStatus, "technical_failure");
+  shahkarValid = true;
+  assert.equal((await kyc.startOwnershipMatch(ir)).ownershipMatchStatus, "matched");
+  assert.equal((await kyc.startOwnershipMatch(ir)).alreadyMatched, true);
+  let cases = await caseRow(ir, "iranian_individual_kyc");
+  assert.equal(cases.length, 1, "one case per applicant journey");
+  assert.equal(cases[0].status, "in_progress");
+
+  // SMS possession: email resend is refused; a wrong code fails; the right code verifies.
+  const sent = await kyc.startMobilePossession(ir);
+  assert.equal(sent.alreadyVerified, false);
+  if (sent.alreadyVerified) throw new Error("unreachable");
+  const smsCode = /(\d{6})/.exec(lastSms)?.[1] ?? "";
+  assert.equal(smsCode.length, 6);
+  await rejectsCode(() => otp.resend(sent.challengeId), "VALIDATION");
+  const wrong = smsCode === "000000" ? "111111" : "000000";
+  await assert.rejects(() => kyc.completeMobilePossession(ir, sent.challengeId, wrong));
+  const other = await seedUser("iranian_individual", "ir-other");
+  await rejectsCode(() => kyc.completeMobilePossession(other, sent.challengeId, smsCode), "VALIDATION");
+  await kyc.completeMobilePossession(ir, sent.challengeId, smsCode);
+  await assert.rejects(() => kyc.completeMobilePossession(ir, sent.challengeId, smsCode), "a code is single-use");
+
+  // Visual KYC outage: temporary unavailability, case stays open (D-120).
+  providerMode = "down";
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  providerMode = "ok";
+  let me = await status.forUser(ir);
+  assert.equal(me?.visualKyc, "temporarily_unavailable");
+  assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");
+
+  await rejectsCode(() => kyc.submitVisualKyc(ir, { ...video(), video: Buffer.alloc(5 * 1024 * 1024 + 1) }), "VIDEO_TOO_LARGE");
+  await rejectsCode(() => kyc.submitVisualKyc(ir, { ...video(), birthDate: "1990-01-01" }), "VALIDATION");
+
+  // Concurrent duplicate submissions: one is processed, the other is refused or sees review.
+  const both = await Promise.allSettled([kyc.submitVisualKyc(ir, video()), kyc.submitVisualKyc(ir, video())]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
+  cases = await caseRow(ir, "iranian_individual_kyc");
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].status, "under_review");
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "CASE_UNDER_REVIEW");
+  const caseId = cases[0].verification_case_id;
+
+  // Resume after re-login: status is read from persistence only.
+  me = await status.forUser(ir);
+  assert.equal(me?.participationBlocked, true);
+  assert.equal(me?.mobile.ownershipMatchStatus, "matched");
+  assert.equal(me?.mobile.accessVerified, true);
+  assert.equal(me?.verificationCases.find((c) => c.caseKind === "iranian_individual_kyc")?.status, "under_review");
+
+  // Visual KYC: provider track reference on the check; scores in typed fields (D-144 amendment).
+  const refs = await query<{ provider_payload_ref: string | null; face_verification: string; liveness: string; speech_similarity: string | null }>(
+    `SELECT k.provider_payload_ref, v.face_verification::text AS face_verification, v.liveness::text AS liveness,
+            v.speech_similarity::text AS speech_similarity
+     FROM verification_check k JOIN visual_kyc_result v USING (verification_check_id)
+     WHERE k.verification_case_id = $1 AND k.check_purpose = 'visual_kyc' AND k.result = 'pending'`,
+    [caseId],
+  );
+  assert.equal(refs.rows.length, 1);
+  assert.match(String(refs.rows[0].provider_payload_ref), /^[A-Za-z0-9-]{8,64}$/, "reference only, no JSON");
+  assert.equal(refs.rows[0].face_verification, "0.93");
+  assert.equal(refs.rows[0].liveness, "0.9");
+  assert.equal(refs.rows[0].speech_similarity, null);
+
+  // Preliminary review (D-144 amendment): only the recorded key is accepted as basis;
+  // the correction reason is visible to the applicant.
+  await rejectsCode(
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "x", authorizationBasis: "kyc:decide" }),
+    "VALIDATION",
+  );
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "Video is too dark", authorizationBasis: BASIS });
+  me = await status.forUser(ir);
+  const corr = me?.verificationCases.find((c) => c.caseKind === "iranian_individual_kyc");
+  assert.equal(corr?.status, "correction_required");
+  assert.equal(corr?.correctionReason, "Video is too dark");
+  await rejectsCode(() => support.decideVerificationCase("op-decider", { verificationCaseId: caseId, outcome: "approved", reason: "ok" }), "CASE_NOT_SUBMITTED");
+
+  // Resubmission returns the same case to review.
+  await kyc.submitVisualKyc(ir, video());
+  assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "under_review");
+
+  // Final decision (D-141 command path) and replay protection.
+  await support.decideVerificationCase("op-decider", { verificationCaseId: caseId, outcome: "approved", reason: "Evidence reviewed" });
+  await rejectsCode(
+    () => support.decideVerificationCase("op-decider", { verificationCaseId: caseId, outcome: "rejected", reason: "again" }),
+    "CASE_ALREADY_DECIDED",
+  );
+  me = await status.forUser(ir);
+  assert.equal(me?.participationBlocked, true, "identity approval never unlocks participation");
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "CASE_APPROVED");
+
+  const audit = await query<{ action: string; permission_key_used: string; decided_by_actor_id: string; new_status: string }>(
+    `SELECT action, permission_key_used, decided_by_actor_id, new_status FROM verification_decision_audit
+     WHERE verification_case_id = $1 ORDER BY decided_at ASC`,
+    [caseId],
+  );
+  assert.deepEqual(
+    audit.rows.map((r) => [r.action, r.permission_key_used, r.decided_by_actor_id, r.new_status]),
+    [
+      ["request_missing_info", BASIS, "op-prelim", "correction_required"],
+      ["approve", "kyc:decide", "op-decider", "approved"],
+    ],
+  );
+  const checks = await query<{ check_purpose: string; result: string }>(
+    `SELECT check_purpose, result FROM verification_check WHERE verification_case_id = $1 ORDER BY recorded_at ASC`,
+    [caseId],
+  );
+  const purposes = checks.rows.map((r) => `${r.check_purpose}:${r.result}`);
+  for (const expected of [
+    "national_id_mobile_ownership:technical_failure",
+    "national_id_mobile_ownership:matched",
+    "sms_access:passed",
+    "visual_kyc:technical_failure",
+    "visual_kyc:pending",
+    "visual_kyc:approved",
+  ]) {
+    assert.ok(purposes.includes(expected), `missing check ${expected}`);
+  }
+
+  // ---------- Non-Iranian individual ----------
+  const ni = await seedUser("non_iranian_individual", "ni1");
+  await seedMobile(ni, "+4915112345678");
+  const ni2 = await seedUser("non_iranian_individual", "ni2");
+  const pass = await kyc.submitPassport(ni, { countryOfIssuance: "de", passportNumber: "c01x00t47" });
+  assert.deepEqual(pass, { identityStatus: "under_review", mobileStatus: "under_review" });
+  await rejectsCode(() => kyc.submitPassport(ni2, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "DUPLICATE_PASSPORT");
+  await rejectsCode(() => kyc.submitPassport(ni, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "CASE_UNDER_REVIEW");
+  const niCase = (await caseRow(ni, "non_iranian_identity"))[0].verification_case_id;
+  await rejectsCode(
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: niCase, reason: "x", authorizationBasis: BASIS }),
+    "CASE_KIND_NOT_REVIEWABLE",
+  );
+  await rejectsCode(
+    () => support.decideVerificationCase("op-decider", { verificationCaseId: niCase, outcome: "approved", reason: "x" }),
+    "CASE_KIND_NOT_REVIEWABLE",
+  );
+
+  // ---------- Legal entity ----------
+  const le = await seedUser("legal_entity_operator", "le1");
+  const org = uuidv4();
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1,'Synthetic Oil Co','IR','synthetic',NOW(),NOW())`,
+    [org],
+  );
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`,
+    [le, org],
+  );
+  // Corporate KYB (D-140 §4, D-144 amendment): provider-backed checks on three independent cases.
+  providerCalls = 0;
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "PROVIDER_NOT_ENABLED");
+  assert.equal(providerCalls, 0, "disabled KYB makes no provider call");
+  await rejectsCode(() => kyc.submitCompanyVerification(ir, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CATEGORY_MISMATCH");
+  writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: true, membershipMatch: true }, 4);
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: "123", ceoNationalCode: CEO_CODE }), "VALIDATION");
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: "12" }), "VALIDATION");
+
+  // Board listing outage: only the CEO case stays open for a retry (D-120).
+  kybDown.add("boardMembers");
+  const first = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  kybDown.clear();
+  assert.deepEqual(first, { companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: true });
+  await rejectsCode(
+    () => kyc.submitCompanyVerification(le, { companyNationalId: "20202020202", ceoNationalCode: CEO_CODE }),
+    "IDENTIFIERS_LOCKED",
+  );
+  kybCalls.length = 0;
+  const retry = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  assert.deepEqual(retry, { companyKybStatus: "under_review", ceoStatus: "under_review", authorityStatus: "under_review", temporarilyUnavailable: false });
+  assert.deepEqual(kybCalls, ["boardMembers"], "only the open case is re-checked; membership matching stays off while its contract is pending");
+
+  const kybEvidence = async (kind: string) =>
+    (
+      await query<{ purpose: string; result: string; operation: string | null; listed: boolean | null; roles: string[] | null; cats: string[] | null }>(
+        `SELECT k.check_purpose AS purpose, k.result, b.operation, b.subject_listed AS listed, b.subject_roles AS roles,
+                b.signature_categories AS cats
+         FROM verification_check k JOIN verification_case c USING (verification_case_id)
+         LEFT JOIN kyb_check_result b USING (verification_check_id)
+         WHERE c.user_account_id = $1 AND c.case_kind = $2 ORDER BY k.recorded_at ASC`,
+        [le, kind],
+      )
+    ).rows;
+  const companyEvidence = await kybEvidence("company_kyb");
+  assert.deepEqual(companyEvidence.map((r) => [r.purpose, r.result, r.operation]), [["company_registration", "passed", "company_info"]]);
+  const ceoEvidence = await kybEvidence("ceo_kyc");
+  assert.deepEqual(
+    ceoEvidence.map((r) => [r.purpose, r.result]),
+    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"]],
+  );
+  assert.equal(ceoEvidence[1].listed, true);
+  const authorityEvidence = await kybEvidence("authority");
+  assert.deepEqual(authorityEvidence.map((r) => [r.purpose, r.result, r.listed]), [["authorized_signatory_listing", "matched", true]]);
+  assert.deepEqual(authorityEvidence[0].cats, ["obligatory"]);
+
+  // Independent review: correction on the company case, resubmission re-runs only company info.
+  const companyCase = (await caseRow(le, "company_kyb"))[0].verification_case_id;
+  const ceoCase = (await caseRow(le, "ceo_kyc"))[0].verification_case_id;
+  const authorityCase = (await caseRow(le, "authority"))[0].verification_case_id;
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: companyCase, reason: "Registry status unclear", authorizationBasis: BASIS });
+  kybCalls.length = 0;
+  const resubmitted = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  assert.equal(resubmitted.companyKybStatus, "under_review");
+  assert.deepEqual(kybCalls, ["companyInfo"]);
+
+  // Decisions are independent: signing authority approved, CEO relationship rejected.
+  await support.decideVerificationCase("op-decider", { verificationCaseId: authorityCase, outcome: "approved", reason: "Signatory listing reviewed" });
+  await support.decideVerificationCase("op-decider", { verificationCaseId: ceoCase, outcome: "rejected", reason: "Not the registered CEO" });
+  assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review");
+  const authorityRow = await query<{ signing_authority_status: string; is_active_v1: boolean; status: string }>(
+    `SELECT ra.signing_authority_status, ra.is_active_v1, ra.status FROM representative_authority ra
+     JOIN verification_case c ON c.party_id = ra.representative_authority_id
+     WHERE c.verification_case_id = $1`,
+    [authorityCase],
+  );
+  assert.deepEqual(authorityRow.rows[0], { signing_authority_status: "established", is_active_v1: false, status: "pending" });
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CASE_UNDER_REVIEW");
+
+  me = await status.forUser(le);
+  assert.equal(me?.participationBlocked, true);
+  assert.equal(me?.companyIdentifiersRecorded, true);
+  assert.equal(me?.providers.corporateKyb, true);
+  assert.equal(JSON.stringify(me).includes(CEO_CODE), false, "status never echoes identifiers");
+  assert.equal(JSON.stringify(me).includes(COMPANY_ID), false, "status never echoes identifiers");
+
+  // ---------- Redaction ----------
+  process.stdout.write = origOut;
+  process.stderr.write = origErr;
+  const dump = await query<{ t: string }>(
+    `SELECT COALESCE((SELECT string_agg(row_to_json(c)::text, ' ') FROM verification_check c), '') || ' ' ||
+            COALESCE((SELECT string_agg(row_to_json(a)::text, ' ') FROM verification_decision_audit a), '') || ' ' ||
+            COALESCE((SELECT string_agg(row_to_json(v)::text, ' ') FROM verification_case v), '') AS t`,
+  );
+  const stored = dump.rows[0]?.t ?? "";
+  const challenges = await query<{ t: string }>(`SELECT string_agg(row_to_json(a)::text, ' ') AS t FROM auth_challenge a`);
+  const all = `${stored} ${challenges.rows[0]?.t ?? ""}`;
+  for (const needle of [SECRET, smsCode, NATIONAL_ID, CEO_CODE, "synthetic-token", "synthetic-video-bytes"]) {
+    assert.equal(all.includes(needle), false, `stored data must not contain ${needle === SECRET ? "the secret" : "a sensitive value"}`);
+    assert.equal(logged.join("").includes(needle), false, "logs must not contain sensitive values");
+  }
+
+  setFinnotechKycFetch(null);
+  await closePool();
+  console.log("kyc-journey.test.ts: ok");
+}
+
+run().catch(async (err) => {
+  console.error(err);
+  await closePool().catch(() => undefined);
+  process.exit(1);
+});

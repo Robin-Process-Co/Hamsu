@@ -42,6 +42,8 @@ const dayOne = new Set([
   "registration_email_delivery:view",
   "identity:users:view",
   "identity:organizations:view",
+  "kyc:queue:view",
+  "kyc:preliminary:review",
 ]);
 
 function resolvePermissions({ isSuperAdmin, grants }) {

@@ -22,6 +22,9 @@ import { LoginTransactionController } from "./oidc/login-transaction.controller"
 import { OidcBffService } from "./oidc/oidc-bff.service";
 import { LoginTransactionService } from "./oidc/login-transaction.service";
 import { publicAppUrl, redirectUri } from "./oidc/origins";
+import { KycController } from "./kyc/kyc.controller";
+import { KycCommandController } from "./kyc/kyc-command.controller";
+import { KycService } from "./kyc/kyc.service";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -32,6 +35,8 @@ import { publicAppUrl, redirectUri } from "./oidc/origins";
     OidcController,
     LoginTransactionController,
     SupportController,
+    KycController,
+    KycCommandController,
   ],
   providers: [
     AuthService,
@@ -47,6 +52,7 @@ import { publicAppUrl, redirectUri } from "./oidc/origins";
     LoginTransactionService,
     AdminBearerGuard,
     RegistrationEmailDeliveryCleanupService,
+    KycService,
   ],
 })
 export class AppModule implements OnModuleInit {

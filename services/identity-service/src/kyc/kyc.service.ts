@@ -1,0 +1,841 @@
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import type { PoolClient } from "pg";
+import { randomUUID } from "crypto";
+import { query, withTransaction } from "../db";
+import { OtpChallengeService } from "../otp/otp-challenge.service";
+import {
+  FinnotechServiceUnavailable,
+  VISUAL_KYC_VIDEO_MAX_BYTES,
+  authorizedSignatories,
+  boardMembers,
+  companyInfo,
+  compareLiveVideoWithNationalCard,
+  matchLegalIdWithMembers,
+  sendFinnotextOtp,
+  shahkarVerify,
+  type LookupOutcome,
+} from "./finnotech-kyc.client";
+import { identityFinnotechServiceReady } from "../finnotech-runtime";
+
+/** Case kinds the Main journeys create (data-models.md §2.5). */
+export type ApplicantCaseKind =
+  | "iranian_individual_kyc"
+  | "company_kyb"
+  | "ceo_kyc"
+  | "authority"
+  | "non_iranian_identity"
+  | "non_iranian_mobile";
+
+/** OTP purpose for mobile possession (SMS access, data-models.md §2.5A). */
+export const SMS_ACCESS_PURPOSE = "sms_access";
+
+/** Statuses in which the applicant may still act on a case. */
+const APPLICANT_ACTIONABLE = new Set(["not_started", "in_progress", "correction_required"]);
+
+type CaseRow = {
+  verification_case_id: string;
+  status: string;
+  case_kind: string;
+};
+
+function providerUnavailable(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    code: "PROVIDER_NOT_ENABLED",
+    message: "This verification service is not available yet. Nothing was changed.",
+  });
+}
+
+/** Provider operation names recorded on each corporate check. */
+const OPERATION_NAMES: Record<string, string> = {
+  company_registration: "kyb_company_info",
+  ceo_board_listing: "kyb_board_members",
+  ceo_member_match: "kyb_match_legal_id_with_members",
+  authorized_signatory_listing: "kyb_authorized_signatories",
+};
+
+/**
+ * Check result for a KYB lookup. A found company is `passed`; a listing is `matched` or
+ * `mismatched` for the CEO's national code. Refusals are `indeterminate`; malformed bodies,
+ * 401s, timeouts and 5xx are `technical_failure` and keep the case open for retry.
+ * None of these approves a case.
+ */
+function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNationalCode: string): string {
+  if (outcome.outcome === "technical_failure") return "technical_failure";
+  if (outcome.outcome !== "found") return "indeterminate";
+  const facts = outcome.facts as Record<string, unknown>;
+  if (purpose === "company_registration") return "passed";
+  if (purpose === "ceo_member_match") return facts.isMatched === true ? "matched" : "mismatched";
+  const people = (purpose === "ceo_board_listing" ? facts.boardMembers : facts.holders) as { nationalId: string }[];
+  return people.some((p) => p.nationalId === ceoNationalCode) ? "matched" : "mismatched";
+}
+
+function caseClosedError(status: string): HttpException {
+  if (status === "approved") {
+    return new ConflictException({ code: "CASE_APPROVED", message: "This verification is already approved" });
+  }
+  if (status === "rejected") {
+    return new ConflictException({ code: "CASE_REJECTED", message: "This verification was rejected" });
+  }
+  return new ConflictException({ code: "CASE_UNDER_REVIEW", message: "This verification is under review" });
+}
+
+/**
+ * Main-plane KYC/KYB applicant journeys.
+ * Ownership, possession and Visual KYC stay separate checks. Company registration, the CEO's
+ * board listing and member match, and signing authority are separate provider-backed checks on
+ * independent cases. Provider results are evidence for human review: no step approves a case,
+ * and nothing here computes eligibility (D-119, D-138 inactive).
+ */
+@Injectable()
+export class KycService {
+  private readonly visualInFlight = new Set<string>();
+
+  constructor(private readonly otp: OtpChallengeService) {}
+
+  private async category(userAccountId: string): Promise<string | null> {
+    const { rows } = await query<{ account_category: string }>(
+      `SELECT account_category FROM user_account WHERE user_account_id = $1`,
+      [userAccountId],
+    );
+    return rows[0]?.account_category ?? null;
+  }
+
+  private async requireCategory(userAccountId: string, expected: string): Promise<void> {
+    if ((await this.category(userAccountId)) !== expected) {
+      throw new BadRequestException({
+        code: "CATEGORY_MISMATCH",
+        message: "This verification step does not apply to this account",
+      });
+    }
+  }
+
+  /** Serializes case creation and transitions for one applicant and case kind. */
+  private async lockApplicantCase(
+    client: PoolClient,
+    userAccountId: string,
+    kind: ApplicantCaseKind,
+  ): Promise<void> {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+      `kyc:${userAccountId}:${kind}`,
+    ]);
+  }
+
+  private async latestCase(
+    client: PoolClient | null,
+    userAccountId: string,
+    kind: ApplicantCaseKind,
+  ): Promise<CaseRow | null> {
+    const sql = `SELECT verification_case_id, status, case_kind FROM verification_case
+                 WHERE user_account_id = $1 AND case_kind = $2
+                 ORDER BY created_at DESC LIMIT 1`;
+    const result = client
+      ? await client.query<CaseRow>(sql, [userAccountId, kind])
+      : await query<CaseRow>(sql, [userAccountId, kind]);
+    return result.rows[0] ?? null;
+  }
+
+  private async createCase(
+    client: PoolClient,
+    input: {
+      userAccountId: string;
+      kind: ApplicantCaseKind;
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyId: string;
+      provider: string | null;
+      status: string;
+    },
+  ): Promise<string> {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO verification_case (
+         verification_case_id, party_type, party_id, user_account_id, case_kind,
+         provider, status, created_at, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),NOW())`,
+      [id, input.partyType, input.partyId, input.userAccountId, input.kind, input.provider, input.status],
+    );
+    return id;
+  }
+
+  private async recordCheck(
+    client: PoolClient,
+    input: {
+      caseId: string;
+      purpose: string;
+      operation: string | null;
+      result: string;
+      payloadRef: string | null;
+    },
+  ): Promise<string> {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO verification_check (
+         verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp())`,
+      [id, input.caseId, input.purpose, input.operation, input.result, input.payloadRef],
+    );
+    return id;
+  }
+
+  /** Open (or reuse) the Iranian individual case while the applicant may still act. */
+  private async actionableIranianCase(client: PoolClient, userAccountId: string): Promise<string> {
+    await this.lockApplicantCase(client, userAccountId, "iranian_individual_kyc");
+    const existing = await this.latestCase(client, userAccountId, "iranian_individual_kyc");
+    if (existing && !APPLICANT_ACTIONABLE.has(existing.status)) {
+      throw caseClosedError(existing.status);
+    }
+    if (existing) return existing.verification_case_id;
+    return this.createCase(client, {
+      userAccountId,
+      kind: "iranian_individual_kyc",
+      partyType: "natural_person",
+      partyId: userAccountId,
+      provider: "finnotech",
+      status: "in_progress",
+    });
+  }
+
+  private async assertIranianCaseActionable(userAccountId: string): Promise<void> {
+    const existing = await this.latestCase(null, userAccountId, "iranian_individual_kyc");
+    if (existing && !APPLICANT_ACTIONABLE.has(existing.status)) {
+      throw caseClosedError(existing.status);
+    }
+  }
+
+  private async primaryMobile(userAccountId: string) {
+    const { rows } = await query<{
+      mobile_contact_id: string;
+      e164_number: string;
+      ownership_match_status: string;
+      access_verified_at: Date | null;
+    }>(
+      `SELECT mobile_contact_id, e164_number, ownership_match_status, access_verified_at
+       FROM mobile_contact WHERE user_account_id = $1
+       ORDER BY is_primary DESC, recorded_at ASC LIMIT 1`,
+      [userAccountId],
+    );
+    return rows[0] ?? null;
+  }
+
+  private async nationalId(userAccountId: string): Promise<string | null> {
+    const { rows } = await query<{ national_id_number: string }>(
+      `SELECT national_id_number FROM iranian_national_identity WHERE user_account_id = $1`,
+      [userAccountId],
+    );
+    return rows[0]?.national_id_number ?? null;
+  }
+
+  /** Step 1 (D-140 §1): Shahkar national-ID / mobile ownership match. */
+  async startOwnershipMatch(userAccountId: string) {
+    await this.requireCategory(userAccountId, "iranian_individual");
+    await this.assertIranianCaseActionable(userAccountId);
+    const [nationalCode, mobile] = await Promise.all([
+      this.nationalId(userAccountId),
+      this.primaryMobile(userAccountId),
+    ]);
+    if (!nationalCode || !mobile) {
+      throw new BadRequestException({
+        code: "MOBILE_NOT_RECORDED",
+        message: "A national ID and a recorded mobile are required before the ownership match",
+      });
+    }
+    if (mobile.ownership_match_status === "matched") {
+      return { ownershipMatchStatus: "matched" as const, alreadyMatched: true };
+    }
+
+    let outcome;
+    try {
+      outcome = await shahkarVerify({ mobileE164: mobile.e164_number, nationalCode });
+    } catch (err) {
+      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
+      throw err;
+    }
+
+    await withTransaction(async (client) => {
+      const caseId = await this.actionableIranianCase(client, userAccountId);
+      await this.recordCheck(client, {
+        caseId,
+        purpose: "national_id_mobile_ownership",
+        operation: "shahkar_verify",
+        result: outcome.outcome,
+        payloadRef: outcome.trackId,
+      });
+      await client.query(
+        `UPDATE mobile_contact SET ownership_match_status = $2 WHERE mobile_contact_id = $1`,
+        [mobile.mobile_contact_id, outcome.outcome],
+      );
+      await client.query(
+        `UPDATE verification_case SET updated_at = NOW() WHERE verification_case_id = $1`,
+        [caseId],
+      );
+    });
+    return { ownershipMatchStatus: outcome.outcome, alreadyMatched: false };
+  }
+
+  /** Step 2 (D-139 §1): send a Hamsu-generated code to the matched mobile via Finnotext. */
+  async startMobilePossession(userAccountId: string) {
+    await this.requireCategory(userAccountId, "iranian_individual");
+    await this.assertIranianCaseActionable(userAccountId);
+    const mobile = await this.primaryMobile(userAccountId);
+    if (!mobile || mobile.ownership_match_status !== "matched") {
+      throw new BadRequestException({
+        code: "OWNERSHIP_REQUIRED",
+        message: "Mobile possession verification requires a matched ownership check first",
+      });
+    }
+    if (mobile.access_verified_at) {
+      return { alreadyVerified: true as const };
+    }
+
+    let issued;
+    try {
+      issued = await this.otp.issueNewChallenge(
+        { purpose: SMS_ACCESS_PURPOSE, userAccountId, deliveryAddress: "" },
+        "sms_access",
+        async (code) => {
+          const sent = await sendFinnotextOtp({
+            mobileE164: mobile.e164_number,
+            message: `کد تأیید همسو: ${code}`,
+          });
+          return { delivered: sent.accepted };
+        },
+      );
+    } catch (err) {
+      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
+      throw err;
+    }
+    if (!issued.delivered) {
+      throw new ServiceUnavailableException({
+        code: "SMS_NOT_SENT",
+        message: "The verification SMS could not be sent. Try again later.",
+      });
+    }
+    return {
+      alreadyVerified: false as const,
+      challengeId: issued.challengeId,
+      expiresAt: issued.expiresAt,
+      resendAvailableAt: issued.resendAvailableAt,
+    };
+  }
+
+  async completeMobilePossession(userAccountId: string, challengeId: string, code: string) {
+    await this.requireCategory(userAccountId, "iranian_individual");
+    const challenge = await this.otp.loadById(challengeId);
+    if (!challenge || challenge.user_account_id !== userAccountId || challenge.purpose !== SMS_ACCESS_PURPOSE) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
+    await this.otp.verifyOpenChallenge({ challengeId, expectedPurpose: SMS_ACCESS_PURPOSE, code: code.trim() });
+    await withTransaction(async (client) => {
+      const caseId = await this.actionableIranianCase(client, userAccountId);
+      // Possession and delivery are recorded. Recovery use is a separate decision.
+      await client.query(
+        `UPDATE mobile_contact
+         SET access_verified_at = COALESCE(access_verified_at, NOW()), sms_delivery_supported = TRUE
+         WHERE user_account_id = $1 AND ownership_match_status = 'matched'`,
+        [userAccountId],
+      );
+      await this.recordCheck(client, {
+        caseId,
+        purpose: "sms_access",
+        operation: "finnotext_otp",
+        result: "passed",
+        payloadRef: challengeId,
+      });
+      await client.query(
+        `UPDATE verification_case SET updated_at = NOW() WHERE verification_case_id = $1`,
+        [caseId],
+      );
+    });
+    return { accessVerified: true as const };
+  }
+
+  /**
+   * Step 3 (D-118 / D-140 §3): Visual KYC. A stored provider result routes the case
+   * to human review (D-119). Provider failure is temporary unavailability (D-120).
+   */
+  async submitVisualKyc(
+    userAccountId: string,
+    input: { video: Buffer; contentType: string; birthDate: string; serialNumber: string },
+  ) {
+    await this.requireCategory(userAccountId, "iranian_individual");
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(input.birthDate)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Birth date must be yyyy/mm/dd", field: "birthDate" });
+    }
+    const serialNumber = input.serialNumber.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,16}$/.test(serialNumber)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "National card serial is invalid", field: "serialNumber" });
+    }
+    if (!input.video.length || !/^video\//.test(input.contentType)) {
+      throw new BadRequestException({ code: "VIDEO_INVALID", message: "A recorded video is required" });
+    }
+    if (input.video.length > VISUAL_KYC_VIDEO_MAX_BYTES) {
+      throw new BadRequestException({ code: "VIDEO_TOO_LARGE", message: "The video must be at most 5 MB" });
+    }
+
+    const mobile = await this.primaryMobile(userAccountId);
+    if (!mobile || mobile.ownership_match_status !== "matched" || !mobile.access_verified_at) {
+      throw new BadRequestException({
+        code: "PREREQUISITES_INCOMPLETE",
+        message: "Visual KYC requires a matched ownership check and verified mobile possession",
+      });
+    }
+    const nationalCode = await this.nationalId(userAccountId);
+    if (!nationalCode) {
+      throw new BadRequestException({ code: "NATIONAL_ID_REQUIRED", message: "A national ID is required" });
+    }
+    await this.assertIranianCaseActionable(userAccountId);
+
+    if (this.visualInFlight.has(userAccountId)) {
+      throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "A video is already being processed" });
+    }
+    this.visualInFlight.add(userAccountId);
+    try {
+      let outcome;
+      try {
+        outcome = await compareLiveVideoWithNationalCard({
+          video: input.video,
+          contentType: input.contentType,
+          nationalCode,
+          birthDate: input.birthDate,
+          serialNumber,
+        });
+      } catch (err) {
+        if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
+        throw err;
+      }
+
+      return await withTransaction(async (client) => {
+        const caseId = await this.actionableIranianCase(client, userAccountId);
+        if (outcome.outcome === "temporarily_unavailable") {
+          await this.recordCheck(client, {
+            caseId,
+            purpose: "visual_kyc",
+            operation: "compare_live_video_with_national_card",
+            result: "technical_failure",
+            payloadRef: outcome.trackId,
+          });
+          return { kind: "unavailable" as const };
+        }
+        // provider_payload_ref keeps the provider track reference; scores go to the typed
+        // visual_kyc_result row (D-144 amendment). No threshold is applied (D-119).
+        const checkId = await this.recordCheck(client, {
+          caseId,
+          purpose: "visual_kyc",
+          operation: "compare_live_video_with_national_card",
+          result: "pending",
+          payloadRef: outcome.trackId,
+        });
+        const e = outcome.evidence;
+        await client.query(
+          `INSERT INTO visual_kyc_result (
+             verification_check_id, face_verification, liveness, speech_similarity,
+             print_liveness, replay_liveness, registry_tracking_code, recorded_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())`,
+          [checkId, e.faceVerification, e.liveness, e.speechSimilarity, e.printLiveness, e.replayLiveness, e.trackingCode],
+        );
+        await client.query(
+          `UPDATE verification_case SET status = 'under_review', updated_at = NOW()
+           WHERE verification_case_id = $1`,
+          [caseId],
+        );
+        return { kind: "stored" as const };
+      }).then((result) => {
+        if (result.kind === "unavailable") {
+          throw new HttpException(
+            {
+              code: "VISUAL_KYC_TEMPORARILY_UNAVAILABLE",
+              message: "Visual KYC is temporarily unavailable. Try again later. This is not a rejection.",
+            },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          );
+        }
+        return { caseStatus: "under_review" as const };
+      });
+    } finally {
+      this.visualInFlight.delete(userAccountId);
+    }
+  }
+
+  private async submitForReview(
+    client: PoolClient,
+    input: {
+      userAccountId: string;
+      kind: ApplicantCaseKind;
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyId: string;
+      purpose: string;
+    },
+  ): Promise<string> {
+    await this.lockApplicantCase(client, input.userAccountId, input.kind);
+    const latest = await this.latestCase(client, input.userAccountId, input.kind);
+    if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) return latest.status;
+    return this.moveToReview(client, latest, input);
+  }
+
+  private async moveToReview(
+    client: PoolClient,
+    latest: CaseRow | null,
+    input: {
+      userAccountId: string;
+      kind: ApplicantCaseKind;
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
+      partyId: string;
+      purpose: string;
+    },
+  ): Promise<string> {
+    let caseId: string;
+    if (latest) {
+      caseId = latest.verification_case_id;
+      await client.query(
+        `UPDATE verification_case SET status = 'under_review', updated_at = NOW() WHERE verification_case_id = $1`,
+        [caseId],
+      );
+    } else {
+      caseId = await this.createCase(client, {
+        userAccountId: input.userAccountId,
+        kind: input.kind,
+        partyType: input.partyType,
+        partyId: input.partyId,
+        provider: null,
+        status: "under_review",
+      });
+    }
+    await this.recordCheck(client, {
+      caseId,
+      purpose: input.purpose,
+      operation: null,
+      result: "pending",
+      payloadRef: null,
+    });
+    return "under_review";
+  }
+
+  /**
+   * Corporate verification (D-140 §4, D-144 amendment). The operator enters the company national
+   * ID and the registered CEO's national code. Four provider lookups run as separate checks:
+   * company information on `company_kyb`; board listing and member match on `ceo_kyc`;
+   * authorized signatories on `authority`. Each case is reviewed and decided on its own.
+   * A provider failure leaves the affected case open for a retry (D-120); nothing is approved.
+   */
+  async submitCompanyVerification(
+    userAccountId: string,
+    input: { companyNationalId: string; ceoNationalCode: string },
+  ) {
+    await this.requireCategory(userAccountId, "legal_entity_operator");
+    const companyNationalId = String(input.companyNationalId ?? "").trim();
+    const ceoNationalCode = String(input.ceoNationalCode ?? "").trim();
+    if (!/^\d{11}$/.test(companyNationalId)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Company national ID must be 11 digits", field: "companyNationalId" });
+    }
+    if (!/^\d{10}$/.test(ceoNationalCode)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "CEO national code must be 10 digits", field: "ceoNationalCode" });
+    }
+    const org = await query<{ organization_id: string; company_national_id: string | null; ceo_national_code: string | null }>(
+      `SELECT o.organization_id, o.company_national_id, op.ceo_national_code
+       FROM organization_operator op JOIN organization o USING (organization_id)
+       WHERE op.user_account_id = $1`,
+      [userAccountId],
+    );
+    const organizationId = org.rows[0]?.organization_id;
+    if (!organizationId) {
+      throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
+    }
+
+    const services = ["companyInfo", "boardMembers", "authorizedSignatories"] as const;
+    const ready = await Promise.all(services.map((key) => identityFinnotechServiceReady(key)));
+    if (ready.some((value) => !value)) throw providerUnavailable();
+    // Membership matching runs only once its legalId semantics are confirmed and the owner enabled it.
+    const memberReady = await identityFinnotechServiceReady("membershipMatch");
+
+    const kinds = ["company_kyb", "ceo_kyc", "authority"] as const;
+    const before = await Promise.all(kinds.map((kind) => this.latestCase(null, userAccountId, kind)));
+    const actionable = new Set(
+      kinds.filter((_, i) => !before[i] || APPLICANT_ACTIONABLE.has(before[i]!.status)),
+    );
+    if (actionable.size === 0) throw caseClosedError(before[0]?.status ?? "under_review");
+    // Identifiers may change only while every corporate case is still open to the applicant.
+    const stored = org.rows[0];
+    const changing =
+      (stored.company_national_id && stored.company_national_id !== companyNationalId) ||
+      (stored.ceo_national_code && stored.ceo_national_code !== ceoNationalCode);
+    if (changing && actionable.size !== kinds.length) {
+      throw new ConflictException({
+        code: "IDENTIFIERS_LOCKED",
+        message: "The company identifiers cannot change after a corporate case was submitted",
+      });
+    }
+
+    let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
+    let board: Awaited<ReturnType<typeof boardMembers>> | null = null;
+    let member: Awaited<ReturnType<typeof matchLegalIdWithMembers>> | null = null;
+    let signatories: Awaited<ReturnType<typeof authorizedSignatories>> | null = null;
+    try {
+      if (actionable.has("company_kyb")) company = await companyInfo(companyNationalId);
+      if (actionable.has("ceo_kyc")) {
+        board = await boardMembers(companyNationalId);
+        // legalId = company national ID is pending provider confirmation (D-140 amendment).
+        if (memberReady) member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId });
+      }
+      if (actionable.has("authority")) signatories = await authorizedSignatories(companyNationalId);
+    } catch (err) {
+      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
+      throw err;
+    }
+
+    const result = await withTransaction(async (client) => {
+      for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
+      await client.query(`UPDATE organization SET company_national_id = $2, updated_at = NOW() WHERE organization_id = $1`, [
+        organizationId,
+        companyNationalId,
+      ]);
+      await client.query(`UPDATE organization_operator SET ceo_national_code = $2 WHERE user_account_id = $1`, [
+        userAccountId,
+        ceoNationalCode,
+      ]);
+      const statuses: Record<string, string> = {};
+      let unavailable = false;
+      for (const kind of kinds) {
+        const latest = await this.latestCase(client, userAccountId, kind);
+        if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) {
+          statuses[kind] = latest.status;
+          continue;
+        }
+        if (!actionable.has(kind)) {
+          statuses[kind] = latest?.status ?? "not_started";
+          continue;
+        }
+        const caseId = latest?.verification_case_id ?? (await this.openCorporateCase(client, userAccountId, organizationId, kind));
+        const outcomes: { purpose: string; outcome: LookupOutcome<unknown>; store: (checkId: string) => Promise<void> }[] = [];
+        if (kind === "company_kyb" && company) {
+          const c = company;
+          outcomes.push({
+            purpose: "company_registration",
+            outcome: c,
+            store: async (checkId) => {
+              if (c.outcome !== "found") return;
+              await this.storeKybFacts(client, checkId, "company_info", {
+                companyTitle: c.facts.title,
+                registrationNo: c.facts.registrationNo,
+                registrationStatus: c.facts.status,
+                registrationDate: c.facts.persianRegistrationDate ?? c.facts.registrationDate,
+              });
+            },
+          });
+        }
+        if (kind === "ceo_kyc" && board) {
+          const b = board;
+          const m = member;
+          outcomes.push({
+            purpose: "ceo_board_listing",
+            outcome: b,
+            store: async (checkId) => {
+              if (b.outcome !== "found") return;
+              const rows = b.facts.boardMembers.filter((x) => x.nationalId === ceoNationalCode);
+              await this.storeKybFacts(client, checkId, "board_members", {
+                subjectListed: rows.length > 0,
+                subjectRoles: rows.map((x) => x.roleName).filter((x): x is string => Boolean(x)),
+              });
+            },
+          });
+          if (m) outcomes.push({
+            purpose: "ceo_member_match",
+            outcome: m,
+            store: async (checkId) => {
+              if (m.outcome !== "found") return;
+              await this.storeKybFacts(client, checkId, "membership_match", {
+                subjectListed: m.facts.isMatched,
+                subjectRoles: m.facts.positions.map((x) => x.positionName).filter((x): x is string => Boolean(x)),
+                newspaperDate: m.facts.positions[0]?.newspaperDate ?? null,
+              });
+            },
+          });
+        }
+        if (kind === "authority" && signatories) {
+          const a = signatories;
+          outcomes.push({
+            purpose: "authorized_signatory_listing",
+            outcome: a,
+            store: async (checkId) => {
+              if (a.outcome !== "found") return;
+              const rows = a.facts.holders.filter((x) => x.nationalId === ceoNationalCode);
+              await this.storeKybFacts(client, checkId, "authorized_signatories", {
+                companyTitle: a.facts.companyTitle,
+                subjectListed: rows.length > 0,
+                subjectRoles: rows.map((x) => x.title).filter((x): x is string => Boolean(x)),
+                signatureCategories: [...new Set(rows.map((x) => x.category))],
+                newspaperDate: a.facts.lastNewspaperDate ?? a.facts.newspaperDate,
+              });
+            },
+          });
+        }
+        let caseUnavailable = false;
+        for (const item of outcomes) {
+          const checkId = await this.recordCheck(client, {
+            caseId,
+            purpose: item.purpose,
+            operation: OPERATION_NAMES[item.purpose],
+            result: lookupResult(item.purpose, item.outcome, ceoNationalCode),
+            payloadRef: item.outcome.trackId,
+          });
+          await item.store(checkId);
+          if (item.outcome.outcome === "technical_failure") caseUnavailable = true;
+        }
+        const next = caseUnavailable ? "in_progress" : "under_review";
+        await client.query(
+          `UPDATE verification_case SET status = $2, provider = 'finnotech', updated_at = NOW() WHERE verification_case_id = $1`,
+          [caseId, next],
+        );
+        statuses[kind] = next;
+        unavailable = unavailable || caseUnavailable;
+      }
+      return { statuses, unavailable };
+    });
+    return {
+      companyKybStatus: result.statuses.company_kyb,
+      ceoStatus: result.statuses.ceo_kyc,
+      authorityStatus: result.statuses.authority,
+      temporarilyUnavailable: result.unavailable,
+    };
+  }
+
+  /** Opens a corporate case. The authority case is bound to a pending representative_authority row. */
+  private async openCorporateCase(
+    client: PoolClient,
+    userAccountId: string,
+    organizationId: string,
+    kind: "company_kyb" | "ceo_kyc" | "authority",
+  ): Promise<string> {
+    let partyId = organizationId;
+    if (kind === "authority") {
+      partyId = randomUUID();
+      // Pending authority evidence only: not active, not a representative change (TASK 10).
+      await client.query(
+        `INSERT INTO representative_authority (
+           representative_authority_id, organization_id, user_account_id, status,
+           is_active_v1, signing_authority_status, created_at, updated_at
+         ) VALUES ($1,$2,$3,'pending',FALSE,'pending',NOW(),NOW())`,
+        [partyId, organizationId, userAccountId],
+      );
+    }
+    return this.createCase(client, {
+      userAccountId,
+      kind,
+      partyType: kind === "authority" ? "representative_authority" : "legal_entity",
+      partyId,
+      provider: "finnotech",
+      status: "in_progress",
+    });
+  }
+
+  private async storeKybFacts(
+    client: PoolClient,
+    checkId: string,
+    operation: "company_info" | "board_members" | "authorized_signatories" | "membership_match",
+    facts: {
+      companyTitle?: string | null;
+      registrationNo?: string | null;
+      registrationStatus?: string | null;
+      registrationDate?: string | null;
+      subjectListed?: boolean;
+      subjectRoles?: string[];
+      signatureCategories?: string[];
+      newspaperDate?: string | null;
+    },
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO kyb_check_result (
+         verification_check_id, operation, company_title, registration_no, registration_status,
+         registration_date, subject_listed, subject_roles, signature_categories, newspaper_date, recorded_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())`,
+      [
+        checkId,
+        operation,
+        facts.companyTitle ?? null,
+        facts.registrationNo ?? null,
+        facts.registrationStatus ?? null,
+        facts.registrationDate ?? null,
+        facts.subjectListed ?? null,
+        facts.subjectRoles ?? null,
+        facts.signatureCategories ?? null,
+        facts.newspaperDate ?? null,
+      ],
+    );
+  }
+
+  /**
+   * Non-Iranian individual: record the passport (country + number uniqueness,
+   * kyc-eligibility.md §5) and open separate identity and mobile support reviews.
+   */
+  async submitPassport(userAccountId: string, input: { countryOfIssuance: string; passportNumber: string }) {
+    await this.requireCategory(userAccountId, "non_iranian_individual");
+    const country = input.countryOfIssuance.trim().toUpperCase();
+    const number = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
+    if (!/^[A-Z]{2,3}$/.test(country)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Country of issuance is invalid", field: "countryOfIssuance" });
+    }
+    if (!/^[A-Z0-9]{5,20}$/.test(number)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Passport number is invalid", field: "passportNumber" });
+    }
+    try {
+      return await withTransaction(async (client) => {
+        await this.lockApplicantCase(client, userAccountId, "non_iranian_identity");
+        const latest = await this.latestCase(client, userAccountId, "non_iranian_identity");
+        if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) throw caseClosedError(latest.status);
+
+        const dup = await client.query(
+          `SELECT 1 FROM passport_document
+           WHERE country_of_issuance = $1 AND passport_number = $2
+             AND is_current = TRUE AND superseded_at IS NULL AND user_account_id <> $3
+           LIMIT 1`,
+          [country, number, userAccountId],
+        );
+        if (dup.rows[0]) {
+          throw new ConflictException({ code: "DUPLICATE_PASSPORT", message: "This passport cannot be used for this account" });
+        }
+        await client.query(
+          `UPDATE passport_document SET is_current = FALSE, superseded_at = NOW()
+           WHERE user_account_id = $1 AND is_current = TRUE`,
+          [userAccountId],
+        );
+        await client.query(
+          `INSERT INTO passport_document (
+             passport_document_id, user_account_id, country_of_issuance, passport_number, is_current, created_at
+           ) VALUES ($1,$2,$3,$4,TRUE,NOW())`,
+          [randomUUID(), userAccountId, country, number],
+        );
+        const identityStatus = await this.moveToReview(client, latest, {
+          userAccountId,
+          kind: "non_iranian_identity",
+          partyType: "natural_person",
+          partyId: userAccountId,
+          purpose: "support_identity_review",
+        });
+
+        let mobileStatus: string | null = null;
+        const mobile = await client.query(`SELECT 1 FROM mobile_contact WHERE user_account_id = $1 LIMIT 1`, [userAccountId]);
+        if (mobile.rows[0]) {
+          mobileStatus = await this.submitForReview(client, {
+            userAccountId,
+            kind: "non_iranian_mobile",
+            partyType: "natural_person",
+            partyId: userAccountId,
+            purpose: "support_mobile_review",
+          });
+        }
+        return { identityStatus, mobileStatus };
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code === "23505") {
+        throw new ConflictException({ code: "DUPLICATE_PASSPORT", message: "This passport cannot be used for this account" });
+      }
+      throw err;
+    }
+  }
+}

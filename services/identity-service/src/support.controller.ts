@@ -5,26 +5,11 @@ import {
   ApiOperation,
   ApiTags,
 } from "@nestjs/swagger";
-import { IsIn, IsString, IsUUID, MinLength } from "class-validator";
+import { IsString, IsUUID, MinLength } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AdminBearerGuard, type AdminActor } from "./admin-auth";
 import { SupportService } from "./support.service";
-
-class DecideNonIranianDto {
-  @ApiProperty({ format: "uuid" })
-  @IsUUID()
-  verificationCaseId!: string;
-
-  @ApiProperty({ enum: ["approved", "rejected"] })
-  @IsIn(["approved", "rejected"])
-  outcome!: "approved" | "rejected";
-
-  @ApiProperty()
-  @IsString()
-  @MinLength(1)
-  reason!: string;
-}
 
 class DeactivateIncompleteDto {
   @ApiProperty({ format: "uuid" })
@@ -83,7 +68,8 @@ export class SupportController {
   @Get("verification/non-iranian-identity")
   @ApiOperation({
     summary: "Non-Iranian identity review queue",
-    description: "Final decide requires kyc:decide. No mandatory video/phone for all users.",
+    description:
+      "Final decisions are applied only through the internal D-141 command, never on this public route.",
   })
   listNonIranianIdentity() {
     return this.support.listVerificationQueue("non_iranian_identity");
@@ -99,15 +85,6 @@ export class SupportController {
   @ApiOperation({ summary: "Ensure a non-Iranian identity case exists for review" })
   ensureCase(@Body() body: EnsureCaseDto) {
     return this.support.ensureNonIranianIdentityCase(body.userAccountId);
-  }
-
-  @Post("verification/non-iranian-identity/decide")
-  @ApiOperation({ summary: "Final approve/reject non-Iranian identity (kyc:decide)" })
-  decide(
-    @Req() req: Request & { adminActor?: AdminActor },
-    @Body() body: DecideNonIranianDto,
-  ) {
-    return this.support.decideNonIranianIdentity(this.actor(req), body);
   }
 
   @Post("registration/deactivate-incomplete")

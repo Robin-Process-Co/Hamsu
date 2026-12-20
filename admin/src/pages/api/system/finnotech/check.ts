@@ -7,6 +7,7 @@ import {
   loadFinnotechSecrets,
   publicFinnotechError,
 } from "../../../../lib/finnotech-settings";
+import { finnotechCheckMessage, recordFinnotechServiceCheck } from "../../../../lib/finnotech-readiness";
 import { checkFinnotechCredential } from "../../../../lib/finnotech-token";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "../../../../lib/http";
 
@@ -88,10 +89,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ipAddress: clientIp(req),
     detail: { scope, scopeEntitled: result.scopeEntitled, reason: result.reason ?? null },
   });
+  let recorded = true;
+  try {
+    await recordFinnotechServiceCheck({
+      scope,
+      credentialVersion: saved.credentialVersion,
+      environment: saved.environment,
+      credentialCheck: result.credentialCheck,
+      scopeEntitled: result.scopeEntitled,
+      reason: result.reason ?? null,
+      checkedBy: session.keycloakUserId,
+    });
+  } catch {
+    recorded = false;
+  }
   res.status(200).json({
     credentialCheck: result.credentialCheck,
     scopeEntitled: result.scopeEntitled,
     scopes: result.scopes,
     proves: result.proves,
+    message:
+      result.credentialCheck === "failed"
+        ? finnotechCheckMessage(result.reason)
+        : result.scopeEntitled === false
+          ? finnotechCheckMessage("SCOPE_NOT_GRANTED")
+          : null,
+    recorded,
   });
 }

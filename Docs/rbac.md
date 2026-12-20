@@ -684,6 +684,7 @@ In particular:
 - A publication `approver` is **not** automatically a KYC approver.
 - Grant/revoke of `kyc:decide` is itself audited.
 - **Decision D-141:** The Admin backend checks this permission on each final approve/reject against current Admin RBAC. `identity-service` does not. The caller credential is the Admin IdP client `hamsu-admin-kyc-command`, not the operator token.
+- **Decision D-144:** Queue access, preliminary review (request missing information), and final decision are three separate capabilities. Amended 2026-12-21: queue access is **`kyc:queue:view`** and preliminary review is **`kyc:preliminary:review`** (Section 15). Day-one holder of both is the singleton `super_admin`; each is independently grantable. `kyc:decide` does not imply queue access or preliminary review, and neither implies `kyc:decide`. Any of the three keys opens a case detail.
 
 ### 10.4 Company Representatives
 
@@ -949,6 +950,22 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Exact catalog key:** **`identity:organizations:view`**.
 - **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; D-058 controlled identity reads.
 - **Audit:** List access, detail access, and unauthorized attempts, without sensitive identifier values.
+
+### `kyc:queue:view` — KYC/KYB review queues and case workspace (Decision D-144 amendment)
+
+- **Description:** View `/identity/kyc/queues` and open case detail, checks, typed provider evidence, and decision history for reviewable kinds (`iranian_individual_kyc`, `company_kyb`, `ceo_kyc`, `authority`). Does **not** authorize preliminary review, final decide, Finnotech settings, or grant administration.
+- **Day-one default:** `super_admin` (singleton), explicit.
+- **Grantable:** Yes — through the existing permission-management page, without assigning full `super_admin`.
+- **Exact catalog key:** **`kyc:queue:view`**.
+- **Audit:** Queue and case views and unauthorized attempts, without sensitive identifier values.
+
+### `kyc:preliminary:review` — Request missing information (Decision D-144 amendment)
+
+- **Description:** Return a case `under_review` to the applicant as `correction_required` with a reason shown to the applicant. Not a final decision. Applied through the D-141 internal command channel; identity records the key as the authorization basis. May open the case being reviewed. Does **not** authorize the queue listing or final decide.
+- **Day-one default:** `super_admin` (singleton), explicit.
+- **Grantable:** Yes — independently of `kyc:queue:view` and `kyc:decide`.
+- **Exact catalog key:** **`kyc:preliminary:review`**.
+- **Audit:** One identity `verification_decision_audit` row and one Admin audit row per action; denials audited.
 
 ### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
 

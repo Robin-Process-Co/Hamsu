@@ -65,7 +65,10 @@
     "correction_required": "Correction required",
     "approved": "Approved",
     "rejected": "Rejected",
-    "technical_failure": "Technical failure"
+    "technical_failure": "Technical failure",
+    "matched": "Matched",
+    "mismatched": "Did not match",
+    "indeterminate": "Result unclear"
   },
   "steps": {
     "national_id_mobile_ownership_match": "National ID and mobile ownership match",

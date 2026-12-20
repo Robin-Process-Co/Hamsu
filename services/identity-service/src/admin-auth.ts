@@ -89,7 +89,22 @@ function verifyRs256(token: string, jwk: Jwk): boolean {
   return verifier.verify(key, b64urlToBuf(s));
 }
 
-export async function authenticateAdminBearer(token: string): Promise<AdminActor> {
+/** Verified Admin IdP access-token claims. */
+export type AdminIdpToken = {
+  iss?: string;
+  sub?: string;
+  exp?: number;
+  azp?: string;
+  aud?: string | string[];
+  client_id?: string;
+  realm_access?: { roles?: string[] };
+};
+
+/**
+ * Verifies an Admin IdP access token: RS256 signature (JWKS), issuer, expiry.
+ * Main-plane tokens are rejected. Claims are returned only after verification.
+ */
+export async function verifyAdminIdpToken(token: string): Promise<AdminIdpToken> {
   requireAdminIdpConfigured();
   const issuer = process.env.ADMIN_OIDC_ISSUER!;
   const parts = token.split(".");
@@ -97,13 +112,7 @@ export async function authenticateAdminBearer(token: string): Promise<AdminActor
     throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Malformed token" });
   }
   let header: { alg?: string; kid?: string };
-  let payload: {
-    iss?: string;
-    sub?: string;
-    exp?: number;
-    azp?: string;
-    realm_access?: { roles?: string[] };
-  };
+  let payload: AdminIdpToken;
   try {
     header = JSON.parse(b64urlToBuf(parts[0]).toString("utf8"));
     payload = JSON.parse(b64urlToBuf(parts[1]).toString("utf8"));
@@ -146,7 +155,11 @@ export async function authenticateAdminBearer(token: string): Promise<AdminActor
       message: "Admin token signature verification failed",
     });
   }
+  return payload;
+}
 
+export async function authenticateAdminBearer(token: string): Promise<AdminActor> {
+  const payload = await verifyAdminIdpToken(token);
   const roles = payload.realm_access?.roles || [];
   const permissions: string[] = [];
   if (roles.includes("super_admin")) {
@@ -169,17 +182,6 @@ export async function authenticateAdminBearer(token: string): Promise<AdminActor
     roles,
     permissions,
   };
-}
-
-/** Final non-Iranian identity decide uses documented `kyc:decide` (D-076 / §12). */
-export function assertCanDecideKyc(actor: AdminActor): void {
-  if (actor.permissions.includes("kyc:decide") || actor.roles.includes("super_admin")) {
-    return;
-  }
-  throw new ForbiddenException({
-    code: "FORBIDDEN",
-    message: "Explicit kyc:decide (or day-one super_admin) required",
-  });
 }
 
 @Injectable()
