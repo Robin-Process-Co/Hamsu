@@ -9,6 +9,12 @@ cd "$ROOT"
 COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
 
 mkdir -p "$ROOT/var/nginx/hamsu" "$ROOT/var/certbot/www" "$ROOT/var/certbot/conf"
+LOCK_FILE="$ROOT/var/certbot/operation.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "FAIL: another certificate operation is running"
+  exit 1
+fi
 
 detect_ip() {
   local ip
@@ -79,6 +85,7 @@ docker run --rm \
   -v "$ROOT/var/certbot/conf:/etc/letsencrypt" \
   "$CERTBOT_IMAGE" \
   certonly --webroot -w /var/www/certbot \
+  --cert-name "$ADMIN_HOST" \
   -d "$ADMIN_HOST" \
   --agree-tos --register-unsafely-without-email --non-interactive \
   --keep-until-expiring

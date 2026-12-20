@@ -1,6 +1,7 @@
-# Main-plane HTTPS. Separate hostname from Admin (D-054 / D-055).
+# Main-plane HTTPS. Separate hostname from Admin (D-054 / D-055 / D-135 / D-136).
 # Placeholder: __MAIN_PUBLIC_HOST__
 # Certificate: /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/
+# Working D-136 authentication headers and routing are retained.
 
 server {
     listen 443 ssl;
@@ -14,11 +15,17 @@ server {
 
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Hamsu-Plane main always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
         default_type "text/plain";
         try_files $uri =404;
+    }
+
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
     }
 
     location /realms/ {
