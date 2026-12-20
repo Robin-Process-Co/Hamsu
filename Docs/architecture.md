@@ -416,6 +416,8 @@ Legacy token-exchange v1, direct naked impersonation, and the resource-owner pas
 
 Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
 
+**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. The previous sslip Admin hostname only redirects navigation, without the query string. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
+
 ### 8.2 Data protection
 
 The baseline requires:
