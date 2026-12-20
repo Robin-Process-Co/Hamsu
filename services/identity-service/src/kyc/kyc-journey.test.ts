@@ -372,7 +372,7 @@ async function run() {
   kybCalls.length = 0;
   const retry = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
   assert.deepEqual(retry, { companyKybStatus: "under_review", ceoStatus: "under_review", authorityStatus: "under_review", temporarilyUnavailable: false });
-  assert.deepEqual(kybCalls, ["boardMembers", "matchLegalIdWithMembers"], "only the open case is re-checked");
+  assert.deepEqual(kybCalls, ["boardMembers"], "only the open case is re-checked; membership matching stays off while its contract is pending");
 
   const kybEvidence = async (kind: string) =>
     (
@@ -390,9 +390,9 @@ async function run() {
   const ceoEvidence = await kybEvidence("ceo_kyc");
   assert.deepEqual(
     ceoEvidence.map((r) => [r.purpose, r.result]),
-    [["ceo_board_listing", "technical_failure"], ["ceo_member_match", "matched"], ["ceo_board_listing", "matched"], ["ceo_member_match", "matched"]],
+    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"]],
   );
-  assert.equal(ceoEvidence[2].listed, true);
+  assert.equal(ceoEvidence[1].listed, true);
   const authorityEvidence = await kybEvidence("authority");
   assert.deepEqual(authorityEvidence.map((r) => [r.purpose, r.result, r.listed]), [["authorized_signatory_listing", "matched", true]]);
   assert.deepEqual(authorityEvidence[0].cats, ["obligatory"]);

@@ -6,7 +6,11 @@ import { strict as assert } from "assert";
 import { chmodSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
+import {
+  allowPendingFinnotechContractsForTests,
+  clearIdentityFinnotechTokenCache,
+  identityFinnotechServiceReady,
+} from "../finnotech-runtime";
 import {
   FINNOTECH_REFRESH_WIRE_PATH,
   FinnotechServiceUnavailable,
@@ -292,8 +296,17 @@ async function run() {
   }
   assert.equal(new URL(calls[1].url).pathname, "/kyb/v2/clients/synthetic-client/authorizedSignatories");
 
-  // matchLegalIdWithMembers: nationalCode + legalId; isMatched must be boolean.
+  // matchLegalIdWithMembers is pending provider confirmation of legalId: even when the
+  // published file enables it, it is not ready and makes no provider call.
   calls.length = 0;
+  assert.equal(await identityFinnotechServiceReady("membershipMatch"), false);
+  await assert.rejects(
+    () => matchLegalIdWithMembers({ nationalCode: "0012345678", legalId: "10101010101" }),
+    (e: unknown) => e instanceof FinnotechServiceUnavailable && e.reason === "contract_pending",
+  );
+  assert.equal(calls.length, 0, "a pending contract is never called");
+  // Contract shape (test seam only): nationalCode + legalId; isMatched must be boolean.
+  allowPendingFinnotechContractsForTests(true);
   script = [
     () => tokenResponse(["kyb:match-legal-id-with-members:get"]),
     () => json({ status: "DONE", result: { isMatched: true, positions: [{ positionName: "مدیرعامل", rrkNewsPaperDate: "1403/02/02", rrkNewsPaperNumber: "123" }] } }),
@@ -308,6 +321,7 @@ async function run() {
   assert.equal(memberUrl.searchParams.has("companyId"), false);
   script = [() => json({ status: "DONE", result: { isMatched: "true" } })];
   assert.equal((await matchLegalIdWithMembers({ nationalCode: "0012345678", legalId: "10101010101" })).outcome, "technical_failure");
+  allowPendingFinnotechContractsForTests(false);
 
   // Lookup failure classes: a provider refusal is not conclusive; malformed, 5xx and network are technical.
   script = [() => json({ status: "FAILED", error: { code: "COMPANY_NOT_FOUND", message: "x" } }, 400)];

@@ -1,4 +1,5 @@
 import {
+  finnotechContractPending,
   finnotechCredentialsConfigured,
   loadFinnotechRuntimeConfig,
   type FinnotechRuntimeConfig,
@@ -61,9 +62,17 @@ export async function identityFinnotechSmsSettings(): Promise<{
  * Disabled or unconfigured services cannot use a cached token.
  * Live provider calls remain closed; this only gates future consumers.
  */
+let pendingContractsAllowedForTests = false;
+
+/** Test seam: lets contract tests exercise an adapter whose provider semantics are pending. */
+export function allowPendingFinnotechContractsForTests(on: boolean): void {
+  pendingContractsAllowedForTests = on;
+}
+
 export async function identityFinnotechServiceReady(
   service: FinnotechServiceKey,
 ): Promise<boolean> {
+  if (finnotechContractPending(service) && !pendingContractsAllowedForTests) return false;
   const loaded = await currentConfig();
   if (!loaded) return false;
   if (loaded.services[service] !== true) {

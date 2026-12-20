@@ -36,6 +36,19 @@ export const FINNOTECH_SERVICE_SCOPES: Record<FinnotechServiceKey, string> = {
   ocr: "kyc:ocr-verification:post",
 };
 
+/**
+ * Provider operations whose request semantics are not yet confirmed by Finnotech. They are never
+ * called, cannot be enabled, and are excluded from journeys until the owner records the provider's
+ * confirmation (D-140 amendment). `legalId` = company national ID is an assumption, not a contract.
+ */
+export const FINNOTECH_CONTRACT_PENDING: Partial<Record<FinnotechServiceKey, string>> = {
+  membershipMatch: "LEGAL_ID_SEMANTICS_UNCONFIRMED",
+};
+
+export function finnotechContractPending(key: FinnotechServiceKey): boolean {
+  return Boolean(FINNOTECH_CONTRACT_PENDING[key]);
+}
+
 export const FINNOTECH_SECRET_MODE = 0o600;
 export const FINNOTECH_SETTINGS_MODE = 0o640;
 

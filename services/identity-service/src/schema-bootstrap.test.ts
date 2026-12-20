@@ -3,9 +3,13 @@
  * Requires DATABASE_URL pointing at an empty disposable database.
  */
 import assert from "assert";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { getPool, query } from "./db";
 import {
   applyIdentitySchemaBootstrap,
+  compareFlywaySqlFiles,
   listIdentityFlywaySqlFiles,
 } from "./schema-bootstrap";
 
@@ -22,7 +26,13 @@ async function run() {
   assert.ok(files.includes("V7__verification_checks_kyc_kyb.sql"));
   assert.ok(files.includes("V8__verification_decision_audit.sql"));
   assert.equal(files.includes("V8__verification_check.sql"), false);
-  assert.deepEqual(files, [...files].sort());
+  assert.deepEqual(files, [...files].sort(compareFlywaySqlFiles));
+  assert.equal(files[files.length - 1], "V9__kyc_kyb_provider_evidence.sql");
+  // Ordering beyond V9: numeric, not lexical; same-version files keep name order.
+  assert.deepEqual(
+    ["V10__next.sql", "V9__kyc.sql", "V7__b.sql", "V100__later.sql", "V7__a.sql", "V2__x.sql"].sort(compareFlywaySqlFiles),
+    ["V2__x.sql", "V7__a.sql", "V7__b.sql", "V9__kyc.sql", "V10__next.sql", "V100__later.sql"],
+  );
   const versions = files.map((name) => name.split("__")[0]);
   assert.equal(versions.filter((version) => version === "V7").length, 3);
   assert.equal(new Set(files).size, files.length);
@@ -100,6 +110,24 @@ async function run() {
   // Idempotent SQL: re-run V6 file content would be skipped via bootstrap; force-skip check:
   const again = await applyIdentitySchemaBootstrap();
   assert.equal(again.applied.length, 0);
+
+  // --- Beyond V9: a future V10 that depends on a V9 table applies after V9, on a fresh schema
+  // and as an upgrade of a V9 database, and is then skipped on restart.
+  const dir = mkdtempSync(join(tmpdir(), "identity-sql-"));
+  for (const f of files) copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(dir, f));
+  writeFileSync(
+    join(dir, "V10__synthetic_after_v9.sql"),
+    "ALTER TABLE visual_kyc_result ADD COLUMN IF NOT EXISTS synthetic_ordering_probe TEXT;\n",
+  );
+  await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
+  const freshTen = await applyIdentitySchemaBootstrap(dir);
+  assert.deepEqual(freshTen.applied, [...files, "V10__synthetic_after_v9.sql"]);
+  await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
+  await applyIdentitySchemaBootstrap();
+  const upgradeTen = await applyIdentitySchemaBootstrap(dir);
+  assert.deepEqual(upgradeTen.applied, ["V10__synthetic_after_v9.sql"]);
+  assert.equal((await applyIdentitySchemaBootstrap(dir)).applied.length, 0);
+  rmSync(dir, { recursive: true, force: true });
 
   // flyway_schema_history is intentionally absent in the supported Compose path
   const { rows: flyway } = await query<{ exists: boolean }>(

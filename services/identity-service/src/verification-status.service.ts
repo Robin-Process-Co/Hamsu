@@ -41,7 +41,7 @@ export type AccountVerificationStatus = {
     shahkar: boolean;
     smsOtp: boolean;
     visualKyc: boolean;
-    /** All four corporate KYB services ready (D-140 amendment). */
+    /** Company info, board members and signatories ready (D-140 amendment). */
     corporateKyb: boolean;
   };
 };
@@ -122,16 +122,16 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const [shahkar, smsOtp, visualKyc, kybCompany, kybBoard, kybSignatories, kybMember] = await Promise.all([
+    const [shahkar, smsOtp, visualKyc, kybCompany, kybBoard, kybSignatories] = await Promise.all([
       identityFinnotechServiceReady("shahkar"),
       identityFinnotechServiceReady("smsOtp"),
       identityFinnotechServiceReady("visualKyc"),
       identityFinnotechServiceReady("companyInfo"),
       identityFinnotechServiceReady("boardMembers"),
       identityFinnotechServiceReady("authorizedSignatories"),
-      identityFinnotechServiceReady("membershipMatch"),
     ]);
-    const corporateKyb = kybCompany && kybBoard && kybSignatories && kybMember;
+    // Membership matching is optional evidence while its contract is pending (D-140 amendment).
+    const corporateKyb = kybCompany && kybBoard && kybSignatories;
     let companyIdentifiersRecorded = false;
     if (account.account_category === "legal_entity_operator") {
       const ids = await query<{ recorded: boolean }>(

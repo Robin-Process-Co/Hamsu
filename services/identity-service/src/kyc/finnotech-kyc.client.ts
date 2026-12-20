@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import {
   FINNOTECH_SERVICE_SCOPES,
+  finnotechContractPending,
   loadFinnotechRuntimeConfig,
   type FinnotechRuntimeConfig,
   type FinnotechServiceKey,
@@ -40,7 +41,7 @@ export function setFinnotechKycFetch(next: FetchLike | null): void {
 
 /** The service is disabled, unconfigured, or the token lacks the operation scope. */
 export class FinnotechServiceUnavailable extends Error {
-  constructor(readonly reason: "not_enabled" | "token_rejected") {
+  constructor(readonly reason: "not_enabled" | "token_rejected" | "contract_pending") {
     super(`FINNOTECH_${reason.toUpperCase()}`);
   }
 }
@@ -166,6 +167,9 @@ function isInteger(value: unknown): boolean {
 }
 
 async function readyConfig(service: FinnotechServiceKey): Promise<FinnotechRuntimeConfig> {
+  if (finnotechContractPending(service) && !(await identityFinnotechServiceReady(service))) {
+    throw new FinnotechServiceUnavailable("contract_pending");
+  }
   if (!(await identityFinnotechServiceReady(service))) {
     throw new FinnotechServiceUnavailable("not_enabled");
   }

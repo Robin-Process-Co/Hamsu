@@ -548,9 +548,11 @@ export class KycService {
       throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
     }
 
-    const services = ["companyInfo", "boardMembers", "authorizedSignatories", "membershipMatch"] as const;
+    const services = ["companyInfo", "boardMembers", "authorizedSignatories"] as const;
     const ready = await Promise.all(services.map((key) => identityFinnotechServiceReady(key)));
     if (ready.some((value) => !value)) throw providerUnavailable();
+    // Membership matching runs only once its legalId semantics are confirmed and the owner enabled it.
+    const memberReady = await identityFinnotechServiceReady("membershipMatch");
 
     const kinds = ["company_kyb", "ceo_kyc", "authority"] as const;
     const before = await Promise.all(kinds.map((kind) => this.latestCase(null, userAccountId, kind)));
@@ -578,8 +580,8 @@ export class KycService {
       if (actionable.has("company_kyb")) company = await companyInfo(companyNationalId);
       if (actionable.has("ceo_kyc")) {
         board = await boardMembers(companyNationalId);
-        // legalId is the company national ID entered above (D-140 §4).
-        member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId });
+        // legalId = company national ID is pending provider confirmation (D-140 amendment).
+        if (memberReady) member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId });
       }
       if (actionable.has("authority")) signatories = await authorizedSignatories(companyNationalId);
     } catch (err) {
@@ -627,7 +629,7 @@ export class KycService {
             },
           });
         }
-        if (kind === "ceo_kyc" && board && member) {
+        if (kind === "ceo_kyc" && board) {
           const b = board;
           const m = member;
           outcomes.push({
@@ -642,7 +644,7 @@ export class KycService {
               });
             },
           });
-          outcomes.push({
+          if (m) outcomes.push({
             purpose: "ceo_member_match",
             outcome: m,
             store: async (checkId) => {
