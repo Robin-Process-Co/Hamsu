@@ -8,14 +8,13 @@
 
 | Surface / action | Route / API | Required authority | Notes |
 |---|---|---|---|
-| KYC/KYB queues (list) | `GET /identity/kyc/queues` → `GET /api/support/verification/queues` | Active Admin session | Queue visibility ≠ decide. D-124 queue scopes remain OPEN. |
-| Case detail (no evidence) | `GET /identity/kyc/cases/:id` → `GET /api/support/verification/cases/:id` | Active Admin session | Decision history included; document metadata withheld without `kyc:decide`. |
-| Restricted evidence metadata | `GET …/cases/:id/evidence` | **`kyc:decide`** (Admin BFF + identity) | Metadata only; no document bytes / biometrics in responses or audit payloads. |
-| Request missing information | `POST …/cases/:id/request-missing-info` | Active Admin session | Non-final; sets `correction_required`; reason required; audited. |
-| Final approve / reject | `POST /api/support/verification/decide` → identity `POST /internal/identity/kyc/final-decision` | **`kyc:decide`** on the Admin backend (D-076 / D-141) | Day-one default: singleton Super Admin. Grantable. Operator token is not the caller credential. |
-| Foreign identity queue | `/identity/foreign/identity` | Active Admin session | Separate from foreign mobile. Finalize still `kyc:decide`. |
-| Foreign mobile queue | `/identity/foreign/mobile` | Active Admin session | Independent decision from identity. |
-| Representative-change queue | `/identity/representatives` | Active Admin session | Finalize via case decide + `kyc:decide`. |
+| KYC/KYB queues (list) | `GET /identity/kyc/queues` → `GET /api/identity/kyc/queues` | **Queue access:** singleton Super Admin (D-144; key OPEN under D-124) | Iranian individual and corporate kinds only. Exact case-ID search, kind/status filters, pagination. Reads through the D-142 read-only identity connection. |
+| Case detail | `GET /identity/kyc/cases/:id` → `GET /api/identity/kyc/cases/:id` | Queue access (D-144) | Opened from the queue; no sidebar item. Checks and decision history. Visual KYC provider scores only with current `kyc:decide`. No document bytes or biometrics. |
+| Request missing information | `POST /api/identity/kyc/cases/:id/request-missing-information` → identity `POST /api/v1/identity/support/verification/cases/:id/request-missing-information` | **Preliminary review:** singleton Super Admin on Admin; Admin realm `super_admin` role on the operator token at identity (D-144) | Non-final. Only from `under_review`; sets `correction_required` with the reason shown to the applicant. Audited in both planes. |
+| Final approve / reject | `POST /api/identity/kyc/cases/:id/decision` → identity `POST /internal/identity/kyc/final-decision` | **`kyc:decide`** on the Admin backend (D-076 / D-141) | Only from `under_review`. Day-one default: singleton Super Admin. Operator token is not the caller credential. The public operator-bearer decide route is removed. |
+| Foreign identity queue | `/identity/foreign/identity` | **Proposed** — keys and procedure OPEN (D-124, D-144) | Not exposed. Identity refuses reviewer actions for `non_iranian_identity`. |
+| Foreign mobile queue | `/identity/foreign/mobile` | **Proposed** — keys and procedure OPEN (D-124, D-144) | Not exposed. Independent of identity. |
+| Representative-change queue | `/identity/representatives` | Deferred to TASK 10 (D-144) | Not exposed. |
 | Finnotech credential and service settings | `/system/external-services/finnotech` | `finnotech:manage` | D-139 / D-140. Write-only client secret. Not a KYC decide grant. Historical `/identity/config/providers` is not a second operational destination. |
 | Document checklist settings | `/identity/config/documents` | Singleton Super Admin | Versioned per natural / legal / foreign. |
 | SLA settings (view) | `/identity/sla` | Active Admin session | Overdue list only when duration published. |
@@ -24,7 +23,7 @@
 
 ## Enforcement layers
 
-1. **Admin BFF** (`/api/support/*`): session must be `active`; decide + evidence paths require Admin-DB `kyc:decide`.
+1. **Admin BFF** (`/api/identity/kyc/*`): session must be `active`, Main tokens are rejected, mutations need same-origin evidence, and each request re-resolves the D-144 capability. The generic `/api/support/*` proxy forwards only ticket list and ticket creation.
 2. **Final KYC decide (D-141):** The Admin backend checks current `kyc:decide` and dispatches with the Admin IdP client `hamsu-admin-kyc-command`. Identity authenticates that client and does not resolve Admin RBAC. The identity-to-Admin permission lookup is superseded and must not be built. Public `/verification/decide` routes do not apply a decision. A mutable permission header is not accepted. Do not elevate a reviewer to Super Admin.
 3. **Audit**: `verification_decision_audit` (identity) + `admin_panel_audit` (Admin) record outcomes/reasons only — never document/biometric payloads.
 

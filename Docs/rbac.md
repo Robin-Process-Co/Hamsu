@@ -684,6 +684,7 @@ In particular:
 - A publication `approver` is **not** automatically a KYC approver.
 - Grant/revoke of `kyc:decide` is itself audited.
 - **Decision D-141:** The Admin backend checks this permission on each final approve/reject against current Admin RBAC. `identity-service` does not. The caller credential is the Admin IdP client `hamsu-admin-kyc-command`, not the operator token.
+- **Decision D-144:** Queue access, preliminary review (request missing information), and final decision are three separate capabilities. Queue access and preliminary review have no catalog key yet (D-124 OPEN). Until keys are recorded, only the singleton Super Admin holds them and they are not grantable. `kyc:decide` does not imply queue access or preliminary review, and neither implies `kyc:decide`.
 
 ### 10.4 Company Representatives
 
