@@ -12,7 +12,6 @@ import {
   isAuthIntegrationError,
   startMobileOwnershipMatch,
   startMobilePossession,
-  submitCompanyVerification,
   submitPassport,
   submitVisualKyc,
   type SessionMeResponse,
@@ -177,12 +176,6 @@ export default function VerificationPage() {
       return t("verification:passport.submitted");
     });
   };
-
-  const onCompany = () =>
-    run("company", async () => {
-      await submitCompanyVerification();
-      return t("verification:case.underReviewTitle");
-    });
 
   function stateLabel(status: string | null, complete: boolean): string {
     if (complete) return t("verification:state.complete");
@@ -410,7 +403,6 @@ export default function VerificationPage() {
       { kind: "ceo_kyc", label: t("verification:company.ceo") },
       { kind: "authority", label: t("verification:company.authority") },
     ].map((p) => ({ ...p, kase: caseOf(m, p.kind) }));
-    const canSubmit = parts.some((p) => !p.kase || p.kase.status === "correction_required");
     return (
       <section style={section} aria-labelledby="company-title">
         <h2 id="company-title">{t("verification:company.title")}</h2>
@@ -427,11 +419,7 @@ export default function VerificationPage() {
             <CaseNotice key={p.kind} kase={p.kase} />
           ) : null,
         )}
-        {canSubmit ? (
-          <Button block loading={busy === "company"} disabled={Boolean(busy)} onClick={onCompany}>
-            {t("verification:company.submit")}
-          </Button>
-        ) : null}
+        <Alert tone="info">{t("verification:company.notAvailable")}</Alert>
       </section>
     );
   }

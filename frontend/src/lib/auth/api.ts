@@ -516,14 +516,6 @@ export function submitPassport(input: { countryOfIssuance: string; passportNumbe
   return verificationPost(`${V}/non-iranian/passport`, JSON.stringify(input), true);
 }
 
-export function submitCompanyVerification(): Promise<{
-  companyKybStatus: string;
-  ceoStatus: string;
-  authorityStatus: string | null;
-}> {
-  return verificationPost(`${V}/company/submit`, "{}", true);
-}
-
 export function isAuthIntegrationError(
   error: unknown,
 ): error is AuthIntegrationError {

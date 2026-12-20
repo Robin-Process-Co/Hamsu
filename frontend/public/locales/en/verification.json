@@ -90,11 +90,11 @@
   },
   "company": {
     "title": "Company verification",
-    "body": "Company details, the CEO relationship, and signing authority are reviewed separately by support. Approval of one does not approve the others.",
-    "submit": "Submit company for review",
+    "body": "Company details, the CEO relationship, and signing authority are separate checks. Approval of one does not approve the others.",
     "kyb": "Company (KYB)",
     "ceo": "CEO relationship",
-    "authority": "Signing authority"
+    "authority": "Signing authority",
+    "notAvailable": "Company verification is not available yet. The review procedure is awaiting approval. You do not need to do anything now."
   },
   "providerNotReady": "This step is not available yet. Nothing was changed.",
   "error": {

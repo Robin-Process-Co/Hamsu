@@ -279,6 +279,16 @@
   .accountEmail {
     display: none;
   }
+
+  /* The compact account button keeps its size; a long page title wraps instead of
+     pushing the button past the clipped workspace edge. */
+  .headerStart {
+    flex: 1 1 auto;
+  }
+
+  .headerEnd {
+    flex-shrink: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
