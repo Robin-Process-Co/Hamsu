@@ -474,6 +474,8 @@ services:
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
       # Controlled Admin read of identity PG for D-133 delivery report (D-054 Admin→main access).
       IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
+      # D-142 directory reads require a dedicated read-only role. Empty fails closed.
+      IDENTITY_DATABASE_READ_URL: ${IDENTITY_DATABASE_READ_URL:-}
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       FINNOTECH_SETTINGS_PATH: /var/run/hamsu-finnotech/settings.json
