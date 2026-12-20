@@ -287,6 +287,8 @@ Under Decision D-005, `super_admin` may finally confirm payment evidence when ac
 
 **Decision D-133:** Day-one holder of the Admin Panel **registration verification-email delivery report** view capability is built-in **`super_admin`**. Through the Admin Panel **permissions settings** / permission-management page, `super_admin` may explicitly grant **`registration_email_delivery:view`** to another authorized administrative user without assigning the full `super_admin` role. This permission is **orthogonal** to `smtp:manage`: neither implies the other. See Section 15.
 
+**Decision D-142:** Day-one holder of the Admin Panel read-only users directory is built-in **`super_admin`** via **`identity:users:view`**. Day-one holder of the read-only organizations directory is built-in **`super_admin`** via **`identity:organizations:view`**. The two keys are independently grantable through the existing permissions settings page. Neither key is granted by role title, and neither implies the other, `kyc:decide`, `audit:view`, `finnotech:manage`, or grant administration. See Section 15.
+
 This role alone does not establish authority to:
 
 - Override allocation results.
@@ -929,6 +931,24 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Semantics:** Delivery success means only that the delivery process reported success; it does **not** establish email verification. Verification occurs only after the user submits the correct OTP and the system accepts it (`user-registration-authentication.md`).
 - **Retention:** **180 days** from each attempt’s original `attempted_at` (automatic deletion; views/status updates do not extend retention). See `operations-runbooks.md` / identity cleanup job.
 - **OPEN / not implied:** export behavior; advanced search/filter; delivery-provider guarantees; broader non-registration dispatch monitoring; per-row view audit.
+
+### `identity:users:view` — Read-only Admin users directory (Decision D-142)
+
+- **Description:** View the Admin Panel read-only directory and detail workspace for existing `user_account` rows, including `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. Does **not** authorize organization-directory reads (`identity:organizations:view`), KYC decide (`kyc:decide`), Admin audit-log search (`audit:view`), Finnotech credential management, grant administration, mutation, export, or hard-delete.
+- **Day-one default:** `super_admin` only (Decision **D-142**).
+- **Grantable:** Yes — `super_admin` explicitly grants via the Admin Panel permission-management page. Does **not** require assigning full `super_admin`. Does **not** auto-grant by role title.
+- **Exact catalog key:** **`identity:users:view`**.
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; D-058 controlled identity reads.
+- **Audit:** List access, detail access, and unauthorized attempts. Audit payloads must not contain raw search values, national IDs, passport numbers, mobile numbers, credentials, or document contents.
+
+### `identity:organizations:view` — Read-only Admin organizations directory (Decision D-142)
+
+- **Description:** View the Admin Panel read-only directory and detail workspace for legal entities (`organization_id`). Organization-directory permission alone may expose the associated registering-operator identifier and masked email as a minimal cross-reference. Full operator account details require `identity:users:view`. Does **not** authorize the users directory, KYC decide, Admin audit-log search, Finnotech credential management, grant administration, mutation, export, or hard-delete. Company registration does not imply KYB approval.
+- **Day-one default:** `super_admin` only (Decision **D-142**).
+- **Grantable:** Yes — independently of `identity:users:view`, through the existing permission-management page, without assigning full `super_admin`.
+- **Exact catalog key:** **`identity:organizations:view`**.
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; D-058 controlled identity reads.
+- **Audit:** List access, detail access, and unauthorized attempts, without sensitive identifier values.
 
 ### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
 

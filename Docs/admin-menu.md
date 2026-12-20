@@ -278,10 +278,11 @@ Convention for each row:
 |---|---|
 | **Title** | «کاربران و شرکت‌ها» / Users & companies |
 | **Route** | `/identity/parties` |
-| **Description** | Supervise natural persons and legal entities on the main plane (read + authorized command actions). Entry point to account status, debt bars, and restriction actions under existing permissions. |
-| **Roles / permissions** | `operator`, `admin`, `super_admin` affinity; mutations require explicit scopes (**OPEN keys** except where listed below). |
-| **Key rules** | No hard-delete. MVP account controls: unpaid-debt bars (**D-017**), organizer `Under Review` (**D-049**), −1 cancel ledger (**D-050**), manual restriction — **not** score-band tiers (**D-053**). |
-| **Status** | **Proposed** |
+| **Detail routes** | `/identity/parties/users/{userAccountId}` · `/identity/parties/organizations/{organizationId}` |
+| **Description** | Read-only supervision of main-plane user accounts and legal entities. User accounts include `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. |
+| **Roles / permissions** | `identity:users:view` for the users directory and user detail. `identity:organizations:view` for the organizations directory and organization detail. Day-one holder: singleton Super Admin. Independently grantable. Role titles are not a fallback. Menu visibility does not replace server-side authorization. |
+| **Key rules** | Read-only (**D-142**). No mutation, export, or hard-delete. No hard-delete remains in force. Mutation, debt-bar, restriction, and D-124 command keys remain **OPEN**. D-138 remains inactive. |
+| **Status** | **Approved and implementable** for this read-only scope only |
 
 #### 3.2.2 KYC / KYB review queues (Iranian)
 

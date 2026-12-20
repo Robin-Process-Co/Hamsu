@@ -16,6 +16,7 @@
 | پیکربندی SMTP | `/communications/providers/smtp` | `smtp:manage` |
 | تنظیمات مجوزها | `/security/permissions` | پرچم `isSuperAdmin` که فقط از `sessionIsSuperAdminSingleton` می‌آید؛ معادل `/security/rbac` نیست |
 | تنظیمات فین‌تک | `/system/external-services/finnotech` | `finnotech:manage` |
+| کاربران و شرکت‌ها | `/identity/parties` | `identity:users:view` یا `identity:organizations:view` |
 
 صفحه `/security/permissions` سطح اعطای کلیدهای قابل‌اعطا را پیاده کرده است. ساخت نقش سفارشی در این صفحه نیست.
 
@@ -33,7 +34,7 @@
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
 |---|---|---|---|---|---|---|---|
-| 3.2.1 | کاربران و شرکت‌ها | /identity/parties | standalone-menu | **Proposed** | `operator`, `admin`, `super_admin` affinity; mutations require explicit scopes (**OPEN keys** except where listed below). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.2.1 | کاربران و شرکت‌ها | /identity/parties | standalone-menu | **Approved and implementable** for read-only scope (**D-142**) | `identity:users:view` and/or `identity:organizations:view`. Day-one singleton Super Admin. Independently grantable. | `admin/src/pages/identity/parties/index.tsx` | Included when the signed-in operator holds either directory permission. Mutations remain OPEN. |
 | 3.2.2 | صف بررسی احراز هویت | /identity/kyc/queues | standalone-menu | **Proposed** | Queue work: `operator` / authorized preparers. **Final decide:** `kyc:decide` (day-one `super_admin`) (**D-076**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.2.3 | تصمیم احراز صلاحیت | /identity/kyc/cases/:id | workflow | **Proposed** | `kyc:decide` for finalize; preparers without `kyc:decide` may not approve/reject (**D-076**). | none — route is a workflow pattern, no page file | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.2.4 | بررسی هویت غیرایرانی | /identity/foreign/identity | standalone-menu | **Proposed** (procedure OPEN) | Explicit **D-124** support scope (**key OPEN**); finalize compatible with `kyc:decide` where applicable. | admin/src/pages/support/non-iranian-identity.tsx exists at a different URL; not in live nav | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |

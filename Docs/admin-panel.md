@@ -118,6 +118,8 @@ The sources do not provide a complete atomic permission catalog beyond the Decis
 
 Provide management of users, companies, authorized representatives, verification submissions, and permitted account restrictions or reactivation.
 
+**Decision D-142 — read-only users and companies directory:** The Admin Panel exposes `/identity/parties` and the read-only detail routes `/identity/parties/users/{userAccountId}` and `/identity/parties/organizations/{organizationId}`. Users require `identity:users:view`. Organizations require `identity:organizations:view`. The user permission covers every existing `user_account` category, including legal-entity operators. An operator account is not an organization, verified representative, or established authority. Reads use D-058 controlled Identity-database access through the Admin backend. The directory does not write identity tables, export records, or perform restriction, email-replace, deactivation, KYC decide, or hard-delete. D-138 remains inactive. Mutation permissions remain unresolved.
+
 Align with `user-registration-authentication.md` for main-platform support operations:
 
 - Foreign (non-Iranian) identity and mobile review queues with **separate** decisions; no blanket video/Iranian-mobile requirement.

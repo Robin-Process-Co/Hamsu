@@ -496,6 +496,7 @@ Database passwords rotate **quarterly**.
 **Decision D-059 — Service-mediated Admin writes:**
 
 - Under D-058, the Admin backend may use **direct main-DB connections for reads** needed for operational supervision UIs.
+- **Decision D-142:** The Admin users and companies directory uses that D-058 read path. Directory access must use a dedicated read-only Identity connection (`IDENTITY_DATABASE_READ_URL`), check the relevant directory permission before any identity query, and fail closed when that connection or Admin RBAC is unavailable. The directory must not write identity tables. If the shared environment has not provisioned a read-only role, that provisioning is an environment step and must not be invented by broadening privileges.
 - All operational **writes** (approvals, KYC outcomes, receipt confirmation, interventions, and similar workflows) must go through main-platform **admin command APIs / domain services** that enforce **state machines**, **RBAC**, and **audit**.
 - Admin code must **not** perform raw business-table mutations against main platform databases.
 - Configuration drafts remain in Admin DB and publish one-way to the main config store under Decision D-057; that publish path is not a license for arbitrary main-table writes.
