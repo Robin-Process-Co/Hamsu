@@ -77,7 +77,9 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | (SMS possession) | `POST /api/v1/auth/verification/mobile-possession/start`, `…/complete` | Finnotext delivery of a Hamsu OTP (D-139). Requires a matched ownership check. Code is never re-sent by email |
 | (Visual KYC) | `POST /api/v1/auth/verification/iranian/visual-kyc` | multipart `video` (≤ 5 MB), `birthDate`, `serialNumber`. HTTPS edge only. Result routes the case to human review (D-119); provider failure is temporary unavailability (D-120) |
 | (non-Iranian passport) | `POST /api/v1/auth/verification/non-iranian/passport` | Records country + number (unique among current passports) and opens support review cases |
+| (company verification) | `POST /api/v1/auth/verification/company/submit` | JSON `companyNationalId` (11 digits), `ceoNationalCode` (10 digits). Legal-entity operators only. Runs Finnotech company info, board members, member match, and authorized signatories as separate checks on `company_kyb`, `ceo_kyc`, `authority`; returns each case status and `temporarilyUnavailable` (D-140 / D-144 amendments). |
 | (internal final decide) | `POST /internal/identity/kyc/final-decision` | Not on the gateway. D-141 client token only |
+| (internal preliminary review) | `POST /internal/identity/kyc/request-missing-information` | Not on the gateway. D-141 client token only. `verificationCaseId`, `reason`, `operatorId`; basis `kyc:preliminary:review` (D-144 amendment) |
 | `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
 
 **Duplicate identifiers (§3):** `registration.start` returns HTTP 409 `DUPLICATE_IDENTIFIER` with `recovery.passwordRecoveryPath` / `recovery.usernameRecoveryPath` (PWA routes). No merge/transfer.

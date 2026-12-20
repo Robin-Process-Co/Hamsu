@@ -8,10 +8,10 @@
 
 | Surface / action | Route / API | Required authority | Notes |
 |---|---|---|---|
-| KYC queues (list) | `GET /identity/kyc/queues` → `GET /api/identity/kyc/queues` | **Queue access** (D-144): key OPEN under D-124. **Closed for everyone**, the singleton Super Admin included | Implemented, not exposed in navigation. Iranian individual KYC only. Exact case-ID search, status filter, pagination through the D-142 read-only identity connection. |
-| Case detail | `GET /identity/kyc/cases/:id` → `GET /api/identity/kyc/cases/:id` | Queue access (closed) **or** current `kyc:decide` (the decider must see the case) | No sidebar item. Checks and decision history. No provider scores (no approved storage field), document bytes or biometrics. |
-| Request missing information | — (no route) | **Preliminary review** (D-144): key OPEN under D-124. **Closed for everyone**; no role implies it | Identity keeps the non-final transition (`under_review` → `correction_required` with the reason shown to the applicant, audited with the recorded key) but exposes no HTTP route until a key is recorded. |
-| Final approve / reject | `POST /api/identity/kyc/cases/:id/decision` → identity `POST /internal/identity/kyc/final-decision` | **`kyc:decide`** on the Admin backend (D-076 / D-141) | Iranian individual KYC only, from `under_review`. Day-one `kyc:decide` holder: singleton Super Admin (explicit D-076 default). Operator token is not the caller credential. The public operator-bearer decide route is removed. Manual KYB (`company_kyb`, `ceo_kyc`, `authority`) is pending owner approval: no Admin or identity action. |
+| KYC queues (list) | `GET /identity/kyc/queues` → `GET /api/identity/kyc/queues` | **`kyc:queue:view`** (D-144 amendment) | Shown in navigation to holders only. Iranian individual KYC and corporate cases. Exact case-ID search, status filter, pagination through the D-142 read-only identity connection. |
+| Case detail | `GET /identity/kyc/cases/:id` → `GET /api/identity/kyc/cases/:id` | `kyc:queue:view`, `kyc:preliminary:review`, **or** `kyc:decide` | No sidebar item. Checks, typed Visual KYC scores and KYB facts (no threshold), decision history. No document bytes or biometrics. |
+| Request missing information | `POST /api/identity/kyc/cases/:id/request-missing-information` → identity `POST /internal/identity/kyc/request-missing-information` | **`kyc:preliminary:review`** (D-144 amendment) | `under_review` → `correction_required`, reason shown to the applicant. Same D-141 command client; identity records the key as basis. Not a final decision. |
+| Final approve / reject | `POST /api/identity/kyc/cases/:id/decision` → identity `POST /internal/identity/kyc/final-decision` | **`kyc:decide`** on the Admin backend (D-076 / D-141) | From `under_review`. Each corporate case (`company_kyb`, `ceo_kyc`, `authority`) is decided on its own; approving `authority` records established signing authority only. Day-one holder of all three keys: singleton Super Admin. Operator token is not the caller credential. |
 | Foreign identity queue | `/identity/foreign/identity` | **Proposed** — keys and procedure OPEN (D-124, D-144) | Not exposed. Identity refuses reviewer actions for `non_iranian_identity`. |
 | Foreign mobile queue | `/identity/foreign/mobile` | **Proposed** — keys and procedure OPEN (D-124, D-144) | Not exposed. Independent of identity. |
 | Representative-change queue | `/identity/representatives` | Deferred to TASK 10 (D-144) | Not exposed. |
@@ -19,6 +19,7 @@
 | Document checklist settings | `/identity/config/documents` | Singleton Super Admin | Versioned per natural / legal / foreign. |
 | SLA settings (view) | `/identity/sla` | Active Admin session | Overdue list only when duration published. |
 | SLA settings (publish) | `PUT /api/identity/sla` | Singleton Super Admin | No invented pause rules or escalation recipients. |
+| Grant/revoke `kyc:queue:view`, `kyc:preliminary:review` | `/security/permissions` | Singleton Super Admin | Grantable catalog keys (D-144 amendment). Grant audited. |
 | Grant/revoke `kyc:decide` | `/security/permissions` | Singleton Super Admin | Grant itself audited (D-076). |
 
 ## Enforcement layers

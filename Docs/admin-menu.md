@@ -290,8 +290,8 @@ Convention for each row:
 |---|---|
 | **Title** | «صف بررسی احراز هویت» / KYC & KYB queues |
 | **Route** | `/identity/kyc/queues` |
-| **Description** | Operational queue for Iranian individual KYC cases (`iranian_individual_kyc`) that are `under_review` or `correction_required`. Corporate cases are not listed while manual KYB is pending owner approval. Filter by queue and status, search by exact case ID, paginate. No search by national ID, passport, or mobile. Final approve/reject is a separate authorized action. |
-| **Roles / permissions** | **Queue access** and **preliminary review:** no catalog key until **D-124** records one; **closed for everyone**, the singleton Super Admin included (**D-144**). **Final decide:** current `kyc:decide` (day-one `super_admin`) (**D-076**) through the **D-141** command. `kyc:decide` does not show the queue. The route is implemented and not shown in navigation. |
+| **Description** | Operational queue for Iranian individual KYC (`iranian_individual_kyc`) and corporate cases (`company_kyb`, `ceo_kyc`, `authority`) that are `under_review` or `correction_required`. Filter by queue and status, search by exact case ID, paginate. No search by national ID, passport, or mobile. Final approve/reject is a separate authorized action. |
+| **Roles / permissions** | **Queue access:** `kyc:queue:view`. **Preliminary review:** `kyc:preliminary:review`. **Final decide:** current `kyc:decide` (**D-076**) through the **D-141** command. Day-one holder of all three: singleton `super_admin`; each independently grantable (**D-144** amendment 2026-12-21). Only `kyc:queue:view` shows the navigation item. |
 | **Key rules** | Queue access ≠ preliminary review ≠ finalize (**D-144**). Every view, action, and denial audited. Finnotech selected for applicable KYC/KYB; panel must not imply every Finnotech catalog operation is enabled. No general KYC on/off waiver (`admin-panel.md` §3; `kyc-eligibility.md`). Non-Iranian cases are not listed (§3.2.4, §3.2.5 stay Proposed). |
 | **Status** | **Approved and implementable** (**D-144**) |
 
@@ -301,8 +301,8 @@ Convention for each row:
 |---|---|
 | **Title** | «تصمیم احراز صلاحیت» / Eligibility decision |
 | **Route** | `/identity/kyc/cases/:id` |
-| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue once queue access has a key). Shows case summary, granular checks, and decision history. Approve or reject with a required reason (1–2000 characters); request missing information once preliminary review has a key. Only an Iranian individual KYC case `under_review` can be decided. |
-| **Roles / permissions** | View: queue access (closed until D-124) or current `kyc:decide`. Preliminary review: closed until D-124 records a key; no route exists. Approve/reject: current `kyc:decide` (**D-076**), applied through the **D-141** internal command. Visual KYC provider scores are not stored until a storage field is approved. |
+| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. |
+| **Roles / permissions** | View: `kyc:queue:view`, `kyc:preliminary:review`, or `kyc:decide`. Request missing information: `kyc:preliminary:review`. Approve/reject: current `kyc:decide` (**D-076**). Both actions use the **D-141** internal command channel (**D-144** amendment). |
 | **Key rules** | Iranian Visual KYC human review routing (**D-119**): scores alone do not auto-approve/reject until thresholds decided. Approval does not unlock participation (D-138 inactive). |
 | **Status** | **Approved and implementable** (**D-144**) |
 
