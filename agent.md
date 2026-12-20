@@ -4,9 +4,9 @@
 
 This file is the repository-root source of project-agent instructions, as designated by Decision D-002 in `Docs/documentation-governance.md`.
 
-Before starting a task, read this file and the relevant authoritative Markdown files under `Docs/`. Follow any repository-level Cursor rule that explicitly points here. Do not create or maintain a second copy of these policies.
+Before starting a task, read this file and the relevant sections of the authoritative Markdown files under `Docs/`. The active agent is Claude Code: the root `CLAUDE.md` imports this file, and the project skills under `.claude/skills/` are navigation aids, not policy. Do not create or maintain a second copy of these policies.
 
-Cursor rule discovery can vary by version and project setup. To ensure these instructions are applied, use the existing project rule under `.cursor/rules/` to point to this root `agent.md`. If the pointer is missing, report it in chat and continue following this file. Do not create a rules folder or duplicate this policy automatically.
+If `CLAUDE.md` or its import of this file is missing, report it in chat and continue following this file. The legacy `.cursor/rules/` pointer is kept for history only and is not maintained as an active instruction source. Do not duplicate this policy automatically.
 
 ## 2. Authority and decision-making
 
@@ -149,7 +149,7 @@ Do not use scripts, IDE settings, helper tools or automatic parent-directory cre
 
 ### 11.3 Reports and backups
 
-- Deliver findings, test results, measurements and summaries directly in the Cursor conversation by default. Do not generate separate PDF, CSV, Markdown, HTML, screenshot, log or archive deliverables unless requested by the owner or required by approved governance. Maintain authoritative project documentation as required by §§2 and 10.
+- Deliver findings, test results, measurements and summaries directly in the Claude Code conversation by default. Do not generate separate PDF, CSV, Markdown, HTML, screenshot, log or archive deliverables unless requested by the owner or required by approved governance. Maintain authoritative project documentation as required by §§2 and 10.
 - For requested review files, use an existing owner-approved destination and unique filenames. Do not scatter files in Documents, on the Desktop or in the repository. Never overwrite earlier evidence unless the owner requested that exact replacement.
 - If no approved destination exists, provide the results in chat and ask only for the missing destination when a file is required. Do not create an output directory as a fallback.
 - Before deleting a persistent directory, worktree, branch, stash or uncommitted file, obtain authorization for the specific deletion and verify a recoverable preservation copy outside the repository. Use an existing approved location. Prefer one protected archive file over a new directory. Verify its contents and recovery before deletion. If preservation cannot be verified, stop the destructive step.
@@ -193,7 +193,7 @@ The authorized development workspace remains `C:\Users\Robin\Documents\HamsuOilP
 
 If the authorized branch does not exist on GitHub, publish it using its existing name and configure upstream tracking. If it already exists, verify that the push is a safe fast-forward update. Never use force push, never rewrite remote history, and never use destructive Git operations such as hard reset or branch deletion unless the owner explicitly authorizes that specific operation.
 
-Before pushing, confirm that publishing the branch will not trigger an unauthorized deployment. Do not merge into `main`. Do not push directly to `main`. Do not deploy automatically without owner authorization.
+Before pushing, confirm that publishing the branch will not trigger an unauthorized deployment. Merge into `main` only through an authorized Pull Request when all requirements of §11.7 are satisfied. Do not push directly to `main`. Do not deploy automatically without owner authorization.
 
 **Mandatory task completion workflow:**
 
@@ -237,3 +237,73 @@ A successful local build does not replace GitHub CI. A successful push does not 
 Use these explicit completion states: `IMPLEMENTED`, `TESTED`, `COMMITTED`, `PUSHED`, `REMOTE VERIFIED`, `CI PASSED` / `CI FAILED` / `CI BLOCKED`, `READY FOR REVIEW`, `MERGED`, `DEPLOYED`.
 
 If GitHub access or synchronization is blocked, report the exact blocker and preserve the local work safely.
+
+### 11.7 Permanent Git governance
+
+These principles apply to every development task:
+
+- Every development task requires focused commits.
+- Every completed task requires GitHub synchronization.
+- Every task requires CI and security verification.
+- Every task requires a merge-readiness assessment.
+- Completed work must not silently accumulate across overlapping pull requests.
+- Merge and deployment are independent operations.
+- Merge requires owner authorization; owner acceptance of a feature within the task is that authorization when §11.8 conditions hold.
+- Deployment requires separate owner authorization.
+- Verify `main` after every authorized merge.
+- Never lose previously accepted functionality.
+- Never bypass branch protection or security gates.
+
+Recommended `main` protection, not activated without separate owner approval: require pull requests; require successful CI; require security checks; require review; disallow force pushes; disallow branch deletion; prevent unauthorized bypass.
+
+A merge to `main` must not deploy the shared VPS. Deployment requires an explicit workflow dispatch, an exact commit SHA that belongs to `main`, successful CI and D-132 checks against that SHA, and approval on the protected GitHub Environment. If that environment approval is unavailable, deployment stays closed.
+
+### 11.8 Feature Delivery and Branch Lifecycle
+
+- Merge is part of feature delivery, not a separate task.
+- Every approved implementation must proceed through
+  commit, push, PR, CI, security verification and review.
+- Owner acceptance of a feature authorizes its PR merge
+  when all required checks pass and no blockers remain.
+- Do not request duplicate authorization when the owner
+  has already approved the merge within the task.
+- Never merge with failed required CI or security checks.
+- Never merge unreviewed changes.
+- Merge only through GitHub Pull Requests.
+- Never push directly to main.
+- Verify main HEAD, accepted functionality and CI
+  after every merge.
+- Deployment always requires separate authorization.
+
+Branch lifecycle:
+
+- Prefer short-lived, task-specific branches.
+- Reuse the existing authorized checkout.
+- Start new feature branches from the latest verified main.
+- Avoid parallel branches for the same functionality.
+- Do not accumulate completed work across unrelated PRs.
+- After a verified merge, identify obsolete branches.
+- Delete branches only under the authorization and
+  preservation requirements of §11.3.
+- Never delete branches containing unique or unpublished work.
+- Preserve explicitly designated preservation branches.
+- Report remaining open PRs and merge blockers concisely.
+- Every completed feature ends with a branch disposition: merged and listed for deletion, kept open with its unique work named, or kept as a preservation branch. Record it in the final report.
+- Base new feature branches on the verified `main` HEAD after the previous merge, and close or supersede overlapping PRs instead of stacking them.
+
+### 11.9 Token and Execution Efficiency
+
+- Read relevant document sections and targeted diffs.
+- Reuse verified findings when their underlying
+  revisions have not changed.
+- Avoid repeated discovery and redundant explanations.
+- Prefer focused commands and compact outputs.
+- Use one agent unless explicitly authorized otherwise.
+- Do not generate unnecessary reports or artifacts.
+- Keep final responses in Persian and normally under
+  200 words.
+- Condense the mandatory §11.6 report into a compact
+  summary while preserving all required evidence.
+- Read-only assessments require no commit, push or merge.
+- Never sacrifice correctness, testing, security or
+  verification to reduce token consumption.
