@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
-import { identityFinnotechConfigured } from "./finnotech-runtime";
+import { identityFinnotechServiceReady } from "./finnotech-runtime";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -26,12 +26,19 @@ export type AccountVerificationStatus = {
   verificationCases: Array<{
     caseKind: string;
     status: string;
+    /** Reviewer's missing-information request, shown only while correction is required. */
+    correctionReason: string | null;
+    updatedAt: string;
   }>;
+  /** Latest Visual KYC attempt: none, awaiting human review, or provider unavailable (D-120). */
+  visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
+  passportRecorded: boolean;
   nextSteps: string[];
-  providerNotes: {
-    finnotechOwnershipMatch: "not_configured" | "awaiting_enablement";
-    outboundSms: "open_d121";
-    visualKyc: "direct_api_d118_not_wired";
+  /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
+  providers: {
+    shahkar: boolean;
+    smsOtp: boolean;
+    visualKyc: boolean;
   };
 };
 
@@ -72,9 +79,28 @@ export class VerificationStatusService {
     );
     const mobile = mobileRows.rows[0];
 
-    const cases = await query<{ case_kind: string; status: string }>(
-      `SELECT case_kind, status FROM verification_case
-       WHERE user_account_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+    // Latest case per kind: earlier decided cases do not mask the current one.
+    const cases = await query<{
+      case_kind: string;
+      status: string;
+      decision_reason: string | null;
+      updated_at: Date;
+    }>(
+      `SELECT DISTINCT ON (case_kind) case_kind, status, decision_reason, updated_at
+       FROM verification_case
+       WHERE user_account_id = $1
+       ORDER BY case_kind, created_at DESC`,
+      [userAccountId],
+    );
+    const visual = await query<{ result: string }>(
+      `SELECT k.result FROM verification_check k
+       JOIN verification_case c ON c.verification_case_id = k.verification_case_id
+       WHERE c.user_account_id = $1 AND k.check_purpose = 'visual_kyc'
+       ORDER BY k.recorded_at DESC LIMIT 1`,
+      [userAccountId],
+    );
+    const passport = await query(
+      `SELECT 1 FROM passport_document WHERE user_account_id = $1 AND is_current = TRUE LIMIT 1`,
       [userAccountId],
     );
 
@@ -92,7 +118,12 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const finnotechConfigured = await identityFinnotechConfigured();
+    const [shahkar, smsOtp, visualKyc] = await Promise.all([
+      identityFinnotechServiceReady("shahkar"),
+      identityFinnotechServiceReady("smsOtp"),
+      identityFinnotechServiceReady("visualKyc"),
+    ]);
+    const lastVisual = visual.rows[0]?.result;
 
     return {
       userAccountId,
@@ -126,15 +157,17 @@ export class VerificationStatusService {
       verificationCases: cases.rows.map((c) => ({
         caseKind: c.case_kind,
         status: c.status,
+        correctionReason: c.status === "correction_required" ? c.decision_reason : null,
+        updatedAt: new Date(c.updated_at).toISOString(),
       })),
+      visualKyc: !lastVisual
+        ? "not_submitted"
+        : lastVisual === "technical_failure"
+          ? "temporarily_unavailable"
+          : "submitted",
+      passportRecorded: Boolean(passport.rows[0]),
       nextSteps,
-      providerNotes: {
-        finnotechOwnershipMatch: finnotechConfigured
-          ? "awaiting_enablement"
-          : "not_configured",
-        outboundSms: "open_d121",
-        visualKyc: "direct_api_d118_not_wired",
-      },
+      providers: { shahkar, smsOtp, visualKyc },
     };
   }
 }

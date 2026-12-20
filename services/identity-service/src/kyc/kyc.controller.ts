@@ -1,0 +1,244 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Post,
+  UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiConflictResponse,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProperty,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from "@nestjs/swagger";
+import { IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { SessionService } from "../session.service";
+import { IdentityErrorBodyDto } from "../dto/auth.dto";
+import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
+import { isTrustedSecureChannel } from "../oidc/edge-trust";
+import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
+import { KycService } from "./kyc.service";
+import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
+
+class CompleteMobilePossessionDto {
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  challengeId!: string;
+
+  @ApiProperty({ example: "123456" })
+  @IsString()
+  @Matches(/^\d{6}$/)
+  code!: string;
+}
+
+class PassportDto {
+  @ApiProperty({ description: "ISO 3166-1 alpha-2 or alpha-3", example: "DE" })
+  @IsString()
+  @MaxLength(3)
+  countryOfIssuance!: string;
+
+  @ApiProperty({ example: "C01X00T47" })
+  @IsString()
+  @MaxLength(32)
+  passportNumber!: string;
+}
+
+class VisualKycFormDto {
+  @ApiProperty({ type: "string", format: "binary", description: "Live video, at most 5 MB (D-118)" })
+  video!: unknown;
+
+  @ApiProperty({ description: "Jalali birth date yyyy/mm/dd", example: "1371/06/18" })
+  birthDate!: string;
+
+  @ApiProperty({ description: "National card serial number" })
+  serialNumber!: string;
+}
+
+const MUTATION_HEADERS = [
+  ApiCookieAuth("__Host-hamsu_session"),
+  ApiHeader({ name: "x-hamsu-csrf", required: true }),
+];
+
+function apply(...decorators: MethodDecorator[]): MethodDecorator {
+  return (target, key, descriptor) => {
+    for (const d of decorators) d(target, key, descriptor);
+  };
+}
+
+/**
+ * Applicant verification steps (Main plane). Cookie session + CSRF + allowed Origin
+ * on every mutation (D-134 / D-136). No step approves a case or unlocks participation.
+ */
+@ApiTags("verification")
+@Controller("api/v1/auth/verification")
+export class KycController {
+  constructor(
+    private readonly kyc: KycService,
+    private readonly sessions: SessionService,
+  ) {}
+
+  private async userFor(input: BrowserMutationInput): Promise<string> {
+    const sessionId = assertBrowserMutation(input);
+    const session = await this.sessions.loadActiveSession(sessionId);
+    if (!session) {
+      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
+    }
+    return session.userAccountId;
+  }
+
+  @Post("mobile-ownership/start")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Iranian KYC step 1: national-ID / mobile ownership match (Shahkar)",
+    description: "Ownership match only. It does not verify possession and does not approve identity.",
+  })
+  @ApiOkResponse({ description: "{ ownershipMatchStatus: matched | mismatched | indeterminate | technical_failure }" })
+  @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "PROVIDER_NOT_ENABLED" })
+  async startOwnership(
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.startOwnershipMatch(userId);
+  }
+
+  @Post("mobile-possession/start")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Iranian KYC step 2: send an SMS code to the matched mobile (Finnotext)",
+    description: "Hamsu generates, hashes and verifies the code. Delivery acceptance is not possession.",
+  })
+  @ApiOkResponse({ description: "{ challengeId, expiresAt, resendAvailableAt } or { alreadyVerified: true }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
+  async startPossession(
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.startMobilePossession(userId);
+  }
+
+  @Post("mobile-possession/complete")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({ summary: "Iranian KYC step 2: verify the SMS code (mobile possession)" })
+  @ApiOkResponse({ description: "{ accessVerified: true }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  async completePossession(
+    @Body() body: CompleteMobilePossessionDto,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.completeMobilePossession(userId, body.challengeId, body.code);
+  }
+
+  @Post("iranian/visual-kyc")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @UseInterceptors(
+    // No storage option: the Nest/multer default keeps the upload in memory, never on disk.
+    FileInterceptor("video", {
+      limits: { fileSize: VISUAL_KYC_VIDEO_MAX_BYTES, files: 1, fields: 4 },
+    }),
+  )
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({ type: VisualKycFormDto })
+  @ApiOperation({
+    summary: "Iranian KYC step 3: Visual KYC live video (D-118)",
+    description:
+      "HTTPS edge only. Provider scores are stored as evidence and the case goes to human review (D-119). " +
+      "Provider failure is temporary unavailability, not rejection (D-120). The video is not stored.",
+  })
+  @ApiOkResponse({ description: "{ caseStatus: under_review }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
+  async visualKyc(
+    @UploadedFile() video: { buffer: Buffer; mimetype: string; size: number } | undefined,
+    @Body() body: { birthDate?: unknown; serialNumber?: unknown },
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
+    @Headers("x-hamsu-edge-auth") edgeAuth?: string,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    if (!isTrustedSecureChannel(secureChannel, edgeAuth)) {
+      throw new BadRequestException({ code: "SECURE_CHANNEL_REQUIRED", message: "Visual KYC requires a secure connection" });
+    }
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    if (!video || typeof body?.birthDate !== "string" || typeof body?.serialNumber !== "string") {
+      throw new BadRequestException({ code: "VALIDATION", message: "Video, birth date and card serial are required" });
+    }
+    return this.kyc.submitVisualKyc(userId, {
+      video: video.buffer,
+      contentType: video.mimetype,
+      birthDate: body.birthDate.trim(),
+      serialNumber: body.serialNumber,
+    });
+  }
+
+  @Post("non-iranian/passport")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Non-Iranian identity: record passport and request support review",
+    description: "Country + passport number must be unique among current passports. Review is manual.",
+  })
+  @ApiOkResponse({ description: "{ identityStatus, mobileStatus }" })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  async passport(
+    @Body() body: PassportDto,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.submitPassport(userId, body);
+  }
+
+  @Post("company/submit")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Legal entity: submit company KYB and signing authority for manual review",
+    description:
+      "Creates independent company_kyb and authority cases. Provider KYB inquiries stay closed until a " +
+      "company identifier field is approved. Does not grant signing authority or participation.",
+  })
+  @ApiOkResponse({ description: "{ companyKybStatus, authorityStatus }" })
+  async company(
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.submitCompanyVerification(userId);
+  }
+}

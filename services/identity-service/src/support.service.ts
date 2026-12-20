@@ -1,13 +1,42 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
-import { query } from "./db";
+import type { PoolClient } from "pg";
+import { query, withTransaction } from "./db";
 import type { AdminActor } from "./admin-auth";
-import { assertCanDecideKyc } from "./admin-auth";
+
+/** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
+const REVIEW_CHECK_PURPOSE: Record<string, string> = {
+  iranian_individual_kyc: "visual_kyc",
+  non_iranian_identity: "support_identity_review",
+  non_iranian_mobile: "support_mobile_review",
+  company_kyb: "company_info",
+  ceo_kyc: "ceo_relationship",
+  authority: "signing_authority",
+};
+
+/**
+ * Case kinds with an approved review procedure (D-144 / admin-menu.md §3.2.2–§3.2.3).
+ * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed.
+ */
+export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set([
+  "iranian_individual_kyc",
+  "company_kyb",
+  "ceo_kyc",
+  "authority",
+]);
+
+/**
+ * Audit basis for preliminary review until D-124 catalogs a key (D-144).
+ * A recorded basis label, not a Permission Catalog key.
+ */
+export const PRELIMINARY_REVIEW_BASIS = "singleton_super_admin";
 
 /**
  * Main-plane support command operations (§12 review queues).
@@ -98,48 +127,151 @@ export class SupportService {
   }
 
   /**
-   * Final non-Iranian identity approval/rejection — requires kyc:decide (§12 / D-076).
-   * Does not require video/telephone for all users.
+   * Final KYC/KYB decision (D-141). Reached only through the internal command endpoint
+   * after Admin checked current `kyc:decide`. Only a submitted case (under_review) is decided.
+   * The operator id is audit context; identity does not resolve Admin RBAC.
    */
-  async decideNonIranianIdentity(
-    actor: AdminActor,
-    input: {
-      verificationCaseId: string;
-      outcome: "approved" | "rejected";
-      reason: string;
-    },
+  async decideVerificationCase(
+    operatorId: string,
+    input: { verificationCaseId: string; outcome: "approved" | "rejected"; reason: string },
   ) {
-    assertCanDecideKyc(actor);
-    if (!input.reason.trim()) {
+    const reason = input.reason.trim();
+    if (!reason) {
       throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
     }
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      if (c.status === "approved" || c.status === "rejected") {
+        throw new ConflictException({ code: "CASE_ALREADY_DECIDED", message: "Case already decided" });
+      }
+      if (c.status !== "under_review") {
+        throw new ConflictException({ code: "CASE_NOT_SUBMITTED", message: "Only a case under review can be decided" });
+      }
+      await client.query(
+        `UPDATE verification_case
+         SET status = $2, decided_by_actor_id = $3, decision_reason = $4, updated_at = NOW()
+         WHERE verification_case_id = $1`,
+        [c.verification_case_id, input.outcome, operatorId, reason],
+      );
+      await client.query(
+        `INSERT INTO verification_check (
+           verification_check_id, verification_case_id, check_purpose, provider_operation,
+           result, provider_payload_ref, recorded_at
+         ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
+        [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", input.outcome],
+      );
+      if (c.case_kind === "authority") {
+        // Records the reviewed signing-authority outcome only. Activation as
+        // representative (is_active_v1) is a separate TASK 10 procedure.
+        await client.query(
+          `UPDATE representative_authority
+           SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
+           WHERE representative_authority_id = $1`,
+          [c.party_id, input.outcome === "approved" ? "established" : "rejected", operatorId],
+        );
+      }
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id,
+        action: input.outcome === "approved" ? "approve" : "reject",
+        outcome: input.outcome,
+        reason,
+        actorId: operatorId,
+        permissionKeyUsed: "kyc:decide",
+        caseKind: c.case_kind,
+        previousStatus: c.status,
+        newStatus: input.outcome,
+      });
+      return { decided: true as const, outcome: input.outcome };
+    });
+  }
 
-    const { rows } = await query<{
+  /**
+   * Preliminary review: return a submitted case to the applicant for correction (D-144).
+   * Not a final decision. Until D-124 catalogs a key, only the singleton Super Admin may do
+   * this; identity also requires the Admin realm `super_admin` role on the operator token.
+   */
+  async requestMissingInformation(
+    actor: AdminActor,
+    input: { verificationCaseId: string; reason: string },
+  ) {
+    if (!actor.roles.includes("super_admin")) {
+      throw new ForbiddenException({ code: "FORBIDDEN", message: "Preliminary review is not permitted" });
+    }
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+    }
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      if (c.status !== "under_review") {
+        throw new ConflictException({ code: "CASE_NOT_SUBMITTED", message: "Only a case under review can be returned" });
+      }
+      await client.query(
+        `UPDATE verification_case
+         SET status = 'correction_required', decision_reason = $2, updated_at = NOW()
+         WHERE verification_case_id = $1`,
+        [c.verification_case_id, reason],
+      );
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id,
+        action: "request_missing_info",
+        outcome: null,
+        reason,
+        actorId: actor.actorId,
+        permissionKeyUsed: PRELIMINARY_REVIEW_BASIS,
+        caseKind: c.case_kind,
+        previousStatus: c.status,
+        newStatus: "correction_required",
+      });
+      return { status: "correction_required" as const };
+    });
+  }
+
+  private async lockCase(client: PoolClient, caseId: string) {
+    const { rows } = await client.query<{
       verification_case_id: string;
       case_kind: string;
       status: string;
-      user_account_id: string | null;
+      party_id: string;
     }>(
-      `SELECT verification_case_id, case_kind, status, user_account_id
-       FROM verification_case WHERE verification_case_id = $1`,
-      [input.verificationCaseId],
+      `SELECT verification_case_id, case_kind, status, party_id
+       FROM verification_case WHERE verification_case_id = $1 FOR UPDATE`,
+      [caseId],
     );
-    const c = rows[0];
-    if (!c || c.case_kind !== "non_iranian_identity") {
+    if (!rows[0]) {
       throw new NotFoundException({ code: "NOT_FOUND", message: "Case not found" });
     }
-    if (c.status === "approved" || c.status === "rejected") {
-      throw new BadRequestException({ code: "VALIDATION", message: "Case already decided" });
+    if (!REVIEWABLE_CASE_KINDS.has(rows[0].case_kind)) {
+      throw new ConflictException({
+        code: "CASE_KIND_NOT_REVIEWABLE",
+        message: "No approved review procedure exists for this case kind",
+      });
     }
+    return rows[0];
+  }
 
-    const now = new Date().toISOString();
-    await query(
-      `UPDATE verification_case
-       SET status = $1, decided_by_actor_id = $2, decision_reason = $3, updated_at = $4
-       WHERE verification_case_id = $5`,
-      [input.outcome, actor.actorId, input.reason.trim(), now, input.verificationCaseId],
+  private async writeDecisionAudit(
+    client: PoolClient,
+    a: {
+      caseId: string;
+      action: "approve" | "reject" | "request_missing_info";
+      outcome: string | null;
+      reason: string;
+      actorId: string;
+      permissionKeyUsed: string;
+      caseKind: string;
+      previousStatus: string;
+      newStatus: string;
+    },
+  ) {
+    await client.query(
+      `INSERT INTO verification_decision_audit (
+         verification_decision_audit_id, verification_case_id, action, outcome, reason,
+         decided_by_actor_id, permission_key_used, case_kind, previous_status, new_status, decided_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())`,
+      [uuidv4(), a.caseId, a.action, a.outcome, a.reason, a.actorId, a.permissionKeyUsed,
+        a.caseKind, a.previousStatus, a.newStatus],
     );
-    return { decided: true as const, outcome: input.outcome };
   }
 
   /**

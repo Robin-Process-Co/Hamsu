@@ -1,28 +1,21 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from "@nestjs/common";
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from "@nestjs/swagger";
-import { IsIn, IsString, IsUUID, MinLength } from "class-validator";
+import { IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AdminBearerGuard, type AdminActor } from "./admin-auth";
 import { SupportService } from "./support.service";
 
-class DecideNonIranianDto {
-  @ApiProperty({ format: "uuid" })
-  @IsUUID()
-  verificationCaseId!: string;
-
-  @ApiProperty({ enum: ["approved", "rejected"] })
-  @IsIn(["approved", "rejected"])
-  outcome!: "approved" | "rejected";
-
-  @ApiProperty()
+class RequestMissingInformationDto {
+  @ApiProperty({ description: "Shown to the applicant as the correction reason" })
   @IsString()
   @MinLength(1)
+  @MaxLength(2000)
   reason!: string;
 }
 
@@ -83,7 +76,8 @@ export class SupportController {
   @Get("verification/non-iranian-identity")
   @ApiOperation({
     summary: "Non-Iranian identity review queue",
-    description: "Final decide requires kyc:decide. No mandatory video/phone for all users.",
+    description:
+      "Final decisions are applied only through the internal D-141 command, never on this public route.",
   })
   listNonIranianIdentity() {
     return this.support.listVerificationQueue("non_iranian_identity");
@@ -101,13 +95,22 @@ export class SupportController {
     return this.support.ensureNonIranianIdentityCase(body.userAccountId);
   }
 
-  @Post("verification/non-iranian-identity/decide")
-  @ApiOperation({ summary: "Final approve/reject non-Iranian identity (kyc:decide)" })
-  decide(
+  @Post("verification/cases/:caseId/request-missing-information")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Preliminary review: return a submitted case for correction (D-144)",
+    description:
+      "Not a final decision. Requires the Admin realm super_admin role until D-124 catalogs a key. Audited.",
+  })
+  requestMissingInformation(
     @Req() req: Request & { adminActor?: AdminActor },
-    @Body() body: DecideNonIranianDto,
+    @Param("caseId", new ParseUUIDPipe()) caseId: string,
+    @Body() body: RequestMissingInformationDto,
   ) {
-    return this.support.decideNonIranianIdentity(this.actor(req), body);
+    return this.support.requestMissingInformation(this.actor(req), {
+      verificationCaseId: caseId,
+      reason: body.reason,
+    });
   }
 
   @Post("registration/deactivate-incomplete")

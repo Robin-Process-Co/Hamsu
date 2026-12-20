@@ -6,7 +6,6 @@ import {
   Headers,
   Post,
   Res,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import {
@@ -133,48 +132,6 @@ export class AuthController {
       throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
     }
     return status;
-  }
-
-  @Post("verification/mobile-ownership/start")
-  @ApiOperation({
-    summary: "Start national-ID/mobile ownership match (Iranian KYC step 1)",
-    description:
-      "Post-registration only (§8). Does not invent Finnotech success when the provider is not configured/enabled.",
-  })
-  @ApiHeader({ name: "x-session-id", required: true })
-  async startMobileOwnership(@Headers("x-session-id") sessionId?: string) {
-    if (!sessionId) {
-      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session required" });
-    }
-    const session = await this.sessions.loadActiveSession(sessionId);
-    if (!session) {
-      throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
-    }
-    const status = await this.verificationStatus.forUser(session.userAccountId);
-    if (!status || status.accountCategory !== "iranian_individual") {
-      throw new ServiceUnavailableException({
-        code: "OWNERSHIP_MATCH_UNAVAILABLE",
-        message: "National-ID/mobile ownership match applies to Iranian individual accounts only",
-      });
-    }
-    if (!status.mobile.recorded) {
-      throw new ServiceUnavailableException({
-        code: "MOBILE_NOT_RECORDED",
-        message: "No recorded mobile on account for ownership matching",
-      });
-    }
-    if (status.providerNotes.finnotechOwnershipMatch === "not_configured") {
-      throw new ServiceUnavailableException({
-        code: "PROVIDER_NOT_CONFIGURED",
-        message:
-          "Finnotech ownership-match credentials are not configured; match was not executed and status remains not_checked",
-      });
-    }
-    throw new ServiceUnavailableException({
-      code: "PROVIDER_ENABLEMENT_PENDING",
-      message:
-        "Finnotech ownership-match enablement remains pending; match was not executed and status remains not_checked",
-    });
   }
 
   @Post("recovery/password")
