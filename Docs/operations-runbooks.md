@@ -201,6 +201,8 @@ The `127.0.0.1:3100` Admin break-glass returned a connection reset on 2026-12-20
 
 ### 1.8 Published service ports (inspection, not applied)
 
+The integration Compose file no longer publishes database, cache, broker, object-storage, Keycloak, Kong, or service ports. The shared VPS keeps the previously published bindings until an owner-authorized maintenance window recreates those containers. Isolated tests may use the unpublished Compose file. This section still describes the live host until that window.
+
 On 2026-12-17 the host firewall (`ufw`) was inactive, `INPUT` policy was `ACCEPT`, and Docker published these ports on `0.0.0.0` and `[::]`: 80, 443, 5432, 5433, 5672, 6379, 8000, 8001, 8080, 8081, 9000, 9333, 15672, and 3001–3007. `127.0.0.1` only: 3100 (Admin break-glass), 8200 (Vault), 11025 and 18025.
 
 Ports **80** and **443** are the public edge and must stay. Everything else is reachable on the Docker network and does not need a host binding for the application. Kong Admin **8001**, identity-service **3001**, and both Keycloak ports **8080** and **8081** must not be public. The same applies to Postgres, Redis, RabbitMQ, its management UI, object storage, and service ports 3002–3007.
