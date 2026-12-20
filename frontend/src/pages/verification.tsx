@@ -12,6 +12,7 @@ import {
   isAuthIntegrationError,
   startMobileOwnershipMatch,
   startMobilePossession,
+  submitCompanyVerification,
   submitPassport,
   submitVisualKyc,
   type SessionMeResponse,
@@ -60,6 +61,8 @@ export default function VerificationPage() {
 
   const [country, setCountry] = useState("");
   const [passportNumber, setPassportNumber] = useState("");
+  const [companyNationalId, setCompanyNationalId] = useState("");
+  const [ceoNationalCode, setCeoNationalCode] = useState("");
 
   const reload = useCallback(async () => {
     try {
@@ -109,7 +112,12 @@ export default function VerificationPage() {
         setFieldError({ field: err.field, text: errorText(err) });
       }
       setMessage({
-        tone: code === "VISUAL_KYC_TEMPORARILY_UNAVAILABLE" || code === "PROVIDER_NOT_ENABLED" ? "warning" : "error",
+        tone:
+          code === "VISUAL_KYC_TEMPORARILY_UNAVAILABLE" ||
+          code === "KYB_TEMPORARILY_UNAVAILABLE" ||
+          code === "PROVIDER_NOT_ENABLED"
+            ? "warning"
+            : "error",
         text: errorText(err),
       });
     } finally {
@@ -174,6 +182,20 @@ export default function VerificationPage() {
     void run("passport", async () => {
       await submitPassport({ countryOfIssuance: country.trim(), passportNumber: passportNumber.trim() });
       return t("verification:passport.submitted");
+    });
+  };
+
+  const onCompany = (event: FormEvent) => {
+    event.preventDefault();
+    void run("company", async () => {
+      const result = await submitCompanyVerification({
+        companyNationalId: companyNationalId.trim(),
+        ceoNationalCode: ceoNationalCode.trim(),
+      });
+      if (result.temporarilyUnavailable) {
+        throw new VerificationRequestError(503, "KYB_TEMPORARILY_UNAVAILABLE", "KYB temporarily unavailable");
+      }
+      return t("verification:company.submitted");
     });
   };
 
@@ -419,7 +441,42 @@ export default function VerificationPage() {
             <CaseNotice key={p.kind} kase={p.kase} />
           ) : null,
         )}
-        <Alert tone="info">{t("verification:company.notAvailable")}</Alert>
+        {!parts.some((p) => !p.kase || APPLICANT_ACTIONABLE.has(p.kase.status)) ? null : !m.providers.corporateKyb ? (
+          <Alert tone="info">{t("verification:providerNotReady")}</Alert>
+        ) : (
+          <form onSubmit={onCompany} style={{ display: "grid", gap: "0.75rem" }}>
+            <TextField
+              id="company-national-id"
+              label={t("verification:company.nationalId")}
+              helpText={t("verification:company.nationalIdHelp")}
+              value={companyNationalId}
+              onChange={(e) => setCompanyNationalId(e.target.value.replace(/\D/g, ""))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="off"
+              required
+              isolateLtr
+              error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
+            />
+            <TextField
+              id="ceo-national-code"
+              label={t("verification:company.ceoNationalCode")}
+              helpText={t("verification:company.ceoNationalCodeHelp")}
+              value={ceoNationalCode}
+              onChange={(e) => setCeoNationalCode(e.target.value.replace(/\D/g, ""))}
+              inputMode="numeric"
+              maxLength={10}
+              autoComplete="off"
+              required
+              isolateLtr
+              error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
+            />
+            <p style={{ fontSize: "0.9rem" }}>{t("verification:company.privacy")}</p>
+            <Button type="submit" block loading={busy === "company"} disabled={Boolean(busy)}>
+              {t("verification:company.submit")}
+            </Button>
+          </form>
+        )}
       </section>
     );
   }

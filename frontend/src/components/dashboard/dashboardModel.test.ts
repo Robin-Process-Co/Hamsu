@@ -37,7 +37,8 @@ function me(overrides: Partial<SessionMeResponse> = {}): SessionMeResponse {
     ],
     visualKyc: "not_submitted",
     passportRecorded: false,
-    providers: { shahkar: false, smsOtp: false, visualKyc: false },
+    companyIdentifiersRecorded: false,
+    providers: { shahkar: false, smsOtp: false, visualKyc: false, corporateKyb: false },
     ...overrides,
   };
 }

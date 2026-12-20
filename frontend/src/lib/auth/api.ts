@@ -383,7 +383,9 @@ export type SessionMeResponse = {
   passportRecorded: boolean;
   nextSteps: string[];
   /** Server-side service readiness only. Never an approval or eligibility signal. */
-  providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean };
+  providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean; corporateKyb: boolean };
+  /** True when the company national ID and CEO national code were entered (values never returned). */
+  companyIdentifiersRecorded: boolean;
 };
 
 export type BrowserSession = {
@@ -514,6 +516,16 @@ export function submitPassport(input: { countryOfIssuance: string; passportNumbe
   mobileStatus: string | null;
 }> {
   return verificationPost(`${V}/non-iranian/passport`, JSON.stringify(input), true);
+}
+
+/** Corporate verification: provider-backed lookups for human review (D-140 §4). */
+export function submitCompanyVerification(input: { companyNationalId: string; ceoNationalCode: string }): Promise<{
+  companyKybStatus: string;
+  ceoStatus: string;
+  authorityStatus: string;
+  temporarilyUnavailable: boolean;
+}> {
+  return verificationPost(`${V}/company/submit`, JSON.stringify(input), true);
 }
 
 export function isAuthIntegrationError(

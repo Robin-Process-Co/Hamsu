@@ -90,11 +90,17 @@
   },
   "company": {
     "title": "Company verification",
-    "body": "Company details, the CEO relationship, and signing authority are separate checks. Approval of one does not approve the others.",
+    "body": "The company registration, the CEO's board listing and membership, and signing authority are separate checks. A reviewer decides each one. Approval of one does not approve the others.",
     "kyb": "Company (KYB)",
     "ceo": "CEO relationship",
     "authority": "Signing authority",
-    "notAvailable": "Company verification is not available yet. The review procedure is awaiting approval. You do not need to do anything now."
+    "nationalId": "Company national ID",
+    "nationalIdHelp": "11 digits, as registered",
+    "ceoNationalCode": "CEO national code",
+    "ceoNationalCodeHelp": "10 digits, the registered CEO",
+    "privacy": "Hamsu checks these identifiers with the company registry service. The results go to a reviewer; nothing is approved automatically.",
+    "submit": "Check and submit for review",
+    "submitted": "Your company details were checked and sent for review."
   },
   "providerNotReady": "This step is not available yet. Nothing was changed.",
   "error": {
@@ -116,6 +122,9 @@
     "SECURE_CHANNEL_REQUIRED": "Open this page over a secure (https) connection.",
     "DUPLICATE_PASSPORT": "This passport cannot be used for this account. Contact support.",
     "VALIDATION": "Check the highlighted information and try again.",
+    "KYB_TEMPORARILY_UNAVAILABLE": "Some company checks are temporarily unavailable. This is not a rejection. Try again later.",
+    "IDENTIFIERS_LOCKED": "The company identifiers cannot change after a check was submitted. Contact support.",
+    "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
     "default": "The request could not be completed. Try again later."
   }
 }
