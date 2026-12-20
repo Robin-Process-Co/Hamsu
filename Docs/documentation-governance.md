@@ -1903,6 +1903,12 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved:** the date the A record is pointed at the development server; applying the host-port closure in §1.8 of `operations-runbooks.md` (requires a maintenance window; not done with this decision); Keycloak redirect URIs for the new origin (left unchanged because login implementation is out of scope).
 - **Affected documents:** `architecture.md` §8.1 / §11.5; `operations-runbooks.md` §1.7; `infra/nginx/edge.conf`; this Decision Log.
 - **Effect:** Sets the main public origin and the development TLS method. Does not claim the certificate is issued while DNS points elsewhere, and does not change Admin or D-134.
+- **Implementation update (2026-12-20, owner task 08J-TLS; no new decision):**
+  - DNS moved to ArvanCloud. Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answer A **149.33.57.212** with no AAAA. Neither `app-hamsu.com` nor `com` has a CAA set. Observation 6 above is superseded for current state.
+  - HTTP-01 issued the `app-hamsu.com` certificate: Let's Encrypt YE2, 2026-12-20 to 2027-03-20, SAN `app-hamsu.com` only. HTTPS is active at the domain root, and renewal runs through the scoped cron.
+  - Owner approved a D-132 hardened certbot build: `infra/docker/certbot`, official v5.12.1 pinned by digest, zero fixable Trivy findings. It is used for this certificate only.
+  - Owner approved recreating identity-service alone. That set the Keycloak main client redirect URI, web origin, root and base URL, and post-logout URI to the canonical origin, with no wildcard and PKCE S256. This resolves the "Keycloak redirect URIs" item above. The sslip development HTTPS server stays for transition but no longer completes sign-in.
+  - Still open: automatic Admin certificate renewal (Admin certificate expires 2027-03-15), the Admin certbot pin, and the §1.8 port closure.
 
 ### D-136 — Main ordinary sign-in implementation decisions (D-134 development milestone)
 
