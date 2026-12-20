@@ -104,6 +104,8 @@ Every read or retrieval of sensitive user data or confidential records by admini
 
 **Decision D-072 — MVP audit coverage:** MVP audits the **critical actions and sensitive reads** owned by this document (business-critical writes, administrative interventions, security events, and explicitly identified sensitive reads such as audit-view/export and unmasked/confidential data access). The PRD sentence requiring logging of **all read and write operations** is **not** an MVP instrumentation requirement and is superseded for MVP scope by this decision.
 
+**Decision D-142 — directory access audit:** Each Admin users-directory list request, organizations-directory list request, party detail request, and unauthorized directory access attempt is an identified sensitive read. Record actor, action, permission, party type, authorized target identifier where applicable, filter names, and result count. Do not record raw search values, national IDs, passport numbers, mobile numbers, credentials, or document contents. Reuse the existing Admin append-only audit store.
+
 Registration/authentication support operations in scope of `user-registration-authentication.md` §14.3 are auditable under this policy, including verification-status changes, non-Iranian identity/mobile approvals, authorized email replacement, passport continuity/replacement reviews, recovery interventions, and incomplete-registration deactivation. Support records identify ticket, affected account, decision-maker, time, reason, and outcome. Audit history is retained when account information changes or an incomplete registration is deactivated. Logs and audit records must **not** contain password values, OTP values, TOTP secrets, or complete usable password-reset / method-reset links.
 
 ## 3. Record structure and timestamps
@@ -209,6 +211,8 @@ The baseline heading includes “Dual Control,” but its rule does not specify 
 RBAC's prohibition on approving one's own actions remains authoritative. Workflow-specific approval requirements, such as independent FX-correction approval, remain with their respective rule owners.
 
 An immutable record of an unauthorized action does not make that action permissible.
+
+Decision D-138, if later activated, requires audit of draft, validation, impact review, independent approval, immutable publication, scheduled activation, archive, and controlled rollback. Record actor, reason, time, approval, version, and a scoped before/after image. Do not store secrets or identity-document content. Concurrent conflicting edits are rejected. Editor, approver, publisher, and inspector are separate authorities. A temporary exception is scoped, expiring, and audited, and it cannot override a binding domain limit. A draft refused because a cell is blocked or still proposed is not a publication. This paragraph does not create those controls or a new retention rule.
 
 ## 8. Storage, transport, and operational boundaries
 

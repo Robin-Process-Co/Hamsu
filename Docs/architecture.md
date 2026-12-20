@@ -43,7 +43,7 @@ Responsibilities:
 - Main-platform registration, authentication challenges/sessions, and recovery flows within `user-registration-authentication.md` (Admin auth remains separate IdP—D-055).
 - KYC and verification status (granular checks; Finnotech selected for applicable KYC/KYB). Iranian Visual KYC uses Hamsu PWA capture + Finnotech direct live-video API (Decision D-118); Finnotech paths are provider integrations, not Hamsu public `/api/v1` routes. Minor contractual scope enablement details are **non-blocking** for infrastructure preparation and coding setup (Decision D-127)—resolve during implementation without inventing unverified scopes as settled.
 - Corporate representative authority.
-- Roles and authorization-related identity data.
+- Roles and authorization-related identity data. Decision D-138 does not add a service, schema, or endpoint for dynamic ceilings. Proposed ceilings in `access-policy-management.md` §10 do not add one either. Enforcement, if later approved, stays inside the service that already owns the action (`rbac.md` §13).
 - Keycloak synchronization (main-app IdP only; Admin Panel uses a separate IdP—D-055). Session/OIDC lifetimes for the main PWA client follow Decision D-126.
 
 Database: `PG-identity` (logical schema: `data-models.md` §2).
@@ -315,7 +315,7 @@ The canonical baseline selects:
 - **Cache and auxiliary locks:** Shared Redis cluster or instance.
 - **Scheduler:** PostgreSQL-persisted jobs executed by service workers.
 - **Files:** **MinIO** (S3 API) for private encrypted buckets (Decision D-086). External AWS S3 may be a later deployment option without changing the S3 API contract.
-- **Identity provider:** Keycloak using OIDC (main plane; Admin Panel uses a separate IdP—D-055). Main-PWA client session/OIDC lifetimes follow Decision D-126.
+- **Identity provider:** Keycloak using OIDC (main plane; Admin Panel uses a separate IdP—D-055). Main-PWA client session/OIDC lifetimes follow Decision D-126. Decision D-136 places the ordinary-login Authorization Code client inside identity-service. Kong remains the gateway. The browser session is an opaque cookie, and PostgreSQL `auth_session` is the only application-session authority.
 - **Frontend:** Next.js PWA.
 - **Ranking updates:** Server-Sent Events.
 - **Logs, metrics, alerts, and SIEM:** Splunk.
@@ -385,6 +385,39 @@ Administrative and financial roles require MFA. Access tokens have a **15-minute
 
 The source does not provide numerical rate limits or a complete token-revocation policy beyond the mapping above and the auth specification’s revoke-on-security-event rules.
 
+**Decision D-134 — Target ordinary sign-in (main plane).** D-126 lifetimes remain. D-134 replaces the target **mechanism** for ordinary sign-in. Admin authentication is unchanged (D-054–D-055).
+
+The browser is redirected to the main Keycloak authentication flow. Keycloak verifies the password. The Hamsu OTP engine remains the OTP business engine and is invoked by a Keycloak custom authenticator SPI over an internal API. identity-service, as the BFF, completes **Authorization Code + PKCE S256** with a **confidential** OIDC client. It does not receive the user’s password to forward to Keycloak. After every required step succeeds, the browser receives only an opaque session identifier in a **Secure, HttpOnly** cookie. Access and refresh tokens stay server-side. HTTPS is mandatory on that authentication origin. This documentation step does not install a certificate or change the shared edge.
+
+Logical modules inside the existing identity-service (not a new service, and not a Next.js BFF):
+
+| Logical module | Responsibility |
+|---|---|
+| BFF | Browser session, authorization-code start and callback, state, nonce, CSRF, logout coordination |
+| OIDC client | Confidential client; token acquisition, validation, refresh, revocation |
+| Session manager | Application-session lifecycle, validation, expiry, revocation |
+| Token manager | Server-side token lifecycle, including proactive refresh that does not extend the absolute session |
+| OTP engine | Existing Hamsu challenge, consumption, rate limit, and replay rules |
+| Identity logic | Account, identity mapping, authentication methods, account status |
+
+The diagram of these boxes is a responsibility split, not a required folder or class count. BFF logic stays inside the BFF boundary. The split must remain extractable later; no second service is created now. Kong remains the main gateway. Product APIs other than authentication do not have to pass through identity-service. Other services must not trust browser-supplied identity headers. Cross-service proof of a Hamsu session is undecided.
+
+The internal OTP API used by the Keycloak authenticator must not depend on the in-progress user’s session or access token, must authenticate service-to-service, must not start OIDC login again, must not be exposed as a public browser route, and must be bound to that login transaction.
+
+**Session store.** PostgreSQL is the only authority for application-session validity, ownership, expiry, revocation, and history. Redis may hold temporary OIDC/PKCE/state/nonce data, coordination, rate limits, and a non-authoritative cache. Redis must not authorize a session that PostgreSQL has revoked, expired, or never recorded, and must not create one. If PostgreSQL cannot be checked, protected access is denied or unavailable; that is distinct from a proven-invalid session and must not delete the durable row. A Redis restart must not drop durable sessions. Lost login transactions start over. Keycloak SSO, Keycloak tokens, the cookie, frontend state, and Redis are not substitute session authorities. The first version must not cache a positive allow-decision in Redis unless a later approved design proves a revoked session cannot pass.
+
+**Sensitive-moment continuity.** A still-valid application session may refresh its access token on the server without a new OTP and without a login redirect. Refresh tokens stay off the browser. Concurrent refreshes must not double-consume a refresh token. Absolute lifetime is not extended by refresh. Before a time-critical operation, coverage against that operation’s deadline is predicted; the user may be asked to renew early. A failed proactive renewal does not revoke the current valid session unless a separate security rule says so. Presence confirmation on a still-valid session records genuine activity and may update the idle clock; it is not a new session, not an OTP or password check, and not step-up authentication. It does not replace sign-in after expiry.
+
+Legacy token-exchange v1, direct naked impersonation, and the resource-owner password grant are **forbidden** on this target ordinary-login path. The deployed `POST /api/v1/auth/login/start|complete` exchange path remains transitional until a later implementation order. D-134 does not change that running code.
+
+**Unresolved with the gateway and SSE text (not decided here).** Section 6 and §8.1 say Kong validates JWTs. Section 13 and Decision D-074 say API calls and the ranking SSE stream present a main-application JWT. D-134 says the browser keeps only an opaque session cookie and that how other services receive a proven session is undecided. Those statements are not reconciled. D-135 does not choose a session-proof or SSE credential design.
+
+**Decision D-135 — Main application domain.** The canonical public URL is **`https://app-hamsu.com/`**, at the root of that domain, including in development. There is no development subdomain and no `/dev` base path. The separate Admin domain, its certificates, authentication, database, and IdP stay as they are. `HAMSU_APP_ENV` stays `development`. Development responses on this host send `X-Robots-Tag: noindex, nofollow` and a disallow-all `robots.txt`. HTTP for this hostname redirects to HTTPS and keeps the path and query string. ACME HTTP-01 remains on port 80. Certificates use the existing certbot webroot flow, the same image pin as Admin, and a host renewal job for the `app-hamsu.com` certificate only. Kong remains the gateway for `/api/v1/` only; the edge does not forward other `/api/` paths to Kong. An HTTPS request whose SNI is not the Admin hostname and not `app-hamsu.com` with a certificate installed is rejected at the TLS handshake (`ssl_reject_handshake` on the default server). `app-hamsu.com` uses that rejection until its own certificate exists, so it cannot be served by the Admin certificate. `PUBLIC_APP_URL` and `PWA_ORIGIN` are this HTTPS origin; `CORS_ORIGINS` follows `PWA_ORIGIN`.
+
+Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
+
+**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. The previous sslip Admin hostname only redirects navigation, without the query string. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
+
 ### 8.2 Data protection
 
 The baseline requires:
@@ -410,6 +443,8 @@ Automated leakage tests fail when public or ranking responses expose prohibited 
 Use Docker secrets or Vault. Do not commit secrets or environment files containing secrets to the repository.
 
 The deployment baseline also allows an external `.env` file injected through deployment tooling or an external volume. Choosing among Docker Secrets, Vault, or approved external `.env` injection is an **environment bring-up** choice under Decision **D-127** (non-blocking for the documentation gate). Prefer Docker Secrets for Compose-managed secrets where practical; do not commit secret values to the repository.
+
+**Finnotech credential files (D-139):** Admin writes the approved settings and secret files. `identity-service` reads the same `FINNOTECH_SETTINGS_PATH` and `FINNOTECH_CLIENT_SECRET_PATH` values and does not keep a second credential source in process environment or the application database. Secret-file mode stays `0600`. A shared mount, matching runtime ownership, and read-only identity access are deployment requirements; they are not created by changing file mode.
 
 **Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
 
@@ -463,6 +498,7 @@ Database passwords rotate **quarterly**.
 **Decision D-059 — Service-mediated Admin writes:**
 
 - Under D-058, the Admin backend may use **direct main-DB connections for reads** needed for operational supervision UIs.
+- **Decision D-142:** The Admin users and companies directory uses that D-058 read path. Directory access must use a dedicated read-only Identity connection (`IDENTITY_DATABASE_READ_URL`), check the relevant directory permission before any identity query, and fail closed when that connection or Admin RBAC is unavailable. The directory must not write identity tables. If the shared environment has not provisioned a read-only role, that provisioning is an environment step and must not be invented by broadening privileges.
 - All operational **writes** (approvals, KYC outcomes, receipt confirmation, interventions, and similar workflows) must go through main-platform **admin command APIs / domain services** that enforce **state machines**, **RBAC**, and **audit**.
 - Admin code must **not** perform raw business-table mutations against main platform databases.
 - Configuration drafts remain in Admin DB and publish one-way to the main config store under Decision D-057; that publish path is not a license for arbitrary main-table writes.
@@ -473,6 +509,8 @@ Database passwords rotate **quarterly**.
 - Main-platform admin APIs **validate Admin IdP tokens only**, resolve permissions from **Admin RBAC**, and **audit the operator id**.
 - **Main-application Keycloak tokens** and main-app user sessions are **rejected** for these APIs.
 - This must not weaken Decisions D-054–D-059 (separate Admin IdP, mutual exclusion, one-way boundary, service-mediated writes).
+
+**Decision D-141 — Final KYC decide only:** The Admin backend checks current `kyc:decide` (D-076) and does not send a command when that check is denied or Admin RBAC is unavailable. The command caller is the confidential Admin IdP client `hamsu-admin-kyc-command` (`client_credentials`, 60-second access token, audience `hamsu-identity-kyc-command`, client identity in the issued `azp` claim). The client secret is Vault-rendered for the Admin backend only. `identity-service` verifies that token on `POST /internal/identity/kyc/final-decision` and applies the case transition and audit. It does not resolve Admin RBAC and does not read the Admin database (D-058). Admin still does not write identity business tables (D-059). An operator token is not the caller credential. The route is not on the public gateway. Other Admin command APIs remain on D-060.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 

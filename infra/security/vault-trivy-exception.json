@@ -17,7 +17,16 @@
       "https://releases.hashicorp.com/vault/",
       "https://github.com/hashicorp/vault/releases/tag/v2.2.2",
       "https://developer.hashicorp.com/vault/docs/updates/release-notes"
-    ]
+    ],
+    "amendment_2026_12_20": {
+      "scan": "Trivy v0.70.0 (same version as dependency-security), --ignore-unfixed, DB updated 2026-12-20T13:09Z, against the unchanged pinned digest",
+      "failing_ci_run": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/50662180622",
+      "observed_keys": 53,
+      "unmatched_before_amendment": 15,
+      "upstream_latest_stable_checked_at": "2026-12-20",
+      "upstream_latest_stable": "2.2.2",
+      "upstream_note": "Docker Hub hashicorp/vault 2.2.2/2.2/latest still resolve to manifest list sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6; no newer GitHub release. No compliant patched official image exists."
+    }
   },
   "allowed_findings": [
     {
@@ -187,6 +196,56 @@
       "severity": "UNKNOWN",
       "installed": "v1.27.4",
       "fixed_version": "1.26.12, 1.27.5"
+    },
+    {
+      "cve": "CVE-2026-124747",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r35",
+      "added_at": "2026-12-20",
+      "added_by": "owner decision 2026-12-20 (TASK 08J temporary Vault exception amendment)"
+    },
+    {
+      "cve": "CVE-2026-38754",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r33",
+      "added_at": "2026-12-20",
+      "added_by": "owner decision 2026-12-20 (TASK 08J temporary Vault exception amendment)"
+    },
+    {
+      "cve": "CVE-2026-38753",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r34",
+      "added_at": "2026-12-20",
+      "added_by": "owner decision 2026-12-20 (TASK 08J temporary Vault exception amendment)"
+    },
+    {
+      "cve": "CVE-2026-38755",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "MEDIUM",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r35",
+      "added_at": "2026-12-20",
+      "added_by": "owner decision 2026-12-20 (TASK 08J temporary Vault exception amendment)"
+    },
+    {
+      "cve": "CVE-2025-60876",
+      "packages": ["busybox", "busybox-binsh", "ssl_client"],
+      "target_class": "os",
+      "severity": "LOW",
+      "installed": "1.37.0-r31",
+      "fixed_version": "1.37.0-r35",
+      "added_at": "2026-12-20",
+      "added_by": "owner decision 2026-12-20 (TASK 08J temporary Vault exception amendment)"
     }
   ],
   "justification": "Official HashiCorp Vault 2.2.2 is the latest supported stable Community release (verified 2026-12-14). Fixable Alpine OS and gobinary findings remain in the vendor image; rebuilding Vault from source is out of scope. Exception is digest-bound and CVE+package+target_class scoped. Separate from SE-132-KEYCLOAK. No automatic renewal.",
@@ -201,5 +260,7 @@
   "activated_at": "2026-12-14T18:22:16Z",
   "expires_at": "2027-01-13T18:22:16Z",
   "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/6",
-  "notes": "Owner accepted a separate temporary Vault D-132 exception 2026-12-14 (equivalent lifecycle to Keycloak). Approver full name/role/approval-date metadata not required for this exception. Lifetime is exactly 30 calendar days from activated_at. Does not cover Keycloak or other images."
+  "notes": "Owner accepted a separate temporary Vault D-132 exception 2026-12-14 (equivalent lifecycle to Keycloak). Approver full name/role/approval-date metadata not required for this exception. Lifetime is exactly 30 calendar days from activated_at. Does not cover Keycloak or other images. Amended 2026-12-20 by owner decision: five BusyBox CVEs (busybox, busybox-binsh, ssl_client; os target) added for the same pinned digest. Expiry unchanged; no renewal. Remove this exception when a compliant patched official image replaces the pin.",
+  "owner_approval": "Product owner, explicit chat decision 2026-12-20 (TASK 08J): accepts temporary residual risk of the pinned Vault 2.2.2 digest for the five BusyBox findings added on that date, under the existing SE-132-VAULT lifecycle and expiry.",
+  "approved_at": "2026-12-20"
 }

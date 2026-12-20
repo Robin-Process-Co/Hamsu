@@ -11,9 +11,9 @@ import {
   startMobileOwnershipMatch,
   type SessionMeResponse,
 } from "@/lib/auth/api";
-import { clearSession, loadSession } from "@/lib/auth/session";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { AuthenticatedAppShell } from "@/components/shell/AuthenticatedAppShell";
 
 /**
  * Post-registration verification handoff (RA9 / §8–§9 / §11).
@@ -29,10 +29,6 @@ export default function VerificationPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!loadSession()) {
-      void router.replace("/auth/login");
-      return;
-    }
     let cancelled = false;
     (async () => {
       try {
@@ -40,9 +36,8 @@ export default function VerificationPage() {
         if (!cancelled) setMe(status);
       } catch (err) {
         if (cancelled) return;
-        clearSession();
         if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
-          void router.replace("/auth/login");
+          void router.replace("/auth/login?expired=1");
           return;
         }
         setError(t("common:serviceUnavailable"));
@@ -76,15 +71,8 @@ export default function VerificationPage() {
       <Head>
         <title>{t("verification:title")} · {t("common:appName")}</title>
       </Head>
-      <main
-        style={{
-          maxWidth: 720,
-          marginInline: "auto",
-          paddingBlock: "2.5rem",
-          paddingInline: "1.25rem",
-        }}
-      >
-        <h1 style={{ marginBlockEnd: "0.5rem" }}>{t("verification:title")}</h1>
+      <AuthenticatedAppShell title={t("verification:title")}>
+      <main>
         <p style={{ marginBlockEnd: "1.25rem" }}>{t("verification:subtitle")}</p>
         <p>
           <Link href="/dashboard">{t("verification:backDashboard")}</Link>
@@ -164,6 +152,7 @@ export default function VerificationPage() {
           </>
         ) : null}
       </main>
+      </AuthenticatedAppShell>
     </>
   );
 }

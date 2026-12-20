@@ -52,12 +52,12 @@ Each account is one `actor` in a transaction.
 
 - Identity verification is required for both natural persons and legal entities.
 - Verification is performed through verification providers approved and configured in the admin panel.
-- **Selected provider (product-owner confirmed):** Finnotech for applicable individual KYC and corporate KYB services described in `user-registration-authentication.md` §8 and §11. **Visual KYC journey (D-118):** Hamsu PWA/client live-video capture + Finnotech direct `compareLiveVideoWithNationalCard` API (not a Finnotech-hosted redirect). **Score handling (D-119, temporary):** until verified numeric thresholds exist, do not auto-approve/auto-reject on Visual KYC scores alone—route to authorized human review under existing RBAC. **Unavailability (D-120):** during the documented ~23:00–07:00 window (or equivalent provider outage), show temporarily unavailable / try later; no identity rejection; no auto-queue or auto-resume. Contractual enablement/scopes, numeric thresholds (to supersede D-119), and outbound SMS mapping remain **OPEN** (§17)—public docs ≠ project activation. Finnotech provider APIs are not Hamsu product auth APIs.
+- **Selected provider (product-owner confirmed):** Finnotech for applicable individual KYC and corporate KYB services described in `user-registration-authentication.md` §8 and §11. Decision D-139 also selects Finnotech Finnotext for outbound SMS delivery. Decision D-140 records the request fields from the public OpenAPI document; a call still requires Admin configuration, the service toggle, and a token that includes that operation's scope. **Visual KYC journey (D-118):** Hamsu PWA/client live-video capture + Finnotech direct `compareLiveVideoWithNationalCard` API (not a Finnotech-hosted redirect). **Score handling (D-119, temporary):** until verified numeric thresholds exist, do not auto-approve/auto-reject on Visual KYC scores alone—route to authorized human review under existing RBAC. **Unavailability (D-120):** during the documented ~23:00–07:00 window (or equivalent provider outage), show temporarily unavailable / try later; no identity rejection; no auto-queue or auto-resume. Contractual enablement/scopes and numeric thresholds (to supersede D-119) remain **OPEN**. Historical D-121 left outbound SMS mapping open; D-139 selected the delivery provider. Provider selection is not live activation. Finnotech provider APIs are not Hamsu product auth APIs.
 - Verification must be complete before an offer can be submitted. **Iranian individuals:** ownership match, SMS access verification, and Visual KYC occur **after** registration and limited-dashboard access—not as blockers to initial account creation. **Legal entities:** limited dashboard after email+password; CEO KYC, KYB, and authority remain participation blockers.
 - For legal entities, verification of the authorized representative’s / signing authority is also required before offer submission; company-info lookup alone does not establish CEO identity or signing authority.
 - Identity, registration, and authority documents are not published in public competition tables.
 - Document access is restricted to users and administrative roles authorized by RBAC.
-- The admin panel manages verification status. **Final** approve/reject of submitted verification/eligibility cases requires Decision D-076 permission `kyc:decide` (day-one default: `super_admin`; others need explicit grant). Support review of non-Iranian identity/mobile requires **explicit** scoped permissions reconciled in `rbac.md`—queue access alone is insufficient.
+- The admin panel manages verification status. **Final** approve/reject of submitted verification/eligibility cases requires Decision D-076 permission `kyc:decide` (day-one default: `super_admin`; others need explicit grant). Decision **D-141** places that permission check in the Admin backend. Identity applies the case decision after authenticating the Admin backend client `hamsu-admin-kyc-command`. Identity does not resolve Admin RBAC. Support review of non-Iranian identity/mobile requires **explicit** scoped permissions reconciled in `rbac.md`—queue access alone is insufficient.
 - Every approval, rejection, status change, and administrative decision is recorded in the Audit Log.
 - The platform must not activate offer-submission rights when a required verification check is incomplete, expired, rejected, or under review.
 - Granular checks (ownership match, SMS access, visual KYC, KYB, authority) must remain distinguishable in the data model (`data-models.md` `verification_check`).
@@ -119,7 +119,7 @@ Rules:
 
 A domestic natural person may:
 
-- View permitted opportunities after registration.
+- View permitted opportunities after registration. Decision D-138's design matrix marks View marketplace and Opportunity details as hidden for Registered only. That matrix is not activated. This viewing rule remains in force. Publishing the hidden cell is blocked until a later decision reconciles the two, as recorded in [access-policy-management.md](access-policy-management.md) §5. A proposed later change from hidden to read-only, limited to permitted listings and public fields, is in that file §10.1. It is not approved. The public-field set is unspecified. Whether a discretionary Admin rule may narrow this viewing allowance is undecided. This sentence does not change the viewing rule or the cell.
 - Submit an offer after identity verification is approved.
 - Submit an offer only while no active eligibility restriction applies.
 - Submit an offer only after accepting the rules of the relevant opportunity.
@@ -128,7 +128,7 @@ A domestic natural person may:
 
 A domestic legal entity may:
 
-- View permitted opportunities after registration.
+- View permitted opportunities after registration. The same D-138 publication block in §4 above applies. This sentence is not amended.
 - Submit an offer after company identity verification is approved.
 - Submit an offer only after the authorized representative’s authority verification is approved.
 - Submit an offer only while no active eligibility restriction applies.
@@ -196,7 +196,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 - **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled.
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
-- **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine.
+- **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
 
 **Out of scope for MVP:**

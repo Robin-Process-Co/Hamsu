@@ -1,0 +1,23 @@
+# Main application HTTP (D-135). Hostname: __MAIN_PUBLIC_HOST__
+# ACME stays on this port. Every other path redirects to HTTPS.
+
+server {
+    listen 80;
+    server_name __MAIN_PUBLIC_HOST__;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    # Public HTTP must not receive a password body.
+    location = /api/v1/auth/login/start { return 403; }
+    location = /api/v1/auth/register/set-password { return 403; }
+    location = /api/v1/registration/set-password { return 403; }
+    location = /api/v1/auth/recovery/password/complete { return 403; }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

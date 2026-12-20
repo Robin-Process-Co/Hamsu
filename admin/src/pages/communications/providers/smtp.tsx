@@ -1,11 +1,13 @@
 import Head from "next/head";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+
+const SMTP_TEST_TIMEOUT_MS = 45_000;
 
 type SmtpSettings = {
   host: string;
@@ -23,7 +25,6 @@ type SmtpSettings = {
  */
 export default function SmtpSettingsPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [host, setHost] = useState("");
   const [port, setPort] = useState("587");
@@ -41,6 +42,12 @@ export default function SmtpSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
+  const [testFeedback, setTestFeedback] = useState<string | null>(null);
+  const [testFeedbackTone, setTestFeedbackTone] = useState<"error" | "success" | "info">(
+    "info",
+  );
+  const [testReferenceId, setTestReferenceId] = useState<string | null>(null);
+  const testingLockRef = useRef(false);
 
   useEffect(() => {
     void (async () => {
@@ -55,7 +62,6 @@ export default function SmtpSettingsPage() {
         return;
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
-      setUsername(me.username);
       setPermissions(perms);
       if (!perms.includes("smtp:manage")) {
         setError("مجوز smtp:manage برای این حساب موجود نیست.");
@@ -145,8 +151,6 @@ export default function SmtpSettingsPage() {
       <AdminShell
         title="پیکربندی SMTP"
         support="حمل‌ونقل ایمیل خروجی. رمز عبور فقط نوشتنی است و هرگز بازخوانی نمی‌شود. پایش ارسال و OTP ثبت‌نام در این صفحه نیست."
-        username={username}
-        permissions={permissions}
       >
         {loading ? (
           <p>در حال بارگذاری…</p>
@@ -225,37 +229,86 @@ export default function SmtpSettingsPage() {
               پذیرش توسط سرور SMTP به‌معنای تأیید صندوق ورودی یا صحت‌سنجی ایمیل نیست.
               گیرنده را صریحاً وارد کنید. رمز عبور ذخیره‌شده هرگز نمایش داده نمی‌شود.
             </p>
+            {testFeedback ? (
+              <StatusBanner tone={testFeedbackTone}>
+                {testFeedback}
+                {testReferenceId ? (
+                  <>
+                    {" "}
+                    <span className="ltr-isolate" dir="ltr">
+                      (مرجع: {testReferenceId})
+                    </span>
+                  </>
+                ) : null}
+              </StatusBanner>
+            ) : null}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (testingLockRef.current) return;
                 void (async () => {
-                  setError(null);
-                  setSuccess(null);
+                  testingLockRef.current = true;
+                  setTestFeedback(null);
+                  setTestReferenceId(null);
+                  setTestFeedbackTone("info");
                   setTesting(true);
+                  setTestFeedback("در حال ارسال…");
+                  const controller = new AbortController();
+                  const timer = window.setTimeout(
+                    () => controller.abort(),
+                    SMTP_TEST_TIMEOUT_MS,
+                  );
                   try {
                     const res = await fetch("/api/communications/smtp/test", {
                       method: "POST",
+                      credentials: "same-origin",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ to: testTo.trim() }),
+                      signal: controller.signal,
                     });
                     const body = await res.json().catch(() => ({}));
+                    const ref =
+                      typeof body.reference_id === "string" ? body.reference_id : null;
+                    setTestReferenceId(ref);
                     if (!res.ok) {
-                      setError(
+                      setTestFeedbackTone("error");
+                      setTestFeedback(
                         typeof body.message === "string"
                           ? body.message
-                          : `ارسال آزمایشی ناموفق بود (${res.status})`,
+                          : `ارسال آزمایشی ناموفق بود (${res.status}).`,
                       );
                       return;
                     }
-                    setSuccess(
+                    if (body.queued === true) {
+                      setTestFeedbackTone("info");
+                      setTestFeedback(
+                        typeof body.message === "string"
+                          ? body.message
+                          : "پیام آزمایشی در صف قرار گرفت (هنوز ارسال نشده).",
+                      );
+                      return;
+                    }
+                    setTestFeedbackTone("success");
+                    setTestFeedback(
                       typeof body.message === "string"
                         ? body.message
-                        : "پیام آزمایشی توسط حمل‌ونقل SMTP پذیرفته شد.",
+                        : "حمل‌ونقل SMTP پیام آزمایشی را پذیرفت. این به‌معنای تحویل به صندوق ورودی نیست.",
                     );
-                  } catch {
-                    setError("ارسال ایمیل آزمایشی ممکن نشد.");
+                  } catch (err) {
+                    setTestFeedbackTone("error");
+                    if (err instanceof DOMException && err.name === "AbortError") {
+                      setTestFeedback(
+                        "مهلت پاسخ ارسال آزمایشی به پایان رسید. می‌توانید دوباره تلاش کنید.",
+                      );
+                    } else {
+                      setTestFeedback(
+                        "ارسال ایمیل آزمایشی ممکن نشد. اتصال شبکه یا سامانه را بررسی کنید.",
+                      );
+                    }
                   } finally {
+                    window.clearTimeout(timer);
                     setTesting(false);
+                    testingLockRef.current = false;
                   }
                 })();
               }}
@@ -273,7 +326,10 @@ export default function SmtpSettingsPage() {
                 type="submit"
                 variant="secondary"
                 disabled={
-                  testing || !secureStorageReady || !permissions.includes("smtp:manage")
+                  testing ||
+                  !secureStorageReady ||
+                  !permissions.includes("smtp:manage") ||
+                  !testTo.trim()
                 }
               >
                 {testing ? "در حال ارسال…" : "ارسال ایمیل آزمایشی"}

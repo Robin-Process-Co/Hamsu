@@ -11,6 +11,7 @@
   "continue": "Continue",
   "submit": "Submit",
   "cancel": "Cancel",
+  "backHome": "Back to home",
   "showPassword": "Show password",
   "hidePassword": "Hide password",
   "serviceUnavailable": "The authentication service could not complete this request. Check your connection and try again.",

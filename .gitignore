@@ -14,6 +14,8 @@ infra/secrets/*
 !infra/secrets/README.md
 infra/runtime/smtp/*
 !infra/runtime/smtp/.gitkeep
+infra/runtime/finnotech/*
+!infra/runtime/finnotech/.gitkeep
 infra/tls/certs/*
 !infra/tls/certs/.gitkeep
 !infra/tls/generate-dev-certs.sh

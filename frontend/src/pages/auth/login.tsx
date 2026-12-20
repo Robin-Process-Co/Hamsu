@@ -14,12 +14,9 @@ export default function LoginPage() {
       title={t("auth:loginTitle")}
       subtitle={t("auth:loginSubtitle")}
       footer={
-        <>
-          <span>
-            {t("auth:noAccount")}{" "}
-            <Link href="/auth/register">{t("auth:goRegister")}</Link>
-          </span>
-        </>
+        <span>
+          {t("auth:noAccount")} <Link href="/auth/register">{t("auth:goRegister")}</Link>
+        </span>
       }
     >
       <LoginForm />

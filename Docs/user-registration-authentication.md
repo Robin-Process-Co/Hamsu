@@ -6,7 +6,7 @@
 - Primary source: user-registration-authentication.docx, Sections 1–17.
 - Retained baseline: User Registration, Authentication-(3).md, including authentication controls, method-reset details, session rules, and approval boundaries not superseded by confirmed decisions.
 - Code-execution evidence reviewed for this delivery: Repository CI unit/HTTP harness tests on `identity-service` (validators, OTP policy/challenge, registration password HTTP, recovery, §10 deactivation unavailable / Admin bearer fail-closed). Live Finnotech / outbound SMS / Visual KYC provider evidence: none in this delivery.
-- Implementation status: Partial — main-plane registration → email OTP → password → limited dashboard, recovery routing, and verification handoff status are implemented in-repo; full authentication acceptance is **not** claimed while destination/network OTP throttling parameters, D-121 SMS, Finnotech enablement, D-124 keys, and Admin operator scenarios remain unresolved or unwritten.
+- Implementation status: Partial — main-plane registration → email OTP → password → limited dashboard, recovery routing, and verification handoff status are implemented in-repo; full authentication acceptance is **not** claimed while destination/network OTP throttling parameters, Finnotech enablement after the D-139 selection, D-124 keys, and Admin operator scenarios remain unresolved or unwritten. Historical D-121 is not the current provider-selection status.
 - Phase 3 authorization: Not granted by this document alone (gate clearance is D-127; scope remains owner-directed).
 - Documentation-gate clearance: Cleared by Decision D-127 (this file does not re-clear or re-block it).
 
@@ -92,7 +92,7 @@ An organizational email is recommended, but ownership of a dedicated email domai
 
 ### 2.5. Terms and Document Collection
 
-Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded.
+Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded. This acceptance is not opportunity-rule acceptance (`kyc-eligibility.md` §4), not a platform commitment signature (`commitment-contract-tracking.md`), and not the unresolved Agreement signed baseline in `access-policy-management.md`. A participation-agreement predicate is proposed only in that file §10.5 and is not created here.
 
 Identity-document uploads shall be collected at the stage required by the applicable checklist. Uploading all verification documents shall not become an initial-registration prerequisite without an approved requirement.
 
@@ -166,6 +166,8 @@ Within the same continuous, valid registration flow, no second email OTP shall b
 
 Email verification alone shall not complete registration or establish the initial authenticated dashboard session before a valid password has been created.
 
+Password creation after a refresh requires an HttpOnly, Secure continuation cookie issued only when email verification succeeds on the secure registration channel. The registration request identifier is not authorization to create a password and must not carry the continuation secret. A consumed email OTP is not accepted again. The continuation expires 30 minutes after issuance, the same length as the approved idle limit (Decision D-126), and is not an application session. An expired or missing continuation fails closed and does not create an account.
+
 Registration and dashboard access shall not constitute KYC approval, KYB approval, authority verification, or participation eligibility.
 
 ### 4.2. Password Requirements
@@ -195,6 +197,8 @@ Email verification completed during registration shall not be repeated as a gene
 
 Every ordinary sign-in shall require the correct email and password followed by a valid code from the active authentication method.
 
+**Target mechanism (Decision D-134).** On the target path, the browser is redirected to the main Keycloak authentication flow. Keycloak verifies the password. identity-service does not accept that password in order to pass it to Keycloak. The Hamsu OTP engine in this section remains the code authority and is called from a Keycloak custom authenticator SPI. The BFF inside identity-service finishes Authorization Code with PKCE S256 and then sets only an opaque Secure HttpOnly session cookie. Token-exchange v1, direct naked impersonation, and the password grant are not part of this target path. The running login that posts the password to identity-service is transitional and does not satisfy D-134. HTTPS is mandatory for the authentication origin; installing that transport is a separate execution step.
+
 After credential validation, the platform shall either send a code or request an authenticator-generated code according to that method.
 
 An authenticated session shall be created only after every required step succeeds.
@@ -202,6 +206,8 @@ An authenticated session shall be created only after every required step succeed
 Missing, invalid, expired, or already-used codes shall not complete sign-in. KYC approval and recognized-device status shall not remove the code requirement.
 
 The initial-registration exception in Section 4.1 shall not be extended to later sign-ins.
+
+Decision D-136 implements that ordinary sign-in as an Authorization Code flow with PKCE. Keycloak verifies the password. identity-service does not receive the ordinary login password. The Hamsu OTP engine remains the business engine and is invoked by the main-realm authenticator after the password succeeds. The browser then holds only the `__Host-hamsu_session` cookie.
 
 ### 5.2. Email and SMS Codes
 
@@ -432,12 +438,12 @@ A bank-card check is not an approved mandatory registration or KYC step in this 
 | Operation | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` |
 | Scope | `kyc:compare-live-video-with-national-card-image:post` |
 | Grant type | `client_credentials` |
-| Input constraints (documented) | `form-data` (not JSON); video file maximum **5 MB**; national ID; birth date; national-card serial (or paper national-card tracking code per business page); tracking id |
+| Input constraints (documented) | `form-data` (not JSON); video file maximum **5 MB**; D-140 fields: required query `trackId`; multipart `video`, `nationalCode`, `birthDate` (`yyyy/mm/dd`), `serialNumber`; optional `speechText` |
 | Output categories (documented) | Face-match percentage; liveness indicator; optional spoken-text similarity when expected text is supplied; related tracking/media references as documented |
 | Availability window (business page) | Service unavailable approximately **23:00–07:00**; product UX during that window is Decision **D-120** |
 | Capture location (business page) | Video is recorded in the calling application or web page, then submitted |
 
-OAuth token acquisition for provider calls follows Finnotech’s start guide (https://docs.finnotech.ir/guide.html). Provider credential handling remains operational (secrets never in git).
+OAuth token acquisition for provider calls follows Finnotech’s start guide (https://docs.finnotech.ir/guide.html). Provider credential handling remains operational (secrets never in git). Runtime consumers read the Admin-published Finnotech files; they do not take a second client secret from the Main PWA or from an independent environment credential pair.
 
 **Temporary product policy (Decision D-119):** Until verified Finnotech technical Elements or contractual evidence supplies numeric Visual KYC thresholds that are then recorded as Hamsu policy, the platform shall **not** automatically approve or reject an application based solely on Visual KYC scores (face-match, liveness, optional speech similarity, or similar provider metrics). After a successful provider response is received and stored as check evidence, the Visual KYC outcome shall be routed to **authorized human review** under the existing RBAC policy (`kyc:decide` / related catalogued permissions in `rbac.md`). This temporary policy does **not** invent numeric thresholds, does **not** change Decision D-118, does **not** clear the documentation gate, and does **not** authorize Phase 3 coding (D-092). Provider outage, missing enablement, or indeterminate responses remain non-approvals and non-definitive rejections per Section 8.4.
 
@@ -709,7 +715,7 @@ The following controls are retained from the earlier baseline:
 | Security reauthentication | Password and a fresh code; valid for at most five minutes and restricted to the relevant operation |
 | Recognized-device code exemption | Not permitted |
 
-Automatic background requests shall not extend the idle timeout.
+Automatic background requests shall not extend the idle timeout. Decision D-136 keeps server-side access-token refresh from extending idle or the 12-hour absolute lifetime, and from asking for another OTP.
 
 Security reauthentication shall not replace verification of a newly selected authentication method.
 
@@ -736,7 +742,15 @@ For the **main-platform** Keycloak/OIDC client used by the Hamsu PWA (not the Ad
 | Security reauthentication (≤5 minutes; bound to the target sensitive operation) | Supported via a short-lived credential/OTP challenge valid for **at most 5 minutes**, bound strictly to the target sensitive operation (not a substitute for method verification of a newly selected method) |
 | Admin vs main separation (D-055) | Strict **Realm/IdP separation**; main-PWA Keycloak tokens are **never** accepted by the Admin Panel |
 
-This mapping does not authorize Phase 3 coding, clear the documentation gate, or change Decisions D-118–D-125. Exact Keycloak realm/client **names** and secret values remain operational configuration (secrets via approved delivery; not invented here).
+This mapping does not authorize Phase 3 coding, clear the documentation gate, or change Decisions D-118–D-125. Exact Keycloak realm/client **names** and secret values remain operational configuration (secrets via approved delivery; not invented here). Decision **D-134** keeps these lifetimes and changes the target ordinary-login mechanism; it does not change this table.
+
+### 14.1.2. Application session authority and continuity (Decision D-134)
+
+PostgreSQL is the only authority for whether an application session is valid. Redis may store temporary login state and must not authorize, create, or revive a session. A revoked, expired, or absent PostgreSQL session is denied even when Redis still shows it as active. If PostgreSQL cannot be checked, protected access is denied or unavailable without deleting the durable session. A Redis restart does not end durable sessions; an interrupted login transaction starts again.
+
+The browser cookie is an opaque pointer. It is not itself the session authority. Keycloak tokens stay on the server and are not a substitute for `auth_session`.
+
+While a session is still valid, the server may refresh the access token without a new OTP and without sending the user to login. That refresh does not extend the 12-hour absolute lifetime, does not place the refresh token in the browser, and must not let concurrent requests consume the same refresh token twice. Before a time-critical operation, the platform must be able to see whether the session covers that operation through its deadline and safety margin, and may ask the user to renew early. Failure of that early renewal does not revoke the current valid session unless a separate security rule requires it. Confirming presence on a still-valid session records genuine activity and may move the idle clock; it does not create a session, does not collect a password or OTP, and is not step-up proof. After expiry, only a full sign-in establishes a new session. The set of operations that require a coverage check, and the numeric margin, are not settled by the auction example.
 
 ### 14.2. Notifications and Delivery Purposes
 
@@ -919,13 +933,13 @@ Public documentation of a service shall not be treated as proof that it is inclu
 | Verification purpose | Finnotech reference | Documented role and project boundary |
 |---|---|---|
 | Bank-card/national-ID matching | `POST /kyc/v2/clients/{clientId}/cardOwnerVerification` | Matches a bank card with a national ID. Not a substitute for mobile matching, Visual KYC, or KYB. Not an approved new mandatory product step. |
-| Iranian mobile/national-ID ownership matching | Finnotech Shahkar verification service | Relevant service mapping for the ownership check. Confirm the applicable operation, schema, and project access before implementation. Does not replace SMS proof of access. |
-| Visual identity and liveness comparison | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Provider direct API used by Hamsu under D-118 (PWA capture → backend submit). Max video 5 MB; `client_credentials`; form-data. Not a Hamsu public API path. Hosted redirect is **not** the product journey. Enablement/scopes remain OPEN. Numeric thresholds OPEN; D-119 temporary human-review-only for score-only outcomes. |
-| Outbound SMS OTP (unverified candidate only — Decision D-121) | Finnotech Finnotext OTP public docs may be cited as a **candidate** reference only (business: https://docs.finnotech.ir/services/sms/finnotext-otp/ ; technical: https://docs.finnotech.ir/operations/facility-finnotext-otp-post). Do **not** copy unverified Elements into Hamsu contracts. | **Not selected.** Outbound SMS provider mapping for auth/recovery remains **OPEN** (D-121). Finnotech KYC/KYB selection does not select Finnotech as SMS provider. |
-| Company registration inquiry | `GET /kyb/v2/clients/{clientId}/companyInfo` | Supplies company-registration information. Does not independently establish CEO identity, the CEO/company relationship, or signing authority. |
-| Representative and signing authority | Separate corporate evidence and applicable Finnotech services | Confirm service access, fields, evidence coverage, and project decision rules. Do not infer authority from company lookup or board membership alone. |
+| Iranian mobile/national-ID ownership matching | `GET /facility/v2/clients/{clientId}/shahkar/verify` | D-140: query `mobile`, `nationalCode`, optional `trackId`. Scope `facility:shahkar:get`. A match requires transport success, `status=DONE`, and `result.isValid=true`. Does not replace SMS proof of access. Live call remains gated. |
+| Visual identity and liveness comparison | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Provider direct API used by Hamsu under D-118 (PWA capture → backend submit). D-140: required query `trackId`; multipart `video`, `nationalCode`, `birthDate` (`yyyy/mm/dd`), `serialNumber`; optional `speechText`. Max video 5 MB. Not a Hamsu public API path. Hosted redirect is **not** the product journey. Enablement/scopes remain OPEN. Numeric thresholds OPEN; D-119 temporary human-review-only for score-only outcomes. |
+| Outbound SMS OTP | Finnotech Finnotext OTP. Historical D-121 treated Finnotext as an unverified candidate. Decision D-139 selected it as the outbound SMS delivery provider. Decision D-140 records the send fields. | **Provider selected** by D-139. Live send is not enabled by selection. Hamsu still owns the challenge. Delivery acceptance is not possession. |
+| Company registration inquiry | `GET /kyb/v2/clients/{clientId}/companyInfo` | D-140 query `companyId`. Supplies company-registration information. Does not independently establish CEO identity, the CEO/company relationship, or signing authority. Board members and authorized signatories use the same `companyId` query. Membership match uses `nationalCode` and `legalId`. A member match is not signing authority. |
+| Representative and signing authority | Separate corporate evidence and applicable Finnotech services | Confirm service access, fields, evidence coverage, and project decision rules. Do not infer authority from company lookup or board membership alone. OCR and identification inquiry stay optional unless an existing decision requires them. |
 | Incoming SMS notification | Finnotech receive-SMS webhook; documented path `POST /sms/receive`; scope `facility:finnotext-inbox:post` | Receives incoming-message information. It is not an outbound OTP-dispatch operation. Receipt alone does not establish successful mobile verification or completion of an authentication or recovery challenge. |
-| Outbound SMS access-verification and authentication messages | Separately verified outbound SMS service (provider **not selected** — D-121) | Required Hamsu purposes and integration boundary are listed in Section 17.1.6. Provider-specific API details must not be invented. Incoming-SMS webhook shall not be mapped as outbound send. |
+| Outbound SMS access-verification and authentication messages | Finnotech Finnotext OTP, selected by D-139 for the purposes in Section 17.1.6 | Required Hamsu purposes and integration boundary are listed in Section 17.1.6. Incoming-SMS webhook shall not be mapped as outbound send. Selection does not enable the live call. |
 
 Provider API scopes identify access to provider operations. They shall not be confused with the platform's internal permissions for reviewing or approving verification cases.
 
@@ -946,7 +960,7 @@ Before implementation, the following shall be established using actual provider,
 - The services and evidence used to evaluate representative and signing authority.
 - Approved interpretation of visual-verification outputs, including thresholds and human-review handling where applicable.
 - SMTP host/credential **values** for Decision D-122 (supplied only via approved secret delivery; not a Docs provider-selection blocker once the SMTP contract in §17.1.7 is recorded).
-- Outbound SMS provider selection, contractual enablement, supported destinations, and operational readiness for the purposes in Section 17.1.6 (**OPEN** per Decision D-121; Finnotext OTP is an unverified candidate only). Per Decision **D-127**, this OPEN mapping is **non-blocking** for documentation-gate clearance, Linux infrastructure preparation, and coding setup; resolve dynamically during implementation when SMS capability is built.
+- Outbound SMS provider selection is confirmed by Decision D-139. Historical D-121 is not rewritten. Contractual enablement, supported destinations, credential provisioning, service configuration, service enablement, sandbox verification, production approval, and operational readiness for the purposes in Section 17.1.6 remain separate and are not established by selection. Per Decision **D-127**, remaining enablement is **non-blocking** for documentation-gate clearance, Linux infrastructure preparation, and coding setup; resolve dynamically during implementation when SMS capability is built.
 - The distinction between the documented incoming-SMS webhook and the separately required outbound sending operation. The webhook reference does not establish outbound OTP capability or project activation of that capability.
 - The operational procedure for authorized support review of non-Iranian identity documents and mobile numbers, including the distinction between manual mobile verification and SMS usability for authentication and recovery.
 - The evidence and procedure for identity re-verification before support-assisted email replacement.
@@ -988,7 +1002,7 @@ These references identify provider documentation. They do not establish contract
 
 The incoming-SMS webhook reference documents receipt of incoming messages. It shall not be cited as the outbound OTP-sending operation or as independent evidence of successful mobile verification.
 
-The exact official reference for the selected outbound SMS operation shall be recorded after the operation and its suitability for the project have been verified. A guessed endpoint or an incoming-message reference shall not be used as a substitute. Finnotext OTP public pages may remain listed as an **unverified candidate** only (Decision D-121).
+The exact official reference for the selected outbound SMS operation is recorded by Decisions D-139 and D-140. A guessed endpoint or an incoming-message reference shall not be used as a substitute. Historical D-121 listed Finnotext OTP as an unverified candidate; that historical record is not rewritten.
 
 ### 17.1.6. Outbound SMS — required Hamsu use cases and integration boundary (Decision D-121)
 
@@ -1013,6 +1027,30 @@ The exact official reference for the selected outbound SMS operation shall be re
 - Do **not** invent provider-specific request/response fields, sender numbers, or Elements schemas in Hamsu product OpenAPI.
 
 Closing D-121’s OPEN mapping requires a later Decision naming the provider plus verified enablement evidence recorded in Docs.
+
+**Decision D-139 (2026-12-18):** The product owner selected Finnotech Finnotext OTP as the outbound SMS delivery provider for the purposes in the table above. D-121 is not rewritten. Hamsu still owns the challenge. Credential entry is the Admin workflow under `finnotech:manage`, not a source-code change. Provider selection is confirmed. Credentials provisioned, contracted scope confirmed, service configured, service enabled, sandbox verified, production approved, and operationally verified remain separate and are not established by this selection.
+
+**Decision D-140 (2026-12-18):** The send contract is `POST /facility/v2/clients/{clientId}/finnotextOtp` with required query `trackId` and JSON `from`, `to`, `message`, and optional `templateId`. Scope `facility:finnotext-otp:post`. The sender and optional template are Admin settings, not applicant input. A send still requires the service toggle, a stored sender, and a token that includes the scope. Acceptance of `numberOfRecords` and `numberOfParts` is not possession.
+
+The following statuses stay separate: provider selected; request contract verified; credentials provisioned; contracted scope confirmed; service configured; service enabled; sandbox verified; production approved; operationally verified. D-139 confirms provider selection. D-140 confirms the listed request contracts from the public OpenAPI document with digest `d57fa3e1c478528d3922dda67fb91f15abfe20b903a6e3d4ee3204a1a62b0db3`. None of the later statuses is confirmed by those decisions.
+
+Verified request contracts, not live enablement:
+
+| Operation | Method and path | Auth and scope | Required request fields |
+|---|---|---|---|
+| OAuth client credentials | `POST /dev/v2/oauth2/token` | Basic `clientId:clientSecret` | JSON `grant_type`, `nid`, `scopes` |
+| OAuth token refresh | OpenAPI path `POST /dev/v2/oauth2/token/refresh`; the operation description still says `POST /dev/v2/oauth2/token` | unresolved wire path | JSON `grant_type`, `token_type`, `refresh_token` |
+| Shahkar | `GET /facility/v2/clients/{clientId}/shahkar/verify` | Bearer; `facility:shahkar:get` | query `mobile`, `nationalCode`; optional `trackId` |
+| Finnotext OTP | `POST /facility/v2/clients/{clientId}/finnotextOtp` | Bearer; `facility:finnotext-otp:post` | required query `trackId`; JSON `from`, `to`, `message`; optional `templateId` |
+| Visual KYC | `POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard` | Bearer; `kyc:compare-live-video-with-national-card-image:post` | required query `trackId`; multipart `video`, `nationalCode`, `birthDate`, `serialNumber`; optional `speechText`; video maximum 5 MB |
+| Company information | `GET /kyb/v2/clients/{clientId}/companyInfo` | Bearer; `kyb:company-info:get` | query `companyId`; optional `trackId` |
+| Board members | `GET /kyb/v2/clients/{clientId}/boardMembers` | Bearer; `kyb:board-members:get` | query `companyId`; optional `trackId` |
+| Authorized signatories | `GET /kyb/v2/clients/{clientId}/authorizedSignatories` | Bearer; `kyb:authorized-signatories:get` | query `companyId`; optional `trackId` |
+| Membership match | `GET /kyb/v2/clients/{clientId}/matchLegalIdWithMembers` | Bearer; `kyb:match-legal-id-with-members:get` | query `nationalCode`, `legalId`; optional `trackId` |
+| Identification inquiry | `GET /kyc/v2/clients/{clientId}/identificationInquiry` | Bearer; `kyc:identification-inquiry:get` | query `nationalCode`, `birthDate`; optional `trackId` |
+| OCR | `POST /kyc/v2/clients/{clientId}/ocr` | Bearer; `kyc:ocr-verification:post` | required query `trackId`; multipart `cardImage`, `type` |
+
+Refresh is not called. The refresh path conflict stays unresolved. OCR and identification inquiry stay optional unless an existing authoritative decision requires them. A membership match is not signing authority. Shahkar match requires transport success, `status=DONE`, and `result.isValid=true`. Visual KYC `birthDate` uses `yyyy/mm/dd`. Provider numeric score thresholds are not Hamsu approval rules. D-119 human review remains. The 23:00–07:00 unavailability timezone remains unconfirmed, so the server does not apply a local clock block.
 
 ### 17.1.7. Email delivery — SMTP integration boundary (Decision D-122)
 
@@ -1057,7 +1095,8 @@ The following shall not remain listed as undecided product questions:
 - Account email change and incomplete-registration deactivation retain documented capability boundaries only; exact Permission Catalog keys remain OPEN (Decision D-124).
 - `identity-auth-openapi-draft.md` remains DRAFT/TBD and is not an approved API contract until request/response fields and error contracts are decided (Decision D-125).
 - Main-app Keycloak OIDC session mapping is recorded in Section 14.1.1 / Decision D-126 (15m access, 30m idle, 12h absolute, rotating refresh ≤12h, ≤5m operation-bound reauth; Admin IdP separate).
-- Documentation gate requirements are finalized and the documentation gate is **cleared** (Decision D-127). Minor provider scopes and open channel mappings are **not** gate, infrastructure-prep, or coding-setup blockers. Unselected providers such as outbound SMS (D-121) are integrated and resolved **dynamically during implementation** when needed.
+- Target ordinary sign-in is Decision **D-134**: browser redirect to Keycloak, Authorization Code + PKCE S256, BFF inside identity-service, server-side tokens, opaque Secure HttpOnly cookie, PostgreSQL as the only application-session authority. Token-exchange v1, direct naked impersonation, and the password grant are forbidden on that target path. The running `login/start` + `login/complete` exchange path is transitional. Cross-service session proof, cookie name, and the operation-coverage catalog remain unresolved. The canonical public origin is `https://app-hamsu.com/` (Decision **D-135**). Certificate issuance waits until that name resolves to the development server. Kong JWT text and SSE JWT (D-074) are not reconciled with the D-134 cookie session.
+- Documentation gate requirements are finalized and the documentation gate is **cleared** (Decision D-127). Minor provider scopes and remaining channel enablement are **not** gate, infrastructure-prep, or coding-setup blockers. Historical D-121 left outbound SMS unselected; Decision D-139 later selected Finnotech Finnotext delivery. Remaining credentials, contracted scope, configuration, enablement, and operational verification are resolved **dynamically during implementation** when needed.
 
 ### 17.3. Recovered Baseline Requirements
 
@@ -1084,7 +1123,7 @@ Cursor shall:
 3. Report conflicts with authoritative project documents rather than silently resolving unrelated decisions.
 4. Keep registration completion, contact verification, identity verification, corporate validation, authority verification, and participation eligibility separate.
 5. Keep proposed technical names distinguishable from approved identifiers in the authoritative documents.
-6. Record unresolved dependencies without treating them as completed product facts; per D-127, minor provider scopes and unselected channel mappings are non-blocking for infrastructure preparation and coding setup.
+6. Record unresolved dependencies without treating them as completed product facts; per D-127, minor provider scopes and remaining channel enablement are non-blocking for infrastructure preparation and coding setup. Decision D-139 selected Finnotech Finnotext delivery; historical D-121 is not the current provider-selection status.
 7. Treat the documentation gate as **cleared** under Decision D-127. Do not invent OPEN provider selections. Begin Linux infrastructure preparation and frontend/backend implementation only when an explicit execution instruction follows the recorded readiness steps (`implementation-readiness.md` §2.3).
 
 This document does not by itself provision servers, change application code, or run migrations; Decision D-127 clears the documentation gate and prepares the readiness path.
@@ -1106,7 +1145,7 @@ Acceptance criteria in this document describe expected behavior and future verif
 | Area | Status | Evidence / blocker |
 |---|---|---|
 | Registration start, duplicate → recovery routing, email OTP, password before first dashboard login | **Implemented** (main PWA + `identity-service`) | In-repo HTTP/UI; CI unit/HTTP harness |
-| Ordinary login OTP, password reset email path, username recovery routing (SMS deferred when D-121 OPEN) | **Implemented** with SMS path **externally unverified** | Recovery accepts enumeration-safe; SMS send blocked pending D-121 |
+| Ordinary login OTP, password reset email path, username recovery routing | **Implemented** with SMS path **externally unverified** | Recovery accepts enumeration-safe; D-139 selected Finnotext delivery; live SMS send remains gated |
 | Limited dashboard + session `X-Session-Id` (DB `auth_session`, idle/absolute checks) | **Implemented** | Session load rejects revoked/expired/idle rows; does not accept unverified Keycloak claims as product session proof |
 | Iranian ownership-match / SMS access / Visual KYC handoff displays | **Handoff status only** | `GET /api/v1/auth/session/me` + PWA `/verification`; Finnotech not executed without credentials/enablement |
 | §10 incomplete-registration deactivation | **Blocked / unavailable** | Always `DEACTIVATION_UNAVAILABLE` until obligation/contract/finance eligibility + D-124 key enforceable; Admin UI does not offer a successful-action form; Admin scenarios unwritten |

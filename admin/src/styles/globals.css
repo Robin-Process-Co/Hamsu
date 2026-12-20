@@ -17,6 +17,11 @@ html {
   overflow-x: hidden;
 }
 
+html[data-admin-drawer="open"],
+html[data-admin-drawer="open"] body {
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   padding: 0;

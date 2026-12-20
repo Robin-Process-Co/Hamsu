@@ -293,8 +293,12 @@ Indexes: `(attempted_at DESC)` for listing; `(attempted_at)` for retention clean
 - `absolute_expires_at` TIMESTAMPTZ NOT NULL
 - `revoked_at` TIMESTAMPTZ NULL
 - `revoke_reason` TEXT NULL
+- `access_token_ciphertext` TEXT NULL (Decision D-136; AES-256-GCM ciphertext, never the raw token)
+- `refresh_token_ciphertext` TEXT NULL (Decision D-136)
+- `token_key_version` TEXT NULL
+- `access_token_expires_at` TIMESTAMPTZ NULL
 
-Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout.
+Idle 30 minutes / absolute 12 hours per specification §14.1. Background traffic must not extend idle timeout. PostgreSQL remains the only application-session authority.
 
 ### 2.1H `security_reauth`
 
@@ -404,6 +408,8 @@ Separate purposes: ownership match, SMS access, visual KYC, KYB company info, au
 Indexes: `(verification_case_id, check_purpose)`.
 
 One check must not substitute for another (e.g. SMS access ≠ ownership; companyInfo ≠ CEO/authority).
+
+`verification_case.status` and `verification_check.result` are distinct. `under_review` is a documented case status in §2.5. It is not listed as a check result above. The applied identity migration `V7__verification_checks_kyc_kyb.sql` and the schema regression tests also accept `verification_check.result = under_review`. The unused leftover `V8__verification_check.sql` did not include that value and is not restored. No decision defines `under_review` as a check result. D-119 human review stores provider evidence and routes the case; it does not add a check-result value. Unresolved owner question: may a granular check record `result = under_review`, or does `under_review` remain only a case, ticket, or document review status while each check keeps an outcome from the list above? This note does not change the logical CHECK, the migration, or existing data.
 
 ### 2.6 `verification_document`
 
@@ -523,7 +529,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 **Implementation-deferred / non-gate dependencies** (do not invent; see `user-registration-authentication.md` §17; **non-blocking** for documentation gate, infrastructure preparation, and coding setup per Decision **D-127**):
 
 - Finnotech service enablement and project scopes for Shahkar, D-118 Visual KYC direct API, companyInfo, authorizedSignatories (public docs ≠ activation; resolve during implementation).
-- Outbound SMS provider mapping (**OPEN** per Decision D-121; Finnotext OTP unverified candidate only; incoming webhook ≠ outbound OTP; Finnotech KYC/KYB ≠ SMS provider selection). Resolve **dynamically during implementation** when SMS capability is built (D-127).
+- Outbound SMS provider mapping was historically **OPEN** per Decision D-121. Decision D-139 selected Finnotech Finnotext OTP as the outbound SMS delivery provider. Incoming webhook ≠ outbound OTP. Provider selection is not credential provisioning, service enablement, or operational verification. Resolve remaining enablement during implementation when SMS capability is built (D-127).
 - Jurisdiction-specific corporate/CEO checklists (**OPEN** per D-123) and authority evidence interpretation beyond provider catalog evidence; MVP registration limited to §2.4 minimum fields.
 - Visual KYC numeric score thresholds (still OPEN; D-118/D-119 do not invent them). Until thresholds are verified and recorded, D-119 requires authorized human review rather than score-only auto-approve/auto-reject.
 - Exact Permission Catalog keys for email replace and incomplete-registration deactivation (**OPEN** per Decision D-124; `rbac.md` §15 capability boundaries only—do not invent key names). Non-Iranian identity/mobile review keys likewise remain catalog-pending unless separately decided.

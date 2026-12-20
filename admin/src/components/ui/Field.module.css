@@ -26,6 +26,34 @@
   cursor: not-allowed;
 }
 
+.secretWrap {
+  position: relative;
+  display: block;
+}
+
+.secretControl {
+  padding-inline-end: 6.5rem;
+}
+
+.secretToggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-2);
+  margin-block: auto;
+  height: calc(var(--control-height) - var(--space-3));
+  padding-inline: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--action-primary);
+  font: var(--font-caption);
+  cursor: pointer;
+}
+
+.secretToggle:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
 .hint {
   margin: 0;
   font: var(--font-caption);

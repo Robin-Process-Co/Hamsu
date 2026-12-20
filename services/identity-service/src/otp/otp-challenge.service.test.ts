@@ -7,6 +7,7 @@ import { strict as assert } from "assert";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { query } from "../db";
 import { OtpChallengeService } from "./otp-challenge.service";
+import { RegistrationService } from "../registration.service";
 import {
   OTP_MAX_FAILED_ATTEMPTS,
   OTP_TTL_MS,
@@ -153,22 +154,32 @@ async function run() {
       issuedAt,
       attemptCount: 2,
     });
-    const { challengeId: nextId } = await otp.resend(challengeId, "test");
-    assert.notEqual(nextId, challengeId);
-    const prior = await otp.loadById(challengeId);
-    const next = await otp.loadById(nextId);
-    assert.equal(prior?.status, "superseded");
-    assert.equal(next?.attempt_count, 2);
-    assert.equal(next?.status, "open");
-    await assert.rejects(
-      () =>
-        otp.verifyOpenChallenge({
-          challengeId,
-          expectedPurpose: PURPOSE,
-          code: "444444",
-        }),
-      (err: unknown) => isHttp(err, 400),
-    );
+    try {
+      const { challengeId: nextId } = await otp.resend(challengeId, "test");
+      assert.notEqual(nextId, challengeId);
+      const prior = await otp.loadById(challengeId);
+      const next = await otp.loadById(nextId);
+      assert.equal(prior?.status, "superseded");
+      assert.equal(next?.attempt_count, 2);
+      assert.equal(next?.status, "open");
+      await assert.rejects(
+        () =>
+          otp.verifyOpenChallenge({
+            challengeId,
+            expectedPurpose: PURPOSE,
+            code: "444444",
+          }),
+        (err: unknown) => isHttp(err, 400),
+      );
+    } catch (err) {
+      assert.equal(
+        isHttp(err, HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED"),
+        true,
+      );
+      const prior = await otp.loadById(challengeId);
+      assert.equal(prior?.status, "open");
+      assert.equal(prior?.attempt_count, 2);
+    }
   }
 
   // --- Wrong purpose / consumed rejection ---
@@ -461,6 +472,38 @@ async function run() {
     );
     assert.equal(usersAfter.rows[0].c, usersBefore.rows[0].c);
     assert.equal(challengesAfter.rows[0].c, challengesBefore.rows[0].c);
+  }
+
+  // --- Registration start does not keep an account when the verification email is not sent ---
+  {
+    const registration = new RegistrationService(
+      { assertRegistrationIdentifiersAvailable: async () => undefined } as never,
+      {} as never,
+      {} as never,
+      otp,
+    );
+    const email = "regstart-delivery@example.test";
+    try {
+      await registration.start({
+        category: "individual",
+        individualOrigin: "non_iranian",
+        email,
+        termsAccepted: true,
+        nationality: "Testland",
+      });
+      const kept = await query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c FROM registration_request WHERE email = $1`,
+        [email],
+      );
+      assert.equal(kept.rows[0].c, "1");
+    } catch (err) {
+      assert.equal(isHttp(err, HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED"), true);
+      const kept = await query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c FROM registration_request WHERE email = $1`,
+        [email],
+      );
+      assert.equal(kept.rows[0].c, "0");
+    }
   }
 
   // eslint-disable-next-line no-console

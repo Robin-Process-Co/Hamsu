@@ -369,7 +369,7 @@ Rules:
 - Consistent location for account status and required next steps.
 - Clear indication when the account has limited capabilities.
 
-Do not invent navigation destinations for undocumented future user stories.
+Do not invent navigation destinations for undocumented future user stories. The accepted Main PWA inventory and dashboard composition are in `main-menu.md` (Decision D-137). That inventory does not approve a destination for production until it is implemented, authorized, and operational. Admin navigation remains separate. Decision D-138 describes hidden, read-only, and full design modes for one adaptive dashboard. Those modes are not activated. Proposed amendments in `access-policy-management.md` §10 are not additional visual modes and are not live destinations. When a mode is later shown, use text and a monochrome icon as well as color, in the active locale and direction. Do not explain a restriction the server did not authorize. Design review uses real presentation components and synthetic data only. It is not a live route, a real role, or a privileged bypass.
 
 ### 10.2 Admin Website Shell
 
@@ -434,8 +434,10 @@ Do not clear valid user input after an error. On failed submission, provide an e
 
 - Support password managers and appropriate autocomplete attributes.
 - Allow paste unless an explicit, justified requirement says otherwise.
-- Provide an accessible password-visibility control.
-- Prefer a single logical OTP input, even if visually segmented.
+- Provide an accessible password-visibility control in its own slot beside the value. Password text stays left-to-right and must not run under the icon. In a Persian layout the control sits on the left; in an English layout it sits on the right.
+- Prefer a single logical OTP input, even if visually segmented. Use the same control height, radius, border, and focus ring as other text fields, with centered digits.
+- Show server-authoritative OTP time remaining as minutes and seconds.
+- Authentication pages include a Home control outside the card, aligned to the viewport edges with the page gutter rather than to the form column. Persian places Home at the top right and the language switcher at the top left. English reverses that pair. On the desktop navy panel the Home icon uses the inverse text color so it stays visible. Home returns to the public homepage in the selected language. It does not submit the form or sign the user out.
 - Support pasting a complete OTP and platform autofill where available.
 - Obtain OTP length, expiry, resend timing, attempt limits, and recovery behavior from the authentication specification.
 - Display server-authoritative timing and outcomes.

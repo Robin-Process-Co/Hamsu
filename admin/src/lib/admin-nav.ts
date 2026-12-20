@@ -1,121 +1,275 @@
 /**
- * Live Admin sidebar destinations (Docs/admin-menu.md live-sidebar rule).
- * Eight IA groups always appear for orientation. Only Approved-and-implementable
- * + implemented routes are actionable links. Empty groups show an honest
- * non-actionable planned note (not a fake operational page).
+ * Single typed source for the live Admin navigation.
+ *
+ * Consumed by the desktop sidebar, mobile drawer, landing shortcuts,
+ * breadcrumbs, header context, active-route matching, icons, and order.
+ * Group labels follow the accepted eight-group baseline in Docs/admin-menu.md §3.1.
+ * Empty groups are omitted. Filtering is presentation only — server routes stay authoritative.
+ *
+ * `/security/permissions` is the implemented grant screen for catalog keys
+ * (singleton Super Admin via `sessionIsSuperAdminSingleton`). It is not
+ * `/security/rbac` and does not represent custom-role administration (catalog 3.8.1).
  */
 
-export type AdminNavItem = {
+export const ADMIN_COPY = {
+  headerHome: "پنل مدیریت همسو",
+  accessHeading: "دسترسی‌های من",
+  accessHint: "برای شروع، یکی از بخش‌های در دسترس را انتخاب کنید.",
+  accessEmpty: "در حال حاضر بخش دیگری برای حساب شما فعال نیست.",
+  accessError: "دریافت اطلاعات دسترسی‌ها ممکن نشد.",
+  retry: "تلاش مجدد",
+  loadingStatus: "در حال دریافت دسترسی‌ها",
+} as const;
+
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties";
+
+export type AdminAccessRule =
+  | { type: "activeSession" }
+  | {
+      type: "permission";
+      key:
+        | "smtp:manage"
+        | "registration_email_delivery:view"
+        | "finnotech:manage"
+        | "identity:users:view"
+        | "identity:organizations:view";
+    }
+  | {
+      type: "anyPermission";
+      keys: readonly ["identity:users:view", "identity:organizations:view"];
+    }
+  | { type: "singletonSuperAdmin" };
+
+export type AdminDestination = {
+  id:
+    | "home"
+    | "parties"
+    | "registration-email-delivery"
+    | "smtp"
+    | "permission-grants"
+    | "finnotech";
   href: string;
   label: string;
-  groupId: string;
-  groupLabel: string;
-  /** Catalog permission required to show the item. */
-  permission?: string;
-  /** D-129/D-133 grant administration — singleton Super Admin only. */
-  superAdminOnly?: boolean;
+  description: string;
+  icon: AdminIconId;
+  /** Null keeps the landing as a top-level link, not a one-item group. */
+  groupId: "identity" | "communications" | "security" | "system" | null;
+  access: AdminAccessRule;
+  /** Extra breadcrumb labels between the group and the current page. */
+  crumbTrail?: readonly string[];
 };
 
-export type AdminNavGroup = {
-  groupId: string;
-  groupLabel: string;
+export type AdminGroupId =
+  | "overview"
+  | "identity"
+  | "marketplace"
+  | "finance"
+  | "commitments"
+  | "communications"
+  | "security"
+  | "system";
+
+export type AdminGroupDef = {
+  id: AdminGroupId;
+  label: string;
 };
 
-export type AdminNavSession = {
-  permissions: string[];
-  isSuperAdmin: boolean;
-};
-
-/** Owner-accepted eight top-level groups (admin-menu.md §3.1). */
-export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
-  { groupId: "overview", groupLabel: "نمای کلی و هوش تجاری" },
-  { groupId: "identity", groupLabel: "هویت، احراز و پشتیبانی" },
-  { groupId: "marketplace", groupLabel: "بازار و کاتالوگ" },
-  { groupId: "finance", groupLabel: "مالی و ارز" },
-  { groupId: "commitments", groupLabel: "تعهدات و قراردادها" },
-  { groupId: "communications", groupLabel: "ارتباطات و ارائه‌دهندگان" },
-  { groupId: "security", groupLabel: "امنیت، RBAC و ممیزی" },
-  { groupId: "system", groupLabel: "پیکربندی سامانه" },
+/** Accepted IA group order. Rendering still drops groups with no visible destinations. */
+export const ADMIN_GROUPS: readonly AdminGroupDef[] = [
+  { id: "overview", label: "نمای کلی و هوش تجاری" },
+  { id: "identity", label: "هویت، احراز و پشتیبانی" },
+  { id: "marketplace", label: "بازار و کاتالوگ" },
+  { id: "finance", label: "مالی و ارز" },
+  { id: "commitments", label: "تعهدات و قراردادها" },
+  { id: "communications", label: "ارتباطات و ارائه‌دهندگان" },
+  { id: "security", label: "امنیت، RBAC و ممیزی" },
+  { id: "system", label: "پیکربندی سامانه" },
 ];
 
-export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
+export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
+    id: "home",
     href: "/",
     label: "صفحه اصلی پنل",
-    groupId: "overview",
-    groupLabel: "نمای کلی و هوش تجاری",
+    description: "ورود به بخش‌های مجاز پس از تکمیل راه‌اندازی.",
+    icon: "home",
+    groupId: null,
+    access: { type: "activeSession" },
   },
   {
-    href: "/communications/providers/smtp",
-    label: "پیکربندی SMTP",
-    groupId: "communications",
-    groupLabel: "ارتباطات و ارائه‌دهندگان",
-    permission: "smtp:manage",
+    id: "parties",
+    href: "/identity/parties",
+    label: "کاربران و شرکت‌ها",
+    description: "فهرست فقط‌خواندنی حساب‌های کاربری و شرکت‌ها را بررسی کنید.",
+    icon: "parties",
+    groupId: "identity",
+    access: {
+      type: "anyPermission",
+      keys: ["identity:users:view", "identity:organizations:view"],
+    },
   },
   {
+    id: "registration-email-delivery",
     href: "/communications/registration-email-delivery",
     label: "گزارش تحویل ایمیل ثبت‌نام",
+    description: "وضعیت ارسال ایمیل‌های تأیید ثبت‌نام را بررسی کنید.",
+    icon: "mail",
     groupId: "communications",
-    groupLabel: "ارتباطات و ارائه‌دهندگان",
-    permission: "registration_email_delivery:view",
+    access: { type: "permission", key: "registration_email_delivery:view" },
   },
   {
+    id: "smtp",
+    href: "/communications/providers/smtp",
+    label: "پیکربندی SMTP",
+    description: "تنظیمات اتصال سرویس ارسال ایمیل را مدیریت کنید.",
+    icon: "smtp",
+    groupId: "communications",
+    access: { type: "permission", key: "smtp:manage" },
+  },
+  {
+    id: "permission-grants",
     href: "/security/permissions",
-    label: "مدیریت مجوزها",
+    label: "تنظیمات مجوزها",
+    description: "مجوزهای قابل مدیریت را بررسی کنید.",
+    icon: "permissions",
     groupId: "security",
-    groupLabel: "امنیت، RBAC و ممیزی",
-    superAdminOnly: true,
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    id: "finnotech",
+    href: "/system/external-services/finnotech",
+    label: "تنظیمات فین‌تک",
+    description: "شناسه کلاینت، محیط و جایگزینی رمز فین‌تک را مدیریت کنید.",
+    icon: "services",
+    groupId: "system",
+    access: { type: "permission", key: "finnotech:manage" },
+    crumbTrail: ["سرویس‌های خارجی"],
   },
 ];
 
-export function isNavItemVisible(
-  item: AdminNavItem,
-  session: AdminNavSession,
-): boolean {
-  if (item.superAdminOnly && !session.isSuperAdmin) return false;
-  if (item.permission && !session.permissions.includes(item.permission)) {
-    return false;
-  }
-  return true;
-}
-
-export function visibleAdminNavItems(session: AdminNavSession): AdminNavItem[] {
-  return ADMIN_NAV_ITEMS.filter((item) => isNavItemVisible(item, session));
-}
-
-export function groupedAdminNavShell(
-  session: AdminNavSession,
-): Array<{
-  groupId: string;
-  groupLabel: string;
-  items: AdminNavItem[];
-  plannedNote: string | null;
-}> {
-  const visible = visibleAdminNavItems(session);
-  return ADMIN_NAV_GROUPS.map((group) => {
-    const items = visible.filter((item) => item.groupId === group.groupId);
-    return {
-      groupId: group.groupId,
-      groupLabel: group.groupLabel,
-      items,
-      plannedNote:
-        items.length === 0
-          ? "هنوز مقصد زنده‌ای در این گروه فعال نیست (موارد پیشنهادی در ناوبری زنده نیستند)."
-          : null,
+export type AccessContext =
+  | { status: "loading" }
+  | { status: "error" }
+  | {
+      status: "ready";
+      permissions: readonly string[];
+      isSingletonSuperAdmin: boolean;
     };
-  });
+
+export type NavGroup = {
+  id: AdminGroupId;
+  label: string;
+  items: AdminDestination[];
+};
+
+export type NavTree = {
+  home: AdminDestination;
+  groups: NavGroup[];
+};
+
+export type Breadcrumb = {
+  label: string;
+  href?: string;
+  current?: boolean;
+};
+
+export function normalizePath(input: string): string {
+  const raw = (input || "/").split("?")[0]?.split("#")[0] || "/";
+  if (raw.length > 1 && raw.endsWith("/")) return raw.slice(0, -1);
+  return raw.startsWith("/") ? raw : `/${raw}`;
 }
 
-/** @deprecated Prefer groupedAdminNavShell — retained for tests that expect non-empty groups only. */
-export function groupedVisibleAdminNav(
-  session: AdminNavSession,
-): Array<{ groupId: string; groupLabel: string; items: AdminNavItem[] }> {
-  return groupedAdminNavShell(session)
-    .filter((g) => g.items.length > 0)
-    .map(({ groupId, groupLabel, items }) => ({ groupId, groupLabel, items }));
+/** Segment-aware match. `/` matches only the landing. Sibling prefixes do not match. */
+export function isDestinationActive(pathname: string, href: string): boolean {
+  const path = normalizePath(pathname);
+  const target = normalizePath(href);
+  if (target === "/") return path === "/";
+  return path === target || path.startsWith(`${target}/`);
 }
 
-export function isAdminNavActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+export function destinationVisible(
+  destination: AdminDestination,
+  context: AccessContext,
+): boolean {
+  if (destination.access.type === "activeSession") return true;
+  if (context.status !== "ready") return false;
+  if (destination.access.type === "permission") {
+    return context.permissions.includes(destination.access.key);
+  }
+  if (destination.access.type === "anyPermission") {
+    return destination.access.keys.some((key) => context.permissions.includes(key));
+  }
+  return context.isSingletonSuperAdmin === true;
+}
+
+export function buildNavTree(context: AccessContext): NavTree {
+  const home = ADMIN_DESTINATIONS.find((item) => item.id === "home");
+  if (!home) {
+    throw new Error("Admin landing destination is missing");
+  }
+  const visible = ADMIN_DESTINATIONS.filter((item) => destinationVisible(item, context));
+  const groups = ADMIN_GROUPS.map((group) => ({
+    id: group.id,
+    label: group.label,
+    items: visible.filter((item) => item.groupId === group.id),
+  })).filter((group) => group.items.length > 0);
+  return { home, groups };
+}
+
+export function accessContextFromSnapshot(snapshot: {
+  phase: "loading" | "ready" | "error";
+  permissions: readonly string[];
+  isSingletonSuperAdmin: boolean;
+}): AccessContext {
+  if (snapshot.phase === "ready") {
+    return {
+      status: "ready",
+      permissions: snapshot.permissions,
+      isSingletonSuperAdmin: snapshot.isSingletonSuperAdmin,
+    };
+  }
+  if (snapshot.phase === "error") return { status: "error" };
+  return { status: "loading" };
+}
+
+export function headerContextLabel(pathname: string, tree: NavTree): string {
+  const path = normalizePath(pathname);
+  if (path === "/") return ADMIN_COPY.headerHome;
+  for (const group of tree.groups) {
+    if (group.items.some((item) => isDestinationActive(path, item.href))) {
+      return group.label;
+    }
+  }
+  return ADMIN_COPY.headerHome;
+}
+
+/**
+ * Breadcrumbs for operational pages. Group names are text, not links.
+ * Unauthorized sections are omitted; the current page title is kept because
+ * the open page already shows it.
+ */
+export function buildBreadcrumbs(
+  pathname: string,
+  tree: NavTree,
+  pageTitle: string,
+): Breadcrumb[] | null {
+  const path = normalizePath(pathname);
+  if (path === "/") return null;
+  const home: Breadcrumb = { label: tree.home.label, href: tree.home.href };
+  for (const group of tree.groups) {
+    const current = group.items.find((item) => isDestinationActive(path, item.href));
+    if (current) {
+      const trail = (current.crumbTrail || []).map((label) => ({ label }));
+      return [home, { label: group.label }, ...trail, { label: current.label, current: true }];
+    }
+  }
+  return [home, { label: pageTitle, current: true }];
+}
+
+export function activeGroupId(pathname: string, tree: NavTree): AdminGroupId | null {
+  const path = normalizePath(pathname);
+  const group = tree.groups.find((item) =>
+    item.items.some((destination) => isDestinationActive(path, destination.href)),
+  );
+  return group?.id ?? null;
 }

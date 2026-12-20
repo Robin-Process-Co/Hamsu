@@ -9,13 +9,25 @@ export const SMTP_MANAGE = "smtp:manage";
 /** Permission Catalog key — registration verification-email delivery report (D-133). */
 export const REGISTRATION_EMAIL_DELIVERY_VIEW = "registration_email_delivery:view";
 
+/** Permission Catalog key — Finnotech credential and service settings (D-139). */
+export const FINNOTECH_MANAGE = "finnotech:manage";
+
+/** Permission Catalog key — read-only Admin users directory (D-142). */
+export const IDENTITY_USERS_VIEW = "identity:users:view";
+
+/** Permission Catalog key — read-only Admin organizations directory (D-142). */
+export const IDENTITY_ORGANIZATIONS_VIEW = "identity:organizations:view";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
  */
 export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   SMTP_MANAGE,
+  FINNOTECH_MANAGE,
   REGISTRATION_EMAIL_DELIVERY_VIEW,
+  IDENTITY_USERS_VIEW,
+  IDENTITY_ORGANIZATIONS_VIEW,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */
@@ -28,7 +40,10 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   "organizer:clear_under_review",
   "organizer:reset_self_cancel_count",
   SMTP_MANAGE,
+  FINNOTECH_MANAGE,
   REGISTRATION_EMAIL_DELIVERY_VIEW,
+  IDENTITY_USERS_VIEW,
+  IDENTITY_ORGANIZATIONS_VIEW,
 ];
 
 export function isGrantablePermission(key: string): boolean {

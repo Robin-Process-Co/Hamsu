@@ -45,6 +45,7 @@ async function run() {
   const originalGrant = idp.passwordGrant;
   const originalFindByUsername = idp.findUserByUsername;
   const originalClearActions = idp.clearIdpRequiredActions;
+  const originalVerify = idp.verifyAdminPassword;
 
   idp.listSuperAdminUsers = async function failingList() {
     throw Object.assign(new Error("Admin IdP super_admin role enumeration failed (503)"), {
@@ -59,6 +60,11 @@ async function run() {
     };
   };
   idp.clearIdpRequiredActions = async function stubClear() {};
+  // Password acceptance is a separate call from role enumeration (current contract).
+  // A successful password check must still not create a session when the singleton list fails.
+  idp.verifyAdminPassword = async function passwordAccepted() {
+    return { ok: true };
+  };
   idp.passwordGrant = async function okGrant(input) {
     const uname = String(input?.username || "ordinary_user_ns");
     return {
@@ -236,10 +242,27 @@ async function run() {
   assert.equal(dup, true);
   assert.equal(Number((await countSingleton()).c), 1);
 
+  idp.verifyAdminPassword = async function identityUnavailable() {
+    return { ok: false, code: "IDP_UNAVAILABLE" };
+  };
+  delete require.cache[require.resolve("./admin-auth-service.ts")];
+  const { loginAdmin: loginWhenIdentityUnavailable } = require("./admin-auth-service.ts");
+  const unavailable = await loginWhenIdentityUnavailable({
+    username: "ordinary_user_ns",
+    password: "x",
+    ipAddress: "127.0.0.1",
+  });
+  assert.equal(unavailable.ok, false);
+  assert.equal(unavailable.code, "IDP_UNAVAILABLE");
+  assert.equal(JSON.stringify(unavailable).includes("CANARY_REFRESH"), false);
+  assert.equal(await countSessions(), 0);
+  assert.equal(Number((await countSingleton()).c), 1);
+
   idp.listSuperAdminUsers = originalList;
   idp.passwordGrant = originalGrant;
   idp.findUserByUsername = originalFindByUsername;
   idp.clearIdpRequiredActions = originalClearActions;
+  idp.verifyAdminPassword = originalVerify;
   await getAdminPool().end();
   console.log("d133-singleton-failclosed.integration.test.cjs: ok");
 }

@@ -1,0 +1,108 @@
+import {
+  finnotechCredentialsConfigured,
+  loadFinnotechRuntimeConfig,
+  type FinnotechRuntimeConfig,
+  type FinnotechServiceKey,
+} from "@hamsu/shared";
+
+type CacheEntry = {
+  value: string;
+  expiresAt: number;
+  credentialVersion: number;
+  environment: string;
+  scope: string;
+};
+
+const cache = new Map<string, CacheEntry>();
+let observedCredentialVersion = 0;
+
+function cacheKey(version: number, environment: string, scope: string): string {
+  return `${version}|${environment}|${scope}`;
+}
+
+export function clearIdentityFinnotechTokenCache(): void {
+  cache.clear();
+}
+
+async function currentConfig(): Promise<FinnotechRuntimeConfig | null> {
+  const loaded = await loadFinnotechRuntimeConfig();
+  if (!loaded) {
+    clearIdentityFinnotechTokenCache();
+    observedCredentialVersion = 0;
+    return null;
+  }
+  if (observedCredentialVersion && observedCredentialVersion !== loaded.credentialVersion) {
+    clearIdentityFinnotechTokenCache();
+  }
+  observedCredentialVersion = loaded.credentialVersion;
+  return loaded;
+}
+
+/** Public readiness only. Never returns secrets, tokens, or the raw national ID. */
+export async function identityFinnotechConfigured(): Promise<boolean> {
+  return finnotechCredentialsConfigured();
+}
+
+export async function identityFinnotechSmsSettings(): Promise<{
+  smsFrom: string;
+  templateId: string;
+  configVersion: number;
+} | null> {
+  const loaded = await currentConfig();
+  if (!loaded) return null;
+  return {
+    smsFrom: loaded.smsFrom,
+    templateId: loaded.templateId,
+    configVersion: loaded.configVersion,
+  };
+}
+
+/**
+ * Disabled or unconfigured services cannot use a cached token.
+ * Live provider calls remain closed; this only gates future consumers.
+ */
+export async function identityFinnotechServiceReady(
+  service: FinnotechServiceKey,
+): Promise<boolean> {
+  const loaded = await currentConfig();
+  if (!loaded) return false;
+  if (loaded.services[service] !== true) {
+    cache.delete(cacheKey(loaded.credentialVersion, loaded.environment, service));
+    return false;
+  }
+  if (service === "smsOtp" && !loaded.smsFrom) return false;
+  return true;
+}
+
+export function rememberIdentityFinnotechToken(input: {
+  credentialVersion: number;
+  environment: string;
+  scope: string;
+  value: string;
+  expiresAt: number;
+}): void {
+  if (observedCredentialVersion && input.credentialVersion !== observedCredentialVersion) {
+    return;
+  }
+  cache.set(cacheKey(input.credentialVersion, input.environment, input.scope), {
+    value: input.value,
+    expiresAt: input.expiresAt,
+    credentialVersion: input.credentialVersion,
+    environment: input.environment,
+    scope: input.scope,
+  });
+}
+
+export function readIdentityFinnotechToken(input: {
+  credentialVersion: number;
+  environment: string;
+  scope: string;
+}): string | null {
+  const entry = cache.get(cacheKey(input.credentialVersion, input.environment, input.scope));
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(cacheKey(input.credentialVersion, input.environment, input.scope));
+    return null;
+  }
+  return entry.value;
+}

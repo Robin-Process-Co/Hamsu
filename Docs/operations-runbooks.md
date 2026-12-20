@@ -6,7 +6,7 @@
 - **Target environment:** Standalone **Linux** server; source control on **GitHub**; CI/CD via **GitHub Actions** (Decision D-092).
 - **Non-duplication:** This document owns **operational execution steps** only. Domain business rules remain with their canonical owners (`architecture.md`, `fx-rate-policy.md`, `notifications.md`, `audit-log.md`, `rbac.md`, etc.). Do not restate scoring, tariffs, or state-machine logic here.
 
-The documentation gate is **cleared** (Decision **D-127**). This runbook set satisfied its D-098 gate dependency. Use §1 onward for **Linux infrastructure preparation**. Repository helper: `scripts/linux-bootstrap.sh` — execute **only on the remote Linux VPS over SSH** (or via GitHub Actions deploy to that host). Local Windows is IDE/edit only; do not install Docker or bring up Compose on the developer workstation. Minor provider scopes and unselected channel mappings (for example outbound SMS) are **non-blocking** for host/Compose bring-up (D-127); resolve them during implementation when the related capability is built.
+The documentation gate is **cleared** (Decision **D-127**). This runbook set satisfied its D-098 gate dependency. Use §1 onward for **Linux infrastructure preparation**. Repository helper: `scripts/linux-bootstrap.sh` — execute **only on the remote Linux VPS over SSH** (or via GitHub Actions deploy to that host). Local Windows is IDE/edit only; do not install Docker or bring up Compose on the developer workstation. Minor provider scopes and remaining channel enablement are **non-blocking** for host/Compose bring-up (D-127); resolve them during implementation when the related capability is built. Historical D-121 left outbound SMS unselected; Decision D-139 later selected Finnotech Finnotext delivery. That selection does not provision credentials or enable live send.
 
 ---
 
@@ -115,7 +115,7 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 ### 1.6 Public development Admin Panel access (HTTPS)
 
-**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). Default development hostname embeds the VPS IPv4 via **sslip.io** (for example `https://admin.149-33-57-212.sslip.io`) when no custom DNS zone is configured. Main PWA remains on the default `:80` server block. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
+**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). The canonical Admin URL is **`https://norvex407.site/`** (D-143), recorded in `infra/nginx/admin-public.env`. The earlier development hostname `admin.149-33-57-212.sslip.io` is kept only as a transition redirect. The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). Until that name resolves to this server, the IP `:80` server block still serves the PWA. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
 
 Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COOKIE_SECURE=true` so session cookies use the `Secure` attribute. Login posts to same-origin Admin APIs; the Admin IdP remains server-side.
 
@@ -123,17 +123,131 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 #### Owner browser steps
 
-1. Open `https://admin.149-33-57-212.sslip.io/login` (or the recorded `ADMIN_PUBLIC_URL` + `/login`). Prefer a normal desktop browser (Edge/Chrome/Firefox); some embedded browsers do not persist HttpOnly Secure cookies needed for the TOTP step-up ticket.
+1. Open `https://norvex407.site/login` (the recorded `ADMIN_PUBLIC_URL` + `/login`). Prefer a normal desktop browser (Edge/Chrome/Firefox); some embedded browsers do not persist HttpOnly Secure cookies needed for the TOTP step-up ticket.
 2. Complete Super Admin password + mandatory TOTP (and any remaining setup) **in the browser**. Never paste secrets into chat, CI, or tickets. Step 1 validates the password against Admin IdP via the dedicated password-check client/flow (no OTP); only after IdP acceptance does the panel set a short-lived HttpOnly challenge cookie (`hamsu_admin_login_challenge`) and advance to TOTP. An incorrect password must stay on the credentials step with a generic Persian error and must not set a valid challenge cookie. The TOTP step submits **only** that cookie + the code (HttpOnly; not readable from JavaScript). Empty TOTP posts must return a validation error, not a silent `require_totp` success. Persian/Arabic-Indic digits are normalized to ASCII before validation; codes are strings (leading zeros preserved) and must never appear in logs. Missing/expired/consumed challenge messages are distinct from invalid username/password. After TOTP acceptance the UI confirms `/api/auth/me` before navigating to the shell.
 3. Navigate **ارتباطات و ارائه‌دهندگان → پیکربندی SMTP** (`/communications/providers/smtp`). Confirm the page does **not** show “Secure SMTP storage is not ready.”
-4. **Synthetic check (before real credentials):** with the controlled sink `hamsu-admin-smtp-sink` on the Docker backend network, save host `hamsu-admin-smtp-sink`, port `1025`, a synthetic non-production username/from, and a synthetic password; leave the password field empty on a follow-up GET/reload to confirm write-only behavior; send test-email to `smtp-ui-verify@hamsu.test`. UI success text means **transport acceptance** only until host Mailpit API shows the message (run `infra/scripts/vault-smtp-admin-ui-verify-check.sh` on the VPS).
+4. **Synthetic check (before real credentials):** with the controlled sink `hamsu-admin-smtp-sink` on the Docker backend network, save host `hamsu-admin-smtp-sink`, port `1025`, a synthetic non-production username/from, and a synthetic password; leave the password field empty on a follow-up GET/reload to confirm write-only behavior; send test-email to `smtp-ui-verify@hamsu.test`. UI success text means **transport acceptance** only until host Mailpit API shows the message (run `infra/scripts/vault-smtp-admin-ui-verify-check.sh` on the VPS). The Admin test-email control shows **Sending…** while in flight, returns a **reference id**, and surfaces distinct Persian errors for auth / connection / timeout / Vault-unavailable — never raw provider text or credentials. Confirm the Admin container can reach the SMTP host:port (egress/DNS); a timed-out TCP path yields connection/timeout failure even when Vault password render is healthy.
 5. After Admin UI verify evidence exists, remove the ephemeral sink, clear temporary non-secret overlay settings if used, and enter **real** SMTP settings/password only in this page. Saving real settings must not return or display the password. Registration email E2E remains a separate owner-requested step.
 
 #### Retained SSH tunnel (optional / break-glass)
 
 `127.0.0.1:3100` remains published for tunnel tooling (`scripts/admin-ssh-tunnel.ps1`) for restricted or future production access. Tunnel is **not** a prerequisite for development Admin use once HTTPS is live.
 
-**Rollback:** stop publishing `:443`, restore prior `edge.conf` / remove Admin HTTPS include, clear `ADMIN_PUBLIC_*` env, recreate `edge-proxy`. Certificate material under `/opt/hamsu/var/certbot/conf` can be retained or deleted intentionally.
+#### Admin domain `norvex407.site` (D-143)
+
+`admin-public-tls-dev.sh` runs the shared TLS implementation (`main-public-tls-dev.sh`) with `TLS_PROFILE=admin`. It has the same `check`, `prepare` and `issue` modes and the same authoritative DNS, AA-flag, AAAA and parent-CAA checks, backup, `nginx -t` gate and rollback as §1.7. It uses the hardened `hamsu/certbot:5.12.1` image, `--cert-name norvex407.site` and the shared lock. It never recreates `edge-proxy` or `admin-panel` and never touches the Main certificate or Main files.
+
+- `prepare` renders HTTP servers for `norvex407.site` and the legacy sslip name (ACME, GET/HEAD redirect to HTTPS, `403` for any other method). It keeps the working Admin HTTPS server.
+- `issue` issues `norvex407.site` only. It renders the Admin HTTPS server with the legacy sslip server appended, then writes `ADMIN_PUBLIC_HOST`, `ADMIN_PUBLIC_URL`, `ADMIN_PANEL_ORIGIN` and `ADMIN_COOKIE_SECURE=true` to `.env`. It runs a scoped renewal dry-run and installs the shared renewal schedule (§1.7).
+- After `issue`, recreate admin-panel alone so it reads the new origin: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --no-deps --no-build --pull never --force-recreate admin-panel`. Confirm the image ID, mounts, ports and networks are unchanged.
+- `legacy-redirect` runs only after the new host is verified. It replaces the legacy sslip HTTPS server with a redirect-only server: GET and HEAD go to the same path on `norvex407.site` without the query string, other methods get `403`, and nothing is proxied to Admin. The legacy certificate stays.
+
+No Keycloak realm or client change is needed, because Admin sign-in is a server-side call to the Admin IdP. Super Admin credentials, TOTP and RBAC are not touched.
+
+**Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA. There was no CAA at `norvex407.site` or `site`, and Google and Cloudflare agreed. The responses carried no CDN proxy headers. An exact-content ACME probe passed from the VPS and from outside, with plain nginx headers, then was removed and returned `404`. HTTP-01 issued `norvex407.site` (Let's Encrypt YE1, 2026-12-20 to 2027-03-20, SAN `norvex407.site` only). admin-panel alone was recreated from image `sha256:048b13fb…`, and no other container changed. The Main certificate fingerprint was unchanged. Backups are `/opt/hamsu/var/backups/admin-tls-20261220T175457Z` (old Admin templates and scripts, `edge.conf`, `var/nginx/hamsu`, `.env`, the old cron file, the admin-panel image ID) and the `edge-20261220T1755*` directories written by the script. After external acceptance, `legacy-redirect` ran. The sslip Admin host now answers GET with `301` to the same path on `norvex407.site` without the query string, and POST with `403`. It keeps its certificate (fingerprint unchanged). The renewal schedule replaced the main-only cron. Both scoped dry-runs passed, and a no-change run renewed nothing and did not reload the edge.
+
+**Rollback (Admin only).** Restore `var/nginx/hamsu/admin-http.conf` and `admin-https.conf` from the backup, run `nginx -t`, and reload `edge-proxy`. Restore the four Admin keys in `.env` from the backup, then recreate admin-panel alone with the command above. Restore the old Admin templates and scripts from `infra-nginx/` and `infra-scripts/` in the backup if needed. Keep `var/certbot/conf`, including both Admin certificates and the Main certificate. Leave Main files, the Main certificate, the renewal schedule and identity-service alone.
+
+### 1.7 Main application domain (D-135)
+
+**Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin has its own hostname and certificate (§1.6, D-143). `HAMSU_APP_ENV` stays `development`.
+
+**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The development IP on port 80 still serves the PWA. The edge proxies only `/api/v1/` to Kong.
+
+**Script:** `infra/scripts/main-public-tls-dev.sh`
+
+| Subcommand | Effect |
+|---|---|
+| `check` | Authoritative A on every NS. `NOERROR` counts only when the AA flag is set. Referrals, non-authoritative answers, and truncated answers fail closed. AAAA and CAA lookups must succeed. CAA `issue` parameters (`validationmethods`, `accounturi`) and unknown critical properties are enforced. `issuewild` alone does not reject the non-wildcard name. No nginx change and no certbot. |
+| `prepare` | Backup, render HTTP, and keep a healthy main HTTPS server in place. Install the disabled stub only when no main certificate is active. `nginx -t`, then reload. No certbot. |
+| `issue` | Stops unless every authoritative nameserver returns exactly the approved IPv4, AAAA and CAA lookups succeed, and CAA confirms HTTP-01 for the non-wildcard name. A result of `unresolved` is not treated as permission. A healthy HTTPS server stays up through issuance. If reload of a new server fails, the previous server file is restored and the backup directory is kept. If environment or cron setup fails after a verified reload, HTTPS stays up, the previous environment and cron are restored, and the command prints `RECOVERABLE` with the backup path. Renewal is `--cert-name app-hamsu.com` only. |
+
+`check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
+
+The CAA preflight queries the requested hostname on every authoritative nameserver. When that set is empty, it climbs to each parent zone through the host resolver (RFC 8659 §3) and uses the nearest ancestor that has a CAA set. A lookup error at any level fails closed. Records that are present are still checked for `issue`, `issuewild`, `validationmethods`, `accounturi`, and unknown critical properties.
+
+**Certbot image (D-132).** The main script and its cron use the local image `hamsu/certbot:5.12.1`, built from `infra/docker/certbot/Dockerfile`. That file pins the official `certbot/certbot:v5.12.1` index digest and adds `apk upgrade`. It removes `pip`, `uv` and `uvx`, which certbot does not use at runtime. `issue` builds the image when it is missing and never pulls a floating tag. The scan record is in `infra/security/IMAGE_PINS.md`. CI scans the same build in `dependency-security`. Since D-143 the Admin script uses the same image; the old v5.11.0 Admin pin is no longer used.
+
+**Renewal and monitoring (D-143).** `/etc/cron.d/hamsu-certbot` is the only certificate schedule. It replaces `/etc/cron.d/hamsu-main-certbot`, which reloaded the edge on every run. Times are UTC (the host timezone is `Etc/UTC`):
+
+| Time (UTC) | Command |
+|---|---|
+| 03:17, 15:17 | `infra/scripts/certbot-renewal.sh renew app-hamsu.com` |
+| 03:47, 15:47 | `infra/scripts/certbot-renewal.sh renew norvex407.site` |
+| 06:07 | `infra/scripts/certbot-renewal.sh monitor` |
+
+- `renew <name>` accepts only names from `main-public.env` and `admin-public.env`. It takes the shared lock, waiting up to 15 minutes; if the lock is still busy it logs a skip and the next run retries. It runs certbot `renew --cert-name <name>` with normal eligibility and no forced renewal. certbot gets only the webroot and certificate store mounts, with no Docker socket.
+- The edge is reloaded only when the certificate fingerprint on disk changed. A marker `var/certbot/<name>.reload-pending` is written first. The reload runs only after `nginx -t` passes. The marker is cleared only when the served certificate matches the disk. A failed `nginx -t`, reload or served check leaves the marker for the next run.
+- A failed renewal keeps the current certificate and writes `var/certbot/<name>.last-failure`.
+- `monitor` checks every approved name. It reports days left (bands `WARN_30D`, `WARN_14D`, `WARN_7D`, `CRITICAL_3D`, `EXPIRED`), served versus disk fingerprint, served chain validity, a pending reload, the last failure, and a missing schedule line. It only logs: syslog tag `hamsu-certbot` (`journalctl -t hamsu-certbot`). It sends no email or SMS.
+- The sslip Main and Admin transition certificates are not on the schedule and are not renewed. Retiring them needs owner approval.
+- Fixture tests: `infra/scripts/certbot-renewal.test.sh` (no network, no Docker, no ACME) and `main-public-tls-dev.test.sh`. CI runs both.
+
+**Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA record and no CAA at the name or at `com`. The edge was prepared, and an external probe confirmed the exact content of a temporary ACME file, which was then removed. HTTP-01 issued `app-hamsu.com` (Let's Encrypt YE2, valid 2026-12-20 to 2027-03-20, SAN `app-hamsu.com` only). The renewal dry-run passed and `/etc/cron.d/hamsu-main-certbot` was installed. identity-service alone was recreated from its existing image. On startup it set the Keycloak main client redirect to `https://app-hamsu.com/api/v1/auth/oidc/callback`, set web origin, root and base URL to `https://app-hamsu.com`, set the post-logout URI to `https://app-hamsu.com/auth/login`, and kept PKCE S256. The sslip development HTTPS server stays in `main-https.conf` for transition. Sign-in on it no longer works, because the client accepts only the canonical redirect. The Admin certificate fingerprint was unchanged. Backups are under `/opt/hamsu/var/backups/edge-08j-20261220T170333Z` (also `kc-client.json` with the secret removed) and the `edge-2026122*` directories written by the script.
+
+The `127.0.0.1:3100` Admin break-glass returned a connection reset on 2026-12-20. Its server block is identical to the pre-change backup. Nginx listens on the container loopback, while Docker publishes host `127.0.0.1:3100` to the container interface. This is a pre-existing gap and was not changed here.
+
+**Staged cutover (after the owner points DNS at 149.33.57.212):**
+
+1. `check` shows every authoritative A equal to this server, no conflicting AAAA, and CAA empty or permitting `letsencrypt.org`.
+2. Confirm the backup directory from `prepare` still contains the previous `edge.conf` and `var/nginx/hamsu`.
+3. `nginx -t`, then reload. Confirm ACME `/.well-known/acme-challenge/` on `app-hamsu.com` returns a file or 404 from that vhost, not an Admin page.
+4. `issue` runs certbot for `app-hamsu.com` only, renders the HTTPS server, `nginx -t`, then reload.
+5. Confirm the certificate chain, HTTP 301 preserving path and query, homepage, a static asset, an existing route, and `/api/v1/` through Kong. Confirm SNI for the Admin hostname still returns `X-Hamsu-Plane: admin`.
+6. Propagate env into the running identity container only in this window: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --force-recreate --no-deps identity-service`. Do not recreate Admin, Keycloak, or Kong unless `/api/v1/` fails because Kong kept an old identity address; in that case reload Kong and retest. Do not change `HAMSU_APP_ENV`.
+7. `certbot renew --cert-name app-hamsu.com --dry-run` must succeed. The schedule is `/etc/cron.d/hamsu-certbot` (see "Renewal and monitoring" above). It renews each certificate only by its own name under the shared lock, and reloads the edge only after a real renewal and a passing `nginx -t`.
+
+**Rollback.** Restore the backed-up `edge.conf` and `var/nginx/hamsu`, run `nginx -t`, and reload `edge-proxy`. Restore the schedule file from the backup (`cron` or `legacy-cron`) if this run changed it. Leave `var/certbot/conf` in place, including the Admin certificate. Restore `.env` from the backup if `issue` changed it, then recreate identity-service with both Compose files and `--no-deps --no-build`. Its startup returns the Keycloak main client to the restored origin. DNS rollback is a registrar change back to the previous A record; do not do that from this repository. Do not remove the Admin server blocks.
+
+### 1.8 Published service ports (inspection, not applied)
+
+The integration Compose file no longer publishes database, cache, broker, object-storage, Keycloak, Kong, or service ports. The shared VPS keeps the previously published bindings until an owner-authorized maintenance window recreates those containers. Isolated tests may use the unpublished Compose file. This section still describes the live host until that window.
+
+On 2026-12-17 the host firewall (`ufw`) was inactive, `INPUT` policy was `ACCEPT`, and Docker published these ports on `0.0.0.0` and `[::]`: 80, 443, 5432, 5433, 5672, 6379, 8000, 8001, 8080, 8081, 9000, 9333, 15672, and 3001–3007. `127.0.0.1` only: 3100 (Admin break-glass), 8200 (Vault), 11025 and 18025.
+
+Ports **80** and **443** are the public edge and must stay. Everything else is reachable on the Docker network and does not need a host binding for the application. Kong Admin **8001**, identity-service **3001**, and both Keycloak ports **8080** and **8081** must not be public. The same applies to Postgres, Redis, RabbitMQ, its management UI, object storage, and service ports 3002–3007.
+
+Closing them means changing Compose `ports:` to no host publish (or `127.0.0.1` only where an operator tunnel is required) and recreating those containers. Nginx resolves `kong` and `frontend` when it starts, and Kong resolves service names when it starts. A recreate changes container addresses, so the edge and Kong must be reloaded after the new containers are healthy. That interrupts Admin and main sign-in paths. It is a separate maintenance window and is not part of the DNS cutover. This change does not edit those bindings.
+
+### 1.9 Network hardening plan (not applied)
+
+This plan is the authorized review of the published ports. It does not change the live host, Compose bindings, volumes, or data. Provider firewall rules were not readable from this environment, so they remain an unknown in front of the host. On 2026-12-17 the host `ufw` was inactive, `INPUT` was `ACCEPT`, `DOCKER-USER` had no extra drop rules, and Docker published the same ports on IPv4 `0.0.0.0` and IPv6 `[::]`.
+
+**Target.** Public web traffic stays on 80 and 443 only. Port 80 keeps ACME and the approved redirects. Admin break-glass stays `127.0.0.1:3100`. Vault stays `127.0.0.1:8200`. SSH on 22 stays the operator path and is not a Compose port. Databases, Redis, RabbitMQ and its management UI, object-storage ports, Kong Admin `8001`, direct microservice ports, and both Keycloak ports lose their host publishes. Those processes stay on the Docker bridge networks. No public Keycloak route is approved; the edge does not proxy it.
+
+**1. Port mapping**
+
+| Port | Now | After the approved window |
+|---|---|---|
+| 80, 443 | public v4 and v6 | unchanged public edge |
+| 3100 | `127.0.0.1` only | unchanged Admin break-glass |
+| 8200, 11025, 18025 | `127.0.0.1` only | unchanged |
+| 22 | host sshd | unchanged; not part of Compose |
+| 5432, 5433 | public | no host publish; volumes `pg-identity-data`, `pg-admin-data` |
+| 6379 | public | no host publish; volume `redis-data` |
+| 5672, 15672 | public | no host publish; volume `rabbitmq-data` |
+| 9000, 9333 | public | no host publish; volume `minio-data` |
+| 8000, 8001 | public | no host publish; Kong file is a bind mount, not a data volume |
+| 8080, 8081 | public | no host publish; volumes `keycloak-data`, `keycloak-admin-data` |
+| 3001–3007 | public | no host publish; no database volumes on these containers |
+
+**2. Recreation.** Applying the mapping recreates postgres, postgres-admin, redis, rabbitmq, minio, keycloak, keycloak-admin, kong, identity-service, and opportunity, competition, contract, notification, audit, and config services. The edge is reloaded after Kong and the upstreams are healthy, not recreated unless its upstream addresses are stale.
+
+**3. Interruption.** Sign-in, Admin login, and `/api/v1/` stop while those containers restart. The window is measured in minutes if images are already local. Named volumes are not removed, so the data directories come back with the new containers.
+
+**4. Persistence.** Compose volumes listed above outlive container recreate. Do not use `docker compose down -v` or `docker volume rm`. Confirm each volume name still exists before and after the recreate.
+
+**5. Backup.** Take encrypted `pg_dump` backups of the main and Admin databases immediately before the window, and keep the existing daily dump. Do not treat a volume as the only copy during the change.
+
+**6. Order.** Start databases and wait for their health checks, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then identity and the other services, then Kong, then reload the edge and confirm Kong can resolve `identity-service`.
+
+**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both the main IP homepage and the Admin hostname answer.
+
+**8. Admin regression.** `https://admin.149-33-57-212.sslip.io/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
+
+**9. Rollback.** Restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
+
+**10. Authorization.** This plan needs a separate owner maintenance window. It is not authorized by DNS cutover, and it is not applied by the current branch.
 
 ---
 
@@ -215,8 +329,8 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 **Steps:**
 
 1. Distinguish **provider outage / missing project access / documented nightly Visual KYC unavailability (~23:00–07:00)** from **definitive identity rejection**—do not record technical failure as final reject (`user-registration-authentication.md` §8.4 / §11.4; **D-120**).
-2. Confirm Finnotech contractual enablement and outbound SMS mapping separately from any incoming-SMS webhook. KYC/KYB selection does not by itself select the SMS provider.
-3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review).
+2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Decision D-139 selected Finnotech Finnotext for outbound SMS delivery. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
+3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). D-140 fields are required query `trackId` and multipart `video`, `nationalCode`, `birthDate`, `serialNumber`, optional `speechText`. During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). The 23:00–07:00 timezone remains unconfirmed. Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review). Token refresh stays unused while the refresh path conflict is unresolved.
 4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
 5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.
 
@@ -241,7 +355,7 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 1. PR checks: lint, unit/integration (Testcontainers), SCA/secrets/SAST/Dockerfile lint, image build (SHA tag), **Trivy** image scan gate (D-088), OpenAPI validation.
 2. **No Pact** in MVP CI (D-066); manual/OpenAPI contract checks as documented.
-3. Merge to main → **dev** auto-deploy (changed or all services per pipeline design).
+3. Merge to `main` does **not** deploy. The development VPS deploys only through a manual `deploy-vps.yml` dispatch with an exact commit SHA on `main`. That workflow re-runs CI and the D-132 checks for that SHA and requires approval on the protected `vps-development` environment. It fails closed if that environment has no required reviewer or branch policy.
 
 ### 4.2 Stage → prod promotion
 

@@ -16,13 +16,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   const active = session.state === "active";
-  const permissions = active ? await resolveAdminPermissions(session) : [];
-  const isSuperAdmin = active ? await sessionIsSuperAdminSingleton(session) : false;
-  res.status(200).json({
-    username: session.username,
-    state: session.state,
-    setupComplete: active,
-    permissions,
-    isSuperAdmin,
-  });
+  try {
+    const permissions = active ? await resolveAdminPermissions(session) : [];
+    const isSuperAdmin = active ? await sessionIsSuperAdminSingleton(session) : false;
+    res.status(200).json({
+      username: session.username,
+      state: session.state,
+      setupComplete: active,
+      permissions,
+      isSuperAdmin,
+    });
+  } catch {
+    res.status(503).json({
+      code: "PERMISSION_LOOKUP_FAILED",
+      message: "Permission lookup failed",
+    });
+  }
 }

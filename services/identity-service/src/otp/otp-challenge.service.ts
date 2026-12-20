@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
@@ -15,12 +16,21 @@ import {
 } from "../registration-email-delivery";
 import {
   OTP_MAX_FAILED_ATTEMPTS,
+  OTP_RESEND_MIN_INTERVAL_MS,
   OTP_RESTRICTION_MS,
   challengeExpiresAt,
   evaluateSendLimits,
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+
+export type IssuedOtp = {
+  challengeId: string;
+  /** True only when the configured SMTP transport accepted the message. */
+  delivered: boolean;
+  expiresAt: string;
+  resendAvailableAt: string;
+};
 
 /** 429 with stable client error codes (Nest typings omit TooManyRequestsException here). */
 function tooManyRequests(body: { code: string; message: string }): HttpException {
@@ -70,7 +80,7 @@ export class OtpChallengeService {
   async issueNewChallenge(
     scope: IssueScope,
     mailPurposeLabel: string,
-  ): Promise<{ challengeId: string }> {
+  ): Promise<IssuedOtp> {
     return withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
@@ -86,7 +96,7 @@ export class OtpChallengeService {
     client: PoolClient,
     scope: IssueScope,
     mailPurposeLabel: string,
-  ): Promise<{ challengeId: string }> {
+  ): Promise<IssuedOtp> {
     await this.lockIssueScope(client, scope);
     await this.assertMayIssue(client, scope);
     return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
@@ -197,7 +207,7 @@ export class OtpChallengeService {
    * Invalidates prior open challenge; preserves attempt_count and restricted_until.
    * Delivery address is resolved from account / registration_request — not destination_hint.
    */
-  async resend(challengeId: string, mailPurposeLabel?: string): Promise<{ challengeId: string }> {
+  async resend(challengeId: string, mailPurposeLabel?: string): Promise<IssuedOtp> {
     return withTransaction(async (client) => {
       const priorRes = await client.query<ChallengeRow>(
         `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
@@ -266,6 +276,13 @@ export class OtpChallengeService {
           restrictedUntil: prior.restricted_until,
         },
       );
+      if (scope.purpose === "registration_email_otp" && !inserted.delivered) {
+        throw new ServiceUnavailableException({
+          code: "EMAIL_DELIVERY_FAILED",
+          message: "The verification email could not be sent.",
+          supportPath: "/auth/support",
+        });
+      }
       return inserted;
     });
   }
@@ -297,7 +314,7 @@ export class OtpChallengeService {
     mailPurposeLabel: string,
     now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
-  ): Promise<{ challengeId: string }> {
+  ): Promise<IssuedOtp> {
     const code = generateOtpCode();
     const challengeId = uuidv4();
     const expires = challengeExpiresAt(now);
@@ -369,7 +386,12 @@ export class OtpChallengeService {
       }
     }
 
-    return { challengeId };
+    return {
+      challengeId,
+      delivered: sendResult.delivered,
+      expiresAt: expires.toISOString(),
+      resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
+    };
   }
 
   private async recordFailedAttempt(

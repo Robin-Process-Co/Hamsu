@@ -15,7 +15,6 @@ type CaseRow = {
 
 export default function NonIranianIdentityPage() {
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [cases, setCases] = useState<CaseRow[]>([]);
   const [caseId, setCaseId] = useState("");
@@ -35,7 +34,6 @@ export default function NonIranianIdentityPage() {
         void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
-      setUsername(me.username);
     })();
   }, [router]);
 
@@ -86,7 +84,6 @@ export default function NonIranianIdentityPage() {
       <AdminShell
         title="بررسی هویت غیرایرانی"
         support="تأیید نهایی نیازمند مجوز صریح kyc:decide است. دسترسی به صف به‌تنهایی کافی نیست."
-        username={username}
       >
         <Panel title="بارگذاری صف">
           <form onSubmit={loadQueue} style={{ display: "grid", gap: "var(--space-4)", maxWidth: 520 }}>

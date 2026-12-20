@@ -257,6 +257,8 @@ The sources do not define what happens to a failed participant's existing invoic
   - acting as an organizer for any opportunity.
 - `kyc-eligibility.md` must enforce both bars. Omission from a checklist does not remove them.
 
+Decision D-138 records design cells that hide Pay debt for Registered only and for Verified. Those cells are not activated. A Debtor cell of full access cannot raise either hidden cell. Outstanding balance is the fact defined in this section. The participation and organizer bars are the restriction that follows from it. If either baseline can hold a payable debt, publishing the hidden cell would conflict with the settlement this section requires. The cells are unchanged. No grace period, amount, or extra criterion is added. A proposed separate settlement path, or a versioned cell amendment, is in [access-policy-management.md](access-policy-management.md) §10.2 and is not approved. Publication of an incompatible pair stays blocked (§5 of that file).
+
 **Decision D-006:** Outstanding debt does not block the opportunity transition to `Closed, allocated`. Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate lifecycle concerns. Fee settlement may continue after disclosure and after `Closed, allocated`.
 
 No 90-day grace period is specified for this debt restriction.

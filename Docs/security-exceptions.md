@@ -67,8 +67,8 @@ Matching is **vulnerability ID + package + target class** from the raw scan — 
 | Remediation ticket | [Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6) |
 | Activated at (technical) | `2026-12-14T18:22:16Z` |
 | Expires at | `2027-01-13T18:22:16Z` (exactly 30 calendar days after activation; **no automatic renewal**) |
-| Approver metadata | **Not collected** for this exception — project owner instruction 2026-12-14 (same waiver as Keycloak for this exception only). |
-| Upstream check | Latest supported stable **2.2.2** as of 2026-12-14 ([releases.hashicorp.com/vault](https://releases.hashicorp.com/vault/), [GitHub v2.2.2](https://github.com/hashicorp/vault/releases/tag/v2.2.2)). |
+| Approver metadata | **Not collected** at activation — project owner instruction 2026-12-14 (same waiver as Keycloak for this exception only). **Amendment 2026-12-20:** product owner explicit chat decision (TASK 08J) accepting the temporary residual risk of the five BusyBox findings below; recorded as `owner_approval` / `approved_at` in the manifest. |
+| Upstream check | Re-checked **2026-12-20**: Docker Hub `hashicorp/vault` `2.2.2`, `2.2` and `latest` still resolve to manifest list `sha256:dfa48c2f…`, and GitHub has no release after v2.2.2. No compliant patched official image exists. Original check: latest supported stable **2.2.2** as of 2026-12-14 ([releases.hashicorp.com/vault](https://releases.hashicorp.com/vault/), [GitHub v2.2.2](https://github.com/hashicorp/vault/releases/tag/v2.2.2)). |
 | Scope | Exact OS + gobinary package/target occurrences for the vulnerability IDs listed below. Does **not** cover Keycloak or any other image. |
 
 #### Allowlist — OS target class (Alpine, fixable)
@@ -101,6 +101,25 @@ Matching is **vulnerability ID + package + target class** from the raw scan — 
 | `stdlib` | CVE-2026-97049 | UNKNOWN | v1.27.4 | |
 | `stdlib` | CVE-2026-97050 | UNKNOWN | v1.27.4 | 1.27.5 |
 | `stdlib` | CVE-2026-97053 | UNKNOWN | v1.27.4 | 1.26.12, 1.27.5 |
+
+#### Amendment 2026-12-20 — BusyBox (OS target class, fixable)
+
+The pinned digest did not change. Trivy v0.70.0 (the CI version, DB 2026-12-20) reported 15 new package/target keys, all for BusyBox, so [dependency-security run 50662180622](https://github.com/Robin-Process-Co/Hamsu/actions/runs/50662180622) failed closed. The owner accepted them on 2026-12-20 under this exception's existing lifecycle. They supersede the seven-day proposal in PR #15.
+
+| Packages | Vulnerability | Severity | Installed | Fixed version (scanner) |
+|---|---|---|---|---|
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2026-124747 | HIGH | 1.37.0-r31 | 1.37.0-r35 |
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2026-38754 | HIGH | 1.37.0-r31 | 1.37.0-r33 |
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2026-38753 | MEDIUM | 1.37.0-r31 | 1.37.0-r34 |
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2026-38755 | MEDIUM | 1.37.0-r31 | 1.37.0-r35 |
+| `busybox`, `busybox-binsh`, `ssl_client` | CVE-2025-60876 | LOW | 1.37.0-r31 | 1.37.0-r35 |
+
+- **Justification:** no patched official image exists, and rebuilding or modifying the vendor Vault image is out of scope. Vault runs only in the development SMTP overlay. BusyBox is the image's shell and utility layer, not the Vault server binary.
+- **Compensating controls:** the six controls in the manifest still apply. Vault is reachable only on the Docker network (no host publish). The lab Vault binds to `127.0.0.1` only. The overlay is development-only.
+- **Expiry:** unchanged, `2027-01-13T18:22:16Z`. No automatic extension.
+- **Gate:** Trivy stays mandatory. New unmatched findings, a digest change, scanner failure, or expiry still fail CI. On 2026-12-20 the enforcer passed the amended manifest against the same scan, and still failed for an added CVE, a changed digest, and an expired date.
+- **Periodic verification:** `vault-d132-monitor.yml` checks upstream daily and re-scans without renewing.
+- **Removal:** remove this exception and its manifest when a compliant patched official image replaces the pin ([Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6)).
 
 **Occurrence counts from activation evidence:** Alpine OS **27** package-level fixable rows + gobinary **11** = **38** matched occurrences (not an allowlist of “27”). Machine allowlist rows are the CVE+package+target entries in `infra/security/vault-trivy-exception.json`.
 

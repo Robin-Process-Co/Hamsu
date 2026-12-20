@@ -44,7 +44,7 @@ Related documents retain the following responsibilities:
 
 A reference to a planned document identifies ownership; it does not assert that the document has already been approved.
 
-**Decision D-054 / D-055 / D-056 / D-057 / D-058 / D-059 / D-060:** Holding a main-application organizer or participant session must not grant Admin Panel access. Administrative permissions apply only through the isolated Admin Panel identity path: separate domain/database (D-054), a **separate Admin Panel IdP/auth service** (D-055), Admin DB limited to auth/audit/config drafts with one-way publish to the main config store (D-057), **one-way Admin → main platform access** with **zero** main-app path into Admin DB (D-058), operational **writes only via main-platform admin command APIs / domain services** (D-059), and those APIs validating **Admin IdP operator tokens only** (main-app Keycloak rejected) with Admin RBAC mapping and operator audit (D-060). Main-app tokens are not accepted by the Admin Panel. Under Decision D-056, the same natural person must not hold both an active main-app trading identity (organizer/participant) and an Admin Panel IdP account (mutual exclusion).
+**Decision D-054 / D-055 / D-056 / D-057 / D-058 / D-059 / D-060:** Holding a main-application organizer or participant session must not grant Admin Panel access. Administrative permissions apply only through the isolated Admin Panel identity path: separate domain/database (D-054), a **separate Admin Panel IdP/auth service** (D-055), Admin DB limited to auth/audit/config drafts with one-way publish to the main config store (D-057), **one-way Admin → main platform access** with **zero** main-app path into Admin DB (D-058), operational **writes only via main-platform admin command APIs / domain services** (D-059), and those APIs validating **Admin IdP operator tokens only** (main-app Keycloak rejected) with Admin RBAC mapping and operator audit (D-060). Final KYC approve/reject is the D-141 exception: the Admin backend checks `kyc:decide`, and identity does not map that permission. Main-app tokens are not accepted by the Admin Panel. Under Decision D-056, the same natural person must not hold both an active main-app trading identity (organizer/participant) and an Admin Panel IdP account (mutual exclusion).
 
 ## 2. Authorization Principles
 
@@ -61,6 +61,7 @@ The following do not establish authorization:
 - A broad statement such as “full system access.”
 - A permission on a different object or lifecycle.
 - Possession of another role with a similar name.
+- A Main-user access ceiling or design cell in [access-policy-management.md](access-policy-management.md) (Decision D-138). That baseline is not activated and does not add, rename, or imply a permission key. A role grant, a domain constraint, and a future ceiling remain separate checks. Main-user policy cannot change Admin privileges.
 
 ### 2.2 Required Authorization Context
 
@@ -285,6 +286,8 @@ Under Decision D-005, `super_admin` may finally confirm payment evidence when ac
 **Decision D-129:** Day-one holder of the Admin Panel **SMTP connection-settings and credential-replacement** capability (Decision D-128) is built-in **`super_admin`**. Through the Admin Panel **permissions settings** page, `super_admin` may explicitly grant that capability (`smtp:manage`) to another authorized administrative user without assigning the full `super_admin` role. Holding the SMTP-management capability does **not** by itself authorize further delegation of that capability or administration of other users’ permissions. See the gateway/SMTP subsection and Section 15 Permission Catalog key **`smtp:manage`**.
 
 **Decision D-133:** Day-one holder of the Admin Panel **registration verification-email delivery report** view capability is built-in **`super_admin`**. Through the Admin Panel **permissions settings** / permission-management page, `super_admin` may explicitly grant **`registration_email_delivery:view`** to another authorized administrative user without assigning the full `super_admin` role. This permission is **orthogonal** to `smtp:manage`: neither implies the other. See Section 15.
+
+**Decision D-142:** Day-one holder of the Admin Panel read-only users directory is built-in **`super_admin`** via **`identity:users:view`**. Day-one holder of the read-only organizations directory is built-in **`super_admin`** via **`identity:organizations:view`**. The two keys are independently grantable through the existing permissions settings page. Neither key is granted by role title, and neither implies the other, `kyc:decide`, `audit:view`, `finnotech:manage`, or grant administration. See Section 15.
 
 This role alone does not establish authority to:
 
@@ -680,6 +683,7 @@ In particular:
 - Actors without `kyc:decide` may prepare/queue/request documents (e.g. `operator` preliminary review) but **must not** finalize approve/reject.
 - A publication `approver` is **not** automatically a KYC approver.
 - Grant/revoke of `kyc:decide` is itself audited.
+- **Decision D-141:** The Admin backend checks this permission on each final approve/reject against current Admin RBAC. `identity-service` does not. The caller credential is the Admin IdP client `hamsu-admin-kyc-command`, not the operator token.
 
 ### 10.4 Company Representatives
 
@@ -734,7 +738,7 @@ The following are separate authorities:
 - Confirm debt clearance via full settlement only (Decisions D-005 / D-032); no MVP waiver path.
 - Pre-confirmation invoice calculation-error correction under Decision D-032 (not a waiver).
 
-The baseline's administrative-panel references do not establish a complete assignment for all these actions.
+The baseline's administrative-panel references do not establish a complete assignment for all these actions. A proposed Reputation Restricted ceiling or a proposed administrative-restriction ceiling in [access-policy-management.md](access-policy-management.md) §10.4 does not complete this assignment, add a permission key, or create a default grant.
 
 They must not be bundled into general user-management access. Unassigned decision permissions remain denied.
 
@@ -906,6 +910,15 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Audit:** Permission grant/revoke; non-secret settings changes; credential-replacement outcome (no secret values).
 - **Deferred / not implied:** dual-control, safe test-send destinations, rollback UX, TLS field catalog beyond documented non-secret settings (`admin-panel.md` §10). Does **not** imply `registration_email_delivery:view` (**D-133**).
 
+### `finnotech:manage` — Finnotech client credentials (Decision D-139)
+
+- **Description:** Manage Finnotech client ID, caller national ID, the approved sandbox or production host, individual service enablement switches, write-only client-secret replacement, and the approved sender and optional template configuration recorded by Decision D-140. Does not authorize KYC approval, SMS challenge verification, production enablement, or reading stored secrets.
+- **Day-one default:** `super_admin` only.
+- **Grantable:** Yes, through the existing permissions settings, without assigning full `super_admin`. Not implied by `smtp:manage`, `kyc:decide`, `registration_email_delivery:view`, or a role title.
+- **Exact catalog key:** **`finnotech:manage`**.
+- **Audit:** Grant and revoke; settings changes without secret, token, or national-ID values.
+- **Not implied:** a token check is not Shahkar, SMS, or video entitlement. Decision D-140 records the request fields. A service toggle still does not call a service that is not configured, and it does not approve an applicant. Provider selection is not credential provisioning, contracted-scope confirmation, service enablement, sandbox verification, production approval, or operational verification.
+
 ### `registration_email_delivery:view` — Registration verification-email delivery report (Decision D-133)
 
 - **Description:** View the Admin Panel report of **registration verification-email delivery attempts**. Authorized fields: delivery-attempt **status**, **timestamp**, **full recipient email address**, and **sanitized delivery error**. Does **not** authorize SMTP configuration or secret management (`smtp:manage`). Does **not** authorize Admin manual email verification, OTP resend, or exposure of OTP/token/message-body/SMTP-secret material.
@@ -918,6 +931,24 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 - **Semantics:** Delivery success means only that the delivery process reported success; it does **not** establish email verification. Verification occurs only after the user submits the correct OTP and the system accepts it (`user-registration-authentication.md`).
 - **Retention:** **180 days** from each attempt’s original `attempted_at` (automatic deletion; views/status updates do not extend retention). See `operations-runbooks.md` / identity cleanup job.
 - **OPEN / not implied:** export behavior; advanced search/filter; delivery-provider guarantees; broader non-registration dispatch monitoring; per-row view audit.
+
+### `identity:users:view` — Read-only Admin users directory (Decision D-142)
+
+- **Description:** View the Admin Panel read-only directory and detail workspace for existing `user_account` rows, including `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. Does **not** authorize organization-directory reads (`identity:organizations:view`), KYC decide (`kyc:decide`), Admin audit-log search (`audit:view`), Finnotech credential management, grant administration, mutation, export, or hard-delete.
+- **Day-one default:** `super_admin` only (Decision **D-142**).
+- **Grantable:** Yes — `super_admin` explicitly grants via the Admin Panel permission-management page. Does **not** require assigning full `super_admin`. Does **not** auto-grant by role title.
+- **Exact catalog key:** **`identity:users:view`**.
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; D-058 controlled identity reads.
+- **Audit:** List access, detail access, and unauthorized attempts. Audit payloads must not contain raw search values, national IDs, passport numbers, mobile numbers, credentials, or document contents.
+
+### `identity:organizations:view` — Read-only Admin organizations directory (Decision D-142)
+
+- **Description:** View the Admin Panel read-only directory and detail workspace for legal entities (`organization_id`). Organization-directory permission alone may expose the associated registering-operator identifier and masked email as a minimal cross-reference. Full operator account details require `identity:users:view`. Does **not** authorize the users directory, KYC decide, Admin audit-log search, Finnotech credential management, grant administration, mutation, export, or hard-delete. Company registration does not imply KYB approval.
+- **Day-one default:** `super_admin` only (Decision **D-142**).
+- **Grantable:** Yes — independently of `identity:users:view`, through the existing permission-management page, without assigning full `super_admin`.
+- **Exact catalog key:** **`identity:organizations:view`**.
+- **Prerequisites:** Admin Panel IdP session; D-054–D-060 isolation; D-058 controlled identity reads.
+- **Audit:** List access, detail access, and unauthorized attempts, without sensitive identifier values.
 
 ### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
 

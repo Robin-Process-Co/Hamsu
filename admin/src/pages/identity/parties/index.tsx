@@ -1,0 +1,460 @@
+import Head from "next/head";
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/router";
+import { AdminShell } from "../../../components/AdminShell";
+import { Button } from "../../../components/ui/Button";
+import { TextInput } from "../../../components/ui/Field";
+import { Panel, panelStyles } from "../../../components/ui/Panel";
+import { StatusBanner } from "../../../components/ui/StatusBanner";
+import styles from "./parties.module.css";
+
+type UserRow = {
+  userAccountId: string;
+  accountCategory: string;
+  displayName: string | null;
+  emailMasked: string;
+  registrationLifecycle: string;
+  status: string;
+  emailVerified: boolean;
+  passwordConfigured: boolean;
+  kycCaseStatus: string;
+  createdAt: string;
+};
+
+type OrgRow = {
+  organizationId: string;
+  legalName: string;
+  countryOfIncorporation: string;
+  registrationNumber: string | null;
+  status: string;
+  isForeign: boolean;
+  kybStatus: string;
+  registeringOperatorId: string | null;
+  registeringOperatorEmailMasked: string | null;
+  createdAt: string;
+};
+
+const PAGE_SIZES = [25, 50, 100];
+
+function formatTs(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Tehran",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export default function PartiesDirectoryPage() {
+  const router = useRouter();
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [tab, setTab] = useState<"users" | "organizations">("users");
+  const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(25);
+  const [offset, setOffset] = useState(0);
+  const [accountCategory, setAccountCategory] = useState("");
+  const [lifecycle, setLifecycle] = useState("");
+  const [status, setStatus] = useState("");
+  const [emailVerified, setEmailVerified] = useState("");
+  const [kycCaseStatus, setKycCaseStatus] = useState("");
+  const [kybStatus, setKybStatus] = useState("");
+  const [isForeign, setIsForeign] = useState("");
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [orgs, setOrgs] = useState<OrgRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const canUsers = permissions.includes("identity:users:view");
+  const canOrgs = permissions.includes("identity:organizations:view");
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
+    if (q.trim()) params.set("q", q.trim());
+    if (tab === "users") {
+      if (accountCategory) params.set("accountCategory", accountCategory);
+      if (lifecycle) params.set("registrationLifecycle", lifecycle);
+      if (status) params.set("status", status);
+      if (emailVerified) params.set("emailVerified", emailVerified);
+      if (kycCaseStatus) params.set("kycCaseStatus", kycCaseStatus);
+    } else {
+      if (status) params.set("status", status);
+      if (isForeign) params.set("isForeign", isForeign);
+      if (kybStatus) params.set("kybStatus", kybStatus);
+    }
+    return params.toString();
+  }, [limit, offset, q, tab, accountCategory, lifecycle, status, emailVerified, kycCaseStatus, kybStatus, isForeign]);
+
+  const load = useCallback(async () => {
+    if (tab === "users" && !canUsers) return;
+    if (tab === "organizations" && !canOrgs) return;
+    setLoading(true);
+    setError(null);
+    const path =
+      tab === "users"
+        ? `/api/identity/parties/users?${queryString}`
+        : `/api/identity/parties/organizations?${queryString}`;
+    try {
+      const res = await fetch(path);
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        setDenied(true);
+        setError("مجوز مشاهده این فهرست موجود نیست.");
+        return;
+      }
+      if (!res.ok) {
+        setError(typeof body.message === "string" ? body.message : `بارگذاری ممکن نشد (${res.status})`);
+        setUsers([]);
+        setOrgs([]);
+        setTotal(0);
+        return;
+      }
+      setTotal(Number(body.total) || 0);
+      if (tab === "users") setUsers((body.items as UserRow[]) || []);
+      else setOrgs((body.items as OrgRow[]) || []);
+    } catch {
+      setError("رابط فهرست در دسترس نیست.");
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, canUsers, canOrgs, queryString]);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/auth/me");
+      if (!res.ok) {
+        void router.replace("/login");
+        return;
+      }
+      const me = await res.json();
+      if (me.state !== "active") {
+        void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return;
+      }
+      const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
+      setPermissions(perms);
+      if (!perms.includes("identity:users:view") && !perms.includes("identity:organizations:view")) {
+        setDenied(true);
+        setLoading(false);
+        return;
+      }
+      if (!perms.includes("identity:users:view") && perms.includes("identity:organizations:view")) {
+        setTab("organizations");
+      }
+    })();
+  }, [router]);
+
+  useEffect(() => {
+    if (!permissions.length) return;
+    void load();
+  }, [permissions, load]);
+
+  function onSearch(event: FormEvent) {
+    event.preventDefault();
+    setOffset(0);
+  }
+
+  return (
+    <>
+      <Head>
+        <title>کاربران و شرکت‌ها · همسو ادمین</title>
+      </Head>
+      <AdminShell
+        title="کاربران و شرکت‌ها"
+        support="فهرست فقط‌خواندنی حساب‌های کاربری و شرکت‌ها. ثبت شرکت به‌معنای تأیید احراز شرکت نیست."
+      >
+        {denied ? (
+          <StatusBanner tone="error">مجوز مشاهده این بخش موجود نیست.</StatusBanner>
+        ) : null}
+        {error && !denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        {!denied ? (
+          <>
+            <div className={styles.tabs} role="tablist" aria-label="نوع طرف">
+              {canUsers ? (
+                <button
+                  type="button"
+                  className={styles.tab}
+                  role="tab"
+                  aria-selected={tab === "users"}
+                  onClick={() => {
+                    setTab("users");
+                    setOffset(0);
+                  }}
+                >
+                  کاربران
+                </button>
+              ) : null}
+              {canOrgs ? (
+                <button
+                  type="button"
+                  className={styles.tab}
+                  role="tab"
+                  aria-selected={tab === "organizations"}
+                  onClick={() => {
+                    setTab("organizations");
+                    setOffset(0);
+                  }}
+                >
+                  شرکت‌ها
+                </button>
+              ) : null}
+            </div>
+            <Panel title={tab === "users" ? "فهرست کاربران" : "فهرست شرکت‌ها"}>
+              <form className={styles.toolbar} onSubmit={onSearch}>
+                <TextInput
+                  label="جستجو"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  hint={
+                    tab === "users"
+                      ? "شناسه حساب، پیشوند ایمیل یا نام"
+                      : "شناسه شرکت، نام حقوقی یا شماره ثبت"
+                  }
+                  ltr
+                />
+                <div className={styles.filters}>
+                  {tab === "users" ? (
+                    <>
+                      <label>
+                        دسته حساب
+                        <select
+                          value={accountCategory}
+                          onChange={(e) => setAccountCategory(e.target.value)}
+                        >
+                          <option value="">همه</option>
+                          <option value="iranian_individual">فرد ایرانی</option>
+                          <option value="non_iranian_individual">فرد غیرایرانی</option>
+                          <option value="legal_entity_operator">اپراتور شخص حقوقی</option>
+                        </select>
+                      </label>
+                      <label>
+                        چرخه ثبت‌نام
+                        <select value={lifecycle} onChange={(e) => setLifecycle(e.target.value)}>
+                          <option value="">همه</option>
+                          <option value="pending_email">در انتظار ایمیل</option>
+                          <option value="pending_password">در انتظار رمز</option>
+                          <option value="active_restricted">فعال محدود</option>
+                          <option value="active">فعال</option>
+                          <option value="deactivated_incomplete">غیرفعال ناقص</option>
+                        </select>
+                      </label>
+                      <label>
+                        وضعیت حساب
+                        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                          <option value="">همه</option>
+                          <option value="active">فعال</option>
+                          <option value="disabled">غیرفعال</option>
+                          <option value="pending">در انتظار</option>
+                        </select>
+                      </label>
+                      <label>
+                        تأیید ایمیل
+                        <select
+                          value={emailVerified}
+                          onChange={(e) => setEmailVerified(e.target.value)}
+                        >
+                          <option value="">همه</option>
+                          <option value="true">تأیید شده</option>
+                          <option value="false">تأیید نشده</option>
+                        </select>
+                      </label>
+                      <label>
+                        وضعیت پرونده احراز
+                        <select
+                          value={kycCaseStatus}
+                          onChange={(e) => setKycCaseStatus(e.target.value)}
+                        >
+                          <option value="">همه</option>
+                          <option value="no_case">بدون پرونده</option>
+                          <option value="not_started">شروع نشده</option>
+                          <option value="in_progress">در جریان</option>
+                          <option value="under_review">در بررسی</option>
+                          <option value="correction_required">نیاز به اصلاح</option>
+                          <option value="approved">تأیید شده</option>
+                          <option value="rejected">رد شده</option>
+                          <option value="technical_failure">خطای فنی</option>
+                        </select>
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <label>
+                        وضعیت شرکت
+                        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                          <option value="">همه</option>
+                          <option value="active">فعال</option>
+                          <option value="disabled">غیرفعال</option>
+                          <option value="pending">در انتظار</option>
+                        </select>
+                      </label>
+                      <label>
+                        خارجی
+                        <select value={isForeign} onChange={(e) => setIsForeign(e.target.value)}>
+                          <option value="">همه</option>
+                          <option value="true">بله</option>
+                          <option value="false">خیر</option>
+                        </select>
+                      </label>
+                      <label>
+                        وضعیت ذخیره‌شده KYB
+                        <TextInput
+                          label="مقدار ذخیره‌شده"
+                          value={kybStatus}
+                          onChange={(e) => setKybStatus(e.target.value)}
+                          ltr
+                        />
+                      </label>
+                    </>
+                  )}
+                  <label>
+                    اندازه صفحه
+                    <select
+                      value={limit}
+                      onChange={(e) => {
+                        setLimit(Number(e.target.value));
+                        setOffset(0);
+                      }}
+                    >
+                      {PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <Button type="submit" variant="primary">
+                  اعمال
+                </Button>
+              </form>
+              {loading ? (
+                <p>در حال بارگذاری…</p>
+              ) : tab === "users" ? (
+                users.length === 0 ? (
+                  <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
+                ) : (
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>شناسه</th>
+                          <th>دسته</th>
+                          <th>نام</th>
+                          <th>ایمیل</th>
+                          <th>چرخه</th>
+                          <th>وضعیت</th>
+                          <th>ایمیل تأییدشده</th>
+                          <th>رمز</th>
+                          <th>احراز</th>
+                          <th>ایجاد</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {users.map((row) => (
+                          <tr key={row.userAccountId}>
+                            <td className="ltr-isolate" dir="ltr">
+                              <Link href={`/identity/parties/users/${row.userAccountId}`}>
+                                {row.userAccountId}
+                              </Link>
+                            </td>
+                            <td>
+                              {row.accountCategory === "legal_entity_operator"
+                                ? "اپراتور شخص حقوقی"
+                                : row.accountCategory}
+                            </td>
+                            <td>{row.displayName || "ثبت نشده"}</td>
+                            <td className="ltr-isolate" dir="ltr">
+                              {row.emailMasked}
+                            </td>
+                            <td>{row.registrationLifecycle}</td>
+                            <td>{row.status}</td>
+                            <td>{row.emailVerified ? "بله" : "خیر"}</td>
+                            <td>{row.passwordConfigured ? "تنظیم شده" : "تنظیم نشده"}</td>
+                            <td>{row.kycCaseStatus === "no_case" ? "بدون پرونده" : row.kycCaseStatus}</td>
+                            <td>{formatTs(row.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : orgs.length === 0 ? (
+                <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
+              ) : (
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>شناسه</th>
+                        <th>نام حقوقی</th>
+                        <th>کشور</th>
+                        <th>شماره ثبت</th>
+                        <th>وضعیت</th>
+                        <th>خارجی</th>
+                        <th>KYB</th>
+                        <th>اپراتور</th>
+                        <th>ایجاد</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orgs.map((row) => (
+                        <tr key={row.organizationId}>
+                          <td className="ltr-isolate" dir="ltr">
+                            <Link href={`/identity/parties/organizations/${row.organizationId}`}>
+                              {row.organizationId}
+                            </Link>
+                          </td>
+                          <td>{row.legalName}</td>
+                          <td>{row.countryOfIncorporation}</td>
+                          <td>{row.registrationNumber || "ثبت نشده"}</td>
+                          <td>{row.status}</td>
+                          <td>{row.isForeign ? "بله" : "خیر"}</td>
+                          <td>{row.kybStatus}</td>
+                          <td className="ltr-isolate" dir="ltr">
+                            {row.registeringOperatorId || "ثبت نشده"}
+                            {row.registeringOperatorEmailMasked
+                              ? ` · ${row.registeringOperatorEmailMasked}`
+                              : ""}
+                          </td>
+                          <td>{formatTs(row.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className={styles.pager}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={loading || offset <= 0}
+                  onClick={() => setOffset(Math.max(0, offset - limit))}
+                >
+                  قبلی
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={loading || offset + limit >= total}
+                  onClick={() => setOffset(offset + limit)}
+                >
+                  بعدی
+                </Button>
+                <span className={panelStyles.muted}>
+                  {total === 0 ? "۰ مورد" : `${offset + 1}–${Math.min(offset + limit, total)} از ${total}`}
+                </span>
+              </div>
+            </Panel>
+          </>
+        ) : null}
+      </AdminShell>
+    </>
+  );
+}

@@ -9,7 +9,8 @@ import { clientIp, requireSession } from "../../../../lib/http";
 
 /**
  * Controlled SMTP test-email (smtp:manage). Uses saved settings + approved secret file.
- * Response never includes passwords. Acceptance ≠ inbox confirmation.
+ * Response never includes passwords or raw provider replies.
+ * Acceptance ≠ inbox confirmation; not a queue — synchronous transport attempt.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -39,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     res.status(403).json({
       code: "FORBIDDEN",
-      message: "Explicit smtp:manage permission required",
+      message: "مجوز صریح smtp:manage لازم است.",
     });
     return;
   }
@@ -53,13 +54,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   });
   if (!result.accepted) {
     const pub = publicSmtpError(new Error(result.reason));
-    res.status(pub.status).json({ code: pub.code, message: pub.message });
+    res.status(pub.status).json({
+      code: pub.code,
+      message: pub.message,
+      reference_id: result.referenceId,
+      // Synchronous transport — never claim queued.
+      queued: false,
+    });
     return;
   }
   res.status(200).json({
     ok: true,
     accepted: true,
+    queued: false,
+    reference_id: result.referenceId,
     message:
-      "SMTP transport accepted the test message. This is not inbox confirmation or email verification.",
+      "حمل‌ونقل SMTP پیام آزمایشی را پذیرفت. این به‌معنای تحویل به صندوق ورودی یا تأیید ایمیل نیست.",
   });
 }

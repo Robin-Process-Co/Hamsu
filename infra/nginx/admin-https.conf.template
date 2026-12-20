@@ -15,6 +15,13 @@ server {
     # HSTS for the Admin hostname only (development public access).
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Hamsu-Plane admin always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+
+    # Crawler hint only. Admin authorization does not depend on it.
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
 
     location /health {
         proxy_pass http://admin_panel/api/health;

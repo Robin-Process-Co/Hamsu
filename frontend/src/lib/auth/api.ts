@@ -3,7 +3,7 @@
  * Admin Panel APIs / Admin IdP must never be called from this module (D-054/D-055).
  */
 
-import { loadSession } from "@/lib/auth/session";
+import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
@@ -16,7 +16,11 @@ export type AuthIntegrationErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
   | "PROVIDER_ENABLEMENT_PENDING"
   | "OWNERSHIP_MATCH_UNAVAILABLE"
-  | "MOBILE_NOT_RECORDED";
+  | "MOBILE_NOT_RECORDED"
+  | "EMAIL_DELIVERY_FAILED"
+  | "CONTINUATION_REQUIRED"
+  | "CONTINUATION_EXPIRED"
+  | "SECURE_CHANNEL_REQUIRED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -72,7 +76,9 @@ export type LoginCredentials = {
 };
 
 export type SessionBundle = {
-  sessionEstablished: true;
+  sessionEstablished: boolean;
+  accountReady?: boolean;
+  loginPath?: string;
   userAccountId?: string;
   sessionId?: string | null;
   tokens?: {
@@ -85,10 +91,11 @@ export type SessionBundle = {
 };
 
 function apiBase(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-    "http://localhost:8000"
-  );
+  const pageHostname = typeof window !== "undefined" ? window.location.hostname : "";
+  return resolveBrowserApiBase({
+    configuredBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+    pageHostname,
+  });
 }
 
 function unwrapErrorBody(payload: Record<string, unknown>): {
@@ -99,6 +106,14 @@ function unwrapErrorBody(payload: Record<string, unknown>): {
   field?: string;
 } {
   const nested = payload.message;
+  if (Array.isArray(nested)) {
+    const text = nested.filter((item): item is string => typeof item === "string").join(" ");
+    return {
+      code: typeof payload.code === "string" ? payload.code : undefined,
+      message: text || undefined,
+      fieldErrors: payload.fieldErrors as Record<string, string> | undefined,
+    };
+  }
   if (nested && typeof nested === "object") {
     const n = nested as Record<string, unknown>;
     return {
@@ -150,6 +165,19 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         { fieldErrors: err.fieldErrors, recovery: err.recovery, field: err.field },
       );
     }
+    if (err.code === "CONTINUATION_REQUIRED" || err.code === "CONTINUATION_EXPIRED") {
+      throw new AuthIntegrationError(
+        err.code,
+        err.message || "Registration continuation is not authorized",
+        { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "SECURE_CHANNEL_REQUIRED") {
+      throw new AuthIntegrationError(
+        "SECURE_CHANNEL_REQUIRED",
+        err.message || "Password submission requires a secure connection",
+      );
+    }
     if (response.status === 401) {
       throw new AuthIntegrationError(
         "INVALID_CREDENTIALS",
@@ -169,6 +197,12 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
         "RATE_LIMITED",
         err.message || "Too many verification requests",
         { fieldErrors: err.fieldErrors },
+      );
+    }
+    if (err.code === "EMAIL_DELIVERY_FAILED") {
+      throw new AuthIntegrationError(
+        "EMAIL_DELIVERY_FAILED",
+        err.message || "The verification email could not be sent.",
       );
     }
     if (
@@ -232,8 +266,47 @@ export async function startRegistration(
 export async function verifyRegistrationEmailOtp(input: {
   registrationRequestId: string;
   code: string;
-}): Promise<{ emailVerified: true }> {
+}): Promise<{ emailVerified: true; continuationIssued: boolean }> {
   return postJson("/api/v1/auth/register/verify-email-otp", input);
+}
+
+export type RegistrationContinuationStep =
+  | "start"
+  | "email_otp"
+  | "password"
+  | "continuation_required"
+  | "account_ready"
+  | "unavailable";
+
+export type RegistrationContinuation = {
+  step: RegistrationContinuationStep;
+  registrationRequestId?: string;
+  loginPath?: string;
+};
+
+/** Server-authorized step. The request id only selects a safe message; it does not authorize a password. */
+export async function readRegistrationContinuation(
+  requestId?: string,
+): Promise<RegistrationContinuation> {
+  const params = requestId ? `?request=${encodeURIComponent(requestId)}` : "";
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/register/continuation${params}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError(
+      "AUTH_SERVICE_UNAVAILABLE",
+      "Authentication API is unreachable.",
+    );
+  }
+  const payload = (await response.json().catch(() => ({}))) as RegistrationContinuation;
+  if (!response.ok || !payload.step) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Registration continuation is unavailable");
+  }
+  return payload;
 }
 
 export async function completeRegistrationPassword(input: {
@@ -309,22 +382,52 @@ export type SessionMeResponse = {
   };
 };
 
-export async function fetchSessionMe(): Promise<SessionMeResponse> {
-  const session = loadSession();
-  if (!session?.sessionId) {
-    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
+export type BrowserSession = {
+  userAccountId: string;
+  registrationLifecycle: string;
+  email: string;
+  csrfToken: string;
+  absoluteExpiresAt: string;
+};
+
+export async function fetchBrowserSession(): Promise<BrowserSession> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/session?activity=1`, {
+      headers: { Accept: "application/json", "X-Hamsu-Activity": "1" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Authentication API is unreachable.");
   }
-  return getJson("/api/v1/auth/session/me", { "X-Session-Id": session.sessionId });
+  if (response.status === 401) {
+    throw new AuthIntegrationError("UNAUTHORIZED", "Session request failed");
+  }
+  if (!response.ok) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request failed");
+  }
+  return (await response.json()) as BrowserSession;
+}
+
+export async function logoutBrowserSession(csrfToken: string): Promise<void> {
+  await fetch(`${apiBase()}/api/v1/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Hamsu-CSRF": csrfToken,
+    },
+    body: "{}",
+  });
+}
+
+export async function fetchSessionMe(): Promise<SessionMeResponse> {
+  return getJson("/api/v1/auth/session/me");
 }
 
 export async function startMobileOwnershipMatch(): Promise<never> {
-  const session = loadSession();
-  if (!session?.sessionId) {
-    throw new AuthIntegrationError("UNAUTHORIZED", "No session");
-  }
-  return postJson("/api/v1/auth/verification/mobile-ownership/start", {}, {
-    headers: { "X-Session-Id": session.sessionId },
-  });
+  return postJson("/api/v1/auth/verification/mobile-ownership/start", {});
 }
 
 export function isAuthIntegrationError(

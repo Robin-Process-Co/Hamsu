@@ -20,7 +20,7 @@ The Admin Panel provides the management interfaces for platform configuration, a
 
 **Decision D-104 — Runtime consumption:** Main-plane services read published configuration via `config-service` API and event-derived local read models; `PG-config` remains authoritative.
 
-**Decision D-058 / D-059 / D-060 — One-way Admin → main access, service-mediated writes, Admin IdP command auth:** The Admin Panel may use **direct, controlled read access** to main platform databases for operational supervision. The main application has **no access or network path** to the Admin DB (one-way administrative → operational plane). All operational **writes** must go through main-platform **admin command APIs / domain services** (state machines, RBAC, audit) — **no raw business-table mutations**. Those APIs authenticate the **operator’s Admin IdP token** (plus Admin service client as designed); main-app Keycloak tokens are rejected. Architecture owns the boundary; this document owns the supervision capabilities exercised across it.
+**Decision D-058 / D-059 / D-060 — One-way Admin → main access, service-mediated writes, Admin IdP command auth:** The Admin Panel may use **direct, controlled read access** to main platform databases for operational supervision. The main application has **no access or network path** to the Admin DB (one-way administrative → operational plane). All operational **writes** must go through main-platform **admin command APIs / domain services** (state machines, RBAC, audit) — **no raw business-table mutations**. Those APIs authenticate the **operator’s Admin IdP token** (plus Admin service client as designed); main-app Keycloak tokens are rejected. Final KYC approve/reject follows Decision **D-141**: the Admin backend checks `kyc:decide`, then calls identity with the Admin IdP client `hamsu-admin-kyc-command`. Architecture owns the boundary; this document owns the supervision capabilities exercised across it.
 
 This document owns administrative capabilities, configuration interfaces, and the administrative defaults explicitly identified below. It does not redefine the business rules exposed through those interfaces.
 
@@ -43,6 +43,10 @@ An available screen, configuration field, or administrative role label does not 
 Platform operational parameters, thresholds, durations, and approval rules are managed through versioned configuration rather than embedded as application constants.
 
 The panel exposes parameters permitted by the governing business policy. Configurability does not make every rule optional, permit changes to locked opportunity conditions, or allow an administrator to redefine authorization and audit guarantees through ordinary settings.
+
+Decision D-138 proposes a later Main-user policy editor. It is not a live screen. Configured, effective, unavailable, and locked states must stay distinct, and a restrictive state shows its reason. Validation must refuse publication of a cell that [access-policy-management.md](access-policy-management.md) §5 blocks or that §10 still marks proposed. Simulation must not impersonate a user or publish a policy. Editing, approval, publication, and inspection of effective access are separate authorities. No permission key is created here.
+
+Decision D-139 places Finnotech credential administration at System Configuration → External Services → Finnotech, route `/system/external-services/finnotech`, under `finnotech:manage`. The screen stores a write-only client secret outside the database. Admin is the only writer of `FINNOTECH_SETTINGS_PATH` and `FINNOTECH_CLIENT_SECRET_PATH`. `identity-service` consumes those same files read-only and does not treat `FINNOTECH_CLIENT_ID` or `FINNOTECH_CLIENT_SECRET` as an independent credential source. Missing or inconsistent files fail closed. The screen does not publish an access-policy matrix, approve KYC, or enable a live provider call. The Proposed verification-provider route `/identity/config/providers` is not a second operational destination for that credential screen.
 
 Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.
 
@@ -114,6 +118,8 @@ The sources do not provide a complete atomic permission catalog beyond the Decis
 
 Provide management of users, companies, authorized representatives, verification submissions, and permitted account restrictions or reactivation.
 
+**Decision D-142 — read-only users and companies directory:** The Admin Panel exposes `/identity/parties` and the read-only detail routes `/identity/parties/users/{userAccountId}` and `/identity/parties/organizations/{organizationId}`. Users require `identity:users:view`. Organizations require `identity:organizations:view`. The user permission covers every existing `user_account` category, including legal-entity operators. An operator account is not an organization, verified representative, or established authority. Reads use D-058 controlled Identity-database access through the Admin backend. The directory does not write identity tables, export records, or perform restriction, email-replace, deactivation, KYC decide, or hard-delete. D-138 remains inactive. Mutation permissions remain unresolved.
+
 Align with `user-registration-authentication.md` for main-platform support operations:
 
 - Foreign (non-Iranian) identity and mobile review queues with **separate** decisions; no blanket video/Iranian-mobile requirement.
@@ -129,6 +135,8 @@ The administrative interface supports:
 - Authorized representative-change review.
 - Verification SLA monitoring and escalation tracking.
 - Access to decision history and required reasons.
+
+**Decision D-141 — final KYC approve/reject only:** The Admin backend checks the operator’s current `kyc:decide` grant (D-076) on every final decision. A visible button, a browser header, or a stale claim is not enough. Denial and an unreachable permission check are different failures. Neither sends a command, and the case stays unchanged. If the permission query fails while the Admin session row itself is valid, the session gate still treats the operator as signed in so the decide route can report unavailability rather than a missing session. An authorized command goes to `POST /internal/identity/kyc/final-decision` with the Vault-backed Admin IdP client `hamsu-admin-kyc-command`. The operator id on that command comes from the Admin session. The panel does not write identity business tables (D-059).
 
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 

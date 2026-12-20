@@ -349,6 +349,54 @@ async function run() {
     assert.equal(res.statusCode, 200);
   }
 
+  // Both independent grants on one operator, then revoke only the report.
+  {
+    const bothId = `both-${randomUUID()}`;
+    const bothSession = await mintOperatorSessionForTests(
+      { query },
+      { keycloakUserId: bothId, username: `both_${randomUUID().slice(0, 8)}` },
+    );
+    await grantPermission({
+      actor: loadedSa,
+      granteeKeycloakUserId: bothId,
+      permissionKey: SMTP_MANAGE,
+      ipAddress: "127.0.0.1",
+    });
+    await grantPermission({
+      actor: loadedSa,
+      granteeKeycloakUserId: bothId,
+      permissionKey: REGISTRATION_EMAIL_DELIVERY_VIEW,
+      ipAddress: "127.0.0.1",
+    });
+    const reportRes = mockRes();
+    await reportHandler(mockReq({ sessionId: bothSession }), reportRes);
+    assert.equal(reportRes.statusCode, 200, JSON.stringify(reportRes.body));
+    const smtpRes = mockRes();
+    await smtpHandler(mockReq({ sessionId: bothSession, method: "GET" }), smtpRes);
+    assert.equal(smtpRes.statusCode, 200);
+    const { rows } = await query(
+      `SELECT grant_id FROM admin_permission_grant
+       WHERE grantee_keycloak_user_id = $1 AND permission_key = $2 AND revoked_at IS NULL`,
+      [bothId, REGISTRATION_EMAIL_DELIVERY_VIEW],
+    );
+    const rev = mockRes();
+    await grantsHandler(
+      mockReq({
+        sessionId: sa.sessionId,
+        method: "DELETE",
+        body: { grantId: rows[0].grant_id },
+      }),
+      rev,
+    );
+    assert.equal(rev.statusCode, 200);
+    const deniedReport = mockRes();
+    await reportHandler(mockReq({ sessionId: bothSession }), deniedReport);
+    assert.equal(deniedReport.statusCode, 403);
+    const smtpStill = mockRes();
+    await smtpHandler(mockReq({ sessionId: bothSession, method: "GET" }), smtpStill);
+    assert.equal(smtpStill.statusCode, 200);
+  }
+
   // Only one super_admin row
   {
     const { rows } = await query(

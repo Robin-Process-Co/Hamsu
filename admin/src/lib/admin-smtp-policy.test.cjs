@@ -40,6 +40,8 @@ const dayOne = new Set([
   "organizer:reset_self_cancel_count",
   "smtp:manage",
   "registration_email_delivery:view",
+  "identity:users:view",
+  "identity:organizations:view",
 ]);
 
 function resolvePermissions({ isSuperAdmin, grants }) {
@@ -170,6 +172,51 @@ assert.equal(isExpired(new Date(now.getTime() - ms180 + 60_000), now), false);
 assert.equal(isExpired(new Date(now.getTime() - ms180 - 60_000), now), true);
 
 console.log("admin-smtp-policy.test.cjs: ok");
+
+/** Transport failure classification (mirrors admin-smtp.ts; no raw provider text). */
+function classifySmtpTransportFailure(err) {
+  const e = err || {};
+  const code = String(e.code || "").toUpperCase();
+  const responseCode = Number(e.responseCode || 0);
+  const msg = String(e.message || "").toLowerCase();
+  if (
+    code === "EAUTH" ||
+    responseCode === 535 ||
+    responseCode === 534 ||
+    responseCode === 530 ||
+    /authentication|invalid login|auth failed|credentials/.test(msg)
+  ) {
+    return "SMTP_AUTH_FAILED";
+  }
+  if (
+    code === "ETIMEDOUT" ||
+    code === "ESOCKETTIMEDOUT" ||
+    code === "ETIME" ||
+    /timed out|timeout/.test(msg)
+  ) {
+    return "SMTP_TIMEOUT";
+  }
+  if (
+    code === "ECONNECTION" ||
+    code === "ECONNREFUSED" ||
+    code === "ENOTFOUND" ||
+    code === "EDNS" ||
+    code === "EHOSTUNREACH" ||
+    code === "ENETUNREACH" ||
+    /getaddrinfo|connect econnrefused|connection/.test(msg)
+  ) {
+    return "SMTP_CONNECTION_FAILED";
+  }
+  return "SMTP_TEST_SEND_FAILED";
+}
+assert.equal(classifySmtpTransportFailure({ code: "EAUTH" }), "SMTP_AUTH_FAILED");
+assert.equal(classifySmtpTransportFailure({ responseCode: 535 }), "SMTP_AUTH_FAILED");
+assert.equal(classifySmtpTransportFailure({ code: "ETIMEDOUT" }), "SMTP_TIMEOUT");
+assert.equal(
+  classifySmtpTransportFailure({ code: "ECONNREFUSED" }),
+  "SMTP_CONNECTION_FAILED",
+);
+assert.equal(classifySmtpTransportFailure({ code: "OTHER" }), "SMTP_TEST_SEND_FAILED");
 
 /** Readiness evidence acceptance (mirrors vault-smtp.ts rules). */
 function smtpSecureStorageEvidenceAccepted(evidence) {
