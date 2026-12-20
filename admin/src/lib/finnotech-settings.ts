@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+import { existsSync } from "fs";
 import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from "fs/promises";
 import { dirname } from "path";
 import { writeAdminAudit } from "./admin-audit";
@@ -276,6 +277,21 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Test-only gate. When FINNOTECH_TEST_HOLD_DIR is set and contains a file named
+ * after the gate, the writer waits at that point until the test removes the file.
+ * This makes concurrency tests independent of process start-up time. Production
+ * never sets FINNOTECH_TEST_HOLD_DIR, so the gate returns immediately.
+ */
+async function holdAtTestGate(gate: "after-stage" | "after-settings-publish" | "before-release"): Promise<void> {
+  const dir = process.env.FINNOTECH_TEST_HOLD_DIR;
+  if (!dir) return;
+  const gateFile = `${dir}/${gate}`;
+  while (existsSync(gateFile)) {
+    await sleep(20);
+  }
+}
+
+/**
  * Recovers a consistent published generation after interruption.
  * Writer-lock only: readers must never rename or unlink staged files.
  */
@@ -369,6 +385,7 @@ async function publishGeneration(stored: StoredSettings, secret: string | null):
   if (writerHoldAfterStageMs > 0) {
     await sleep(writerHoldAfterStageMs);
   }
+  await holdAtTestGate("after-stage");
   await replacePublished(settingsNext, settings, SETTINGS_MODE);
   if (crashAfterSettingsPublish) {
     process.exit(92);
@@ -376,6 +393,7 @@ async function publishGeneration(stored: StoredSettings, secret: string | null):
   if (writerHoldAfterSettingsPublishMs > 0) {
     await sleep(writerHoldAfterSettingsPublishMs);
   }
+  await holdAtTestGate("after-settings-publish");
   if (secret) {
     await replacePublished(secretNext, secretFile, SECRET_MODE);
   }
@@ -543,6 +561,7 @@ async function withSettingsLock<T>(work: () => Promise<T>): Promise<T> {
     if (releaseHoldMs > 0) {
       await sleep(releaseHoldMs);
     }
+    await holdAtTestGate("before-release");
     await releaseOwnedLock(lockPath, record.token);
   }
 }

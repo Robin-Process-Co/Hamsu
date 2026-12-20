@@ -24,6 +24,19 @@ const settingsPath = path.join(dir, "settings.json");
 const secretPath = path.join(dir, "client-secret");
 process.env.FINNOTECH_SETTINGS_PATH = settingsPath;
 process.env.FINNOTECH_CLIENT_SECRET_PATH = secretPath;
+// Writer children pause at a named gate while its file exists (see holdAtTestGate).
+// Gates replace fixed sleeps so a slow child start-up cannot close a window early.
+const holdDir = path.join(dir, "gates");
+fs.mkdirSync(holdDir);
+process.env.FINNOTECH_TEST_HOLD_DIR = holdDir;
+function hold(gate) {
+  fs.writeFileSync(path.join(holdDir, gate), "hold");
+}
+function release(gate) {
+  fs.rmSync(path.join(holdDir, gate), { force: true });
+}
+// Upper bound for a writer child to reach its gate; not a correctness window.
+const GATE_WAIT_MS = 30_000;
 settings.setFinnotechAuditWriter(async () => {});
 
 const emptyServices = {
@@ -116,9 +129,9 @@ async function waitFor(predicate, timeoutMs) {
     services: emptyServices,
   });
 
+  hold("after-stage");
   const secretStageWriter = startWriter(`
     ${writerPrelude()}
-    settings.setFinnotechWriterHoldAfterStageMs(800);
     settings.updateFinnotechSettings({
       actorId: "stage-writer",
       clientId: "client-one",
@@ -132,7 +145,7 @@ async function waitFor(predicate, timeoutMs) {
       process.stdout.write(JSON.stringify({ ok: false, code: String(err && err.message || err) }));
     });
   `);
-  await waitFor(() => fs.existsSync(`${secretPath}.next`) && fs.existsSync(`${settingsPath}.next`), 2000);
+  await waitFor(() => fs.existsSync(`${secretPath}.next`) && fs.existsSync(`${settingsPath}.next`), GATE_WAIT_MS);
   const duringSecretStage = await settings.getFinnotechPublicSettings();
   assert.equal(duringSecretStage.clientId, "client-one");
   assert.equal(duringSecretStage.secretConfigured, true);
@@ -140,15 +153,16 @@ async function waitFor(predicate, timeoutMs) {
   assert.equal(fs.existsSync(`${settingsPath}.next`), true);
   const secretStageLoaded = await settings.loadFinnotechSecrets();
   assert.equal(secretStageLoaded.secret, "synth-secret-one");
+  release("after-stage");
   const secretStageDone = await secretStageWriter.done;
   assert.equal(secretStageDone.status, 0, secretStageDone.stderr);
   assert.equal(JSON.parse(secretStageDone.stdout).ok, true);
   assert.equal(fs.readFileSync(secretPath, "utf8"), "synth-secret-two");
 
   const afterSecretStage = await settings.getFinnotechPublicSettings();
+  hold("after-settings-publish");
   const settingsStageWriter = startWriter(`
     ${writerPrelude()}
-    settings.setFinnotechWriterHoldAfterSettingsPublishMs(800);
     settings.updateFinnotechSettings({
       actorId: "publish-writer",
       clientId: "client-one",
@@ -162,10 +176,20 @@ async function waitFor(predicate, timeoutMs) {
       process.stdout.write(JSON.stringify({ ok: false, code: String(err && err.message || err) }));
     });
   `);
-  await waitFor(() => fs.existsSync(`${secretPath}.next`) && !fs.existsSync(`${settingsPath}.next`), 2000);
+  // The window opens only once the new settings are published while the secret is still staged.
+  // Checking for a missing settings.next alone also matches the instant before settings staging.
+  await waitFor(() => {
+    if (!fs.existsSync(`${secretPath}.next`) || fs.existsSync(`${settingsPath}.next`)) return false;
+    try {
+      return JSON.parse(fs.readFileSync(settingsPath, "utf8")).configVersion > afterSecretStage.configVersion;
+    } catch {
+      return false;
+    }
+  }, GATE_WAIT_MS);
   await assert.rejects(() => settings.getFinnotechPublicSettings(), /FINNOTECH_CONFIG_INCONSISTENT/);
   await assert.rejects(() => settings.loadFinnotechSecrets(), /FINNOTECH_CONFIG_INCONSISTENT/);
   assert.equal(fs.existsSync(`${secretPath}.next`), true);
+  release("after-settings-publish");
   const settingsStageDone = await settingsStageWriter.done;
   assert.equal(settingsStageDone.status, 0, settingsStageDone.stderr);
   assert.equal(JSON.parse(settingsStageDone.stdout).ok, true);
@@ -188,9 +212,9 @@ async function waitFor(predicate, timeoutMs) {
       }),
     };
   });
+  hold("after-stage");
   const rotateWriter = startWriter(`
     ${writerPrelude()}
-    settings.setFinnotechWriterHoldAfterStageMs(800);
     settings.updateFinnotechSettings({
       actorId: "rotate-writer",
       clientId: "client-one",
@@ -204,7 +228,7 @@ async function waitFor(predicate, timeoutMs) {
       process.stdout.write(JSON.stringify({ ok: false, code: String(err && err.message || err) }));
     });
   `);
-  await waitFor(() => fs.existsSync(`${secretPath}.next`), 2000);
+  await waitFor(() => fs.existsSync(`${secretPath}.next`), GATE_WAIT_MS);
   const checkLoaded = await settings.loadFinnotechSecrets();
   assert.equal(checkLoaded.secret, "synth-secret-three");
   const check = await token.checkFinnotechCredential({
@@ -217,14 +241,15 @@ async function waitFor(predicate, timeoutMs) {
   });
   assert.equal(check.credentialCheck, "succeeded");
   assert.equal(fs.existsSync(`${secretPath}.next`), true);
+  release("after-stage");
   const rotateDone = await rotateWriter.done;
   assert.equal(rotateDone.status, 0, rotateDone.stderr);
   token.setFinnotechTokenFetch(null);
 
   const afterRotate = await settings.getFinnotechPublicSettings();
+  hold("after-stage");
   const slowWriter = startWriter(`
     ${writerPrelude()}
-    settings.setFinnotechWriterHoldAfterStageMs(2500);
     settings.updateFinnotechSettings({
       actorId: "slow-writer",
       clientId: "client-one",
@@ -239,7 +264,7 @@ async function waitFor(predicate, timeoutMs) {
       process.stdout.write(JSON.stringify({ ok: false, code: String(err && err.message || err) }));
     });
   `);
-  await waitFor(() => fs.existsSync(`${settingsPath}.lock`), 2000);
+  await waitFor(() => fs.existsSync(`${settingsPath}.lock`), GATE_WAIT_MS);
   await new Promise((resolve) => setTimeout(resolve, 2100));
   const blocked = await runChild(`
     ${writerPrelude()}
@@ -260,6 +285,7 @@ async function waitFor(predicate, timeoutMs) {
   const blockedResult = JSON.parse(blocked.stdout || "{}");
   assert.equal(blockedResult.ok, false);
   assert.equal(blockedResult.code, "FINNOTECH_UPDATE_CONFLICT");
+  release("after-stage");
   const slowDone = await slowWriter.done;
   assert.equal(slowDone.status, 0, slowDone.stderr);
   assert.equal(JSON.parse(slowDone.stdout).ok, true);
@@ -364,9 +390,9 @@ async function waitFor(predicate, timeoutMs) {
   const loadedAfterRecovery = await settings.loadFinnotechSecrets();
   assert.equal(loadedAfterRecovery.secret, "synth-secret-five");
 
+  hold("before-release");
   const releaseWriter = startWriter(`
     ${writerPrelude()}
-    settings.setFinnotechReleaseHoldMs(1200);
     settings.updateFinnotechSettings({
       actorId: "release-writer",
       clientId: "client-one",
@@ -387,13 +413,14 @@ async function waitFor(predicate, timeoutMs) {
     } catch {
       return false;
     }
-  }, 3000);
+  }, GATE_WAIT_MS);
   const newer = {
     pid: process.pid,
     token: "newer-writer-token",
     starttime: "keep",
   };
   fs.writeFileSync(`${settingsPath}.lock`, JSON.stringify(newer), { mode: 0o600 });
+  release("before-release");
   const releaseDone = await releaseWriter.done;
   assert.equal(releaseDone.status, 0, releaseDone.stderr);
   assert.equal(JSON.parse(releaseDone.stdout).ok, true);
