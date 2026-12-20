@@ -21,8 +21,10 @@ import { KycService } from "./kyc.service";
 
 const SECRET = "synth-journey-secret-4410";
 const NATIONAL_ID = "0012345678";
-/** Synthetic basis label: no Permission Catalog key exists for preliminary review (D-124 OPEN). */
-const BASIS = "synthetic-test-basis";
+/** Permission Catalog key for preliminary review (D-144 amendment). */
+const BASIS = "kyc:preliminary:review";
+const COMPANY_ID = "10101010101";
+const CEO_CODE = "0087654321";
 
 function code(err: unknown): string {
   if (!(err instanceof HttpException)) return `not-http:${String(err)}`;
@@ -45,6 +47,9 @@ let providerMode: "ok" | "down" = "ok";
 let shahkarValid: boolean | "throw" = true;
 let lastSms = "";
 let providerCalls = 0;
+/** KYB operation names (path tail) that fail with a transport error. */
+const kybDown = new Set<string>();
+const kybCalls: string[] = [];
 
 function installFakeProvider() {
   setFinnotechKycFetch(async (url, init) => {
@@ -64,6 +69,24 @@ function installFakeProvider() {
     }
     if (path.endsWith("/compareLiveVideoWithNationalCard")) {
       return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
+    }
+    const kyb = /\/kyb\/v2\/clients\/[^/]+\/(\w+)$/.exec(path)?.[1];
+    if (kyb) {
+      kybCalls.push(kyb);
+      if (kybDown.has(kyb)) throw new Error("ETIMEDOUT");
+      const q = new URL(url).searchParams;
+      if (kyb === "companyInfo") {
+        return json({ status: "DONE", result: { companyId: Number(q.get("companyId")), title: "شرکت نمونه", registrationNo: "555", status: "فعال" } });
+      }
+      if (kyb === "boardMembers") {
+        return json({ status: "DONE", result: { boardMembers: [{ nationalId: CEO_CODE, roleName: "مدیرعامل" }], shareHolders: [] } });
+      }
+      if (kyb === "authorizedSignatories") {
+        return json({ status: "DONE", result: { companyTitle: "شرکت نمونه", lastNewspaperDate: "1403/02/02", signholdersStatus: { obligatorySignature: { holders: [{ nationalId: CEO_CODE, title: "مدیرعامل" }] } } } });
+      }
+      if (kyb === "matchLegalIdWithMembers") {
+        return json({ status: "DONE", result: { isMatched: q.get("nationalCode") === CEO_CODE && q.get("legalId") === COMPANY_ID, positions: [{ positionName: "مدیرعامل" }] } });
+      }
     }
     throw new Error(`unexpected ${path}`);
   });
@@ -89,6 +112,8 @@ function writeSettings(dir: string, services: Record<string, boolean>, version: 
         boardMembers: false,
         authorizedSignatories: false,
         membershipMatch: false,
+        identificationInquiry: false,
+        ocr: false,
         ...services,
       },
       secretFingerprint: "",
@@ -226,18 +251,24 @@ async function run() {
   assert.equal(me?.mobile.accessVerified, true);
   assert.equal(me?.verificationCases.find((c) => c.caseKind === "iranian_individual_kyc")?.status, "under_review");
 
-  // Visual KYC keeps only the provider track reference: scores have no approved field.
-  const refs = await query<{ provider_payload_ref: string | null }>(
-    `SELECT provider_payload_ref FROM verification_check WHERE verification_case_id = $1 AND check_purpose = 'visual_kyc' AND result = 'pending'`,
+  // Visual KYC: provider track reference on the check; scores in typed fields (D-144 amendment).
+  const refs = await query<{ provider_payload_ref: string | null; face_verification: string; liveness: string; speech_similarity: string | null }>(
+    `SELECT k.provider_payload_ref, v.face_verification::text AS face_verification, v.liveness::text AS liveness,
+            v.speech_similarity::text AS speech_similarity
+     FROM verification_check k JOIN visual_kyc_result v USING (verification_check_id)
+     WHERE k.verification_case_id = $1 AND k.check_purpose = 'visual_kyc' AND k.result = 'pending'`,
     [caseId],
   );
   assert.equal(refs.rows.length, 1);
-  assert.match(String(refs.rows[0].provider_payload_ref), /^[A-Za-z0-9-]{8,64}$/, "reference only, no JSON or scores");
+  assert.match(String(refs.rows[0].provider_payload_ref), /^[A-Za-z0-9-]{8,64}$/, "reference only, no JSON");
+  assert.equal(refs.rows[0].face_verification, "0.93");
+  assert.equal(refs.rows[0].liveness, "0.9");
+  assert.equal(refs.rows[0].speech_similarity, null);
 
-  // Preliminary review mechanism (no HTTP route reaches it until D-124 records a key):
-  // an explicit basis is required; the correction reason is visible to the applicant.
+  // Preliminary review (D-144 amendment): only the recorded key is accepted as basis;
+  // the correction reason is visible to the applicant.
   await rejectsCode(
-    () => support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "x", authorizationBasis: " " }),
+    () => support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "x", authorizationBasis: "kyc:decide" }),
     "VALIDATION",
   );
   await support.requestMissingInformation("op-prelim", { verificationCaseId: caseId, reason: "Video is too dark", authorizationBasis: BASIS });
@@ -320,27 +351,81 @@ async function run() {
      VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`,
     [le, org],
   );
-  // Manual KYB is pending owner approval: no applicant submission and no reviewer action.
-  assert.equal(typeof (kyc as unknown as Record<string, unknown>).submitCompanyVerification, "undefined");
-  const kybCase = uuidv4();
-  await query(
-    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
-     VALUES ($1,'legal_entity',$2,$3,'company_kyb','under_review',NOW(),NOW())`,
-    [kybCase, org, le],
-  );
+  // Corporate KYB (D-140 §4, D-144 amendment): provider-backed checks on three independent cases.
   providerCalls = 0;
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "PROVIDER_NOT_ENABLED");
+  assert.equal(providerCalls, 0, "disabled KYB makes no provider call");
+  await rejectsCode(() => kyc.submitCompanyVerification(ir, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CATEGORY_MISMATCH");
+  writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: true, membershipMatch: true }, 4);
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: "123", ceoNationalCode: CEO_CODE }), "VALIDATION");
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: "12" }), "VALIDATION");
+
+  // Board listing outage: only the CEO case stays open for a retry (D-120).
+  kybDown.add("boardMembers");
+  const first = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  kybDown.clear();
+  assert.deepEqual(first, { companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: true });
   await rejectsCode(
-    () => support.decideVerificationCase("op-decider", { verificationCaseId: kybCase, outcome: "approved", reason: "x" }),
-    "CASE_KIND_NOT_REVIEWABLE",
+    () => kyc.submitCompanyVerification(le, { companyNationalId: "20202020202", ceoNationalCode: CEO_CODE }),
+    "IDENTIFIERS_LOCKED",
   );
-  await rejectsCode(
-    () => support.requestMissingInformation("op-prelim", { verificationCaseId: kybCase, reason: "x", authorizationBasis: BASIS }),
-    "CASE_KIND_NOT_REVIEWABLE",
+  kybCalls.length = 0;
+  const retry = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  assert.deepEqual(retry, { companyKybStatus: "under_review", ceoStatus: "under_review", authorityStatus: "under_review", temporarilyUnavailable: false });
+  assert.deepEqual(kybCalls, ["boardMembers", "matchLegalIdWithMembers"], "only the open case is re-checked");
+
+  const kybEvidence = async (kind: string) =>
+    (
+      await query<{ purpose: string; result: string; operation: string | null; listed: boolean | null; roles: string[] | null; cats: string[] | null }>(
+        `SELECT k.check_purpose AS purpose, k.result, b.operation, b.subject_listed AS listed, b.subject_roles AS roles,
+                b.signature_categories AS cats
+         FROM verification_check k JOIN verification_case c USING (verification_case_id)
+         LEFT JOIN kyb_check_result b USING (verification_check_id)
+         WHERE c.user_account_id = $1 AND c.case_kind = $2 ORDER BY k.recorded_at ASC`,
+        [le, kind],
+      )
+    ).rows;
+  const companyEvidence = await kybEvidence("company_kyb");
+  assert.deepEqual(companyEvidence.map((r) => [r.purpose, r.result, r.operation]), [["company_registration", "passed", "company_info"]]);
+  const ceoEvidence = await kybEvidence("ceo_kyc");
+  assert.deepEqual(
+    ceoEvidence.map((r) => [r.purpose, r.result]),
+    [["ceo_board_listing", "technical_failure"], ["ceo_member_match", "matched"], ["ceo_board_listing", "matched"], ["ceo_member_match", "matched"]],
   );
-  assert.equal(providerCalls, 0, "no Finnotech KYB inquiry");
+  assert.equal(ceoEvidence[2].listed, true);
+  const authorityEvidence = await kybEvidence("authority");
+  assert.deepEqual(authorityEvidence.map((r) => [r.purpose, r.result, r.listed]), [["authorized_signatory_listing", "matched", true]]);
+  assert.deepEqual(authorityEvidence[0].cats, ["obligatory"]);
+
+  // Independent review: correction on the company case, resubmission re-runs only company info.
+  const companyCase = (await caseRow(le, "company_kyb"))[0].verification_case_id;
+  const ceoCase = (await caseRow(le, "ceo_kyc"))[0].verification_case_id;
+  const authorityCase = (await caseRow(le, "authority"))[0].verification_case_id;
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: companyCase, reason: "Registry status unclear", authorizationBasis: BASIS });
+  kybCalls.length = 0;
+  const resubmitted = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  assert.equal(resubmitted.companyKybStatus, "under_review");
+  assert.deepEqual(kybCalls, ["companyInfo"]);
+
+  // Decisions are independent: signing authority approved, CEO relationship rejected.
+  await support.decideVerificationCase("op-decider", { verificationCaseId: authorityCase, outcome: "approved", reason: "Signatory listing reviewed" });
+  await support.decideVerificationCase("op-decider", { verificationCaseId: ceoCase, outcome: "rejected", reason: "Not the registered CEO" });
   assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review");
+  const authorityRow = await query<{ signing_authority_status: string; is_active_v1: boolean; status: string }>(
+    `SELECT ra.signing_authority_status, ra.is_active_v1, ra.status FROM representative_authority ra
+     JOIN verification_case c ON c.party_id = ra.representative_authority_id
+     WHERE c.verification_case_id = $1`,
+    [authorityCase],
+  );
+  assert.deepEqual(authorityRow.rows[0], { signing_authority_status: "established", is_active_v1: false, status: "pending" });
+  await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CASE_UNDER_REVIEW");
+
   me = await status.forUser(le);
   assert.equal(me?.participationBlocked, true);
+  assert.equal(me?.companyIdentifiersRecorded, true);
+  assert.equal(me?.providers.corporateKyb, true);
+  assert.equal(JSON.stringify(me).includes(CEO_CODE), false, "status never echoes identifiers");
+  assert.equal(JSON.stringify(me).includes(COMPANY_ID), false, "status never echoes identifiers");
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;
@@ -353,7 +438,7 @@ async function run() {
   const stored = dump.rows[0]?.t ?? "";
   const challenges = await query<{ t: string }>(`SELECT string_agg(row_to_json(a)::text, ' ') AS t FROM auth_challenge a`);
   const all = `${stored} ${challenges.rows[0]?.t ?? ""}`;
-  for (const needle of [SECRET, smsCode, NATIONAL_ID, "synthetic-token", "synthetic-video-bytes"]) {
+  for (const needle of [SECRET, smsCode, NATIONAL_ID, CEO_CODE, "synthetic-token", "synthetic-video-bytes"]) {
     assert.equal(all.includes(needle), false, `stored data must not contain ${needle === SECRET ? "the secret" : "a sensitive value"}`);
     assert.equal(logged.join("").includes(needle), false, "logs must not contain sensitive values");
   }

@@ -33,12 +33,16 @@ export type AccountVerificationStatus = {
   /** Latest Visual KYC attempt: none, awaiting human review, or provider unavailable (D-120). */
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** Company national ID and CEO national code were entered; the values are never returned. */
+  companyIdentifiersRecorded: boolean;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
     shahkar: boolean;
     smsOtp: boolean;
     visualKyc: boolean;
+    /** All four corporate KYB services ready (D-140 amendment). */
+    corporateKyb: boolean;
   };
 };
 
@@ -118,11 +122,26 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const [shahkar, smsOtp, visualKyc] = await Promise.all([
+    const [shahkar, smsOtp, visualKyc, kybCompany, kybBoard, kybSignatories, kybMember] = await Promise.all([
       identityFinnotechServiceReady("shahkar"),
       identityFinnotechServiceReady("smsOtp"),
       identityFinnotechServiceReady("visualKyc"),
+      identityFinnotechServiceReady("companyInfo"),
+      identityFinnotechServiceReady("boardMembers"),
+      identityFinnotechServiceReady("authorizedSignatories"),
+      identityFinnotechServiceReady("membershipMatch"),
     ]);
+    const corporateKyb = kybCompany && kybBoard && kybSignatories && kybMember;
+    let companyIdentifiersRecorded = false;
+    if (account.account_category === "legal_entity_operator") {
+      const ids = await query<{ recorded: boolean }>(
+        `SELECT (o.company_national_id IS NOT NULL AND op.ceo_national_code IS NOT NULL) AS recorded
+         FROM organization_operator op JOIN organization o USING (organization_id)
+         WHERE op.user_account_id = $1`,
+        [userAccountId],
+      );
+      companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
+    }
     const lastVisual = visual.rows[0]?.result;
 
     return {
@@ -167,7 +186,8 @@ export class VerificationStatusService {
           : "submitted",
       passportRecorded: Boolean(passport.rows[0]),
       nextSteps,
-      providers: { shahkar, smsOtp, visualKyc },
+      companyIdentifiersRecorded,
+      providers: { shahkar, smsOtp, visualKyc, corporateKyb },
     };
   }
 }

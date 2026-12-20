@@ -13,10 +13,16 @@ import { OtpChallengeService } from "../otp/otp-challenge.service";
 import {
   FinnotechServiceUnavailable,
   VISUAL_KYC_VIDEO_MAX_BYTES,
+  authorizedSignatories,
+  boardMembers,
+  companyInfo,
   compareLiveVideoWithNationalCard,
+  matchLegalIdWithMembers,
   sendFinnotextOtp,
   shahkarVerify,
+  type LookupOutcome,
 } from "./finnotech-kyc.client";
+import { identityFinnotechServiceReady } from "../finnotech-runtime";
 
 /** Case kinds the Main journeys create (data-models.md §2.5). */
 export type ApplicantCaseKind =
@@ -46,6 +52,30 @@ function providerUnavailable(): ServiceUnavailableException {
   });
 }
 
+/** Provider operation names recorded on each corporate check. */
+const OPERATION_NAMES: Record<string, string> = {
+  company_registration: "kyb_company_info",
+  ceo_board_listing: "kyb_board_members",
+  ceo_member_match: "kyb_match_legal_id_with_members",
+  authorized_signatory_listing: "kyb_authorized_signatories",
+};
+
+/**
+ * Check result for a KYB lookup. A found company is `passed`; a listing is `matched` or
+ * `mismatched` for the CEO's national code. Refusals are `indeterminate`; malformed bodies,
+ * 401s, timeouts and 5xx are `technical_failure` and keep the case open for retry.
+ * None of these approves a case.
+ */
+function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNationalCode: string): string {
+  if (outcome.outcome === "technical_failure") return "technical_failure";
+  if (outcome.outcome !== "found") return "indeterminate";
+  const facts = outcome.facts as Record<string, unknown>;
+  if (purpose === "company_registration") return "passed";
+  if (purpose === "ceo_member_match") return facts.isMatched === true ? "matched" : "mismatched";
+  const people = (purpose === "ceo_board_listing" ? facts.boardMembers : facts.holders) as { nationalId: string }[];
+  return people.some((p) => p.nationalId === ceoNationalCode) ? "matched" : "mismatched";
+}
+
 function caseClosedError(status: string): HttpException {
   if (status === "approved") {
     return new ConflictException({ code: "CASE_APPROVED", message: "This verification is already approved" });
@@ -58,9 +88,10 @@ function caseClosedError(status: string): HttpException {
 
 /**
  * Main-plane KYC/KYB applicant journeys.
- * Ownership, possession and Visual KYC stay separate checks. Company KYB, CEO relationship
- * and signing authority have no applicant submission until the manual KYB procedure and the
- * company identifier are approved. No step approves a case, and nothing here computes eligibility.
+ * Ownership, possession and Visual KYC stay separate checks. Company registration, the CEO's
+ * board listing and member match, and signing authority are separate provider-backed checks on
+ * independent cases. Provider results are evidence for human review: no step approves a case,
+ * and nothing here computes eligibility (D-119, D-138 inactive).
  */
 @Injectable()
 export class KycService {
@@ -115,7 +146,7 @@ export class KycService {
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity";
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
       partyId: string;
       provider: string | null;
       status: string;
@@ -141,14 +172,16 @@ export class KycService {
       result: string;
       payloadRef: string | null;
     },
-  ): Promise<void> {
+  ): Promise<string> {
+    const id = randomUUID();
     await client.query(
       `INSERT INTO verification_check (
          verification_check_id, verification_case_id, check_purpose, provider_operation,
          result, provider_payload_ref, recorded_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,NOW())`,
-      [randomUUID(), input.caseId, input.purpose, input.operation, input.result, input.payloadRef],
+       ) VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp())`,
+      [id, input.caseId, input.purpose, input.operation, input.result, input.payloadRef],
     );
+    return id;
   }
 
   /** Open (or reuse) the Iranian individual case while the applicant may still act. */
@@ -390,15 +423,23 @@ export class KycService {
           });
           return { kind: "unavailable" as const };
         }
-        // provider_payload_ref keeps only the provider track reference. Score storage has no
-        // approved field yet, so returned scores are not persisted (D-119, data-models §2.5A).
-        await this.recordCheck(client, {
+        // provider_payload_ref keeps the provider track reference; scores go to the typed
+        // visual_kyc_result row (D-144 amendment). No threshold is applied (D-119).
+        const checkId = await this.recordCheck(client, {
           caseId,
           purpose: "visual_kyc",
           operation: "compare_live_video_with_national_card",
           result: "pending",
           payloadRef: outcome.trackId,
         });
+        const e = outcome.evidence;
+        await client.query(
+          `INSERT INTO visual_kyc_result (
+             verification_check_id, face_verification, liveness, speech_similarity,
+             print_liveness, replay_liveness, registry_tracking_code, recorded_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())`,
+          [checkId, e.faceVerification, e.liveness, e.speechSimilarity, e.printLiveness, e.replayLiveness, e.trackingCode],
+        );
         await client.query(
           `UPDATE verification_case SET status = 'under_review', updated_at = NOW()
            WHERE verification_case_id = $1`,
@@ -427,7 +468,7 @@ export class KycService {
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity";
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
       partyId: string;
       purpose: string;
     },
@@ -444,7 +485,7 @@ export class KycService {
     input: {
       userAccountId: string;
       kind: ApplicantCaseKind;
-      partyType: "natural_person" | "legal_entity";
+      partyType: "natural_person" | "legal_entity" | "representative_authority";
       partyId: string;
       purpose: string;
     },
@@ -474,6 +515,256 @@ export class KycService {
       payloadRef: null,
     });
     return "under_review";
+  }
+
+  /**
+   * Corporate verification (D-140 §4, D-144 amendment). The operator enters the company national
+   * ID and the registered CEO's national code. Four provider lookups run as separate checks:
+   * company information on `company_kyb`; board listing and member match on `ceo_kyc`;
+   * authorized signatories on `authority`. Each case is reviewed and decided on its own.
+   * A provider failure leaves the affected case open for a retry (D-120); nothing is approved.
+   */
+  async submitCompanyVerification(
+    userAccountId: string,
+    input: { companyNationalId: string; ceoNationalCode: string },
+  ) {
+    await this.requireCategory(userAccountId, "legal_entity_operator");
+    const companyNationalId = String(input.companyNationalId ?? "").trim();
+    const ceoNationalCode = String(input.ceoNationalCode ?? "").trim();
+    if (!/^\d{11}$/.test(companyNationalId)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Company national ID must be 11 digits", field: "companyNationalId" });
+    }
+    if (!/^\d{10}$/.test(ceoNationalCode)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "CEO national code must be 10 digits", field: "ceoNationalCode" });
+    }
+    const org = await query<{ organization_id: string; company_national_id: string | null; ceo_national_code: string | null }>(
+      `SELECT o.organization_id, o.company_national_id, op.ceo_national_code
+       FROM organization_operator op JOIN organization o USING (organization_id)
+       WHERE op.user_account_id = $1`,
+      [userAccountId],
+    );
+    const organizationId = org.rows[0]?.organization_id;
+    if (!organizationId) {
+      throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
+    }
+
+    const services = ["companyInfo", "boardMembers", "authorizedSignatories", "membershipMatch"] as const;
+    const ready = await Promise.all(services.map((key) => identityFinnotechServiceReady(key)));
+    if (ready.some((value) => !value)) throw providerUnavailable();
+
+    const kinds = ["company_kyb", "ceo_kyc", "authority"] as const;
+    const before = await Promise.all(kinds.map((kind) => this.latestCase(null, userAccountId, kind)));
+    const actionable = new Set(
+      kinds.filter((_, i) => !before[i] || APPLICANT_ACTIONABLE.has(before[i]!.status)),
+    );
+    if (actionable.size === 0) throw caseClosedError(before[0]?.status ?? "under_review");
+    // Identifiers may change only while every corporate case is still open to the applicant.
+    const stored = org.rows[0];
+    const changing =
+      (stored.company_national_id && stored.company_national_id !== companyNationalId) ||
+      (stored.ceo_national_code && stored.ceo_national_code !== ceoNationalCode);
+    if (changing && actionable.size !== kinds.length) {
+      throw new ConflictException({
+        code: "IDENTIFIERS_LOCKED",
+        message: "The company identifiers cannot change after a corporate case was submitted",
+      });
+    }
+
+    let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
+    let board: Awaited<ReturnType<typeof boardMembers>> | null = null;
+    let member: Awaited<ReturnType<typeof matchLegalIdWithMembers>> | null = null;
+    let signatories: Awaited<ReturnType<typeof authorizedSignatories>> | null = null;
+    try {
+      if (actionable.has("company_kyb")) company = await companyInfo(companyNationalId);
+      if (actionable.has("ceo_kyc")) {
+        board = await boardMembers(companyNationalId);
+        // legalId is the company national ID entered above (D-140 §4).
+        member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId });
+      }
+      if (actionable.has("authority")) signatories = await authorizedSignatories(companyNationalId);
+    } catch (err) {
+      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
+      throw err;
+    }
+
+    const result = await withTransaction(async (client) => {
+      for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
+      await client.query(`UPDATE organization SET company_national_id = $2, updated_at = NOW() WHERE organization_id = $1`, [
+        organizationId,
+        companyNationalId,
+      ]);
+      await client.query(`UPDATE organization_operator SET ceo_national_code = $2 WHERE user_account_id = $1`, [
+        userAccountId,
+        ceoNationalCode,
+      ]);
+      const statuses: Record<string, string> = {};
+      let unavailable = false;
+      for (const kind of kinds) {
+        const latest = await this.latestCase(client, userAccountId, kind);
+        if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) {
+          statuses[kind] = latest.status;
+          continue;
+        }
+        if (!actionable.has(kind)) {
+          statuses[kind] = latest?.status ?? "not_started";
+          continue;
+        }
+        const caseId = latest?.verification_case_id ?? (await this.openCorporateCase(client, userAccountId, organizationId, kind));
+        const outcomes: { purpose: string; outcome: LookupOutcome<unknown>; store: (checkId: string) => Promise<void> }[] = [];
+        if (kind === "company_kyb" && company) {
+          const c = company;
+          outcomes.push({
+            purpose: "company_registration",
+            outcome: c,
+            store: async (checkId) => {
+              if (c.outcome !== "found") return;
+              await this.storeKybFacts(client, checkId, "company_info", {
+                companyTitle: c.facts.title,
+                registrationNo: c.facts.registrationNo,
+                registrationStatus: c.facts.status,
+                registrationDate: c.facts.persianRegistrationDate ?? c.facts.registrationDate,
+              });
+            },
+          });
+        }
+        if (kind === "ceo_kyc" && board && member) {
+          const b = board;
+          const m = member;
+          outcomes.push({
+            purpose: "ceo_board_listing",
+            outcome: b,
+            store: async (checkId) => {
+              if (b.outcome !== "found") return;
+              const rows = b.facts.boardMembers.filter((x) => x.nationalId === ceoNationalCode);
+              await this.storeKybFacts(client, checkId, "board_members", {
+                subjectListed: rows.length > 0,
+                subjectRoles: rows.map((x) => x.roleName).filter((x): x is string => Boolean(x)),
+              });
+            },
+          });
+          outcomes.push({
+            purpose: "ceo_member_match",
+            outcome: m,
+            store: async (checkId) => {
+              if (m.outcome !== "found") return;
+              await this.storeKybFacts(client, checkId, "membership_match", {
+                subjectListed: m.facts.isMatched,
+                subjectRoles: m.facts.positions.map((x) => x.positionName).filter((x): x is string => Boolean(x)),
+                newspaperDate: m.facts.positions[0]?.newspaperDate ?? null,
+              });
+            },
+          });
+        }
+        if (kind === "authority" && signatories) {
+          const a = signatories;
+          outcomes.push({
+            purpose: "authorized_signatory_listing",
+            outcome: a,
+            store: async (checkId) => {
+              if (a.outcome !== "found") return;
+              const rows = a.facts.holders.filter((x) => x.nationalId === ceoNationalCode);
+              await this.storeKybFacts(client, checkId, "authorized_signatories", {
+                companyTitle: a.facts.companyTitle,
+                subjectListed: rows.length > 0,
+                subjectRoles: rows.map((x) => x.title).filter((x): x is string => Boolean(x)),
+                signatureCategories: [...new Set(rows.map((x) => x.category))],
+                newspaperDate: a.facts.lastNewspaperDate ?? a.facts.newspaperDate,
+              });
+            },
+          });
+        }
+        let caseUnavailable = false;
+        for (const item of outcomes) {
+          const checkId = await this.recordCheck(client, {
+            caseId,
+            purpose: item.purpose,
+            operation: OPERATION_NAMES[item.purpose],
+            result: lookupResult(item.purpose, item.outcome, ceoNationalCode),
+            payloadRef: item.outcome.trackId,
+          });
+          await item.store(checkId);
+          if (item.outcome.outcome === "technical_failure") caseUnavailable = true;
+        }
+        const next = caseUnavailable ? "in_progress" : "under_review";
+        await client.query(
+          `UPDATE verification_case SET status = $2, provider = 'finnotech', updated_at = NOW() WHERE verification_case_id = $1`,
+          [caseId, next],
+        );
+        statuses[kind] = next;
+        unavailable = unavailable || caseUnavailable;
+      }
+      return { statuses, unavailable };
+    });
+    return {
+      companyKybStatus: result.statuses.company_kyb,
+      ceoStatus: result.statuses.ceo_kyc,
+      authorityStatus: result.statuses.authority,
+      temporarilyUnavailable: result.unavailable,
+    };
+  }
+
+  /** Opens a corporate case. The authority case is bound to a pending representative_authority row. */
+  private async openCorporateCase(
+    client: PoolClient,
+    userAccountId: string,
+    organizationId: string,
+    kind: "company_kyb" | "ceo_kyc" | "authority",
+  ): Promise<string> {
+    let partyId = organizationId;
+    if (kind === "authority") {
+      partyId = randomUUID();
+      // Pending authority evidence only: not active, not a representative change (TASK 10).
+      await client.query(
+        `INSERT INTO representative_authority (
+           representative_authority_id, organization_id, user_account_id, status,
+           is_active_v1, signing_authority_status, created_at, updated_at
+         ) VALUES ($1,$2,$3,'pending',FALSE,'pending',NOW(),NOW())`,
+        [partyId, organizationId, userAccountId],
+      );
+    }
+    return this.createCase(client, {
+      userAccountId,
+      kind,
+      partyType: kind === "authority" ? "representative_authority" : "legal_entity",
+      partyId,
+      provider: "finnotech",
+      status: "in_progress",
+    });
+  }
+
+  private async storeKybFacts(
+    client: PoolClient,
+    checkId: string,
+    operation: "company_info" | "board_members" | "authorized_signatories" | "membership_match",
+    facts: {
+      companyTitle?: string | null;
+      registrationNo?: string | null;
+      registrationStatus?: string | null;
+      registrationDate?: string | null;
+      subjectListed?: boolean;
+      subjectRoles?: string[];
+      signatureCategories?: string[];
+      newspaperDate?: string | null;
+    },
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO kyb_check_result (
+         verification_check_id, operation, company_title, registration_no, registration_status,
+         registration_date, subject_listed, subject_roles, signature_categories, newspaper_date, recorded_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())`,
+      [
+        checkId,
+        operation,
+        facts.companyTitle ?? null,
+        facts.registrationNo ?? null,
+        facts.registrationStatus ?? null,
+        facts.registrationDate ?? null,
+        facts.subjectListed ?? null,
+        facts.subjectRoles ?? null,
+        facts.signatureCategories ?? null,
+        facts.newspaperDate ?? null,
+      ],
+    );
   }
 
   /**

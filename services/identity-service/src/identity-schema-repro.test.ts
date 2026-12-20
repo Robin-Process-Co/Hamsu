@@ -184,7 +184,9 @@ async function run() {
   await seedSharedUpgradeFixture();
   const before = await survivingCounts();
   const upgrade = await applyIdentitySchemaBootstrap(SQL_DIR);
-  assert.equal(upgrade.applied.length, 0, "historical filenames must already be recorded");
+  // Historical filenames are already recorded; only forward migrations newer than the shared
+  // fixture apply (V9 typed provider evidence, D-144 amendment).
+  assert.deepEqual(upgrade.applied, ["V9__kyc_kyb_provider_evidence.sql"], "only newer forward migrations apply");
   const after = await survivingCounts();
   assert.deepEqual(after, before);
   const { rows: underReview } = await query<{ result: string }>(

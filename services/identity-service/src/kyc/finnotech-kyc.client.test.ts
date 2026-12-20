@@ -8,9 +8,18 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import {
+  FINNOTECH_REFRESH_WIRE_PATH,
   FinnotechServiceUnavailable,
+  authorizedSignatories,
+  boardMembers,
+  buildClientCredentialRefreshBody,
+  companyInfo,
   compareLiveVideoWithNationalCard,
+  identificationInquiry,
   kybRequestPath,
+  matchLegalIdWithMembers,
+  ocrNationalCard,
+  parseTokenResponse,
   sendFinnotextOtp,
   setFinnotechKycFetch,
   shahkarVerify,
@@ -22,7 +31,7 @@ const TOKEN = "synth-access-token-5521";
 
 type Call = { url: string; init?: RequestInit };
 
-function writeSettings(dir: string, services: Record<string, boolean>, configVersion: number) {
+function writeSettings(dir: string, services: Record<string, boolean>, configVersion: number, credentialVersion = 1) {
   const settingsPath = join(dir, "settings.json");
   writeFileSync(
     settingsPath,
@@ -31,7 +40,7 @@ function writeSettings(dir: string, services: Record<string, boolean>, configVer
       nid: "0012345678",
       environment: "sandbox",
       configVersion,
-      credentialVersion: 1,
+      credentialVersion,
       smsFrom: "30001234",
       templateId: "tpl-1",
       services: {
@@ -42,6 +51,8 @@ function writeSettings(dir: string, services: Record<string, boolean>, configVer
         boardMembers: false,
         authorizedSignatories: false,
         membershipMatch: false,
+        identificationInquiry: false,
+        ocr: false,
         ...services,
       },
       secretFingerprint: "",
@@ -205,10 +216,199 @@ async function run() {
   });
   assert.equal(down.outcome, "temporarily_unavailable");
 
+  // ---- Token contract helpers (D-139). Refresh has no confirmed wire path and is never sent.
+  assert.equal(FINNOTECH_REFRESH_WIRE_PATH, null);
+  assert.deepEqual(buildClientCredentialRefreshBody("r-1"), {
+    grant_type: "refresh_token",
+    token_type: "CLIENT-CREDENTIAL",
+    refresh_token: "r-1",
+  });
+  assert.equal(parseTokenResponse(true, { status: "DONE", result: { value: "v", lifeTime: 1000, scopes: ["s"] } }, "s")?.value, "v");
+  assert.equal(parseTokenResponse(true, { status: "DONE", result: { value: "v", lifeTime: 1000 } }, "s")?.value, "v");
+  assert.equal(parseTokenResponse(true, { status: "DONE", result: { value: "v", lifeTime: "x" } }, "s"), null);
+  assert.equal(parseTokenResponse(false, { status: "DONE", result: { value: "v", lifeTime: 1000 } }, "s"), null);
+  assert.equal(parseTokenResponse(true, { status: "FAILED", error: { code: "INVALID_CLIENT" } }, "s"), null);
+  assert.equal(parseTokenResponse(true, "not-json", "s"), null);
+
+  // ---- KYB and prepared KYC operations, all enabled.
+  writeSettings(dir, Object.fromEntries([
+    "shahkar", "smsOtp", "visualKyc", "companyInfo", "boardMembers", "authorizedSignatories",
+    "membershipMatch", "identificationInquiry", "ocr",
+  ].map((k) => [k, true])), 3);
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+
+  // companyInfo: GET ?companyId&trackId, scope kyb:company-info:get; companyId (int) kept as string.
+  script = [
+    () => tokenResponse(["kyb:company-info:get"]),
+    () => json({ status: "DONE", trackId: "t", result: { companyId: 10101010101, registrationNo: "12345", title: "شرکت نمونه", status: "فعال", persianRegistrationDate: "1390/01/01" } }),
+  ];
+  const company = await companyInfo("10101010101");
+  assert.equal(company.outcome, "found");
+  if (company.outcome === "found") {
+    assert.equal(company.facts.companyId, "10101010101");
+    assert.equal(company.facts.title, "شرکت نمونه");
+  }
+  assert.equal(JSON.parse(String(calls[0].init?.body)).scopes, "kyb:company-info:get");
+  const companyUrl = new URL(calls[1].url);
+  assert.equal(companyUrl.pathname, "/kyb/v2/clients/synthetic-client/companyInfo");
+  assert.equal(companyUrl.searchParams.get("companyId"), "10101010101");
+  assert.equal(companyUrl.searchParams.get("trackId"), company.trackId);
+  assert.equal(calls[1].init?.method, "GET");
+
+  // boardMembers: CEO listed by nationalId; shareholders only counted.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyb:board-members:get"]),
+    () => json({ status: "DONE", result: { boardMembers: [{ nationalId: "0012345678", firstName: "الف", lastName: "ب", roleCode: 1, roleName: "مدیرعامل" }, { firstName: "no-id" }], shareHolders: [{ nationalId: "1" }] } }),
+  ];
+  const board = await boardMembers("10101010101");
+  assert.equal(board.outcome, "found");
+  if (board.outcome === "found") {
+    assert.deepEqual(board.facts.boardMembers.map((m) => m.nationalId), ["0012345678"]);
+    assert.equal(board.facts.boardMembers[0].roleName, "مدیرعامل");
+    assert.equal(board.facts.shareHolderCount, 1);
+  }
+  assert.equal(new URL(calls[1].url).pathname, "/kyb/v2/clients/synthetic-client/boardMembers");
+
+  // authorizedSignatories: three signature groups mapped to categories.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyb:authorized-signatories:get"]),
+    () => json({ status: "DONE", result: {
+      companyTitle: "شرکت نمونه", newspaperDate: "1402/01/01", lastNewspaperDate: "1403/02/02",
+      signholdersStatus: {
+        obligatorySignature: { holders: [{ name: "الف", title: "مدیرعامل", nationalId: "0012345678" }] },
+        normalSignature: { holders: [{ name: "ج", title: "عضو", nationalId: "0099999999" }] },
+        obligatoryAndNormalSignature: { holders: [] },
+      },
+    } }),
+  ];
+  const signers = await authorizedSignatories("10101010101");
+  assert.equal(signers.outcome, "found");
+  if (signers.outcome === "found") {
+    assert.deepEqual(signers.facts.holders.map((h) => [h.nationalId, h.category]), [["0012345678", "obligatory"], ["0099999999", "normal"]]);
+    assert.equal(signers.facts.lastNewspaperDate, "1403/02/02");
+  }
+  assert.equal(new URL(calls[1].url).pathname, "/kyb/v2/clients/synthetic-client/authorizedSignatories");
+
+  // matchLegalIdWithMembers: nationalCode + legalId; isMatched must be boolean.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyb:match-legal-id-with-members:get"]),
+    () => json({ status: "DONE", result: { isMatched: true, positions: [{ positionName: "مدیرعامل", rrkNewsPaperDate: "1403/02/02", rrkNewsPaperNumber: "123" }] } }),
+  ];
+  const member = await matchLegalIdWithMembers({ nationalCode: "0012345678", legalId: "10101010101" });
+  assert.equal(member.outcome, "found");
+  if (member.outcome === "found") assert.equal(member.facts.positions[0].newspaperDate, "1403/02/02");
+  const memberUrl = new URL(calls[1].url);
+  assert.equal(memberUrl.pathname, "/kyb/v2/clients/synthetic-client/matchLegalIdWithMembers");
+  assert.equal(memberUrl.searchParams.get("nationalCode"), "0012345678");
+  assert.equal(memberUrl.searchParams.get("legalId"), "10101010101");
+  assert.equal(memberUrl.searchParams.has("companyId"), false);
+  script = [() => json({ status: "DONE", result: { isMatched: "true" } })];
+  assert.equal((await matchLegalIdWithMembers({ nationalCode: "0012345678", legalId: "10101010101" })).outcome, "technical_failure");
+
+  // Lookup failure classes: a provider refusal is not conclusive; malformed, 5xx and network are technical.
+  script = [() => json({ status: "FAILED", error: { code: "COMPANY_NOT_FOUND", message: "x" } }, 400)];
+  const refused = await companyInfo("10101010101");
+  assert.equal(refused.outcome, "not_conclusive");
+  if (refused.outcome === "not_conclusive") assert.equal(refused.errorCode, "COMPANY_NOT_FOUND");
+  script = [() => new Response("<html>gateway</html>", { status: 200 })];
+  assert.equal((await companyInfo("10101010101")).outcome, "technical_failure");
+  script = [() => json({ status: "DONE", result: "oops" })];
+  assert.equal((await companyInfo("10101010101")).outcome, "technical_failure");
+  script = [() => json({}, 503)];
+  assert.equal((await boardMembers("10101010101")).outcome, "technical_failure");
+  script = [() => { throw new DOMException("timeout", "TimeoutError"); }];
+  assert.equal((await authorizedSignatories("10101010101")).outcome, "technical_failure");
+
+  // 401 evicts the cached token; the request is not replayed; the next call re-authenticates.
+  calls.length = 0;
+  script = [() => json({ status: "FAILED", error: { code: "UNAUTHORIZED" } }, 401)];
+  assert.equal((await companyInfo("10101010101")).outcome, "technical_failure");
+  assert.equal(calls.length, 1);
+  script = [() => tokenResponse(["kyb:company-info:get"]), () => json({ status: "DONE", result: { title: "T" } })];
+  assert.equal((await companyInfo("10101010101")).outcome, "found");
+  assert.equal(calls[1].url, "https://sandboxapi.finnotech.ir/dev/v2/oauth2/token");
+
+  // identificationInquiry (prepared): nationalCode + birthDate + trackId.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:identification-inquiry:get"]),
+    () => json({ status: "DONE", result: { firstName: "الف", lastName: "ب", birthDate: "13710618", deathStatus: "زنده" } }),
+  ];
+  const inquiry = await identificationInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(inquiry.outcome, "found");
+  const inquiryUrl = new URL(calls[1].url);
+  assert.equal(inquiryUrl.pathname, "/kyc/v2/clients/synthetic-client/identificationInquiry");
+  assert.equal(inquiryUrl.searchParams.get("birthDate"), "1371/06/18");
+
+  // OCR (prepared): multipart cardImage (jpg) + type.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:ocr-verification:post"]),
+    () => json({ status: "DONE", result: { docType: "national-card-front", nationalCode: "0012345678", serial: "S1" } }),
+  ];
+  const ocr = await ocrNationalCard({ cardImage: Buffer.from("jpg"), type: "uploadCardFront" });
+  assert.equal(ocr.outcome, "found");
+  const ocrForm = calls[1].init?.body as FormData;
+  assert.equal(ocrForm.get("type"), "uploadCardFront");
+  assert.equal((ocrForm.get("cardImage") as Blob).type, "image/jpeg");
+  assert.equal(new URL(calls[1].url).pathname, "/kyc/v2/clients/synthetic-client/ocr");
+
+  // Visual KYC optional speechText; a body without numeric scores is not evidence.
+  calls.length = 0;
+  script = [() => tokenResponse(), () => json({ status: "DONE", result: { liveness: 0.5 } })];
+  const partial = await compareLiveVideoWithNationalCard({
+    video: Buffer.from("v"),
+    contentType: "video/webm",
+    nationalCode: "0012345678",
+    birthDate: "1371/06/18",
+    serialNumber: "ABC123456",
+    speechText: "سلام",
+  });
+  assert.equal(partial.outcome, "temporarily_unavailable");
+  assert.equal((calls[1].init?.body as FormData).get("speechText"), "سلام");
+
+  // Finnotext: non-integer counters are not accepted (D-140 §2).
+  script = [() => tokenResponse(), () => json({ status: "DONE", result: { numberOfRecords: "1", numberOfParts: 1 } })];
+  assert.equal((await sendFinnotextOtp({ mobileE164: "+989121234567", message: "m" })).accepted, false);
+
+  // Expiry: a short-lived token is renewed by a new client-credentials request.
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+  script = [
+    () => json({ status: "DONE", result: { value: "short", lifeTime: 400 } }),
+    () => json({ status: "DONE", result: { isValid: true } }),
+  ];
+  await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  script = [() => tokenResponse(), () => json({ status: "DONE", result: { isValid: true } })];
+  await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
+  assert.equal(calls.filter((c) => c.url.endsWith("/dev/v2/oauth2/token")).length, 2);
+  assert.equal(calls.some((c) => c.url.includes("/refresh")), false);
+
+  // Credential rotation through the Admin-published files: no restart, new secret used at once.
+  const ROTATED = "synth-finnotech-secret-rotated-9902";
+  writeFileSync(join(dir, "client-secret"), ROTATED);
+  chmodSync(join(dir, "client-secret"), 0o600);
+  writeSettings(dir, { shahkar: true }, 4, 2);
+  calls.length = 0;
+  script = [() => tokenResponse(), () => json({ status: "DONE", result: { isValid: true } })];
+  await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
+  assert.equal(
+    (calls[0].init?.headers as Record<string, string>).Authorization,
+    `Basic ${Buffer.from(`synthetic-client:${ROTATED}`).toString("base64")}`,
+  );
+  // A service switched off by the owner stops at once.
+  await rejectsUnavailable(() => companyInfo("10101010101"), "not_enabled");
+
   // Redaction: the secret is only in the Basic header of token calls; never in a URL.
   for (const call of calls) {
     assert.equal(call.url.includes(SECRET), false);
     assert.equal(call.url.includes(TOKEN), false);
+    assert.equal(call.url.includes("synth-finnotech-secret"), false);
   }
 
   setFinnotechKycFetch(null);

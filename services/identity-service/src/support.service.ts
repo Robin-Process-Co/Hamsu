@@ -22,10 +22,18 @@ const REVIEW_CHECK_PURPOSE: Record<string, string> = {
 
 /**
  * Case kinds with an approved review procedure (D-144 / admin-menu.md §3.2.2–§3.2.3).
- * Manual KYB (company, CEO relationship, signing authority) is pending owner approval.
+ * Corporate cases carry provider-backed KYB evidence (D-144 amendment 2026-12-21).
  * Non-Iranian identity and mobile review (§3.2.4 / §3.2.5) stay Proposed.
  */
-export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set(["iranian_individual_kyc"]);
+export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set([
+  "iranian_individual_kyc",
+  "company_kyb",
+  "ceo_kyc",
+  "authority",
+]);
+
+/** Permission Catalog key that authorizes preliminary review (D-144 amendment). */
+export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
 
 /**
  * Main-plane support command operations (§12 review queues).
@@ -149,6 +157,16 @@ export class SupportService {
          ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
         [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", input.outcome],
       );
+      if (c.case_kind === "authority") {
+        // Records the reviewed signing-authority outcome only. Activation as
+        // representative (is_active_v1) is a separate TASK 10 procedure.
+        await client.query(
+          `UPDATE representative_authority
+           SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
+           WHERE representative_authority_id = $1`,
+          [c.party_id, input.outcome === "approved" ? "established" : "rejected", operatorId],
+        );
+      }
       await this.writeDecisionAudit(client, {
         caseId: c.verification_case_id,
         action: input.outcome === "approved" ? "approve" : "reject",
@@ -165,18 +183,20 @@ export class SupportService {
   }
 
   /**
-   * Preliminary review: return a submitted case to the applicant for correction (D-144).
-   * Not a final decision. The capability has no Permission Catalog key (D-124 OPEN), so no
-   * HTTP route reaches this method and no role implies it. `authorizationBasis` must name the
-   * recorded key once one exists; it is stored in the decision audit.
+   * Preliminary review (D-144 amendment): return a submitted case to the applicant for
+   * correction. Not a final decision. Reached only through the internal command after the
+   * Admin backend checked current `kyc:preliminary:review`; the basis is stored in the audit.
    */
   async requestMissingInformation(
     actorId: string,
     input: { verificationCaseId: string; reason: string; authorizationBasis: string },
   ) {
     const reason = input.reason.trim();
-    if (!reason || !input.authorizationBasis.trim()) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Reason and authorization basis required" });
+    if (!reason || reason.length > 2000) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+    }
+    if (input.authorizationBasis !== KYC_PRELIMINARY_REVIEW) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Unknown authorization basis" });
     }
     return withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);

@@ -56,6 +56,18 @@ class PassportDto {
   passportNumber!: string;
 }
 
+class CompanyVerificationDto {
+  @ApiProperty({ description: "Company national ID (شناسه ملی), 11 digits; sent as companyId and legalId", example: "10101010101" })
+  @IsString()
+  @Matches(/^\d{11}$/)
+  companyNationalId!: string;
+
+  @ApiProperty({ description: "Registered CEO national code, 10 digits", example: "0012345678" })
+  @IsString()
+  @Matches(/^\d{10}$/)
+  ceoNationalCode!: string;
+}
+
 class VisualKycFormDto {
   @ApiProperty({ type: "string", format: "binary", description: "Live video, at most 5 MB (D-118)" })
   video!: unknown;
@@ -220,5 +232,30 @@ export class KycController {
   ) {
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     return this.kyc.submitPassport(userId, body);
+  }
+
+  @Post("company/submit")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Corporate verification: provider-backed KYB lookups for human review",
+    description:
+      "Legal-entity operators only. Runs Finnotech company information, board members, member match " +
+      "and authorized signatories as separate checks on the company_kyb, ceo_kyc and authority cases. " +
+      "Results are evidence for review; no case is approved and participation stays blocked (D-138).",
+  })
+  @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus, temporarilyUnavailable }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
+  async company(
+    @Body() body: CompanyVerificationDto,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.kyc.submitCompanyVerification(userId, body);
   }
 }

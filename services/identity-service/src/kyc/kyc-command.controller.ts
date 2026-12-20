@@ -5,7 +5,7 @@ import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
 import { parseAdminBearer } from "../admin-auth";
 import { authenticateKycCommandCaller } from "./kyc-command-auth";
-import { SupportService } from "../support.service";
+import { KYC_PRELIMINARY_REVIEW, SupportService } from "../support.service";
 
 class FinalKycDecisionDto {
   @ApiProperty({ format: "uuid" })
@@ -29,8 +29,26 @@ class FinalKycDecisionDto {
   operatorId!: string;
 }
 
+class RequestMissingInformationDto {
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  verificationCaseId!: string;
+
+  @ApiProperty({ description: "Shown to the applicant." })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  reason!: string;
+
+  @ApiProperty({ description: "Operator id from the authenticated Admin session; audit context only." })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  operatorId!: string;
+}
+
 /**
- * Internal final-KYC command (D-141). Not routed by the public gateway or edge.
+ * Internal KYC commands (D-141; preliminary review per the D-144 amendment). Not routed by the public gateway or edge.
  * The caller is the Admin backend client token, not an operator token.
  */
 @ApiTags("identity-kyc-command")
@@ -54,6 +72,24 @@ export class KycCommandController {
       verificationCaseId: body.verificationCaseId,
       outcome: body.outcome,
       reason: body.reason,
+    });
+  }
+
+  @Post("internal/identity/kyc/request-missing-information")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Return a submitted case to the applicant for correction",
+    description:
+      "Same caller credential as the final decision. Admin checks current kyc:preliminary:review " +
+      "before calling. Only a case under_review moves to correction_required. Not a final decision.",
+  })
+  async requestMissingInformation(@Req() req: Request, @Body() body: RequestMissingInformationDto) {
+    await authenticateKycCommandCaller(parseAdminBearer(req.headers.authorization));
+    logInfo("identity-service", "kyc_command_received", { action: "request_missing_info" });
+    return this.support.requestMissingInformation(body.operatorId, {
+      verificationCaseId: body.verificationCaseId,
+      reason: body.reason,
+      authorizationBasis: KYC_PRELIMINARY_REVIEW,
     });
   }
 }

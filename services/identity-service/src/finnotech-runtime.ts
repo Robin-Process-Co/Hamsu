@@ -67,7 +67,6 @@ export async function identityFinnotechServiceReady(
   const loaded = await currentConfig();
   if (!loaded) return false;
   if (loaded.services[service] !== true) {
-    cache.delete(cacheKey(loaded.credentialVersion, loaded.environment, service));
     return false;
   }
   if (service === "smsOtp" && !loaded.smsFrom) return false;
@@ -105,4 +104,13 @@ export function readIdentityFinnotechToken(input: {
     return null;
   }
   return entry.value;
+}
+
+/** Drops a token the provider refused (401) so the next call acquires a new one. */
+export function forgetIdentityFinnotechToken(input: {
+  credentialVersion: number;
+  environment: string;
+  scope: string;
+}): void {
+  cache.delete(cacheKey(input.credentialVersion, input.environment, input.scope));
 }
