@@ -37,6 +37,7 @@ type ServiceKey = keyof typeof SERVICE_LABELS;
 type ReadinessFlag = "yes" | "no" | "unknown";
 
 type ServiceStatus = {
+  contractConfirmed?: boolean;
   configured: ReadinessFlag;
   credentialCheck: ReadinessFlag;
   contractEntitlement: ReadinessFlag;
@@ -444,7 +445,8 @@ export default function FinnotechSettingsPage() {
                               <input
                                 className={styles.check}
                                 type="checkbox"
-                                checked={services[key]}
+                                checked={services[key] && status.contractConfirmed !== false}
+                                disabled={status.contractConfirmed === false}
                                 onChange={(event) =>
                                   setServices({ ...services, [key]: event.target.checked })
                                 }
@@ -462,7 +464,7 @@ export default function FinnotechSettingsPage() {
                               <dd>{flagLabel(status.credentialCheck)}</dd>
                             </div>
                             <div>
-                              <dt>مجوز قرارداد</dt>
+                              <dt>مجوز قرارداد (با فراخوانی موفق)</dt>
                               <dd>{flagLabel(status.contractEntitlement)}</dd>
                             </div>
                             <div>
@@ -482,7 +484,7 @@ export default function FinnotechSettingsPage() {
                               type="button"
                               variant="secondary"
                               onClick={() => void onCheck(SERVICE_SCOPES[key])}
-                              disabled={checking || !view.configured}
+                              disabled={checking || !view.configured || status.contractConfirmed === false}
                               aria-busy={checking && checkScope === SERVICE_SCOPES[key]}
                             >
                               {checking && checkScope === SERVICE_SCOPES[key] ? "در حال بررسی…" : "بررسی اتصال این سرویس"}

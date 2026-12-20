@@ -84,6 +84,19 @@ export const FINNOTECH_SERVICE_SCOPES: Record<FinnotechServiceKey, string> = {
   ocr: "kyc:ocr-verification:post",
 };
 
+/**
+ * Provider operations whose request semantics are not yet confirmed by Finnotech. They are never
+ * called, cannot be enabled, and are excluded from journeys until the owner records the provider's
+ * confirmation (D-140 amendment). `legalId` = company national ID is an assumption, not a contract.
+ */
+export const FINNOTECH_CONTRACT_PENDING: Partial<Record<FinnotechServiceKey, string>> = {
+  membershipMatch: "LEGAL_ID_SEMANTICS_UNCONFIRMED",
+};
+
+export function finnotechContractPending(key: FinnotechServiceKey): boolean {
+  return Boolean(FINNOTECH_CONTRACT_PENDING[key]);
+}
+
 export const FINNOTECH_VERIFIED_SCOPES = FINNOTECH_SERVICE_KEYS.map(
   (key) => FINNOTECH_SERVICE_SCOPES[key],
 );
@@ -91,6 +104,8 @@ export const FINNOTECH_VERIFIED_SCOPES = FINNOTECH_SERVICE_KEYS.map(
 export type ReadinessFlag = "yes" | "no" | "unknown";
 
 export type FinnotechServiceStatus = {
+  /** False while the provider has not confirmed the operation's request semantics. */
+  contractConfirmed: boolean;
   configured: ReadinessFlag;
   credentialCheck: ReadinessFlag;
   contractEntitlement: ReadinessFlag;
@@ -578,8 +593,9 @@ function maskNid(nid: string): string | null {
   return `********${nid.slice(-2)}`;
 }
 
-function unknownStatus(enabled: boolean, configured: boolean): FinnotechServiceStatus {
+function unknownStatus(enabled: boolean, configured: boolean, contractConfirmed = true): FinnotechServiceStatus {
   return {
+    contractConfirmed,
     configured: configured ? "yes" : "no",
     credentialCheck: "unknown",
     contractEntitlement: "unknown",
@@ -598,7 +614,7 @@ function toPublic(stored: StoredSettings, secretConfigured: boolean): FinnotechP
   for (const key of FINNOTECH_SERVICE_KEYS) {
     const configured =
       key === "smsOtp" ? credentialsConfigured && smsConfigured : credentialsConfigured;
-    serviceStatus[key] = unknownStatus(stored.services[key], configured);
+    serviceStatus[key] = unknownStatus(stored.services[key], configured, !finnotechContractPending(key));
   }
   return {
     clientId: stored.clientId,
@@ -719,6 +735,9 @@ export async function updateFinnotechSettings(input: {
       secretProvided;
     const services = { ...EMPTY_SERVICES };
     for (const key of FINNOTECH_SERVICE_KEYS) {
+      if (input.services[key] === true && finnotechContractPending(key)) {
+        throw new Error("FINNOTECH_SERVICE_CONTRACT_PENDING");
+      }
       services[key] = input.services[key] === true;
     }
     const nextSecret = secretProvided ? input.secret! : currentSecret;
@@ -771,6 +790,13 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
   }
   if (code === "FINNOTECH_SETTINGS_UNREADABLE" || code === "FINNOTECH_CONFIG_INCONSISTENT") {
     return { status: 503, code, message: "خواندن تنظیمات فین‌تک ممکن نشد." };
+  }
+  if (code === "FINNOTECH_SERVICE_CONTRACT_PENDING") {
+    return {
+      status: 400,
+      code,
+      message: "تطبیق عضویت تا تأیید معنای legalId توسط فین‌تک قابل فعال‌سازی نیست.",
+    };
   }
   if (code === "FINNOTECH_UPDATE_RECOVERY_FAILED") {
     return { status: 500, code, message: "ذخیره ناموفق بود و بازیابی کامل انجام نشد." };

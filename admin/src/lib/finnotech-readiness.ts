@@ -5,14 +5,16 @@ import {
   type FinnotechPublicSettings,
   type FinnotechServiceKey,
   type ReadinessFlag,
+  finnotechContractPending,
 } from "./finnotech-settings";
 import { identityReadQuery } from "./identity-read-db";
 
 /**
  * Finnotech readiness states (D-139 / D-140), kept separate:
  * configured (values saved), authenticated (token issued for the current credential version),
- * entitled (the token response listed the scope), enabled (owner toggle), operational
- * (identity's latest real call for that operation was not a technical failure).
+ * entitled, enabled (owner toggle), operational (identity's latest real call for that operation
+ * was not a technical failure). Token issuance alone never proves entitlement: "yes" requires a
+ * provider-served call for the operation; "no" means the token response omitted the scope.
  * Nothing here calls Finnotech; checks are recorded by the token-check endpoint.
  */
 
@@ -41,6 +43,8 @@ export const FINNOTECH_CHECK_MESSAGES: Record<string, string> = {
   FINNOTECH_TOKEN_NETWORK:
     "اتصال به فین‌تک برقرار نشد یا مهلت آن تمام شد. دسترسی شبکهٔ سرور به میزبان فین‌تک را بررسی کنید.",
   FINNOTECH_TOKEN_STALE: "تنظیمات هنگام بررسی تغییر کرد. دوباره بررسی کنید.",
+  CONTRACT_PENDING:
+    "این سرویس تا تأیید کتبی فین‌تک دربارهٔ معنای legalId غیرفعال می‌ماند و فراخوانی نمی‌شود.",
   SCOPE_NOT_GRANTED:
     "توکن صادر شد ولی این اسکوپ در آن نیست. فعال‌سازی این سرویس را از فین‌تک در قرارداد خود درخواست کنید.",
 };
@@ -134,9 +138,13 @@ export async function withFinnotechReadiness(
     const check = checks.get(FINNOTECH_SERVICE_SCOPES[key]);
     const op = IDENTITY_OPERATIONS[key] ? operational.get(IDENTITY_OPERATIONS[key]!) : undefined;
     const credentialCheck: ReadinessFlag = !check ? "unknown" : check.credential_check === "succeeded" ? "yes" : "no";
-    const contractEntitlement: ReadinessFlag =
-      check?.credential_check === "succeeded" ? (check.scope_entitled as ReadinessFlag) : "unknown";
     const operationalVerification: ReadinessFlag = !op ? "unknown" : op.result === "technical_failure" ? "no" : "yes";
+    const contractEntitlement: ReadinessFlag =
+      check?.credential_check === "succeeded" && check.scope_entitled === "no"
+        ? "no"
+        : operationalVerification === "yes"
+          ? "yes"
+          : "unknown";
     if (credentialCheck === "yes") anyAuthenticated = true;
     if (credentialCheck === "no") anyFailed = true;
     serviceStatus[key] = {
@@ -147,8 +155,9 @@ export async function withFinnotechReadiness(
     };
     readiness[key] = {
       lastCheckedAt: check ? new Date(check.checked_at).toISOString() : null,
-      message:
-        check?.credential_check === "failed"
+      message: finnotechContractPending(key)
+        ? FINNOTECH_CHECK_MESSAGES.CONTRACT_PENDING
+        : check?.credential_check === "failed"
           ? finnotechCheckMessage(check.reason)
           : contractEntitlement === "no"
             ? FINNOTECH_CHECK_MESSAGES.SCOPE_NOT_GRANTED

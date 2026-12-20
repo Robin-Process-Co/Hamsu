@@ -93,6 +93,25 @@ function mode(file) {
   assert.equal(saved.operational, "unknown");
   assert.equal(JSON.stringify(saved).includes("synth-secret-one"), false);
   assert.equal(JSON.stringify(saved).includes("0012345678"), false);
+  // Membership matching is pending provider confirmation of legalId: it cannot be enabled.
+  assert.equal(saved.serviceStatus.membershipMatch.contractConfirmed, false);
+  assert.equal(saved.serviceStatus.companyInfo.contractConfirmed, true);
+  await assert.rejects(
+    () =>
+      settings.updateFinnotechSettings({
+        actorId: "actor",
+        clientId: "client-one",
+        nid: "0012345678",
+        environment: "sandbox",
+        host: "https://sandboxapi.finnotech.ir",
+        smsFrom: "3000",
+        templateId: "otp-1",
+        expectedVersion: saved.configVersion,
+        services: { ...emptyServices, shahkar: true, membershipMatch: true },
+      }),
+    /FINNOTECH_SERVICE_CONTRACT_PENDING/,
+  );
+  assert.equal((await settings.getFinnotechPublicSettings()).configVersion, saved.configVersion);
   assert.equal(mode(secretPath), 0o600);
   assert.equal(mode(settingsPath), 0o640);
   assert.equal(fs.readFileSync(secretPath, "utf8"), "synth-secret-one");
