@@ -373,13 +373,17 @@ export type SessionMeResponse = {
     smsDeliverySupported: boolean | null;
     usableForRecovery: boolean;
   };
-  verificationCases: Array<{ caseKind: string; status: string }>;
+  verificationCases: Array<{
+    caseKind: string;
+    status: string;
+    correctionReason: string | null;
+    updatedAt: string;
+  }>;
+  visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
+  passportRecorded: boolean;
   nextSteps: string[];
-  providerNotes: {
-    finnotechOwnershipMatch: string;
-    outboundSms: string;
-    visualKyc: string;
-  };
+  /** Server-side service readiness only. Never an approval or eligibility signal. */
+  providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean };
 };
 
 export type BrowserSession = {
@@ -426,8 +430,98 @@ export async function fetchSessionMe(): Promise<SessionMeResponse> {
   return getJson("/api/v1/auth/session/me");
 }
 
-export async function startMobileOwnershipMatch(): Promise<never> {
-  return postJson("/api/v1/auth/verification/mobile-ownership/start", {});
+/** Verification step failure with the server's code. The client never infers success. */
+export class VerificationRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
+
+async function verificationPost<T>(path: string, body: BodyInit | null, json: boolean): Promise<T> {
+  let session: BrowserSession;
+  try {
+    session = await fetchBrowserSession();
+  } catch (err) {
+    if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
+      throw new VerificationRequestError(401, "UNAUTHORIZED", "Session expired");
+    }
+    throw new VerificationRequestError(0, "SERVICE_UNAVAILABLE", "Service unavailable");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        "X-Hamsu-CSRF": session.csrfToken,
+        ...(json ? { "Content-Type": "application/json" } : {}),
+      },
+      body,
+    });
+  } catch {
+    throw new VerificationRequestError(0, "SERVICE_UNAVAILABLE", "Service unavailable");
+  }
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const err = unwrapErrorBody(payload);
+    throw new VerificationRequestError(
+      response.status,
+      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : "REQUEST_FAILED"),
+      err.message || "Request failed",
+      err.field,
+    );
+  }
+  return payload as T;
+}
+
+const V = "/api/v1/auth/verification";
+
+export function startMobileOwnershipMatch(): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
+  return verificationPost(`${V}/mobile-ownership/start`, "{}", true);
+}
+
+export function startMobilePossession(): Promise<
+  | { alreadyVerified: true }
+  | { alreadyVerified: false; challengeId: string; expiresAt: string; resendAvailableAt: string }
+> {
+  return verificationPost(`${V}/mobile-possession/start`, "{}", true);
+}
+
+export function completeMobilePossession(challengeId: string, code: string): Promise<{ accessVerified: true }> {
+  return verificationPost(`${V}/mobile-possession/complete`, JSON.stringify({ challengeId, code }), true);
+}
+
+export function submitVisualKyc(input: {
+  video: Blob;
+  birthDate: string;
+  serialNumber: string;
+}): Promise<{ caseStatus: "under_review" }> {
+  const form = new FormData();
+  form.append("birthDate", input.birthDate);
+  form.append("serialNumber", input.serialNumber);
+  form.append("video", input.video, "kyc-video");
+  return verificationPost(`${V}/iranian/visual-kyc`, form, false);
+}
+
+export function submitPassport(input: { countryOfIssuance: string; passportNumber: string }): Promise<{
+  identityStatus: string;
+  mobileStatus: string | null;
+}> {
+  return verificationPost(`${V}/non-iranian/passport`, JSON.stringify(input), true);
+}
+
+export function submitCompanyVerification(): Promise<{
+  companyKybStatus: string;
+  ceoStatus: string;
+  authorityStatus: string | null;
+}> {
+  return verificationPost(`${V}/company/submit`, "{}", true);
 }
 
 export function isAuthIntegrationError(

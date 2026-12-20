@@ -37,6 +37,36 @@ export type WorkspaceAction = {
 
 const REVIEW_STATUSES = new Set(["under_review", "in_progress"]);
 
+/** Verification case that records each documented step (data-models.md §2.5). */
+export const STEP_CASE_KIND: Record<string, string> = {
+  visual_kyc_direct_api: "iranian_individual_kyc",
+  support_identity_review: "non_iranian_identity",
+  support_mobile_review: "non_iranian_mobile",
+  ceo_kyc: "ceo_kyc",
+  company_kyb: "company_kyb",
+  authority_verification: "authority",
+};
+
+/**
+ * Server-recorded progress for one step. Ownership match and SMS access come from the
+ * mobile record; other steps from their own case. Nothing is inferred client-side.
+ */
+export function stepProgress(
+  me: SessionMeResponse,
+  step: string,
+): { complete: boolean; status: string | null } {
+  if (step === "national_id_mobile_ownership_match") {
+    const status = me.mobile.recorded ? me.mobile.ownershipMatchStatus : null;
+    return { complete: status === "matched", status: status === "not_checked" ? null : status };
+  }
+  if (step === "sms_access_verification") {
+    return { complete: me.mobile.accessVerified, status: null };
+  }
+  const kind = STEP_CASE_KIND[step] ?? step;
+  const found = me.verificationCases.find((item) => item.caseKind === kind);
+  return { complete: found?.status === "approved", status: found?.status ?? null };
+}
+
 /**
  * Documented account facts only. Does not invent eligibility or completion percentages.
  * `nextSteps` from identity are the approved sequence for the account category.
@@ -64,12 +94,12 @@ export function readinessItems(me: SessionMeResponse): ReadinessItem[] {
     },
   ];
   for (const step of me.nextSteps) {
-    const found = me.verificationCases.find((item) => item.caseKind === step);
+    const progress = stepProgress(me, step);
     items.push({
       id: step,
-      state: found ? "case" : "documented",
+      state: progress.complete ? "complete" : progress.status ? "case" : "documented",
       labelKey: `steps.${step}`,
-      caseStatus: found?.status ?? null,
+      caseStatus: progress.status,
     });
   }
   return items;
@@ -82,15 +112,12 @@ export function readinessItems(me: SessionMeResponse): ReadinessItem[] {
  */
 function pendingActions(me: SessionMeResponse): WorkspaceAction[] {
   return me.nextSteps
-    .filter((step) => {
-      const status = me.verificationCases.find((item) => item.caseKind === step)?.status;
-      return status !== "approved";
-    })
+    .filter((step) => !stepProgress(me, step).complete)
     .map((step) => ({
       id: step,
       href: "/verification",
       labelKey: `steps.${step}`,
-      caseStatus: me.verificationCases.find((item) => item.caseKind === step)?.status ?? null,
+      caseStatus: stepProgress(me, step).status,
     }));
 }
 

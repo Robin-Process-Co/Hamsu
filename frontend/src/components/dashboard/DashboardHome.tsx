@@ -170,11 +170,13 @@ export function DashboardHome() {
             <p className={styles.muted}>{t(`dashboard:category.${ready.accountCategory}`, { defaultValue: ready.accountCategory })}</p>
             <ul className={styles.list}>
               {readiness.map((item) => {
-                const statusLabel = item.caseStatus
-                  ? isKnownCaseStatus(item.caseStatus)
-                    ? t(`dashboard:caseStatus.${item.caseStatus}`)
-                    : item.caseStatus
-                  : t(`dashboard:readinessState.${item.state}`);
+                const statusLabel = item.state === "complete"
+                  ? t("dashboard:readinessState.complete")
+                  : item.caseStatus
+                    ? isKnownCaseStatus(item.caseStatus)
+                      ? t(`dashboard:caseStatus.${item.caseStatus}`)
+                      : t(`dashboard:caseStatus.${item.caseStatus}`, { defaultValue: item.caseStatus })
+                    : t(`dashboard:readinessState.${item.state}`);
                 return (
                   <li key={item.id} className={styles.item}>
                     {item.state === "complete" || item.caseStatus === "approved" ? (

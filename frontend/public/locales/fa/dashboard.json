@@ -65,7 +65,10 @@
     "correction_required": "نیاز به اصلاح",
     "approved": "تأیید شده",
     "rejected": "رد شده",
-    "technical_failure": "خطای فنی"
+    "technical_failure": "خطای فنی",
+    "matched": "مطابق",
+    "mismatched": "مطابقت ندارد",
+    "indeterminate": "نتیجه نامشخص"
   },
   "steps": {
     "national_id_mobile_ownership_match": "تطبیق مالکیت کد ملی و موبایل",
