@@ -49,16 +49,6 @@ function paths(name: AdminIconId) {
       </>
     );
   }
-  if (name === "review") {
-    return (
-      <>
-        <rect {...common} x="4" y="3" width="12" height="14" rx="1.2" />
-        <path {...common} d="M7 3.5V2.5h6v1" />
-        <path {...common} d="m7 10 2 2 4-4" />
-        <path {...common} d="M7 14.5h6" />
-      </>
-    );
-  }
   if (name === "parties") {
     return (
       <>

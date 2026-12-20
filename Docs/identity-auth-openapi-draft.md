@@ -77,7 +77,6 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | (SMS possession) | `POST /api/v1/auth/verification/mobile-possession/start`, `…/complete` | Finnotext delivery of a Hamsu OTP (D-139). Requires a matched ownership check. Code is never re-sent by email |
 | (Visual KYC) | `POST /api/v1/auth/verification/iranian/visual-kyc` | multipart `video` (≤ 5 MB), `birthDate`, `serialNumber`. HTTPS edge only. Result routes the case to human review (D-119); provider failure is temporary unavailability (D-120) |
 | (non-Iranian passport) | `POST /api/v1/auth/verification/non-iranian/passport` | Records country + number (unique among current passports) and opens support review cases |
-| (company submit) | `POST /api/v1/auth/verification/company/submit` | Opens independent `company_kyb`, `ceo_kyc` and `authority` manual-review cases. No provider KYB call |
 | (internal final decide) | `POST /internal/identity/kyc/final-decision` | Not on the gateway. D-141 client token only |
 | `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
 
