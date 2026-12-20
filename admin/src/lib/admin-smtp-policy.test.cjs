@@ -40,6 +40,8 @@ const dayOne = new Set([
   "organizer:reset_self_cancel_count",
   "smtp:manage",
   "registration_email_delivery:view",
+  "identity:users:view",
+  "identity:organizations:view",
 ]);
 
 function resolvePermissions({ isSuperAdmin, grants }) {

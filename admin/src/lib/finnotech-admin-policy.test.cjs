@@ -21,6 +21,8 @@ assert.equal(FINNOTECH_MANAGE, "finnotech:manage");
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("finnotech:manage"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("smtp:manage"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("registration_email_delivery:view"), true);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:users:view"), true);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:organizations:view"), true);
 assert.equal(SMTP_MANAGE, "smtp:manage");
 assert.equal(REGISTRATION_EMAIL_DELIVERY_VIEW, "registration_email_delivery:view");
 

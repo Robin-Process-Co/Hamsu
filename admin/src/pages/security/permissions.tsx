@@ -133,7 +133,7 @@ export default function PermissionsPage() {
       </Head>
       <AdminShell
         title="تنظیمات مجوزها"
-        support="اعطای صریح مجوزهای کاتالوگ (از جمله smtp:manage، finnotech:manage و registration_email_delivery:view). مشاهده گزارش به‌تنهایی اجازهٔ مدیریت مجوز نمی‌دهد. این صفحه نقش سفارشی نمی‌سازد."
+        support="اعطای صریح مجوزهای کاتالوگ (از جمله smtp:manage، finnotech:manage، registration_email_delivery:view، identity:users:view و identity:organizations:view). مشاهده گزارش یا فهرست به‌تنهایی اجازهٔ مدیریت مجوز نمی‌دهد. این صفحه نقش سفارشی نمی‌سازد."
       >
         {loading ? (
           <p>در حال بارگذاری…</p>
