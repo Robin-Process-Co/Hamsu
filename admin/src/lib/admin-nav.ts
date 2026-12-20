@@ -21,7 +21,7 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -44,6 +44,7 @@ export type AdminDestination = {
   id:
     | "home"
     | "parties"
+    | "kyc-queues"
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
@@ -57,6 +58,8 @@ export type AdminDestination = {
   access: AdminAccessRule;
   /** Extra breadcrumb labels between the group and the current page. */
   crumbTrail?: readonly string[];
+  /** Child routes reached from this destination that keep it active (no own sidebar item). */
+  activeFor?: readonly string[];
 };
 
 export type AdminGroupId =
@@ -107,6 +110,18 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
       type: "anyPermission",
       keys: ["identity:users:view", "identity:organizations:view"],
     },
+  },
+  {
+    // D-144: queue access is singleton Super Admin until D-124 catalogs a key.
+    // Case workspaces (/identity/kyc/cases/:id) open from the queue only.
+    id: "kyc-queues",
+    href: "/identity/kyc/queues",
+    label: "صف‌های احراز هویت",
+    description: "پرونده‌های احراز هویت و شرکت را بررسی کنید.",
+    icon: "review",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
+    activeFor: ["/identity/kyc/cases"],
   },
   {
     id: "registration-email-delivery",
@@ -187,6 +202,12 @@ export function isDestinationActive(pathname: string, href: string): boolean {
   return path === target || path.startsWith(`${target}/`);
 }
 
+/** Active when the path is the destination or one of its queue-reached child routes. */
+export function destinationMatches(pathname: string, destination: AdminDestination): boolean {
+  if (isDestinationActive(pathname, destination.href)) return true;
+  return (destination.activeFor ?? []).some((href) => isDestinationActive(pathname, href));
+}
+
 export function destinationVisible(
   destination: AdminDestination,
   context: AccessContext,
@@ -236,7 +257,7 @@ export function headerContextLabel(pathname: string, tree: NavTree): string {
   const path = normalizePath(pathname);
   if (path === "/") return ADMIN_COPY.headerHome;
   for (const group of tree.groups) {
-    if (group.items.some((item) => isDestinationActive(path, item.href))) {
+    if (group.items.some((item) => destinationMatches(path, item))) {
       return group.label;
     }
   }
@@ -257,7 +278,7 @@ export function buildBreadcrumbs(
   if (path === "/") return null;
   const home: Breadcrumb = { label: tree.home.label, href: tree.home.href };
   for (const group of tree.groups) {
-    const current = group.items.find((item) => isDestinationActive(path, item.href));
+    const current = group.items.find((item) => destinationMatches(path, item));
     if (current) {
       const trail = (current.crumbTrail || []).map((label) => ({ label }));
       return [home, { label: group.label }, ...trail, { label: current.label, current: true }];
@@ -269,7 +290,7 @@ export function buildBreadcrumbs(
 export function activeGroupId(pathname: string, tree: NavTree): AdminGroupId | null {
   const path = normalizePath(pathname);
   const group = tree.groups.find((item) =>
-    item.items.some((destination) => isDestinationActive(path, destination.href)),
+    item.items.some((destination) => destinationMatches(path, destination)),
   );
   return group?.id ?? null;
 }

@@ -1,0 +1,77 @@
+import type { NextApiRequest, NextApiResponse } from "next";
+import { clientIp } from "../../../../../../lib/http";
+import {
+  KycCommandUnavailable,
+  dispatchFinalKycDecision,
+  finalKycCommandFromSession,
+} from "../../../../../../lib/kyc-command-client";
+import { getKycCase, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
+import { firstQueryValue, isUuid } from "../../../../../../lib/parties-query";
+
+/**
+ * D-141 final decision. Admin checks current `kyc:decide`, then sends the command with
+ * the dedicated client token. Browser-supplied operator, role or permission fields are ignored.
+ */
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const caseId = firstQueryValue(req.query.caseId);
+  const access = await requireKycCapability(req, res, "finalDecision", {
+    action: "admin.kyc.case.final_decision",
+    method: "POST",
+    target: caseId || undefined,
+  });
+  if (!access) return;
+  if (!isUuid(caseId)) {
+    res.status(400).json({ code: "VALIDATION", message: "Case id must be a UUID" });
+    return;
+  }
+  let command;
+  try {
+    command = finalKycCommandFromSession(access.session.keycloakUserId, {
+      ...(req.body && typeof req.body === "object" ? req.body : {}),
+      verificationCaseId: caseId,
+    });
+    if (command.reason.length > 2000) throw new Error("VALIDATION");
+  } catch (err) {
+    if (err instanceof KycCommandUnavailable) {
+      res.status(503).json({ code: err.code, message: "Final decisions are unavailable" });
+      return;
+    }
+    res.status(400).json({ code: "VALIDATION", message: "Outcome and a reason are required" });
+    return;
+  }
+  try {
+    // Only approved §3.2.2 case kinds may be decided here (D-144).
+    if (!(await getKycCase(caseId, false))) {
+      res.status(404).json({ code: "NOT_FOUND", message: "Case not found" });
+      return;
+    }
+  } catch {
+    res.status(503).json({ code: "IDENTITY_READ_UNAVAILABLE", message: "Case lookup failed. Nothing was changed." });
+    return;
+  }
+  try {
+    const result = await dispatchFinalKycDecision(command);
+    await writeKycAudit({
+      actorId: access.session.keycloakUserId,
+      action: "admin.kyc.case.final_decision",
+      status: result.status < 300 ? "success" : "failure",
+      caseId,
+      ipAddress: clientIp(req),
+      detail: { outcome: command.outcome, identityStatus: result.status },
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    await writeKycAudit({
+      actorId: access.session.keycloakUserId,
+      action: "admin.kyc.case.final_decision",
+      status: "failure",
+      caseId,
+      ipAddress: clientIp(req),
+      detail: { outcome: command.outcome, reason: "command_unavailable" },
+    }).catch(() => undefined);
+    res.status(503).json({
+      code: err instanceof KycCommandUnavailable ? err.code : "KYC_COMMAND_UNAVAILABLE",
+      message: "Final decisions are unavailable. Nothing was changed.",
+    });
+  }
+}

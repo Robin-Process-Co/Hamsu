@@ -22,6 +22,7 @@ const {
   buildBreadcrumbs,
   destinationVisible,
   headerContextLabel,
+  destinationMatches,
   isDestinationActive,
   normalizePath,
 } = require("./admin-nav.ts");
@@ -114,13 +115,35 @@ assert.equal(both.includes("/security/permissions"), false);
 assert.equal(both.includes("/system/external-services/finnotech"), false);
 
 const grants = hrefs(ready([], true));
-assert.deepEqual(grants, ["/", "/security/permissions"]);
+assert.deepEqual(grants, ["/", "/identity/kyc/queues", "/security/permissions"]);
+
+// D-144: queue access is singleton-only; kyc:decide alone does not show the queue.
+assert.equal(hrefs(ready(["kyc:decide"], false)).includes("/identity/kyc/queues"), false);
+assert.equal(
+  ADMIN_DESTINATIONS.some((item) => item.href.startsWith("/identity/kyc/cases")),
+  false,
+  "case workspace must not be a standalone sidebar item",
+);
+const kycQueue = ADMIN_DESTINATIONS.find((item) => item.id === "kyc-queues");
+assert.equal(destinationMatches("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", kycQueue), true);
+assert.equal(destinationMatches("/identity/kyc/queues", kycQueue), true);
+assert.equal(destinationMatches("/identity/kyc/casesx", kycQueue), false);
+for (const proposed of [
+  "/identity/kyc/foreign-identity",
+  "/identity/kyc/foreign-mobile",
+  "/identity/kyc/representatives",
+  "/identity/kyc/checklists",
+  "/identity/config/providers",
+]) {
+  assert.equal(ADMIN_DESTINATIONS.some((item) => item.href === proposed), false, proposed);
+}
 
 const all = hrefs(
   ready(["registration_email_delivery:view", "smtp:manage", "finnotech:manage"], true),
 );
 assert.deepEqual(all, [
   "/",
+  "/identity/kyc/queues",
   "/communications/registration-email-delivery",
   "/communications/providers/smtp",
   "/security/permissions",
@@ -147,10 +170,17 @@ assert.equal(
 const tree = buildNavTree(
   ready(["smtp:manage", "registration_email_delivery:view"], true),
 );
-assert.equal(tree.groups.some((group) => group.id === "identity"), false);
 assert.equal(tree.groups.some((group) => group.id === "overview"), false);
-assert.equal(tree.groups[0].id, "communications");
-assert.equal(tree.groups[1].id, "security");
+assert.equal(tree.groups[0].id, "identity");
+assert.deepEqual(tree.groups[0].items.map((item) => item.id), ["kyc-queues"]);
+assert.equal(tree.groups[1].id, "communications");
+assert.equal(tree.groups[2].id, "security");
+const nonSuperTree = buildNavTree(ready(["smtp:manage", "registration_email_delivery:view"], false));
+assert.equal(nonSuperTree.groups.some((group) => group.id === "identity"), false);
+assert.equal(
+  headerContextLabel("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", tree),
+  "هویت، احراز و پشتیبانی",
+);
 assert.equal(tree.groups.some((group) => group.id === "system"), false);
 
 const treeWithFinnotech = buildNavTree(
