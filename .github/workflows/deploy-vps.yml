@@ -1,30 +1,136 @@
 name: deploy-vps
 
-# Baseline CD: after CI passes, sync to the Linux VPS and rebuild frontend containers.
-# Repository secrets required: VPS_HOST, VPS_USER, and either VPS_SSH_PASSWORD or VPS_SSH_KEY.
-# Optional: VPS_PORT (default 22).
+# Shared VPS deployment is independent of merge.
+# Ordinary pushes to main/master do not deploy.
+# An owner must dispatch this workflow with an exact commit SHA that already belongs to main.
+# CI and D-132 security checks run against that SHA. Deployment also requires the
+# protected GitHub Environment `vps-development` with required reviewers.
+# If that environment is missing or unprotected, this workflow fails closed.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, master]
+    inputs:
+      commit_sha:
+        description: Exact 40-character commit SHA that already belongs to main
+        required: true
+        type: string
 
 concurrency:
   group: deploy-vps
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  deployments: read
+
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
-  security:
-    uses: ./.github/workflows/dependency-security.yml
-
-  deploy:
-    needs: [ci, security]
+  authorize:
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require an exact main commit SHA
+        id: check
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${REQUESTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "FAIL: commit_sha must be a 40-character lowercase hexadecimal SHA"
+            exit 1
+          fi
+          git fetch origin main
+          if ! git cat-file -e "${REQUESTED_SHA}^{commit}"; then
+            echo "FAIL: commit_sha is not a commit in this repository"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${REQUESTED_SHA}" origin/main; then
+            echo "FAIL: commit_sha does not belong to main"
+            exit 1
+          fi
+          echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "authorized_sha=${REQUESTED_SHA}"
+
+  ci:
+    needs: authorize
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.authorize.outputs.sha }}
+    secrets: inherit
+
+  security:
+    needs: authorize
+    uses: ./.github/workflows/dependency-security.yml
+    with:
+      ref: ${{ needs.authorize.outputs.sha }}
+    secrets: inherit
+
+  approval-gate:
+    needs: [authorize, ci, security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a protected deployment environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENV_NAME: vps-development
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/environments/${ENV_NAME}"
+          http="$(curl -sS -o /tmp/hamsu-deploy-env.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${api}")"
+          if [[ "${http}" != "200" ]]; then
+            echo "FAIL: environment ${ENV_NAME} is missing or unreadable (HTTP ${http})"
+            echo "Deployment stays closed until the owner creates this environment with required reviewers."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("/tmp/hamsu-deploy-env.json", encoding="utf-8"))
+          rules = data.get("protection_rules") or []
+          reviewers = [rule for rule in rules if rule.get("type") == "required_reviewers"]
+          if not reviewers:
+              print("FAIL: environment has no required reviewers")
+              sys.exit(1)
+          reviewer_count = 0
+          for rule in reviewers:
+              reviewer_count += len(rule.get("reviewers") or [])
+          if reviewer_count < 1:
+              print("FAIL: required reviewers list is empty")
+              sys.exit(1)
+          policy = data.get("deployment_branch_policy") or {}
+          if not policy.get("protected_branches") and not policy.get("custom_branch_policies"):
+              print("FAIL: environment has no deployment branch restriction")
+              sys.exit(1)
+          print("environment_protection=required_reviewers")
+          print("environment_branch_policy=restricted")
+          PY
+
+  deploy:
+    needs: [authorize, ci, security, approval-gate]
+    runs-on: ubuntu-latest
+    environment: vps-development
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.authorize.outputs.sha }}
+
+      - name: Confirm checkout matches the authorized SHA
+        env:
+          AUTHORIZED_SHA: ${{ needs.authorize.outputs.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [[ "${actual}" != "${AUTHORIZED_SHA}" ]]; then
+            echo "FAIL: checked out ${actual} instead of ${AUTHORIZED_SHA}"
+            exit 1
+          fi
 
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
@@ -52,7 +158,7 @@ jobs:
             if [[ ! -f .env ]]; then cp .env.example .env; fi
             bash infra/scripts/seed-dev-secrets.sh
             chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true
-            export HAMSU_DEPLOYED_REVISION="${{ github.sha }}"
+            export HAMSU_DEPLOYED_REVISION="${{ needs.authorize.outputs.sha }}"
             if ! grep -q '^HAMSU_DEPLOYED_REVISION=' .env 2>/dev/null; then
               echo "HAMSU_DEPLOYED_REVISION=${HAMSU_DEPLOYED_REVISION}" >> .env
             else
@@ -68,15 +174,8 @@ jobs:
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
             $COMPOSE up -d --build keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
-            # Uses published Admin IdP port from the host after keycloak-admin is up.
-            for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:8081/realms/master" >/dev/null 2>&1 && break; sleep 2; done
-            HAMSU_APP_ENV="${HAMSU_APP_ENV:-development}" \
-              ADMIN_IDP_INTERNAL_URL="http://127.0.0.1:8081" \
-              KEYCLOAK_ADMIN_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}" \
-              ADMIN_BOOTSTRAP_DEV_CREDENTIALS="${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}" \
-              ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}" \
-              ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET="${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}" \
-              bash infra/scripts/admin-idp-bootstrap.sh
+            # The bootstrap container reaches keycloak-admin on backend-net, so host port 8081 is not required.
+            $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             $COMPOSE up -d --build identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
@@ -98,8 +197,8 @@ jobs:
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
             # Explicit final probes (no || true). Print status fields only.
-            echo "FINAL_PROBE_HEALTH=$(curl -fsS --max-time 5 http://127.0.0.1:3001/health)"
-            echo "FINAL_PROBE_READY=$(curl -fsS --max-time 5 http://127.0.0.1:3001/ready)"
+            echo "FINAL_PROBE_HEALTH=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/health').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
+            echo "FINAL_PROBE_READY=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/ready').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
             for i in $(seq 1 30); do
               if curl -fsS --max-time 5 http://127.0.0.1:3100/api/health >/tmp/admin-health.json 2>/dev/null; then
                 break
@@ -114,7 +213,7 @@ jobs:
             fi
             echo "FINAL_PROBE_NGINX_VERSION=$(docker exec hamsu-dev-edge-proxy-1 nginx -v 2>&1 || echo unavailable)"
             echo "FINAL_PROBE_NGINX_IMAGE=$(docker inspect hamsu-dev-edge-proxy-1 --format '{{.Config.Image}}' 2>/dev/null || echo unavailable)"
-            echo "DEPLOYED_COMMIT=${{ github.sha }}"
+            echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"
             echo "VAULT_SMTP_BOOTSTRAP=completed_gate_enabled_after_verify"

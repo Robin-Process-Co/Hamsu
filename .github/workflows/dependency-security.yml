@@ -6,6 +6,12 @@ name: dependency-security
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: Exact commit SHA to check out when called from deployment
+        required: false
+        type: string
+        default: ""
   push:
     branches: [main, master]
   pull_request:
@@ -24,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
@@ -61,6 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Trivy filesystem scan (lockfiles / repo)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -98,6 +108,8 @@ jobs:
             d132_exception: vault
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Build hardened image (when applicable)
         if: matrix.build_context != ''
         run: docker build -t "${{ matrix.image_tag }}" "${{ matrix.build_context }}"
@@ -177,6 +189,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Require image pin log and exception register
         run: |
           test -f infra/security/IMAGE_PINS.md
