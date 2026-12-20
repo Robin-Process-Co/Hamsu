@@ -256,6 +256,9 @@ services:
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://localhost:3100}
+      # D-141 internal final-KYC command caller (client id and audience are not secrets).
+      KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
@@ -458,6 +461,10 @@ services:
       IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
       # D-142 directory reads require a dedicated read-only role. Empty fails closed.
       IDENTITY_DATABASE_READ_URL: ${IDENTITY_DATABASE_READ_URL:-}
+      # D-141 final-KYC command client. The secret is a delivered file (Vault KV), never env.
+      # Empty path fails closed: final decisions are unavailable.
+      KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_CLIENT_SECRET_FILE: ${KYC_COMMAND_CLIENT_SECRET_FILE:-}
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       FINNOTECH_SETTINGS_PATH: /var/run/hamsu-finnotech/settings.json
