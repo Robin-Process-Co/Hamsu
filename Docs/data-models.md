@@ -411,7 +411,7 @@ One check must not substitute for another (e.g. SMS access ≠ ownership; compan
 
 `provider_payload_ref` holds a reference only: a provider track ID or the Hamsu challenge ID. It is not repurposed as an evidence store. Typed provider evidence lives in §2.5B and §2.5C (D-144 amendment 2026-12-21). The field never holds the video, card images, the national ID, an OTP, or a secret.
 
-KYB check purposes (D-140 amendment): `company_registration` (`kyb_company_info`, case `company_kyb`), `ceo_board_listing` (`kyb_board_members`, case `ceo_kyc`), `ceo_member_match` (`kyb_match_legal_id_with_members`, case `ceo_kyc`), `authorized_signatory_listing` (`kyb_authorized_signatories`, case `authority`). A found company is `passed`; a listing is `matched` or `mismatched` for the CEO national code; a well-formed provider refusal is `indeterminate`; a malformed body, a rejected access token or a provider outage is `technical_failure`.
+KYB check purposes (D-140 amendment): `company_registration` (`kyb_company_info`, case `company_kyb`), `ceo_board_listing` (`kyb_board_members`, case `ceo_kyc`), `ceo_member_match` (`kyb_match_legal_id_with_members`, case `ceo_kyc`; not recorded while member match is a pending contract, D-140 amendment 2026-12-21 finalize), `authorized_signatory_listing` (`kyb_authorized_signatories`, case `authority`). A found company is `passed`; a listing is `matched` or `mismatched` for the CEO national code; a well-formed provider refusal is `indeterminate`; a malformed body, a rejected access token or a provider outage is `technical_failure`.
 
 ### 2.5B `visual_kyc_result`
 
