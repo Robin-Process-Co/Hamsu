@@ -23,6 +23,9 @@ async function run() {
   assert.ok(files.includes("V8__verification_decision_audit.sql"));
   assert.equal(files.includes("V8__verification_check.sql"), false);
   assert.deepEqual(files, [...files].sort());
+  const versions = files.map((name) => name.split("__")[0]);
+  assert.equal(versions.filter((version) => version === "V7").length, 3);
+  assert.equal(new Set(files).size, files.length);
 
   // --- Fresh database ---
   await query(`
