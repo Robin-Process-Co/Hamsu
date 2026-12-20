@@ -50,6 +50,32 @@ services:
     networks:
       - backend-net
 
+  # Admin runtime secrets (D-141 command client secret, D-142 read connection), rendered from
+  # Vault by a dedicated AppRole (policy admin-runtime-read). Provisioned by
+  # infra/scripts/admin-runtime-provision.sh; waits until its AppRole files exist.
+  vault-agent-admin:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/admin_runtime_role_id ] || [ ! -s /vault/approle/admin_runtime_secret_id ]; then
+          echo "vault-agent-admin: waiting for AppRole files from admin-runtime-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-admin.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle:/vault/approle:ro
+      - hamsu-admin-runtime-secrets:/run/secrets
+    networks:
+      - backend-net
+
   identity-service:
     environment:
       SMTP_SECRET_BACKEND: ${SMTP_SECRET_BACKEND:-vault}
@@ -75,10 +101,15 @@ services:
       # Agent-rendered password for controlled Admin test-email (write-only UI remains).
       SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Vault-rendered runtime secrets; files are read on use, never logged.
+      KYC_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/kyc_command_client_secret
+      IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
     volumes:
       - ./var/vault/approle:/vault/approle:ro
       - hamsu-smtp-secret:/run/vault-secrets:ro
+      - hamsu-admin-runtime-secrets:/run/vault-admin-secrets:ro
 
 volumes:
   vault-data:
   hamsu-smtp-secret:
+  hamsu-admin-runtime-secrets:

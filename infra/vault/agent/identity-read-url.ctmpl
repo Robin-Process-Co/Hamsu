@@ -1,0 +1,3 @@
+{{ with secret "secret/data/dev/admin/identity-read" -}}
+{{ .Data.data.url }}
+{{- end }}
