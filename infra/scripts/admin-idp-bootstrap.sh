@@ -36,6 +36,17 @@ http_code() {
   curl -sS -o /tmp/admin-idp-body.json -w '%{http_code}' -X "${method}" "${url}" "$@"
 }
 
+# One JSON object per line from a Keycloak list response. Nested objects are split too, but
+# each top-level object keeps its own leading "id" and "alias" on its first line.
+json_objects() {
+  tr -d '\r\n' | awk '{ gsub(/\},\{/, "}\n{"); print }'
+}
+
+# usage: json_field NAME LINE -> first string value of NAME in LINE
+json_field() {
+  printf '%s' "$2" | grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4
+}
+
 auth_get() {
   url="$1"
   http_code GET "${url}" \
@@ -137,45 +148,32 @@ ensure_password_check_flow_and_client() {
     echo "admin-idp-bootstrap: list password-check executions HTTP ${EXEC_CODE}" >&2
     return 1
   fi
-  if command -v python3 >/dev/null 2>&1; then
-    ADMIN_IDP_BOOTSTRAP_TOKEN="${TOKEN}" ADMIN_IDP_INTERNAL_URL="${KC_URL}" PASSWORD_CHECK_FLOW_ALIAS="${PASSWORD_CHECK_FLOW_ALIAS}" python3 - <<'PY'
-import json, os, urllib.parse, urllib.request
-execs = json.load(open("/tmp/admin-idp-body.json"))
-token = os.environ["ADMIN_IDP_BOOTSTRAP_TOKEN"]
-base = os.environ["ADMIN_IDP_INTERNAL_URL"].rstrip("/")
-realm = "hamsu-admin"
-flow = os.environ["PASSWORD_CHECK_FLOW_ALIAS"]
-for e in execs:
-    if e.get("requirement") == "REQUIRED" or not e.get("id"):
-        continue
-    body = json.dumps({"id": e["id"], "requirement": "REQUIRED"}).encode()
-    req = urllib.request.Request(
-        f"{base}/admin/realms/{realm}/authentication/flows/{urllib.parse.quote(flow)}/executions",
-        data=body,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        method="PUT",
-    )
-    urllib.request.urlopen(req).read()
-PY
-  fi
+  # The bootstrap runs in the curl image, which has no python3: parse with POSIX tools and fail closed.
+  json_objects < /tmp/admin-idp-body.json > /tmp/admin-idp-execs.txt
+  while IFS= read -r line; do
+    EXEC_ID=$(json_field id "${line}")
+    EXEC_REQ=$(json_field requirement "${line}")
+    if [ -z "${EXEC_ID}" ] || [ "${EXEC_REQ}" = "REQUIRED" ]; then
+      continue
+    fi
+    REQ_CODE=$(auth_put "${KC_URL}/admin/realms/${REALM}/authentication/flows/${PASSWORD_CHECK_FLOW_ALIAS}/executions" \
+      -d "{\"id\":\"${EXEC_ID}\",\"requirement\":\"REQUIRED\"}")
+    case "${REQ_CODE}" in
+      2??) ;;
+      *)
+        echo "admin-idp-bootstrap: set password-check execution REQUIRED HTTP ${REQ_CODE}" >&2
+        return 1
+        ;;
+    esac
+  done < /tmp/admin-idp-execs.txt
 
   FLOWS_CODE=$(auth_get "${KC_URL}/admin/realms/${REALM}/authentication/flows")
   if [ "${FLOWS_CODE}" != "200" ]; then
     echo "admin-idp-bootstrap: re-list flows HTTP ${FLOWS_CODE}" >&2
     return 1
   fi
-  FLOW_ID=""
-  if command -v python3 >/dev/null 2>&1; then
-    FLOW_ID=$(PASSWORD_CHECK_FLOW_ALIAS="${PASSWORD_CHECK_FLOW_ALIAS}" python3 - <<'PY'
-import json, os
-alias = os.environ["PASSWORD_CHECK_FLOW_ALIAS"]
-for f in json.load(open("/tmp/admin-idp-body.json")):
-    if f.get("alias") == alias:
-        print(f.get("id") or "")
-        break
-PY
-)
-  fi
+  FLOW_ID=$(json_objects < /tmp/admin-idp-body.json | grep "\"alias\":\"${PASSWORD_CHECK_FLOW_ALIAS}\"" | head -n1)
+  FLOW_ID=$(json_field id "${FLOW_ID}")
   if [ -z "${FLOW_ID}" ]; then
     echo "admin-idp-bootstrap: password-check flow id missing" >&2
     return 1
