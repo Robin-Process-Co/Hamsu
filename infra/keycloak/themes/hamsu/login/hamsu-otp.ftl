@@ -43,7 +43,8 @@
           <button class="primary" type="submit">${msg("verify")}</button>
         </#if>
         <#if showResend && state != "unknown">
-          <button class="secondary" type="submit" name="resend" value="1" id="resend" data-label="${msg("resend")}"<#if otpResendAt?? && otpResendAt?has_content> data-resend="${otpResendAt}" disabled</#if>>${msg("resend")}</button>
+          <#-- formnovalidate: asking for a new code must not require the code field to be filled. -->
+          <button class="secondary" type="submit" name="resend" value="1" id="resend" formnovalidate data-label="${msg("resend")}"<#if otpResendAt?? && otpResendAt?has_content> data-resend="${otpResendAt}" disabled</#if>>${msg("resend")}</button>
         </#if>
       </form>
     </#if>
