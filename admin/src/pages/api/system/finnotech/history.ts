@@ -30,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let auditMessage: string | null = null;
   const canViewAudit = await sessionHasPermission(actor.session, "audit:view").catch(() => false);
   if (!canViewAudit) {
-    auditMessage = "نمایش رخدادهای ممیزی به مجوز audit:view نیاز دارد.";
+    auditMessage = "برای دیدن رخدادهای ممیزی، مجوز مشاهدهٔ ممیزی لازم است.";
   } else {
     try {
       const rows = await query<AuditRow>(

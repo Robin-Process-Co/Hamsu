@@ -69,7 +69,7 @@ export const FINNOTECH_CHECK_MESSAGES: Record<string, string> = {
   SCOPE_NOT_GRANTED:
     "توکن صادر شد ولی این اسکوپ در آن نیست. فعال‌سازی این سرویس را از فین‌تک در قرارداد خود درخواست کنید.",
   NOT_CONFIGURED:
-    "اطلاعات اتصال کامل نیست. بخش «اطلاعات اتصال» را تکمیل و ذخیره کنید.",
+    "اطلاعات اتصال ثبت نشده است. زبانهٔ «اتصال» را تکمیل و ذخیره کنید.",
 };
 
 export function finnotechCheckMessage(reason: string | null | undefined): string | null {
