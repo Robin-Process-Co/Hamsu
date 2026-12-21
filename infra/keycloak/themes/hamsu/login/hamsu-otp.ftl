@@ -3,6 +3,8 @@
 <#assign state = (otpState!'unknown')>
 <#assign app = (client.baseUrl!'')>
 <#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
+<#-- English pages link to the English app routes; Persian routes have no prefix. -->
+<#assign appLocale = (((locale.currentLanguageTag)!"fa") == "en")?then("/en", "")>
 <#assign showCode = state == "sent" || state == "invalid" || state == "resend_wait" || state == "unknown">
 <#assign showResend = showCode || state == "expired" || state == "not_sent" || state == "unavailable">
 <@layout.registrationLayout displayMessage=false; section>
@@ -24,6 +26,7 @@
         <#elseif state == "restricted">${msg("otpRestrictedBody")}
         <#elseif state == "resend_wait">${msg("resendWait")}
         <#elseif state == "unavailable">${msg("otpUnavailableBody")}
+        <#elseif state == "restart">${msg("otpRestartBody")}
         <#else>${msg("otpInvalidBody")}
         </#if>
       </p>
@@ -44,15 +47,18 @@
         </#if>
       </form>
     </#if>
+    <#if state == "restart" && app?has_content>
+      <a class="primary" href="${app}${appLocale}/auth/login">${msg("otpRestartAction")}</a>
+    </#if>
     <p class="links">
       <#if state == "hold">
-        <a href="${app}/auth/recover/password">${msg("recoverPassword")}</a>
+        <a href="${app}${appLocale}/auth/recover/password">${msg("recoverPassword")}</a>
       </#if>
-      <#if url.loginRestartFlowUrl??>
+      <#if url.loginRestartFlowUrl?? && state != "restart">
         <a href="${url.loginRestartFlowUrl}">${msg("restart")}</a>
       </#if>
-      <#if app?has_content>
-        <a href="${app}/auth/login?cancelled=1">${msg("backToHamsu")}</a>
+      <#if app?has_content && state != "restart">
+        <a href="${app}${appLocale}/auth/login?cancelled=1">${msg("backToHamsu")}</a>
       </#if>
     </p>
     <script>

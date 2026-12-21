@@ -26,6 +26,12 @@ import java.util.regex.Pattern;
  */
 public final class HamsuLoginOtpAuthenticator implements Authenticator {
   static final String TX_NOTE = "hamsu_login_transaction";
+  /**
+   * Keycloak keeps extra authorization parameters as client notes with this prefix.
+   * Client notes survive a flow restart (restart link, expired page, KC_RESTART cookie);
+   * auth notes and the query string do not.
+   */
+  static final String TX_CLIENT_NOTE = "client_request_param_login_transaction";
   private static final String EXPIRES_NOTE = "hamsu_otp_expires";
   private static final String RESEND_NOTE = "hamsu_otp_resend_at";
   private static final Pattern CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z0-9_]+)\"");
@@ -41,7 +47,9 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
     String transactionId = transactionId(context);
     UserModel user = context.getUser();
     if (transactionId == null || user == null || user.getEmail() == null) {
-      context.failure(AuthenticationFlowError.INVALID_USER);
+      // The password was already accepted, so this is a lost sign-in transaction,
+      // not a credential error. Never report it as "wrong email or password".
+      context.failureChallenge(AuthenticationFlowError.EXPIRED_CODE, form(context, "restart"));
       return;
     }
     context.getAuthenticationSession().setAuthNote(TX_NOTE, transactionId);
@@ -52,6 +60,10 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
       return;
     }
     String state = stateFor(result, true);
+    // A refused resend still says when the next code may be sent, so the page can count down.
+    if ("resend_wait".equals(state) && result.resendAt != null) {
+      context.getAuthenticationSession().setAuthNote(RESEND_NOTE, result.resendAt);
+    }
     context.failureChallenge(flowError(state), form(context, state));
   }
 
@@ -64,7 +76,11 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
       return;
     }
     String code = form.getFirst("otp");
-    if (transactionId == null || code == null || !code.matches("[0-9]{6}")) {
+    if (transactionId == null) {
+      context.failureChallenge(AuthenticationFlowError.EXPIRED_CODE, form(context, "restart"));
+      return;
+    }
+    if (code == null || !code.matches("[0-9]{6}")) {
       context.failureChallenge(AuthenticationFlowError.INVALID_CREDENTIALS, form(context, "invalid"));
       return;
     }
@@ -95,10 +111,16 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
 
   private static String transactionId(AuthenticationFlowContext context) {
     String fromQuery = context.getUriInfo().getQueryParameters().getFirst("login_transaction");
-    if (fromQuery != null && fromQuery.matches("[0-9a-fA-F\\-]{36}")) return fromQuery;
+    if (validTransaction(fromQuery)) return fromQuery;
     String noted = context.getAuthenticationSession().getAuthNote(TX_NOTE);
-    if (noted != null && noted.matches("[0-9a-fA-F\\-]{36}")) return noted;
+    if (validTransaction(noted)) return noted;
+    String requested = context.getAuthenticationSession().getClientNote(TX_CLIENT_NOTE);
+    if (validTransaction(requested)) return requested;
     return null;
+  }
+
+  static boolean validTransaction(String value) {
+    return value != null && value.matches("[0-9a-fA-F\\-]{36}");
   }
 
   private static void remember(AuthenticationFlowContext context, ApiResult result) {
@@ -133,12 +155,14 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
       return sending ? "resend_wait" : "restricted";
     }
     if ("OTP_INVALID".equals(result.code)) return "invalid";
+    // The identity API rejects a transaction that expired (10 minutes) or belongs to another sign-in.
+    if (result.status == 401 || "UNAUTHORIZED".equals(result.code)) return "restart";
     return "unavailable";
   }
 
   private static AuthenticationFlowError flowError(String state) {
     if ("invalid".equals(state)) return AuthenticationFlowError.INVALID_CREDENTIALS;
-    if ("expired".equals(state)) return AuthenticationFlowError.EXPIRED_CODE;
+    if ("expired".equals(state) || "restart".equals(state)) return AuthenticationFlowError.EXPIRED_CODE;
     return AuthenticationFlowError.INTERNAL_ERROR;
   }
 

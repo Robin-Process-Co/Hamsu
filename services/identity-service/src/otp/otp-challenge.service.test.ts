@@ -244,7 +244,12 @@ async function run() {
           { purpose: SIGN_IN, userAccountId, deliveryAddress: "cool@example.test" },
           "test",
         ),
-      (err: unknown) => isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED"),
+      (err: unknown) => {
+        if (!isHttp(err, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED")) return false;
+        // The cooldown end is returned so the code page can count down (TASK 13A).
+        const at = Date.parse(String((err as HttpException).getResponse() && ((err as HttpException).getResponse() as { resendAvailableAt?: string }).resendAvailableAt));
+        return at > Date.now() && at <= Date.now() + 61_000;
+      },
     );
   }
 
