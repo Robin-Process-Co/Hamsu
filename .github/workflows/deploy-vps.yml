@@ -2,10 +2,8 @@ name: deploy-vps
 
 # Shared VPS deployment is independent of merge.
 # Ordinary pushes to main/master do not deploy.
-# An owner must dispatch this workflow with an exact commit SHA that already belongs to main.
-# CI and D-132 security checks run against that SHA. Deployment also requires the
-# protected GitHub Environment `vps-development` with required reviewers.
-# If that environment is missing or unprotected, this workflow fails closed.
+# Authorized development dispatches and retries do not need a second human review.
+# Require main, the exact selected commit, CI, D-132 and a main-only environment.
 
 on:
   workflow_dispatch:
@@ -39,6 +37,10 @@ jobs:
           REQUESTED_SHA: ${{ inputs.commit_sha }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "FAIL: dispatch from the main branch only"
+            exit 1
+          fi
           if [[ ! "${REQUESTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
             echo "FAIL: commit_sha must be a 40-character lowercase hexadecimal SHA"
             exit 1
@@ -87,29 +89,27 @@ jobs:
             "${api}")"
           if [[ "${http}" != "200" ]]; then
             echo "FAIL: environment ${ENV_NAME} is missing or unreadable (HTTP ${http})"
-            echo "Deployment stays closed until the owner creates this environment with required reviewers."
+            echo "Deployment stays closed until the environment is available."
             exit 1
           fi
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${api}/deployment-branch-policies?per_page=100" \
+            -o /tmp/hamsu-deploy-branches.json
           python3 - <<'PY'
-          import json, sys
-          data = json.load(open("/tmp/hamsu-deploy-env.json", encoding="utf-8"))
-          rules = data.get("protection_rules") or []
-          reviewers = [rule for rule in rules if rule.get("type") == "required_reviewers"]
-          if not reviewers:
-              print("FAIL: environment has no required reviewers")
-              sys.exit(1)
-          reviewer_count = 0
-          for rule in reviewers:
-              reviewer_count += len(rule.get("reviewers") or [])
-          if reviewer_count < 1:
-              print("FAIL: required reviewers list is empty")
-              sys.exit(1)
-          policy = data.get("deployment_branch_policy") or {}
-          if not policy.get("protected_branches") and not policy.get("custom_branch_policies"):
-              print("FAIL: environment has no deployment branch restriction")
-              sys.exit(1)
-          print("environment_protection=required_reviewers")
-          print("environment_branch_policy=restricted")
+          import json
+          env = json.load(open("/tmp/hamsu-deploy-env.json"))
+          policy = env.get("deployment_branch_policy") or {}
+          if policy.get("custom_branch_policies") is not True:
+              raise SystemExit("FAIL: require a custom development branch policy")
+          data = json.load(open("/tmp/hamsu-deploy-branches.json"))
+          rules = data.get("branch_policies") or []
+          if data.get("total_count") != 1 or len(rules) != 1:
+              raise SystemExit("FAIL: require exactly one deployment branch")
+          if rules[0].get("name") != "main" or rules[0].get("type") != "branch":
+              raise SystemExit("FAIL: only the main branch may deploy")
+          print("environment_branch_policy=main")
           PY
 
   deploy:

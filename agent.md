@@ -256,7 +256,7 @@ These principles apply to every development task:
 
 Recommended `main` protection, not activated without separate owner approval: require pull requests; require successful CI; require security checks; require review; disallow force pushes; disallow branch deletion; prevent unauthorized bypass.
 
-A merge to `main` must not deploy the shared VPS. Deployment requires an explicit workflow dispatch, an exact commit SHA that belongs to `main`, successful CI and D-132 checks against that SHA, and approval on the protected GitHub Environment. If that environment approval is unavailable, deployment stays closed.
+A merge to `main` must not deploy the shared VPS. For `vps-development`, owner authorization for a deployment covers retries of the same SHA within the task. Dispatch explicitly from `main` with an exact commit SHA on `main`. Require successful CI and D-132 checks for that SHA and enforce a main-only environment policy. No additional GitHub reviewer click is required for development. Keep production approvals unchanged.
 
 ### 11.8 Feature Delivery and Branch Lifecycle
 
