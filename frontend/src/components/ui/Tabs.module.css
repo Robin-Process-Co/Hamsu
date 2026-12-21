@@ -1,0 +1,76 @@
+/* Peer-view tabs: a baseline divider with a primary underline on the selected tab. */
+.list {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  margin-block-end: -1px;
+  padding-inline: var(--space-4);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--color-text-primary);
+}
+
+.tab[aria-selected="true"] {
+  border-block-end-color: var(--color-action-primary);
+  color: var(--color-action-primary);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: -4px;
+  border-radius: var(--radius-control);
+}
+
+.count {
+  min-inline-size: 1.5rem;
+  padding-inline: var(--space-2);
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.marker {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+  background: var(--color-error-fg);
+  color: var(--color-text-inverse);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.panel:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab {
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+}

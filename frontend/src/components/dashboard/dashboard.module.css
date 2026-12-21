@@ -17,8 +17,10 @@
 
 .banner {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
   align-items: center;
+  column-gap: var(--space-5);
   min-height: 176px;
   padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-dialog);
@@ -28,21 +30,25 @@
   isolation: isolate;
 }
 
+/* The illustration owns its own column, so the copy never runs over it at any width. */
 .bannerArt {
-  position: absolute;
-  inset-block-end: 0;
-  inset-inline-end: 0;
-  z-index: -1;
-  width: min(52%, 460px);
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  justify-self: end;
+  width: min(100%, 460px);
   height: auto;
-  opacity: 0.95;
+  margin-block-end: calc(-1 * var(--space-5));
+  margin-inline-end: calc(-1 * var(--space-6));
 }
 
 .bannerCopy {
+  grid-column: 1;
+  grid-row: 1;
   display: grid;
   justify-items: start;
   gap: var(--space-2);
-  max-width: min(60%, 560px);
+  max-width: 560px;
 }
 
 .bannerDate {
@@ -843,6 +849,7 @@
   }
 
   .banner {
+    grid-template-columns: minmax(0, 1fr);
     padding: var(--space-5);
     min-height: 0;
   }
@@ -852,8 +859,7 @@
   }
 
   .bannerArt {
-    width: 78%;
-    opacity: 0.32;
+    display: none;
   }
 }
 
