@@ -37,6 +37,7 @@
     "breadcrumbs": "Breadcrumb",
     "accountMenu": "Account menu",
     "signOut": "Sign out",
+    "signOutFailed": "Sign-out did not finish and your session is still open. Check your connection and try again.",
     "skipToContent": "Skip to main content"
   },
   "search": {

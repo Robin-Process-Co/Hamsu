@@ -25,11 +25,12 @@ type MainHeaderProps = {
   onOpenNav: () => void;
   onOpenSearch: () => void;
   onSignOut: () => void;
+  signOutPending?: boolean;
   navId: string;
 };
 
 /** Sticky light header: drawer toggle, breadcrumbs and title, destination search, account menu. */
-export function MainHeader({ title, crumbs, account, navOpen, navToggleRef, onOpenNav, onOpenSearch, onSignOut, navId }: MainHeaderProps) {
+export function MainHeader({ title, crumbs, account, navOpen, navToggleRef, onOpenNav, onOpenSearch, onSignOut, signOutPending = false, navId }: MainHeaderProps) {
   const { t } = useTranslation(["navigation", "common"]);
   const locale = useUiLocale();
   const [isMac, setIsMac] = useState(false);
@@ -73,14 +74,14 @@ export function MainHeader({ title, crumbs, account, navOpen, navToggleRef, onOp
           <span className={styles.searchTriggerLabel}>{t("navigation:search.trigger")}</span>
           <kbd className={styles.kbd} dir="ltr">{shortcut}</kbd>
         </button>
-        <AccountMenu account={account} onSignOut={onSignOut} />
+        <AccountMenu account={account} onSignOut={onSignOut} signOutPending={signOutPending} />
       </div>
     </header>
   );
 }
 
 /** Disclosure menu (button plus list of links and actions), closed by Escape or outside click. */
-function AccountMenu({ account, onSignOut }: { account: HeaderAccount; onSignOut: () => void }) {
+function AccountMenu({ account, onSignOut, signOutPending }: { account: HeaderAccount; onSignOut: () => void; signOutPending: boolean }) {
   const { t } = useTranslation(["navigation", "common"]);
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -137,7 +138,7 @@ function AccountMenu({ account, onSignOut }: { account: HeaderAccount; onSignOut
               </li>
             ) : null}
             <li>
-              <button type="button" className={styles.menuItem} onClick={onSignOut}>
+              <button type="button" className={styles.menuItem} onClick={onSignOut} disabled={signOutPending} aria-busy={signOutPending || undefined}>
                 <IconLogout decorative />
                 <span>{t("navigation:shell.signOut")}</span>
               </button>

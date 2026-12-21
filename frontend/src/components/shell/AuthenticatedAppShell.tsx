@@ -50,9 +50,25 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
     [workspace?.kind],
   );
 
+  const [signOutState, setSignOutState] = useState<"idle" | "pending" | "failed">("idle");
+
+  /**
+   * Signed-out is shown only after the server confirms the session is gone (TASK 13A). A refused
+   * or unconfirmed logout keeps the user here with an alert instead of a false success.
+   */
   async function onSignOut() {
-    if (session?.csrfToken) await logoutBrowserSession(session.csrfToken);
-    void router.push("/auth/login?logged_out=1");
+    if (signOutState === "pending") return;
+    setSignOutState("pending");
+    try {
+      const current = session ?? (await fetchBrowserSession());
+      await logoutBrowserSession(current.csrfToken);
+    } catch (err) {
+      if (!(isAuthIntegrationError(err) && err.code === "UNAUTHORIZED")) {
+        setSignOutState("failed");
+        return;
+      }
+    }
+    void router.replace("/auth/login?logged_out=1");
   }
 
   return (
@@ -68,6 +84,8 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
           showVerification: flattenNavigation(groups).some((item) => item.href === "/verification"),
         }}
         onSignOut={() => void onSignOut()}
+        signOutPending={signOutState === "pending"}
+        signOutError={signOutState === "failed" ? t("navigation:shell.signOutFailed") : null}
         onNavigate={(href) => void router.push(href)}
       >
         {children}

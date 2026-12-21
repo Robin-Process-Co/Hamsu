@@ -42,7 +42,7 @@ export type IssuedOtp = {
 };
 
 /** 429 with stable client error codes (Nest typings omit TooManyRequestsException here). */
-function tooManyRequests(body: { code: string; message: string }): HttpException {
+function tooManyRequests(body: { code: string; message: string; resendAvailableAt?: string }): HttpException {
   return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
 }
 
@@ -513,12 +513,19 @@ export class OtpChallengeService {
       now,
     });
     if (!decision.allowed) {
+      // The cooldown end is not secret: it lets the code page count down instead of
+      // offering a resend that the server will refuse again.
+      const cooldownEnds =
+        decision.reason === "cooldown" && lastSentAt
+          ? new Date(lastSentAt.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString()
+          : undefined;
       throw tooManyRequests({
         code: "RATE_LIMITED",
         message:
           decision.reason === "cooldown"
             ? "Please wait before requesting another code."
             : "Too many verification codes requested. Try again later.",
+        ...(cooldownEnds ? { resendAvailableAt: cooldownEnds } : {}),
       });
     }
   }

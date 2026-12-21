@@ -17,6 +17,10 @@ export type MainShellViewProps = {
   workspace: WorkspaceInfo | null;
   account: HeaderAccount;
   onSignOut: () => void;
+  /** True while a sign-out request is in flight; the action is disabled to prevent duplicates. */
+  signOutPending?: boolean;
+  /** Shown when sign-out could not be confirmed; the session is still open. */
+  signOutError?: string | null;
   /** Opens a destination chosen in command search. */
   onNavigate: (href: string) => void;
   /** Persist the compact-sidebar preference. The design review keeps it in memory. */
@@ -33,7 +37,7 @@ const NAV_ID = "main-primary-nav";
  * desktop, a modal drawer below 1024px, a sticky header and one content column. The live
  * container and the isolated design review both render this component.
  */
-export function MainShellView({ title, pathname, groups, workspace, account, onSignOut, onNavigate, persistLayout = true, forceNarrow = false, children }: MainShellViewProps) {
+export function MainShellView({ title, pathname, groups, workspace, account, onSignOut, signOutPending = false, signOutError = null, onNavigate, persistLayout = true, forceNarrow = false, children }: MainShellViewProps) {
   const { t } = useTranslation(["navigation"]);
   const [pref, setPref] = useLayoutPreference(persistLayout);
   const [navOpen, setNavOpen] = useState(false);
@@ -101,9 +105,15 @@ export function MainShellView({ title, pathname, groups, workspace, account, onS
           onOpenNav={() => setNavOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
           onSignOut={onSignOut}
+          signOutPending={signOutPending}
           navId={NAV_ID}
         />
         <div id="main-content" className={styles.content} tabIndex={-1}>
+          {signOutError ? (
+            <p className={styles.signOutError} role="alert">
+              {signOutError}
+            </p>
+          ) : null}
           {children}
         </div>
       </div>

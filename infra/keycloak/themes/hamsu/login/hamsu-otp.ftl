@@ -3,8 +3,10 @@
 <#assign state = (otpState!'unknown')>
 <#assign app = (client.baseUrl!'')>
 <#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
-<#assign showCode = state == "sent" || state == "invalid" || state == "resend_wait" || state == "unknown">
-<#assign showResend = showCode || state == "expired" || state == "not_sent" || state == "unavailable">
+<#-- English pages link to the English app routes; Persian routes have no prefix. -->
+<#assign appLocale = (((locale.currentLanguageTag)!"fa") == "en")?then("/en", "")>
+<#assign showCode = state == "sent" || state == "invalid" || state == "resend_wait" || state == "limit" || state == "unknown">
+<#assign showResend = (showCode && state != "limit") || state == "expired" || state == "not_sent" || state == "unavailable">
 <@layout.registrationLayout displayMessage=false; section>
   <#if section = "header">
     <h1>${msg("otpTitle")}</h1>
@@ -23,7 +25,9 @@
         <#elseif state == "hold">${msg("otpHoldBody")}
         <#elseif state == "restricted">${msg("otpRestrictedBody")}
         <#elseif state == "resend_wait">${msg("resendWait")}
+        <#elseif state == "limit">${msg("otpLimitBody")}
         <#elseif state == "unavailable">${msg("otpUnavailableBody")}
+        <#elseif state == "restart">${msg("otpRestartBody")}
         <#else>${msg("otpInvalidBody")}
         </#if>
       </p>
@@ -40,19 +44,23 @@
           <button class="primary" type="submit">${msg("verify")}</button>
         </#if>
         <#if showResend && state != "unknown">
-          <button class="secondary" type="submit" name="resend" value="1" id="resend" data-label="${msg("resend")}"<#if otpResendAt?? && otpResendAt?has_content> data-resend="${otpResendAt}" disabled</#if>>${msg("resend")}</button>
+          <#-- formnovalidate: asking for a new code must not require the code field to be filled. -->
+          <button class="secondary" type="submit" name="resend" value="1" id="resend" formnovalidate data-label="${msg("resend")}"<#if otpResendAt?? && otpResendAt?has_content> data-resend="${otpResendAt}" disabled</#if>>${msg("resend")}</button>
         </#if>
       </form>
     </#if>
+    <#if state == "restart" && app?has_content>
+      <a class="primary" href="${app}${appLocale}/auth/login">${msg("otpRestartAction")}</a>
+    </#if>
     <p class="links">
       <#if state == "hold">
-        <a href="${app}/auth/recover/password">${msg("recoverPassword")}</a>
+        <a href="${app}${appLocale}/auth/recover/password">${msg("recoverPassword")}</a>
       </#if>
-      <#if url.loginRestartFlowUrl??>
+      <#if url.loginRestartFlowUrl?? && state != "restart">
         <a href="${url.loginRestartFlowUrl}">${msg("restart")}</a>
       </#if>
-      <#if app?has_content>
-        <a href="${app}/auth/login?cancelled=1">${msg("backToHamsu")}</a>
+      <#if app?has_content && state != "restart">
+        <a href="${app}${appLocale}/auth/login?cancelled=1">${msg("backToHamsu")}</a>
       </#if>
     </p>
     <script>

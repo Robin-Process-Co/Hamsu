@@ -611,6 +611,14 @@
   outline: none;
 }
 
+.signOutError {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
 /* Drawer and search overlays */
 .drawerLayer,
 .searchLayer {

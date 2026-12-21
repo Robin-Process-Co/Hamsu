@@ -121,6 +121,7 @@ export function AdminShellView(props: {
   const [prefsReady, setPrefsReady] = useState(false);
   const [drawerLayout, setDrawerLayout] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [logoutState, setLogoutState] = useState<"idle" | "pending" | "failed">("idle");
   const iconRail = collapsed && !drawerLayout;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef(false);
@@ -291,9 +292,20 @@ export function AdminShellView(props: {
     });
   }
 
+  /** Leaves the panel only after the server confirms the session no longer works. */
   async function onLogout() {
+    if (logoutState === "pending") return;
+    setLogoutState("pending");
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("logout_rejected");
+      const check = await fetch("/api/auth/me", { cache: "no-store" });
+      if (check.status !== 401) throw new Error("session_still_active");
+    } catch {
+      setLogoutState("failed");
+      return;
+    }
     clearAdminAccess();
-    await fetch("/api/auth/logout", { method: "POST" });
     void router.replace("/login");
   }
 
@@ -494,12 +506,16 @@ export function AdminShellView(props: {
               variant="secondary"
               className={styles.logoutButton}
               onClick={() => void onLogout()}
+              disabled={logoutState === "pending"}
             >
               خروج
             </Button>
           </div>
         </header>
         <main className={styles.main} aria-labelledby={pageTitleId}>
+          {logoutState === "failed" ? (
+            <StatusBanner tone="error">خروج کامل نشد و نشست شما هنوز باز است. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
+          ) : null}
           {crumbs ? (
             <nav className={styles.crumbs} aria-label="مسیر صفحه">
               <ol className={styles.crumbList}>
