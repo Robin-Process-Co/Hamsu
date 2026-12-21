@@ -1,9 +1,8 @@
 import Head from "next/head";
-import { FormEvent, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 
@@ -15,16 +14,45 @@ type Ticket = {
   summary: string | null;
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  open: "باز",
+  under_review: "در حال بررسی",
+};
+
+type LoadState = "loading" | "ready" | "error" | "denied";
+
 /**
  * Identity discrepancy / support ticket queue.
- * Requires Admin IdP bearer in local operator field for MVP wiring.
+ * Loads with the signed-in Admin session through the support BFF; no credential is typed
+ * on this page. Identity-service stays the authority on who may read the queue.
  */
 export default function SupportTicketsPage() {
   const router = useRouter();
-  const [token, setToken] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<LoadState>("loading");
+
+  const load = useCallback(async () => {
+    setState("loading");
+    try {
+      const res = await fetch("/api/support/tickets", { cache: "no-store" });
+      if (res.status === 401) {
+        void router.replace("/login");
+        return;
+      }
+      if (res.status === 403) {
+        setTickets([]);
+        setState("denied");
+        return;
+      }
+      if (!res.ok) throw new Error("support_unavailable");
+      const body = (await res.json()) as { tickets?: Ticket[] };
+      setTickets(body.tickets || []);
+      setState("ready");
+    } catch {
+      setTickets([]);
+      setState("error");
+    }
+  }, [router]);
 
   useEffect(() => {
     void (async () => {
@@ -38,34 +66,9 @@ export default function SupportTicketsPage() {
         void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
+      await load();
     })();
-  }, [router]);
-
-  async function loadTickets(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/support/tickets", {
-        headers: { Authorization: `Bearer ${token.trim()}` },
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(
-          typeof body.message === "string"
-            ? body.message
-            : `درخواست ناموفق بود (${res.status})`,
-        );
-        setTickets([]);
-        return;
-      }
-      setTickets((body.tickets as Ticket[]) || []);
-    } catch {
-      setError("رابط پشتیبانی در دسترس نیست.");
-    } finally {
-      setLoading(false);
-    }
-  }
+  }, [router, load]);
 
   return (
     <>
@@ -76,28 +79,26 @@ export default function SupportTicketsPage() {
         title="اختلافات هویت"
         support="تیکت‌های باز مربوط به تعارض شناسه‌ها. تیکت به‌تنهایی مجوز غیرفعال‌سازی یا جایگزینی ایمیل نمی‌دهد."
       >
-        <Panel title="بارگذاری صف">
-          <form onSubmit={loadTickets} style={{ display: "grid", gap: "var(--space-4)", maxWidth: 480 }}>
-            <TextInput
-              label="توکن دسترسی IdP ادمین"
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              autoComplete="off"
-              required
-              ltr
-            />
-            <Button type="submit" variant="primary" disabled={loading}>
-              {loading ? "در حال بارگذاری…" : "بارگذاری تیکت‌های باز"}
-            </Button>
-          </form>
-          {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        </Panel>
         <Panel title="تیکت‌های باز">
-          {tickets.length === 0 ? (
+          {state === "loading" ? (
+            <p className={panelStyles.muted} role="status">در حال بارگذاری تیکت‌ها…</p>
+          ) : null}
+          {state === "denied" ? (
+            <StatusBanner tone="error">دسترسی مشاهده این صف برای حساب شما فعال نیست.</StatusBanner>
+          ) : null}
+          {state === "error" ? (
+            <>
+              <StatusBanner tone="error">دریافت تیکت‌ها ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.</StatusBanner>
+              <Button type="button" variant="secondary" onClick={() => void load()}>
+                تلاش دوباره
+              </Button>
+            </>
+          ) : null}
+          {state === "ready" && tickets.length === 0 ? (
             <p className={panelStyles.muted}>موردی برای نمایش نیست.</p>
-          ) : (
-            <div className={panelStyles.tableScroll} aria-label="جدول تیکت‌ها">
+          ) : null}
+          {state === "ready" && tickets.length > 0 ? (
+            <div className={panelStyles.tableScroll} role="region" aria-label="جدول تیکت‌ها" tabIndex={0}>
               <table className={panelStyles.table}>
                 <thead>
                   <tr>
@@ -110,20 +111,20 @@ export default function SupportTicketsPage() {
                 <tbody>
                   {tickets.map((t) => (
                     <tr key={t.support_ticket_id}>
-                      <td>{t.ticket_type}</td>
-                      <td>{t.status}</td>
                       <td>
-                        <span className="ltr-isolate" dir="ltr">
-                          {t.support_ticket_id}
-                        </span>
+                        <bdi dir="ltr">{t.ticket_type}</bdi>
                       </td>
-                      <td>{t.summary || "—"}</td>
+                      <td>{STATUS_LABELS[t.status] ?? "وضعیت دیگر"}</td>
+                      <td>
+                        <bdi dir="ltr">{t.support_ticket_id}</bdi>
+                      </td>
+                      <td>{t.summary ? <bdi>{t.summary}</bdi> : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
+          ) : null}
         </Panel>
       </AdminShell>
     </>
