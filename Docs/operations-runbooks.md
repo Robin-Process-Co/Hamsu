@@ -372,6 +372,8 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
 1. PR checks: lint, unit/integration (Testcontainers), SCA/secrets/SAST/Dockerfile lint, image build (SHA tag), **Trivy** image scan gate (D-088), OpenAPI validation.
 2. **No Pact** in MVP CI (D-066); manual/OpenAPI contract checks as documented.
 3. Merge to `main` does **not** deploy. The development VPS deploys only through a manual `deploy-vps.yml` dispatch with an exact commit SHA on `main`. That workflow re-runs CI and the D-132 checks for that SHA and requires approval on the protected `vps-development` environment. It fails closed if that environment has no required reviewer or branch policy.
+4. The dispatch ships the Keycloak login provider jar that CI built from the same SHA into `infra/keycloak/providers` and recreates `keycloak` before identity-service provisions the sign-in flow. The repository tracks no provider binary.
+5. The dispatch does not copy `var/nginx/hamsu/`. Those edge files are rendered on the host by `main-public-tls-dev.sh` and `admin-public-tls-dev.sh` and stay as they are.
 
 ### 4.2 Stage → prod promotion
 
