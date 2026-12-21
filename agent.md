@@ -152,7 +152,7 @@ Do not use scripts, IDE settings, helper tools or automatic parent-directory cre
 - Deliver findings, test results, measurements and summaries directly in the Claude Code conversation by default. Do not generate separate PDF, CSV, Markdown, HTML, screenshot, log or archive deliverables unless requested by the owner or required by approved governance. Maintain authoritative project documentation as required by §§2 and 10.
 - For requested review files, use an existing owner-approved destination and unique filenames. Do not scatter files in Documents, on the Desktop or in the repository. Never overwrite earlier evidence unless the owner requested that exact replacement.
 - If no approved destination exists, provide the results in chat and ask only for the missing destination when a file is required. Do not create an output directory as a fallback.
-- Before deleting a persistent directory, worktree, branch, stash or uncommitted file, obtain authorization for the specific deletion and verify a recoverable preservation copy outside the repository. Use an existing approved location. Prefer one protected archive file over a new directory. Verify its contents and recovery before deletion. If preservation cannot be verified, stop the destructive step.
+- Before deleting a persistent directory, worktree, branch, stash or uncommitted file, obtain authorization for the specific deletion and verify a recoverable preservation copy outside the repository. Exception: a fully merged task branch follows §11.8 and needs no further approval, because `main` already holds its commits. Use an existing approved location. Prefer one protected archive file over a new directory. Verify its contents and recovery before deletion. If preservation cannot be verified, stop the destructive step.
 - Keep credentials, secrets, sensitive backups and operational archives out of Git and chat. Use approved protected storage. Do not delete, move, consolidate or replace existing backup or report folders without explicit authorization.
 
 ### 11.4 Git and decision integrity
@@ -232,6 +232,7 @@ A successful local build does not replace GitHub CI. A successful push does not 
 - Security scan results
 - Merge status
 - Deployment status
+- Branch disposition and local/remote branch counts
 - New persistent directories
 
 Use these explicit completion states: `IMPLEMENTED`, `TESTED`, `COMMITTED`, `PUSHED`, `REMOTE VERIFIED`, `CI PASSED` / `CI FAILED` / `CI BLOCKED`, `READY FOR REVIEW`, `MERGED`, `DEPLOYED`.
@@ -283,12 +284,23 @@ Branch lifecycle:
 - Avoid parallel branches for the same functionality.
 - Do not accumulate completed work across unrelated PRs.
 - After a verified merge, identify obsolete branches.
-- Delete branches only under the authorization and
-  preservation requirements of §11.3.
+- Automatically delete a fully merged task branch, locally and
+  on GitHub, after `main` CI and post-merge verification pass.
+  No repeated owner approval is needed for this safe deletion.
+- "Fully merged" means: the branch tip is an ancestor of the
+  verified `main` (`git merge-base --is-ancestor`), the local and
+  remote tips are identical, and no commit is unpublished.
+  Delete with `git branch -d` and `git push origin --delete` only.
+- Never force-delete a branch (`git branch -D`, force push or
+  equivalent). A branch whose commits are only patch-equivalent
+  to `main` is not fully merged; report it and keep it.
+- All other branch deletions follow §11.3.
 - Never delete branches containing unique or unpublished work.
 - Preserve explicitly designated preservation branches.
 - Report remaining open PRs and merge blockers concisely.
-- Every completed feature ends with a branch disposition: merged and listed for deletion, kept open with its unique work named, or kept as a preservation branch. Record it in the final report.
+- Every completed feature ends with a branch disposition: merged and deleted, kept open with its unique work named, or kept as a preservation branch. Record it in the final report.
+- Report the local and remote branch counts after each task.
+- GitHub "automatically delete head branches" may stay enabled; it removes only merged PR heads and never local or unmerged work.
 - Base new feature branches on the verified `main` HEAD after the previous merge, and close or supersede overlapping PRs instead of stacking them.
 
 ### 11.9 Token and Execution Efficiency
