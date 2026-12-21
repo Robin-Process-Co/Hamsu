@@ -85,6 +85,7 @@ type Settings = {
     refreshTokenConfigured: boolean;
   };
   refreshAvailable: boolean;
+  clientCredentialsFallback: boolean;
   missingFields: string[];
   secureStorageReady: boolean;
   secureStorageMessage?: string;
@@ -224,6 +225,7 @@ export default function FinnotechSettingsPage() {
   const [allowed, setAllowed] = useState(false);
   const [view, setView] = useState<Settings | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>("client_credentials");
+  const [fallback, setFallback] = useState(false);
   const [clientId, setClientId] = useState("");
   const [environment, setEnvironment] = useState<"" | "sandbox" | "production">("");
   const [secret, setSecret] = useState("");
@@ -293,6 +295,7 @@ export default function FinnotechSettingsPage() {
   function applyView(body: Settings) {
     setView(body);
     setAuthMode(body.authMode || "client_credentials");
+    setFallback(body.clientCredentialsFallback === true);
     setClientId(body.clientId || "");
     setEnvironment(body.environment || "");
     setSmsFrom(body.smsFrom || "");
@@ -339,6 +342,7 @@ export default function FinnotechSettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           authMode,
+          clientCredentialsFallback: fallback,
           clientId,
           nid,
           environment,
@@ -567,8 +571,24 @@ export default function FinnotechSettingsPage() {
                         checked={authMode === "direct_token"}
                         onChange={() => setAuthMode("direct_token")}
                       />
-                      توکن صادرشده در کنسول فین‌تک: شناسه برنامه و توکن دسترسی لازم است؛ گذرواژه برنامه برای تمدید و جایگزینی خودکار مفید است.
+                      توکن صادرشده در کنسول فین‌تک: شناسه برنامه و توکن دسترسی لازم است. پس از انقضا، توکن تازه را در همین صفحه وارد کنید.
                     </label>
+                    {authMode === "direct_token" ? (
+                      <label className={styles.choice}>
+                        <input
+                          type="checkbox"
+                          checked={fallback}
+                          onChange={(event) => setFallback(event.target.checked)}
+                          aria-describedby="finnotech-fallback-help"
+                        />
+                        اجازه دریافت خودکار توکن پس از انقضا یا رد توکن صادرشده
+                      </label>
+                    ) : null}
+                    {authMode === "direct_token" ? (
+                      <p id="finnotech-fallback-help" className={panelStyles.muted}>
+                        به‌طور پیش‌فرض خاموش است: با انقضا یا رد توکن صادرشده، سرویس‌های فین‌تک بسته می‌شوند و روش احراز به‌طور ضمنی تغییر نمی‌کند. با روشن کردن آن، اگر گذرواژه برنامه و کد ملی ذخیره باشد، سرویس هویت با Client Credentials توکن تازه می‌گیرد.
+                      </p>
+                    ) : null}
                   </fieldset>
                   <div className={styles.fieldGroup}>
                     <label className={panelStyles.muted} htmlFor="finnotech-environment">
@@ -744,10 +764,15 @@ export default function FinnotechSettingsPage() {
                     </p>
                   ) : null}
                   {!view.refreshAvailable ? (
-                    <p className={panelStyles.muted}>
-                      تمدید با توکن تمدید غیرفعال است: مستندات فین‌تک برای مسیر این سرویس دو نشانی متفاوت دارد و تا تأیید مالک فراخوانی نمی‌شود.
-                      در روش دریافت خودکار، سرویس هویت پیش از انقضا توکن تازه می‌گیرد؛ در روش توکن صادرشده، پس از انقضا اگر گذرواژه برنامه ذخیره باشد همین کار انجام می‌شود.
-                    </p>
+                    <StatusBanner tone="warning">
+                      تمدید توکن غیرفعال است. مستندات فین‌تک برای این سرویس دو نشانی متفاوت دارد و تا تأیید قرارداد فنی آن، هیچ درخواست تمدیدی ارسال نمی‌شود. توکن تمدید ذخیره می‌ماند.
+                      {" "}
+                      {view.authMode === "direct_token"
+                        ? view.clientCredentialsFallback
+                          ? "پس از انقضا، سرویس هویت با Client Credentials توکن تازه می‌گیرد."
+                          : "پس از انقضا، توکن تازه را از کنسول فین‌تک در بخش اطلاعات اتصال وارد کنید."
+                        : "در روش دریافت خودکار، سرویس هویت پیش از انقضا توکن تازه می‌گیرد."}
+                    </StatusBanner>
                   ) : null}
                   <div className={styles.actions}>
                     <Button

@@ -121,6 +121,7 @@ export function putFinnotechBundle(
     credentialVersion?: number;
     secret?: string;
     authMode?: "client_credentials" | "direct_token";
+    clientCredentialsFallback?: boolean;
     accessToken?: string;
     refreshToken?: string;
     accessTokenExpiresAt?: number | null;
@@ -130,6 +131,7 @@ export function putFinnotechBundle(
 ): number {
   return vault.put("test/main/finnotech/config", {
     authMode: input.authMode ?? "client_credentials",
+    clientCredentialsFallback: input.clientCredentialsFallback ?? false,
     clientId: "synthetic-client",
     clientSecret: input.secret ?? "synth-finnotech-secret-7731",
     nid: input.nid ?? "0012345678",

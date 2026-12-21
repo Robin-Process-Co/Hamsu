@@ -304,7 +304,8 @@ async function refreshStoredToken(config: FinnotechRuntimeConfig, scope: string)
 
 /**
  * Bearer token for one scope. Direct-token mode uses the Admin-entered (or rotated) token until it
- * expires or is refused, then refreshes or falls back to client credentials when those exist.
+ * expires or is refused, then refreshes when an approved refresh path exists; it falls back to
+ * client credentials only when the Admin enabled `clientCredentialsFallback`.
  * Client-credentials mode acquires a token per scope. Never logs the secret or any token.
  */
 async function accessToken(config: FinnotechRuntimeConfig, scope: string): Promise<string> {
@@ -321,6 +322,10 @@ async function accessToken(config: FinnotechRuntimeConfig, scope: string): Promi
     if (expired && FINNOTECH_REFRESH_WIRE_PATH && config.token.refreshToken && config.secret) {
       return refreshStoredToken(config, scope);
     }
+  }
+  // No implicit switch of authentication method: direct-token mode stops here unless allowed.
+  if (config.authMode === "direct_token" && !config.clientCredentialsFallback) {
+    throw new FinnotechServiceUnavailable("token_expired");
   }
   if (!config.secret || !config.nid) throw new FinnotechServiceUnavailable("token_expired");
 

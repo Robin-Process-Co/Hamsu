@@ -138,6 +138,8 @@ export type FinnotechTokenView = {
 export type FinnotechPublicSettings = {
   storage: "vault";
   authMode: FinnotechAuthMode;
+  /** Direct-token mode: whether an expired or refused token may be replaced by client credentials. */
+  clientCredentialsFallback: boolean;
   clientId: string;
   nidConfigured: boolean;
   nidMasked: string | null;
@@ -168,6 +170,7 @@ export type FinnotechPublicSettings = {
 /** One atomic Vault entry; mirrors `FinnotechConfigBundle` in `packages/shared`. */
 export type FinnotechBundle = {
   authMode: FinnotechAuthMode;
+  clientCredentialsFallback: boolean;
   clientId: string;
   clientSecret: string;
   nid: string;
@@ -217,6 +220,7 @@ const TOKENS_PATH = "tokens";
 function emptyBundle(): FinnotechBundle {
   return {
     authMode: "client_credentials",
+    clientCredentialsFallback: false,
     clientId: "",
     clientSecret: "",
     nid: "",
@@ -257,6 +261,7 @@ export function parseBundle(data: unknown): FinnotechBundle {
   for (const key of FINNOTECH_SERVICE_KEYS) services[key] = rawServices[key] === true;
   return {
     authMode: raw.authMode === "direct_token" ? "direct_token" : "client_credentials",
+    clientCredentialsFallback: raw.clientCredentialsFallback === true,
     clientId: str(raw.clientId, 128),
     clientSecret: str(raw.clientSecret, 512),
     nid: /^\d{10}$/.test(str(raw.nid, 10)) ? str(raw.nid, 10) : "",
@@ -443,6 +448,7 @@ function toPublic(state: State): FinnotechPublicSettings {
   return {
     storage: "vault",
     authMode: bundle.authMode,
+    clientCredentialsFallback: bundle.clientCredentialsFallback,
     clientId: bundle.clientId,
     nidConfigured: /^\d{10}$/.test(bundle.nid),
     nidMasked: maskNid(bundle.nid),
@@ -557,6 +563,8 @@ export async function updateFinnotechSettings(input: {
   actorId: string;
   ipAddress?: string;
   authMode?: FinnotechAuthMode;
+  /** Undefined keeps the stored setting. */
+  clientCredentialsFallback?: boolean;
   clientId: string;
   nid?: string;
   environment: FinnotechEnvironment | "";
@@ -624,8 +632,11 @@ export async function updateFinnotechSettings(input: {
 
   const nextAccess = accessToken || current.accessToken;
   const claims = accessToken ? decodeTokenClaims(accessToken) : null;
+  const clientCredentialsFallback =
+    typeof input.clientCredentialsFallback === "boolean" ? input.clientCredentialsFallback : current.clientCredentialsFallback;
   const next: FinnotechBundle = {
     authMode,
+    clientCredentialsFallback,
     clientId,
     clientSecret: secret || current.clientSecret,
     nid,
@@ -671,6 +682,7 @@ export async function updateFinnotechSettings(input: {
       ["nid", nid !== current.nid],
       ["environment", environment !== current.environment],
       ["authMode", authMode !== current.authMode],
+      ["clientCredentialsFallback", clientCredentialsFallback !== current.clientCredentialsFallback],
     ] as const
   )
     .filter(([, changed]) => changed)
@@ -791,6 +803,7 @@ export async function listFinnotechHistory(limit = 20): Promise<FinnotechHistory
   }
   const fields: Array<keyof FinnotechBundle> = [
     "authMode",
+    "clientCredentialsFallback",
     "clientId",
     "clientSecret",
     "nid",

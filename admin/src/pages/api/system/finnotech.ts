@@ -49,6 +49,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       actorId: actor.actorId,
       ipAddress: actor.ipAddress,
       authMode: body.authMode === "direct_token" || body.authMode === "client_credentials" ? body.authMode : undefined,
+      clientCredentialsFallback:
+        typeof body.clientCredentialsFallback === "boolean" ? body.clientCredentialsFallback : undefined,
       clientId: String(body.clientId ?? ""),
       nid: optionalString(body.nid),
       environment:

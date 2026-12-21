@@ -177,6 +177,9 @@ function noLeak(value, label) {
   });
   assert.equal(direct.authMode, "direct_token");
   assert.equal(direct.configured, true);
+  // No implicit fallback: it stays off unless an Admin save turns it on.
+  assert.equal(direct.clientCredentialsFallback, false);
+  assert.equal(vault.get(CONFIG).clientCredentialsFallback, false);
 
   // Token validation is local; refresh stays refused until the wire path is approved.
   const validity = await token.validateStoredFinnotechToken();
@@ -227,6 +230,30 @@ function noLeak(value, label) {
   assert.equal(restored.token.source, "bundle");
   noLeak(restored, "rollback response");
 
+  // The fallback is an explicit, audited setting; omitting it keeps the stored value.
+  const fb = await settings.updateFinnotechSettings({ actorId: "a", authMode: "direct_token", clientCredentialsFallback: true, clientId: "client-one", environment: "sandbox", accessToken: jwt({ iat: Math.floor(Date.now() / 1000), lifeTime: 60_000, scopes: [] }), services: noServices, expectedVersion: 6, replaceCredentials: true });
+  assert.equal(fb.clientCredentialsFallback, true);
+  assert.equal(audits[audits.length - 1].detail.changedFields.includes("clientCredentialsFallback"), true);
+  const kept = await settings.updateFinnotechSettings({ actorId: "a", clientId: "client-one", environment: "sandbox", services: noServices, expectedVersion: 7 });
+  assert.equal(kept.clientCredentialsFallback, true);
+  // All four primary credentials are stored, each replaceable on its own and never echoed.
+  let v = 8;
+  for (const [field, value] of [["clientId", "client-two"], ["secret", "synth-secret-four-1"], ["accessToken", "synth-access-four-1"], ["refreshToken", "synth-refresh-four-1"]]) {
+    const input = { actorId: "a", clientId: vault.get(CONFIG).clientId, environment: "sandbox", services: noServices, expectedVersion: v, replaceCredentials: true };
+    input[field] = value;
+    const out = await settings.updateFinnotechSettings(input);
+    v += 1;
+    const key = { clientId: "clientId", secret: "clientSecret", accessToken: "accessToken", refreshToken: "refreshToken" }[field];
+    assert.equal(vault.get(CONFIG)[key], value, `${field} stored`);
+    if (field !== "clientId") assert.equal(JSON.stringify(out).includes(value), false, `${field} not echoed`);
+  }
+  const four = await settings.getFinnotechPublicSettings();
+  assert.equal(four.clientId, "client-two");
+  assert.equal(four.secretConfigured, true);
+  assert.equal(four.accessTokenConfigured, true);
+  assert.equal(four.token.refreshTokenConfigured, true);
+  assert.equal(four.configVersion, 12);
+
   // Readiness: a recorded check never turns every service operational.
   const view = await settings.getFinnotechPublicSettings();
   const status = { ...view.serviceStatus.identificationInquiry, serviceEnabled: true, credentialCheck: "yes" };
@@ -259,11 +286,11 @@ function noLeak(value, label) {
   vault.setDown(false);
   vault.setForbidWrites(true);
   await assert.rejects(
-    settings.updateFinnotechSettings({ actorId: "a", clientId: "client-one", environment: "sandbox", services: noServices, expectedVersion: 6 }),
+    settings.updateFinnotechSettings({ actorId: "a", clientId: "client-two", environment: "sandbox", services: noServices, expectedVersion: 12 }),
     /VAULT_FORBIDDEN/,
   );
   vault.setForbidWrites(false);
-  assert.equal(vault.version(CONFIG), 6);
+  assert.equal(vault.version(CONFIG), 12);
 
   // Every Vault write carried check-and-set.
   for (const write of vault.writes) assert.equal(typeof JSON.parse(write.raw).options.cas, "number");

@@ -472,7 +472,7 @@ async function run() {
   calls.length = 0;
   await rejectsUnavailable(() => companyInfo("10101010101"), "token_expired");
   assert.equal(calls.length, 0);
-  // An expired direct token with client credentials falls back to acquisition (refresh path unapproved).
+  // An expired direct token does not switch to client credentials implicitly, even with a secret.
   putFinnotechBundle(vault, {
     services: { shahkar: true },
     credentialVersion: 4,
@@ -482,15 +482,43 @@ async function run() {
     accessTokenExpiresAt: Date.now() - 1_000,
   });
   calls.length = 0;
+  await rejectsUnavailable(() => shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" }), "token_expired");
+  assert.equal(calls.length, 0);
+  // With the Admin fallback setting it acquires a client-credentials token (refresh path unapproved).
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 4,
+    authMode: "direct_token",
+    clientCredentialsFallback: true,
+    accessToken: DIRECT,
+    refreshToken: "synth-refresh-1",
+    accessTokenExpiresAt: Date.now() - 1_000,
+  });
+  calls.length = 0;
   script = [() => tokenResponse(["facility:shahkar:get"]), () => json({ status: "DONE", result: { isValid: true } })];
   await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
   assert.equal(calls[0].url, "https://sandboxapi.finnotech.ir/dev/v2/oauth2/token");
   assert.equal(calls.some((c) => c.url.includes("refresh")), false);
-  // A stored token the provider refuses (401) is not reused; the next call acquires a new token.
+  // A stored token the provider refuses (401) is not reused; with fallback enabled the next call
+  // acquires a new token, without it the service closes.
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 6,
+    authMode: "direct_token",
+    accessToken: DIRECT,
+    accessTokenExpiresAt: Date.now() + 3_600_000,
+  });
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+  script = [() => json({ status: "FAILED" }, 401)];
+  assert.equal((await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" })).outcome, "technical_failure");
+  await rejectsUnavailable(() => shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" }), "token_expired");
+  assert.equal(calls.length, 1);
   putFinnotechBundle(vault, {
     services: { shahkar: true },
     credentialVersion: 5,
     authMode: "direct_token",
+    clientCredentialsFallback: true,
     accessToken: DIRECT,
     accessTokenExpiresAt: Date.now() + 3_600_000,
   });

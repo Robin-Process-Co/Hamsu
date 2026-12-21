@@ -96,6 +96,11 @@ export type FinnotechAuthMode = "client_credentials" | "direct_token";
 /** The credential bundle stored as one Vault KV v2 entry; every save is one atomic version. */
 export type FinnotechConfigBundle = {
   authMode: FinnotechAuthMode;
+  /**
+   * Direct-token mode only: when true, an expired or refused stored token may be replaced by a
+   * client-credentials token. Off by default; only an Admin save with `finnotech:manage` sets it.
+   */
+  clientCredentialsFallback: boolean;
   clientId: string;
   clientSecret: string;
   nid: string;
@@ -139,6 +144,7 @@ export type FinnotechEffectiveToken = {
 
 export type FinnotechRuntimeConfig = {
   authMode: FinnotechAuthMode;
+  clientCredentialsFallback: boolean;
   clientId: string;
   nid: string;
   environment: FinnotechEnvironment;
@@ -174,6 +180,7 @@ function positive(value: unknown): number | null {
 export function emptyFinnotechBundle(): FinnotechConfigBundle {
   return {
     authMode: "client_credentials",
+    clientCredentialsFallback: false,
     clientId: "",
     clientSecret: "",
     nid: "",
@@ -201,6 +208,7 @@ export function parseFinnotechBundle(data: unknown): FinnotechConfigBundle {
   for (const key of FINNOTECH_SERVICE_KEYS) services[key] = rawServices[key] === true;
   return {
     authMode: raw.authMode === "direct_token" ? "direct_token" : "client_credentials",
+    clientCredentialsFallback: raw.clientCredentialsFallback === true,
     clientId: str(raw.clientId, 128),
     clientSecret: str(raw.clientSecret, 512),
     nid: /^\d{10}$/.test(str(raw.nid, 10)) ? str(raw.nid, 10) : "",
@@ -369,6 +377,7 @@ export async function loadFinnotechRuntimeConfig(): Promise<FinnotechRuntimeConf
     if (usable && bundle.environment) {
       value = {
         authMode: bundle.authMode,
+        clientCredentialsFallback: bundle.clientCredentialsFallback,
         clientId: bundle.clientId,
         nid: bundle.nid,
         environment: bundle.environment,
