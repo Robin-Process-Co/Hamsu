@@ -157,3 +157,86 @@ export function IconAccount(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function IconSchedule(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </BaseIcon>
+  );
+}
+
+export function IconLock(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+    </BaseIcon>
+  );
+}
+
+/** Points toward inline end; mirror with `[dir="rtl"]` styling where direction matters. */
+export function IconArrowForward(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+export function IconRefresh(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+      <path d="M19.5 4.5v4h-4" />
+    </BaseIcon>
+  );
+}
+
+export function IconPhone(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="7" y="2.5" width="10" height="19" rx="2" />
+      <path d="M11 18h2" />
+    </BaseIcon>
+  );
+}
+
+export function IconCamera(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+      <circle cx="12" cy="13" r="3.25" />
+    </BaseIcon>
+  );
+}
+
+export function IconBusiness(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 20.5V5.5A1.5 1.5 0 0 1 5.5 4h7A1.5 1.5 0 0 1 14 5.5v15" />
+      <path d="M14 10h4.5a1.5 1.5 0 0 1 1.5 1.5v9" />
+      <path d="M2.5 20.5h19M7.5 8h3M7.5 12h3M7.5 16h3" />
+    </BaseIcon>
+  );
+}
+
+export function IconMail(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+      <path d="m3.5 7 8.5 6 8.5-6" />
+    </BaseIcon>
+  );
+}
+
+export function IconDocument(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </BaseIcon>
+  );
+}

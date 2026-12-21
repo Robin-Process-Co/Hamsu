@@ -2,238 +2,214 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
-import {
-  fetchSessionMe,
-  isAuthIntegrationError,
-  type SessionMeResponse,
-} from "@/lib/auth/api";
+import type { SessionMeResponse } from "@/lib/auth/api";
+import { useSessionMe } from "@/lib/auth/useSessionMe";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { IconCheck, IconInfo, IconWarning } from "@/components/icons/MaterialIcon";
-import {
-  actionItems,
-  formatWorkspaceDate,
-  isKnownCaseStatus,
-  isKnownLifecycle,
-  pendingActionCount,
-  readinessItems,
-  welcomeAction,
-} from "./dashboardModel";
+import { IconArrowForward, IconCheck, IconInfo, IconSchedule, IconWarning, IconError } from "@/components/icons/MaterialIcon";
+import { buildJourney, statusTone, type Journey } from "@/components/verification/journeyModel";
+import { JourneyProgress, JourneyStepper } from "@/components/verification/JourneyParts";
+import { DashboardSection } from "./DashboardSection";
+import { formatWorkspaceDate, isKnownLifecycle } from "./dashboardModel";
 import styles from "./dashboard.module.css";
 
-type LoadState =
-  | { kind: "loading" }
-  | { kind: "offline" }
-  | { kind: "error" }
-  | { kind: "ready"; me: SessionMeResponse };
-
-function badgeClass(status: string | null, state: string): string {
-  if (state === "complete" || status === "approved") return styles.badgeComplete;
-  if (status === "rejected" || status === "technical_failure" || status === "correction_required") {
-    return styles.badgeError;
-  }
-  if (status === "under_review" || status === "in_progress") return styles.badgeInfo;
-  if (state === "not_recorded") return styles.badgeWarning;
-  return styles.badge;
-}
+const STATUS_ICON = {
+  success: IconCheck,
+  info: IconSchedule,
+  warning: IconWarning,
+  error: IconError,
+  neutral: IconInfo,
+} as const;
 
 /**
- * Limited-account workspace. Commercial panels stay unavailable until an approved API exists.
- * Session facts come from GET /api/v1/auth/session/me.
+ * Signed-in Main PWA dashboard (D-137, main-menu.md §§4–5).
+ *
+ * Verification-first: the account's real verification situation and one next action sit
+ * above the fold. Only sections with an approved data source render; commercial modules
+ * join through `DashboardSection` once their contracts exist. Data: `GET /session/me`.
  */
 export function DashboardHome() {
   const { t } = useTranslation(["dashboard", "verification", "common"]);
   const router = useRouter();
-  const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const session = useSessionMe();
   const [dateLabel, setDateLabel] = useState<string | null>(null);
 
   useEffect(() => {
     setDateLabel(formatWorkspaceDate(router.locale ?? "fa", new Date()));
   }, [router.locale]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setState({ kind: "loading" });
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        if (!cancelled) setState({ kind: "offline" });
-        return;
-      }
-      try {
-        const me = await fetchSessionMe();
-        if (!cancelled) setState({ kind: "ready", me });
-      } catch (err) {
-        if (cancelled) return;
-        if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
-          void router.replace("/auth/login?expired=1");
-          return;
-        }
-        setState({ kind: "error" });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, router]);
-
-  const ready = state.kind === "ready" ? state.me : null;
-  const action = ready ? welcomeAction(ready) : null;
-  const steps = ready ? actionItems(ready) : [];
-  const stepCount = ready ? pendingActionCount(ready) : 0;
-  const readiness = ready ? readinessItems(ready) : [];
-  const lifecycleLabel = ready
-    ? isKnownLifecycle(ready.registrationLifecycle)
-      ? t(`dashboard:lifecycleValue.${ready.registrationLifecycle}`)
-      : ready.registrationLifecycle
-    : null;
-
-  return (
-    <div className={styles.page}>
-      {state.kind === "loading" ? (
-        <div className={styles.skeleton} aria-busy="true">
-          <p className="visually-hidden">{t("common:loading")}</p>
+  if (session.loading) {
+    return (
+      <div className={styles.page} aria-busy="true">
+        <p className="visually-hidden" role="status">{t("common:loading")}</p>
+        <div className={`${styles.skeleton} ${styles.skeletonHero}`} />
+        <div className={styles.grid}>
+          <div className={`${styles.skeleton} ${styles.skeletonCard}`} />
+          <div className={`${styles.skeleton} ${styles.skeletonCard}`} />
         </div>
-      ) : null}
-      {state.kind === "offline" ? (
-        <section className={`${styles.panel} ${styles.welcomeSlot}`} role="alert">
-          <h2 className={styles.panelTitle}>{t("dashboard:offlineTitle")}</h2>
-          <p className={styles.muted}>{t("dashboard:offlineBody")}</p>
-          <Button type="button" variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
+      </div>
+    );
+  }
+
+  if (!session.me) {
+    return (
+      <div className={styles.page}>
+        <section className={styles.stateCard} role="alert" aria-labelledby="dashboard-unavailable">
+          <span className={styles.stateIcon} aria-hidden="true"><IconWarning /></span>
+          <h2 id="dashboard-unavailable" className={styles.sectionTitle}>
+            {session.offline ? t("dashboard:offlineTitle") : t("dashboard:errorTitle")}
+          </h2>
+          <p className={styles.muted}>{session.offline ? t("dashboard:offlineBody") : t("dashboard:errorBody")}</p>
+          <Button type="button" variant="secondary" loading={session.refreshing} onClick={() => void session.reload()}>
             {t("common:tryAgain")}
           </Button>
         </section>
-      ) : null}
-      {state.kind === "error" ? (
-        <section className={`${styles.panel} ${styles.welcomeSlot}`} role="alert">
-          <div className={styles.errorBox}>
-            <p className={styles.muted}>{t("dashboard:sectionError")}</p>
-            <Button type="button" variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-              {t("common:tryAgain")}
-            </Button>
-          </div>
-        </section>
-      ) : null}
-      {ready && action ? (
-      <section className={styles.welcome} aria-labelledby="welcome-title">
-        <div className={styles.welcomeCopy}>
-          <p className={styles.date}>{dateLabel ?? t("dashboard:datePending")}</p>
-          <h2 id="welcome-title" className={styles.greeting}>{t("dashboard:welcome")}</h2>
-          <p className={styles.context}>
-            <span className="ltr-isolate">{ready.email}</span>
-            {" · "}
-            {lifecycleLabel}
-          </p>
-          <div className={styles.actions}>
-            <Link className={styles.primaryLink} href={action.href}>
-              {t(`dashboard:${action.labelKey}`)}
-            </Link>
-            <span className={styles.secondaryLink}>{t("dashboard:participationBlocked")}</span>
-          </div>
-        </div>
-        <svg className={styles.art} viewBox="0 0 180 120" aria-hidden="true">
-          <path d="M8 96h164" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M22 96V58h28v38" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M28 70h16M28 80h16" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M58 96V42h46v54" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M66 54h12v10H66zM86 54h12v10H86zM66 72h12v10H66zM86 72h12v10H86z" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M112 96V68h40l12 28" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <circle cx="124" cy="96" r="6" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <circle cx="150" cy="96" r="6" fill="none" stroke="currentColor" strokeWidth="1.25" />
-          <path d="M36 48h8l6-10h18" fill="none" stroke="currentColor" strokeWidth="1.25" />
-        </svg>
-      </section>
-      ) : null}
+      </div>
+    );
+  }
 
+  return (
+    <DashboardView
+      me={session.me}
+      dateLabel={dateLabel}
+      stale={session.stale}
+      refreshing={session.refreshing}
+      onRetry={() => void session.reload()}
+    />
+  );
+}
+
+type DashboardViewProps = {
+  me: SessionMeResponse;
+  dateLabel: string | null;
+  stale: boolean;
+  refreshing: boolean;
+  onRetry: () => void;
+};
+
+/** Pure composition of the dashboard for one `session/me` answer. */
+export function DashboardView({ me, dateLabel, stale, refreshing, onRetry }: DashboardViewProps) {
+  const { t } = useTranslation(["dashboard", "verification", "common"]);
+  const journey = buildJourney(me);
+  return (
+    <div className={styles.page}>
+      {stale ? (
+        <Alert tone="warning" title={t("dashboard:staleTitle")}>
+          <p>{t("dashboard:staleBody")}</p>
+          <Button type="button" variant="tertiary" loading={refreshing} onClick={onRetry}>
+            {t("common:tryAgain")}
+          </Button>
+        </Alert>
+      ) : null}
+      <VerificationHero me={me} journey={journey} dateLabel={dateLabel} />
       <div className={styles.grid}>
-        <div className={styles.stack}>
-          <section className={`${styles.panel} ${styles.market}`} aria-labelledby="market-title">
-            <div className={styles.panelHeader}>
-              <h2 id="market-title" className={styles.panelTitle}>{t("dashboard:marketTitle")}</h2>
-            </div>
-            <p className={styles.muted}>{t("dashboard:unavailableBody")}</p>
-          </section>
-          <section className={`${styles.panel} ${styles.tracking}`} aria-labelledby="tracking-title">
-            <div className={styles.panelHeader}>
-              <h2 id="tracking-title" className={styles.panelTitle}>{t("dashboard:trackingTitle")}</h2>
-            </div>
-            <p className={styles.muted}>{t("dashboard:unavailableBody")}</p>
-          </section>
-        </div>
-        <div className={styles.stack}>
-          {ready ? (
-          <>
-          <section className={`${styles.panel} ${styles.readiness}`} aria-labelledby="readiness-title">
-            <div className={styles.panelHeader}>
-              <h2 id="readiness-title" className={styles.panelTitle}>{t("dashboard:readinessTitle")}</h2>
-              <span className={styles.badge}>{lifecycleLabel}</span>
-            </div>
-            <p className={styles.muted}>{t(`dashboard:category.${ready.accountCategory}`, { defaultValue: ready.accountCategory })}</p>
-            <ul className={styles.list}>
-              {readiness.map((item) => {
-                const statusLabel = item.state === "complete"
-                  ? t("dashboard:readinessState.complete")
-                  : item.caseStatus
-                    ? isKnownCaseStatus(item.caseStatus)
-                      ? t(`dashboard:caseStatus.${item.caseStatus}`)
-                      : t(`dashboard:caseStatus.${item.caseStatus}`, { defaultValue: item.caseStatus })
-                    : t(`dashboard:readinessState.${item.state}`);
-                return (
-                  <li key={item.id} className={styles.item}>
-                    {item.state === "complete" || item.caseStatus === "approved" ? (
-                      <IconCheck decorative />
-                    ) : item.state === "not_recorded" ? (
-                      <IconWarning decorative />
-                    ) : (
-                      <IconInfo decorative />
-                    )}
-                    <div>
-                      <p className={styles.itemTitle}>{t(item.labelKey, { defaultValue: item.id })}</p>
-                    </div>
-                    <span className={`${styles.badge} ${badgeClass(item.caseStatus, item.state)}`}>{statusLabel}</span>
-                  </li>
-                );
-              })}
+        <DashboardSection
+          id="journey"
+          title={t("dashboard:journeyTitle")}
+          description={t(`dashboard:journeyIntro.${journey.category}`, { defaultValue: t("dashboard:journeyIntro.default") })}
+          className={styles.journeySection}
+        >
+          <JourneyStepper steps={journey.steps} currentId={journey.currentStepId} showPreparation labelledBy="journey-title" />
+        </DashboardSection>
+        <div className={styles.aside}>
+          <AccountSection me={me} />
+          <DashboardSection id="guidance" title={t("dashboard:guidanceTitle")}>
+            <ul className={styles.guidance}>
+              {["progress", "review", "participation", "support"].map((key) => (
+                <li key={key}>
+                  <IconInfo decorative />
+                  <span>{t(`dashboard:guidance.${key}`)}</span>
+                </li>
+              ))}
             </ul>
-          </section>
-          <section className={`${styles.panel} ${styles.actionsPanel}`} aria-labelledby="actions-title">
-            <div className={styles.panelHeader}>
-              <h2 id="actions-title" className={styles.panelTitle}>{t("dashboard:actionsTitle")}</h2>
-              <span className={styles.count}>{stepCount}</span>
-            </div>
-            {steps.length === 0 ? (
-              <p className={styles.positive}>
-                <IconCheck decorative />
-                {t("dashboard:actionsEmpty")}
-              </p>
-            ) : (
-              <ul className={styles.list}>
-                {steps.map((step) => (
-                  <li key={step.id} className={styles.item}>
-                    <IconInfo decorative />
-                    <div>
-                      <p className={styles.itemTitle}>{t(step.labelKey, { defaultValue: step.id })}</p>
-                      <p className={styles.itemMeta}>
-                        {step.caseStatus
-                          ? t(`dashboard:caseStatus.${step.caseStatus}`, { defaultValue: step.caseStatus })
-                          : t("dashboard:readinessState.documented")}
-                      </p>
-                    </div>
-                    <Link href={step.href}>{t("dashboard:viewStatus")}</Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          </>
-          ) : null}
-          <section className={`${styles.panel} ${styles.notes}`} aria-labelledby="notes-title">
-            <div className={styles.panelHeader}>
-              <h2 id="notes-title" className={styles.panelTitle}>{t("dashboard:notificationsTitle")}</h2>
-            </div>
-            <p className={styles.muted}>{t("dashboard:unavailableBody")}</p>
-          </section>
+          </DashboardSection>
         </div>
       </div>
     </div>
+  );
+}
+
+function VerificationHero({ me, journey, dateLabel }: { me: SessionMeResponse; journey: Journey; dateLabel: string | null }) {
+  const { t } = useTranslation(["dashboard", "verification"]);
+  const tone = statusTone(journey.status);
+  const StatusIcon = STATUS_ICON[tone];
+  const corrections = journey.steps.filter((s) => s.correctionReason && s.state === "correction_required");
+  const reasons = Array.from(new Set(corrections.map((s) => s.correctionReason as string)));
+  const correctionBlocked = journey.status === "correction_required" && !journey.primaryAction;
+  return (
+    <section className={styles.hero} aria-labelledby="welcome-title">
+      <div className={styles.heroIntro}>
+        <p className={styles.date}>{dateLabel ?? t("dashboard:datePending")}</p>
+        <h2 id="welcome-title" className={styles.greeting}>{t("dashboard:welcome")}</h2>
+        <p className={styles.context}>
+          {t(`dashboard:category.${me.accountCategory}`, { defaultValue: me.accountCategory })}
+        </p>
+      </div>
+      <div className={styles.heroStatus}>
+        <span className={`${styles.statusPill} ${styles[`pill_${tone}`]}`}>
+          <StatusIcon decorative />
+          {t(`verification:journey.status.${journey.status}.label`)}
+        </span>
+        <h3 className={styles.statusTitle}>{t(`verification:journey.status.${journey.status}.title`)}</h3>
+        <p className={styles.statusBody}>
+          {correctionBlocked
+            ? t("verification:journey.status.correction_required.unavailable")
+            : t(`verification:journey.status.${journey.status}.body`)}
+        </p>
+        {reasons.map((reason) => (
+          <p key={reason} className={styles.reviewerNote}>
+            <strong>{t("verification:case.correctionReason")}:</strong> <bdi>{reason}</bdi>
+          </p>
+        ))}
+        {journey.status !== "unsupported" ? <JourneyProgress steps={journey.steps} inverse /> : null}
+        <div className={styles.heroActions}>
+          {journey.primaryAction ? (
+            <Link className={styles.primaryLink} href="/verification">
+              <span>{t(`verification:journey.action.${journey.primaryAction}`)}</span>
+              <IconArrowForward decorative className={styles.directional} />
+            </Link>
+          ) : journey.status !== "unsupported" ? (
+            <Link className={styles.secondaryLink} href="/verification">
+              {t("dashboard:viewDetails")}
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AccountSection({ me }: { me: SessionMeResponse }) {
+  const { t } = useTranslation(["dashboard", "verification"]);
+  const lifecycle = isKnownLifecycle(me.registrationLifecycle)
+    ? t(`dashboard:lifecycleValue.${me.registrationLifecycle}`)
+    : me.registrationLifecycle;
+  return (
+    <DashboardSection id="account" title={t("dashboard:accountTitle")}>
+      <dl className={styles.facts}>
+        <div>
+          <dt>{t("dashboard:accountEmail")}</dt>
+          <dd><bdi className={styles.ltr} dir="ltr">{me.email}</bdi></dd>
+        </div>
+        <div>
+          <dt>{t("dashboard:accountType")}</dt>
+          <dd>{t(`dashboard:category.${me.accountCategory}`, { defaultValue: me.accountCategory })}</dd>
+        </div>
+        <div>
+          <dt>{t("dashboard:accountStatus")}</dt>
+          <dd>{lifecycle}</dd>
+        </div>
+        <div>
+          <dt>{t("dashboard:accountMobile")}</dt>
+          <dd>
+            {me.mobile.recorded && me.mobile.e164Masked ? (
+              <bdi className={styles.ltr} dir="ltr">{me.mobile.e164Masked}</bdi>
+            ) : (
+              t("dashboard:mobileNotRecorded")
+            )}
+          </dd>
+        </div>
+      </dl>
+    </DashboardSection>
   );
 }

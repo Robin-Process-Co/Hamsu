@@ -1,0 +1,291 @@
+/* Shared verification journey presentation (dashboard overview and /verification rail). */
+
+.toneSuccess {
+  --tone-fg: var(--color-success-fg);
+  --tone-bg: var(--color-success-bg);
+}
+
+.toneInfo {
+  --tone-fg: var(--color-info-fg);
+  --tone-bg: var(--color-info-bg);
+}
+
+.toneWarning {
+  --tone-fg: var(--color-warning-fg);
+  --tone-bg: var(--color-warning-bg);
+}
+
+.toneError {
+  --tone-fg: var(--color-error-fg);
+  --tone-bg: var(--color-error-bg);
+}
+
+.toneNeutral {
+  --tone-fg: var(--color-neutral-fg);
+  --tone-bg: var(--color-neutral-bg);
+}
+
+.toneCurrent {
+  --tone-fg: var(--color-action-primary);
+  --tone-bg: var(--color-surface-selected);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--tone-bg);
+  color: var(--tone-fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.badge svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+/* Progress */
+
+.progress {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.segments {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.segment {
+  flex: 1 1 0;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-border-subtle);
+}
+
+.segment.toneSuccess {
+  background: var(--color-brand-teal);
+}
+
+.segment.toneCurrent,
+.segment.toneInfo {
+  background: color-mix(in srgb, var(--color-brand-teal) 45%, var(--color-border-subtle));
+}
+
+.segment.toneWarning {
+  background: color-mix(in srgb, var(--color-warning-fg) 55%, var(--color-border-subtle));
+}
+
+.segment.toneError {
+  background: var(--color-error-fg);
+}
+
+.progressLabel {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.progressInverse .segment {
+  background: color-mix(in srgb, var(--color-text-inverse) 22%, transparent);
+}
+
+.progressInverse .segment.toneSuccess {
+  background: #5fd3c6;
+}
+
+.progressInverse .segment.toneCurrent,
+.progressInverse .segment.toneInfo {
+  background: color-mix(in srgb, #5fd3c6 50%, transparent);
+}
+
+.progressInverse .segment.toneWarning {
+  background: #f5c26b;
+}
+
+.progressInverse .segment.toneError {
+  background: #fca5a5;
+}
+
+.progressInverse .progressLabel {
+  color: color-mix(in srgb, var(--color-text-inverse) 85%, transparent);
+}
+
+/* Stepper */
+
+.stepper {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+
+.stepItem {
+  position: relative;
+  padding-block-end: var(--space-2);
+}
+
+/* Connector between markers. */
+.stepItem:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 27px;
+  top: 52px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--color-border-subtle);
+}
+
+.stepRow,
+.stepButton {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.stepButton {
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+
+.stepButton:hover {
+  background: var(--color-surface-subtle);
+}
+
+.stepButton:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+.stepCurrent > .stepRow {
+  background: var(--color-surface-selected);
+}
+
+.stepSelected > .stepButton {
+  background: var(--color-surface-selected);
+  border-color: color-mix(in srgb, var(--color-brand-teal) 45%, transparent);
+}
+
+.marker {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--tone-bg);
+  color: var(--tone-fg);
+  box-shadow: 0 0 0 3px var(--color-surface-default);
+}
+
+.marker.toneSuccess {
+  background: var(--color-brand-teal);
+  color: var(--color-text-inverse);
+}
+
+.marker.toneCurrent {
+  background: var(--color-action-primary);
+  color: var(--color-text-inverse);
+}
+
+.marker svg {
+  width: 20px;
+  height: 20px;
+}
+
+.stepBody {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepIndex {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.stepTitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Preparation */
+
+.prep {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+}
+
+.prepCompact {
+  margin-inline-start: calc(40px + var(--space-3) + var(--space-2));
+  margin-block-start: var(--space-1);
+}
+
+.prepTitle {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.prepList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.prepList li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.prepList svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-block-start: 3px;
+  color: var(--color-brand-teal);
+}
+
+@media (max-width: 480px) {
+  .prepCompact {
+    margin-inline-start: 0;
+  }
+}

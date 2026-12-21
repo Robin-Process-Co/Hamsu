@@ -6,8 +6,8 @@ import { AuthenticatedAppShell } from "@/components/shell/AuthenticatedAppShell"
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
 
 /**
- * Limited dashboard after registration or sign-in.
- * Commercial participation stays blocked until verification rules say otherwise.
+ * Signed-in dashboard after registration or sign-in: verification-first composition (D-137).
+ * Commercial participation stays blocked until separate eligibility rules say otherwise.
  */
 export default function DashboardPage() {
   const { t } = useTranslation(["dashboard", "common"]);

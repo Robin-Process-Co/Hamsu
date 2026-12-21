@@ -13,7 +13,6 @@ import {
   IconClose,
   IconDashboard,
   IconMenu,
-  IconSupport,
   IconVerified,
 } from "@/components/icons/MaterialIcon";
 import styles from "./shell.module.css";
@@ -26,12 +25,12 @@ type ShellProps = {
 const NAV = [
   { href: "/dashboard", labelKey: "nav.dashboard", icon: IconDashboard },
   { href: "/verification", labelKey: "nav.verification", icon: IconVerified },
-  { href: "/auth/support", labelKey: "nav.support", icon: IconSupport },
 ] as const;
 
 /**
  * Authenticated Main PWA shell.
- * Destinations are limited to routes that already exist. Admin navigation is not included.
+ * Live tree per D-137 (main-menu.md §3): Dashboard, Verification status and Sign out.
+ * The public `/auth/support` page is not an operational destination. Admin navigation is not included.
  */
 export function AuthenticatedAppShell({ title, children }: ShellProps) {
   const { t } = useTranslation(["dashboard", "common"]);
@@ -183,7 +182,6 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
             {menuOpen ? (
               <div className={styles.menu} id={menuId} role="menu">
                 <Link href="/verification" role="menuitem">{t("dashboard:nav.verification")}</Link>
-                <Link href="/auth/support" role="menuitem">{t("dashboard:nav.support")}</Link>
                 <button type="button" role="menuitem" onClick={onSignOut}>{t("dashboard:signOut")}</button>
               </div>
             ) : null}

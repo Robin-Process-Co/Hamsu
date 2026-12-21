@@ -109,7 +109,7 @@
   font-size: 1.25rem;
   font-weight: 600;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .menuButton,
@@ -288,6 +288,19 @@
 
   .headerEnd {
     flex-shrink: 0;
+  }
+}
+
+/* Very narrow phones: the logo and account control leave no room for a readable title.
+   The page heading stays available to assistive technology. */
+@media (max-width: 360px) {
+  .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 
