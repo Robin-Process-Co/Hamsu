@@ -397,8 +397,8 @@ async function run() {
   script = [() => json({ status: "DONE", result: {} })];
   assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
   script = [() => json({ status: "FAILED", error: { code: "SERVICE_UNAVAILABLE_AT_NIGHT" } })];
-  const refused = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
-  assert.equal(refused.outcome, "not_conclusive");
+  const deathRefused = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(deathRefused.outcome, "not_conclusive");
   script = [() => json({ status: "FAILED" }, 503)];
   assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
 
