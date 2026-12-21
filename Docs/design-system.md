@@ -430,14 +430,67 @@ Placeholders are examples, not labels.
 
 Do not clear valid user input after an error. On failed submission, provide an error summary for long forms and move focus appropriately.
 
-**Field direction and digit entry (2026-12-22, TASK 13E).** These rules apply to the PWA and, through the Admin design system, to the Admin Website:
+**Field direction, digit entry and editing (2026-12-22, TASK 13E; owner-authorized permanent standard).** These rules apply to the PWA, the Keycloak login theme and, through `Docs/admin-design-system.md` §1.8, to the Admin Website.
 
-- Email addresses, URLs, usernames, passwords, OTP and TOTP codes, national IDs, company national IDs, mobile numbers, IBANs and other technical identifiers are left-to-right values. Set `dir="ltr"` on the editable control itself and isolate it from the surrounding text; the label, help text and error message keep the page direction.
-- Names, addresses and free text follow the page language. Do not force them left to right.
-- Numeric identifiers and codes accept Persian (۰–۹), Arabic-Indic (٠–٩) and Latin digits. The client maps them to Latin digits as the user types, and the server maps them again before validation, uniqueness checks and storage. Leading zeros and a leading `+` are kept. A filter such as `/\D/` alone is not enough, because it deletes Persian digits.
-- Never transform passwords, secrets or tokens.
-- Editing must behave normally: caret movement, selection, deletion in the middle of a value and paste must keep the value intact.
-- Regression evidence: unit tests for the digit mapping, and a browser test that types Persian digits into each identifier field and checks the submitted value.
+*1. Direction follows the value, not the locale.*
+
+- Left-to-right values: email addresses, Latin login names, passwords, domestic and international phone numbers, national and corporate IDs, passport numbers, registration numbers containing Latin characters, postal codes, URLs, domains, IP addresses, SMTP hosts and ports, client IDs and secrets, access and refresh tokens, API keys, technical IDs and references.
+- Set `dir="ltr"` and physical `text-align: left` on the editable control itself, in every state: empty, placeholder, focused, filled, invalid, disabled, autofilled and revealed. An email starts typing at the left edge even on a Persian page.
+- The label, description, help text, error and form container keep the page direction. Persian forms stay RTL.
+- OTP and TOTP controls are LTR for digit order, editing and paste. Dedicated code controls keep centered digits (§11.4). Ordinary technical fields are left-aligned.
+- Persian prose is RTL and right-aligned, English prose LTR and left-aligned. Mixed free text, such as a search box that takes a name or an email, uses `dir="auto"` with natural alignment.
+- Keep punctuation, parentheses, a leading `+` and leading zeros intact.
+- Isolate embedded values with `<bdi>` or `dir="ltr"` plus `unicode-bidi: isolate` in text, tables, tooltips, breadcrumbs, messages, notices, confirmations, modals and read-only values. Copy actions copy the value itself.
+
+*2. Digits and identifiers.*
+
+- Where digits are allowed, accept Persian (۰–۹), Arabic-Indic (٠–٩) and Latin digits. Map them to Latin digits on the client as the user types, and again on the server before validation, uniqueness checks and storage. A filter such as `/\D/` alone is not enough, because it deletes Persian digits.
+- Identifiers are strings with `inputMode` and `autocomplete`. Never use `type="number"` for identifiers.
+- Never trim, transliterate or transform passwords, opaque tokens or secrets.
+- Localize ordinary numbers, dates, times and calendar labels. Use Jalali dates and Asia/Tehran time as documented, without changing stored instants.
+
+*3. Editing.* A value field must edit like an ordinary LTR field from the first character:
+
+- initial caret position, and continued typing after the first character;
+- insertion in the middle;
+- selection and replacement;
+- Backspace and Delete;
+- Home and End;
+- copy and paste;
+- autofill and password managers;
+- mobile keyboards;
+- reveal and hide;
+- focus kept across re-renders;
+- placeholders;
+- long values scrolling from the start.
+
+Reserve space for icons, prefixes, suffixes and visibility toggles on the side where they actually render, so the value never runs underneath them.
+
+*4. Field standards.*
+
+- Use one control height, width scale, label association, required/optional marker, focus ring and accessible error pattern.
+- Long forms show an error summary. Focus moves to the first invalid control, revealing its tab first.
+- Enter submits; Escape closes overlays. Tab order follows the visual order.
+- Duplicate submits are blocked while a request is pending. A disabled action explains why.
+- Valid inputs survive recoverable errors and tab changes. Unsaved edits are protected, but sensitive drafts are never persisted, and secure logout is never blocked.
+- A save or check states which settings it affects.
+
+*5. Visual polish.*
+
+- Check one-pixel and baseline alignment, icons, borders, padding, line height, truncation and unnecessary scrolling.
+- Check pointer, hover, active and focus states, empty views and table columns.
+- Check Persian punctuation and half-spaces.
+- Intrinsically wide tables scroll horizontally in a labeled region.
+- Touch targets are at least 44 px where required: logout, account menu, breadcrumbs, drawer close and password toggles.
+
+*6. Evidence.*
+
+- Unit tests cover the digit mapping on the client and server.
+- `infra/scripts/ltr-field-regression.e2e.mjs`, run by the `ltr-field-regressions` CI job on production builds, types into real controls. It asserts computed direction, resolved alignment, the first character's visual position, keyboard editing, paste, digit normalization, password reveal and long-value scrolling.
+- Keycloak pages are covered by the isolated VPS acceptance.
+- Screenshots or DOM attributes alone are not evidence.
+- Use only the synthetic values `user@example.com`, `+989123456789`, `0012345678`, `۰۹۱۲۳۴۵۶۷۸۹`, `٠٩١٢٣٤٥٦٧٨٩`, `https://example.com` and `smtp.example.com`. Traces and screenshots must not contain credentials, QR seeds, OTPs, tokens, personal data or authentication URL parameters.
+- Mobile soft keyboards, password managers and browser autofill cannot run in CI. Report them as untested until checked on a device.
 
 ### 11.4 Password and OTP Inputs
 
@@ -635,6 +688,7 @@ Before accepting the baseline or a component:
 - [ ] Measure permitted color combinations for contrast.
 - [ ] Review Persian shaping, punctuation, and half-space rendering.
 - [ ] Review mixed-direction text and copy/paste behavior.
+- [ ] For every new or changed form (2026-12-22, TASK 13E): classify each field as an LTR value, page-language prose or mixed text (§11.3). Confirm `dir` and alignment on the control in every state, Persian/Arabic-Indic digit normalization on client and server, keyboard editing and paste, reserved icon space, and a regression in `infra/scripts/ltr-field-regression.e2e.mjs` or the VPS acceptance.
 - [ ] Verify Persian and English content without truncation or clipping.
 - [ ] Check keyboard, focus, screen-reader, zoom, and reflow behavior.
 - [ ] Review loading, empty, error, disabled, pending, and offline states.

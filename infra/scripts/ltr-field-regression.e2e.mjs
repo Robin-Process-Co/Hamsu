@@ -127,8 +127,12 @@ async function assertLtrField(page, selector, label, opts) {
   await el.click();
   await el.fill("");
   await page.keyboard.type(opts.first);
-  const caret = await el.evaluate((n) => ({ s: n.selectionStart, len: n.value.length }));
-  check(`${label}: caret after the first character`, caret.s === caret.len && caret.len === 1, caret);
+  // Typing continues after the first character (caret stays at the end, not before it).
+  await page.keyboard.type(opts.first);
+  const two = await el.inputValue();
+  check(`${label}: caret after the first character`, two === opts.firstExpected + opts.firstExpected, { len: two.length });
+  await el.fill("");
+  await page.keyboard.type(opts.first);
   if (!centered) {
     const ink = await inkExtent(el);
     check(`${label}: first character renders at the left edge`, ink.min < ink.width / 3, ink);
@@ -141,19 +145,24 @@ async function assertLtrField(page, selector, label, opts) {
 
   // Home/End, middle insertion, Backspace/Delete, select-all replacement.
   if (opts.edit !== false) {
+    // Keyboard-only editing works for every input type (email inputs expose no selection API).
     await page.keyboard.press("Home");
-    const home = await el.evaluate((n) => n.selectionStart);
-    await page.keyboard.press("End");
-    const end = await el.evaluate((n) => ({ s: n.selectionStart, len: n.value.length }));
-    check(`${label}: Home/End move to the logical start/end`, home === 0 && end.s === end.len, { home, end });
-    await el.evaluate((n) => n.setSelectionRange(2, 2));
     await page.keyboard.type(opts.insert);
-    const afterInsert = await el.inputValue();
-    check(`${label}: middle insertion keeps order`, afterInsert === opts.expected.slice(0, 2) + opts.insertExpected + opts.expected.slice(2), { len: afterInsert.length });
+    const atHome = await el.inputValue();
+    await page.keyboard.press("End");
+    await page.keyboard.type(opts.insert);
+    const atEnd = await el.inputValue();
+    check(`${label}: Home/End insert at the logical start/end`, atHome === opts.insertExpected + opts.expected && atEnd === opts.insertExpected + opts.expected + opts.insertExpected, { home: atHome.length, end: atEnd.length });
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Home");
     await page.keyboard.press("Delete");
-    check(`${label}: Backspace and Delete`, (await el.inputValue()) === opts.expected.slice(1), { len: (await el.inputValue()).length });
+    check(`${label}: Backspace and Delete`, (await el.inputValue()) === opts.expected, { len: (await el.inputValue()).length });
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(opts.insert);
+    const mid = await el.inputValue();
+    check(`${label}: middle insertion keeps order`, mid === opts.expected.slice(0, 2) + opts.insertExpected + opts.expected.slice(2), { len: mid.length });
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(opts.first);
     check(`${label}: selection replacement`, (await el.inputValue()) === opts.firstExpected, {});

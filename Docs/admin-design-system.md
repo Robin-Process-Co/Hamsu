@@ -170,7 +170,25 @@ Use CSS logical properties for spacing, alignment, borders, and positioning.
 
 Isolate usernames, email addresses, URLs, technical identifiers, and authentication secrets with the correct local direction. Preserve logical reading and keyboard order.
 
-Field direction and digit entry follow `Docs/design-system.md` §11.3 (2026-12-22, TASK 13E): left-to-right values set `dir="ltr"` on the control itself; TOTP codes and numeric identifiers accept Persian, Arabic-Indic and Latin digits and are normalized on the client and again in the API route; passwords and secrets are never transformed. Operator-facing screens show plain labels, not decision identifiers, raw enum values or endpoint names.
+**Field direction, digit entry and editing (2026-12-22, TASK 13E; owner-authorized permanent standard).** The common rules are in `Docs/design-system.md` §11.3. Admin requirements:
+
+- `TextInput` with `ltr` and `SecretInput` set `dir="ltr"` on the input itself, and the global `.ltr-isolate` rule aligns inputs and placeholders to the physical left.
+  - Use them for usernames, passwords, TOTP codes, SMTP host, port, user and From address, Finnotech client IDs, URLs, case and account IDs, and permission keys.
+  - Example: on the SMTP page, «میزبان (Host)» stays an RTL label while `smtp.example.com` types from the left edge.
+- Mixed search fields, such as the users and companies directory search, which takes a name or an email, use `dir="auto"`.
+- `SecretInput` reserves space on the side where its visibility toggle actually renders: left in the Persian Admin, right in an LTR container. A secret value never runs under the toggle.
+- TOTP fields accept Persian and Arabic-Indic digits. They normalize in the page and again in the API route (`admin/src/lib/otp-digits.ts`).
+- Read-only identifiers in tables and detail lists use `className="ltr-isolate" dir="ltr"`.
+- Operator screens use plain Persian labels, never decision identifiers, raw enum values or endpoint names.
+- Keep the Admin header unchanged. Test sidebar transitions at 1023/1024 px and 1279/1280 px.
+- Acceptance checks for every new or changed Admin form:
+  - computed `direction: ltr` and left alignment on value controls;
+  - an RTL label and container;
+  - keyboard editing and paste;
+  - TOTP digit normalization;
+  - toggle space;
+  - 44 px touch targets for logout, the account menu and drawer close.
+- `/login` is covered by `infra/scripts/ltr-field-regression.e2e.mjs` in CI. Session-gated pages are covered by the isolated VPS acceptance.
 
 Mirror directional navigation icons when appropriate. Do not mirror logos, QR codes, non-directional icons, or text artwork.
 
@@ -203,7 +221,7 @@ Before declaring this foundation implemented, provide:
 - Screenshots of the authentication layout and authorized shell at desktop and narrow widths.
 - Actual contrast-check results for the rendered token combinations.
 - Keyboard verification of navigation, focus visibility, and responsive drawer behavior.
-- Mixed Persian/Latin content checks.
+- Mixed Persian/Latin content checks, including the §1.8 field-direction acceptance checks for every new or changed form (2026-12-22, TASK 13E).
 - Confirmation that the shell contains no invented metrics, permissions, or workflows.
 
 Screenshots and component previews must not expose passwords, real TOTP secrets, recovery credentials, or production personal data.
