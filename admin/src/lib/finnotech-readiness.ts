@@ -1,11 +1,13 @@
 import { query } from "./admin-db";
 import {
+  FINNOTECH_CONTRACT_PENDING,
   FINNOTECH_SERVICE_KEYS,
   FINNOTECH_SERVICE_SCOPES,
+  finnotechServiceContracted,
   type FinnotechPublicSettings,
+  type FinnotechServiceState,
   type FinnotechServiceKey,
   type ReadinessFlag,
-  finnotechContractPending,
 } from "./finnotech-settings";
 import { identityReadQuery } from "./identity-read-db";
 
@@ -48,10 +50,26 @@ export const FINNOTECH_CHECK_MESSAGES: Record<string, string> = {
   FINNOTECH_TOKEN_NETWORK:
     "اتصال به فین‌تک برقرار نشد یا مهلت آن تمام شد. دسترسی شبکهٔ سرور به میزبان فین‌تک را بررسی کنید.",
   FINNOTECH_TOKEN_STALE: "تنظیمات هنگام بررسی تغییر کرد. دوباره بررسی کنید.",
+  FINNOTECH_NETWORK_BLOCKED:
+    "فین‌تک درخواست را از نشانی IP این سرور رد کرد (مسدودسازی مکانی یا IP). نشانی IP خروجی سرور باید در فین‌تک مجاز شود؛ اعتبارنامه‌ها مشکلی ندارند.",
+  FINNOTECH_REFRESH_UNAPPROVED:
+    "مسیر سرویس تمدید توکن در مستندات فین‌تک دوگانه است و تا تأیید مالک فعال نمی‌شود. توکن تازه از کنسول فین‌تک وارد کنید یا روش دریافت خودکار را برگزینید.",
+  FINNOTECH_REFRESH_UNAVAILABLE:
+    "برای تمدید، توکن تمدید، شناسه برنامه، گذرواژه برنامه و محیط باید ذخیره شده باشند.",
   CONTRACT_PENDING:
-    "این سرویس تا تأیید کتبی فین‌تک دربارهٔ معنای legalId غیرفعال می‌ماند و فراخوانی نمی‌شود.",
+    "این سرویس تا تأیید کتبی فین‌تک غیرفعال می‌ماند و فراخوانی نمی‌شود.",
+  LEGAL_ID_SEMANTICS_UNCONFIRMED:
+    "تطبیق عضویت تا تأیید کتبی فین‌تک دربارهٔ معنای legalId غیرفعال می‌ماند و فراخوانی نمی‌شود.",
+  SCOPE_AND_VERIFY_STEP_UNCONFIRMED:
+    "اسکوپ قرارداد (kyc:sms-shahkar-send:get) با مستندات (facility:sms-shahkar-send:get) یکسان نیست و مرحلهٔ تأیید کد مستند نشده است. توضیح فین‌تک لازم است.",
+  OPERATION_UNDOCUMENTED:
+    "سرویس چاپار در قرارداد هست ولی در مستندات عمومی فین‌تک نیست. مستندات آن را از فین‌تک درخواست کنید.",
+  NOT_CONTRACTED:
+    "این اسکوپ در قرارداد فعلی فین‌تک شما نیست. برای استفاده، افزودن آن را از فین‌تک درخواست کنید.",
   SCOPE_NOT_GRANTED:
     "توکن صادر شد ولی این اسکوپ در آن نیست. فعال‌سازی این سرویس را از فین‌تک در قرارداد خود درخواست کنید.",
+  NOT_CONFIGURED:
+    "اطلاعات اتصال کامل نیست. بخش «اطلاعات اتصال» را تکمیل و ذخیره کنید.",
 };
 
 export function finnotechCheckMessage(reason: string | null | undefined): string | null {
@@ -94,11 +112,45 @@ export type FinnotechServiceReadiness = {
  * Adds recorded readiness to the public view. Checks recorded for an older credential
  * version or another environment do not count. A read failure leaves states "unknown".
  */
+/**
+ * One state per service, most decisive first. A token issued for the credential generation makes
+ * a service "authenticated" only; "operational" needs identity's latest real call to have reached
+ * the provider. A successful token request never marks every service operational.
+ */
+export function serviceState(status: FinnotechPublicSettings["serviceStatus"][FinnotechServiceKey]): FinnotechServiceState {
+  if (!status.contractConfirmed) return "contract_clarification";
+  if (!status.contracted) return "not_contracted";
+  if (status.configured !== "yes") return "not_configured";
+  if (!status.serviceEnabled) return "disabled";
+  if (status.credentialCheck === "no" || status.operationalVerification === "no" || status.contractEntitlement === "no") {
+    return "unavailable";
+  }
+  if (status.operationalVerification === "yes") return "operational";
+  if (status.credentialCheck === "yes") return "authenticated";
+  return "enabled";
+}
+
+function serviceMessage(
+  key: FinnotechServiceKey,
+  status: FinnotechPublicSettings["serviceStatus"][FinnotechServiceKey],
+  failure: string | null,
+): string | null {
+  const pending = FINNOTECH_CONTRACT_PENDING[key];
+  if (pending) return FINNOTECH_CHECK_MESSAGES[pending] ?? FINNOTECH_CHECK_MESSAGES.CONTRACT_PENDING;
+  if (!finnotechServiceContracted(key)) return FINNOTECH_CHECK_MESSAGES.NOT_CONTRACTED;
+  if (status.configured !== "yes") return FINNOTECH_CHECK_MESSAGES.NOT_CONFIGURED;
+  if (failure) return finnotechCheckMessage(failure);
+  if (status.contractEntitlement === "no") return FINNOTECH_CHECK_MESSAGES.SCOPE_NOT_GRANTED;
+  return null;
+}
+
 export async function withFinnotechReadiness(
   view: FinnotechPublicSettings,
 ): Promise<FinnotechPublicSettings & { readiness: Record<FinnotechServiceKey, FinnotechServiceReadiness> }> {
   const readiness = {} as Record<FinnotechServiceKey, FinnotechServiceReadiness>;
-  for (const key of FINNOTECH_SERVICE_KEYS) readiness[key] = { lastCheckedAt: null, message: null, operationalAt: null };
+  for (const key of FINNOTECH_SERVICE_KEYS) {
+    readiness[key] = { lastCheckedAt: null, message: serviceMessage(key, view.serviceStatus[key], null), operationalAt: null };
+  }
   if (!view.configured || !view.environment) return { ...view, readiness };
 
   let checks: Map<string, { credential_check: string; scope_entitled: string; reason: string | null; checked_at: Date }> =
@@ -155,18 +207,13 @@ export async function withFinnotechReadiness(
     serviceStatus[key] = {
       ...serviceStatus[key],
       credentialCheck,
-      contractEntitlement,
+      contractEntitlement: serviceStatus[key].contracted ? contractEntitlement : "no",
       operationalVerification,
     };
+    serviceStatus[key].state = serviceState(serviceStatus[key]);
     readiness[key] = {
       lastCheckedAt: check ? new Date(check.checked_at).toISOString() : null,
-      message: finnotechContractPending(key)
-        ? FINNOTECH_CHECK_MESSAGES.CONTRACT_PENDING
-        : check?.credential_check === "failed"
-          ? finnotechCheckMessage(check.reason)
-          : contractEntitlement === "no"
-            ? FINNOTECH_CHECK_MESSAGES.SCOPE_NOT_GRANTED
-            : null,
+      message: serviceMessage(key, serviceStatus[key], check?.credential_check === "failed" ? check.reason : null),
       operationalAt: op ? new Date(op.recorded_at).toISOString() : null,
     };
   }

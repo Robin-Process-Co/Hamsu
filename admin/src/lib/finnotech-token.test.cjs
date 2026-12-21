@@ -24,6 +24,8 @@ function jsonResponse(status, body) {
 }
 
 (async () => {
+  // Unit section without Vault: the post-acquisition re-read is exercised later with a fake Vault.
+  token.setFinnotechStaleCheck(false);
   assert.equal(token.tokenExpiryMs(3_600_000), 3_600_000);
   assert.equal(token.tokenExpiryMs(0), null);
   assert.equal(token.tokenExpiryMs("nope"), null);
@@ -141,32 +143,21 @@ function jsonResponse(status, body) {
   });
   assert.equal(badExpiry.reason, "FINNOTECH_TOKEN_MALFORMED");
 
-  const fs = require("fs");
-  const os = require("os");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hamsu-finnotech-token-"));
-  const settingsPath = path.join(dir, "settings.json");
-  const secretPath = path.join(dir, "client-secret");
-  process.env.FINNOTECH_SETTINGS_PATH = settingsPath;
-  process.env.FINNOTECH_CLIENT_SECRET_PATH = secretPath;
+  // Stale check against Vault: a credential replaced mid-request invalidates the late token.
+  const { startFakeVault } = require("./test-fixtures/fake-vault.cjs");
+  const vault = await startFakeVault();
+  token.setFinnotechStaleCheck(true);
   const settings = require("./finnotech-settings.ts");
+  settings.resetFinnotechVaultClient();
   settings.setFinnotechAuditWriter(async () => {});
+  const noServices = Object.fromEntries(settings.FINNOTECH_SERVICE_KEYS.map((k) => [k, false]));
   await settings.updateFinnotechSettings({
     actorId: "actor",
     clientId: "client-one",
     nid: "0012345678",
     environment: "sandbox",
     secret: "synth-secret",
-    services: {
-      shahkar: false,
-      smsOtp: false,
-      visualKyc: false,
-      companyInfo: false,
-      boardMembers: false,
-      authorizedSignatories: false,
-      membershipMatch: false,
-      identificationInquiry: false,
-      ocr: false,
-    },
+    services: noServices,
   });
   let release;
   const delayed = new Promise((resolve) => {
@@ -192,30 +183,22 @@ function jsonResponse(status, body) {
     clientId: "client-one",
     environment: "sandbox",
     secret: "synth-secret-rotated",
-    services: {
-      shahkar: false,
-      smsOtp: false,
-      visualKyc: false,
-      companyInfo: false,
-      boardMembers: false,
-      authorizedSignatories: false,
-      membershipMatch: false,
-      identificationInquiry: false,
-      ocr: false,
-    },
+    services: noServices,
     expectedVersion: 1,
+    replaceCredentials: true,
   });
   release();
   const stale = await pending;
   assert.equal(stale.credentialCheck, "failed");
   assert.equal(stale.reason, "FINNOTECH_TOKEN_STALE");
   settings.setFinnotechAuditWriter(null);
-  fs.rmSync(dir, { recursive: true, force: true });
+  await vault.close();
 
+  // Refresh goes only through the approved wire path constant; none is approved yet.
   const source = require("fs").readFileSync(path.join(__dirname, "finnotech-token.ts"), "utf8");
-  assert.equal(source.includes("Refresh stays unused"), true);
-  assert.equal(source.includes("grant_type: \"refresh_token\""), false);
-  assert.equal(source.includes("fetch(`${FINNOTECH_HOSTS[environment]}/dev/v2/oauth2/token/refresh`"), false);
+  assert.equal(source.includes("FINNOTECH_REFRESH_UNAPPROVED"), true);
+  assert.equal(source.includes("/dev/v2/oauth2/token/refresh"), false);
+  assert.equal(require("./finnotech-settings.ts").FINNOTECH_REFRESH_WIRE_PATH, null);
 
   token.setFinnotechTokenFetch(null);
   token.clearFinnotechTokenCache();

@@ -35,13 +35,26 @@ assert.equal(rbac.includes("smtp:manage"), true);
 
 const api = fs.readFileSync(path.join(__dirname, "../pages/api/system/finnotech.ts"), "utf8");
 const check = fs.readFileSync(path.join(__dirname, "../pages/api/system/finnotech/check.ts"), "utf8");
-assert.equal(api.includes("requireExplicitPermission"), true);
-assert.equal(api.includes("FINNOTECH_MANAGE"), true);
-assert.equal(api.includes("smtp:manage"), false);
-assert.equal(api.includes("kyc:decide"), false);
-assert.equal(check.includes("FINNOTECH_MANAGE"), true);
+const guard = fs.readFileSync(path.join(__dirname, "finnotech-api-guard.ts"), "utf8");
+// Every Finnotech route goes through the one guard: finnotech:manage, HTTPS + CSRF on mutations.
+assert.equal(guard.includes("requireExplicitPermission(session, FINNOTECH_MANAGE)"), true);
+assert.equal(guard.includes("adminMutationOriginAllowed"), true);
+assert.equal(guard.includes("SECURE_CHANNEL_REQUIRED"), true);
+for (const route of ["finnotech.ts", "finnotech/check.ts", "finnotech/token.ts", "finnotech/history.ts", "finnotech/rollback.ts"]) {
+  const source = fs.readFileSync(path.join(__dirname, "../pages/api/system", route), "utf8");
+  assert.equal(source.includes("guardFinnotechRequest(req, res"), true, `${route} must use the guard`);
+  assert.equal(source.includes("smtp:manage"), false);
+  assert.equal(source.includes("kyc:decide"), false);
+}
+assert.equal(fs.readFileSync(path.join(__dirname, "../pages/api/system/finnotech/history.ts"), "utf8").includes('"audit:view"'), true);
+assert.equal(api.includes("guardFinnotechRequest(req, res, { mutation: req.method === \"PUT\" })"), true);
 assert.equal(check.includes("facility:shahkar:get") || check.includes("FINNOTECH_VERIFIED_SCOPES"), true);
 assert.equal(check.includes("refresh"), false);
+// Confidential values never come from the environment or files: Vault only.
+const store = fs.readFileSync(path.join(__dirname, "finnotech-settings.ts"), "utf8");
+assert.equal(store.includes("FINNOTECH_SETTINGS_PATH"), false);
+assert.equal(store.includes("FINNOTECH_CLIENT_SECRET_PATH"), false);
+assert.equal(store.includes("createVaultKvClient"), true);
 
 const page = fs.readFileSync(
   path.join(__dirname, "../pages/system/external-services/finnotech.tsx"),
