@@ -201,6 +201,8 @@ jobs:
             # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
             mkdir -p /opt/hamsu/var/vault/approle /opt/hamsu/var/smtp-readiness /opt/hamsu/var/nginx/hamsu /opt/hamsu/var/certbot/www /opt/hamsu/var/certbot/conf
             bash infra/scripts/vault-smtp-dev-bootstrap.sh
+            # Finnotech credential store (TASK 11B): policies, AppRoles, cas_required. Idempotent.
+            bash infra/scripts/finnotech-vault-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.

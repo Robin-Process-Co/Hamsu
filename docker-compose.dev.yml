@@ -250,8 +250,8 @@ services:
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
-      FINNOTECH_SETTINGS_PATH: /var/run/hamsu-finnotech/settings.json
-      FINNOTECH_CLIENT_SECRET_PATH: /var/run/hamsu-finnotech/client-secret
+      # Finnotech credentials live in Vault only (TASK 11B); docker-compose.vault.yml supplies the
+      # AppRole files. Without that overlay Finnotech stays unconfigured (fail closed).
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
@@ -278,7 +278,6 @@ services:
     volumes:
       - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
-      - ./infra/runtime/finnotech:/var/run/hamsu-finnotech:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -467,13 +466,10 @@ services:
       KYC_COMMAND_CLIENT_SECRET_FILE: ${KYC_COMMAND_CLIENT_SECRET_FILE:-}
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
-      FINNOTECH_SETTINGS_PATH: /var/run/hamsu-finnotech/settings.json
-      FINNOTECH_CLIENT_SECRET_PATH: /var/run/hamsu-finnotech/client-secret
     volumes:
       # Writable approved secret file (D-122 / D-128); never store SMTP password in Admin DB.
       - ./infra/secrets/smtp_password:/var/run/hamsu-secrets/smtp_password
       - ./infra/runtime/smtp:/var/run/hamsu-smtp
-      - ./infra/runtime/finnotech:/var/run/hamsu-finnotech
     # Published only via edge-proxy :3100 (not through main Kong JWT routes)
     expose:
       - "3100"
