@@ -1,0 +1,91 @@
+/* Peer-view tabs: a baseline divider with a primary underline on the selected tab. */
+.list {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  border-block-end: var(--border-width) solid var(--border-subtle);
+}
+
+.tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  margin-block-end: calc(-1 * var(--border-width));
+  padding-inline: var(--space-4);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: var(--font-nav);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tab[aria-selected="true"] {
+  border-block-end-color: var(--action-primary);
+  color: var(--action-primary);
+  font-weight: 600;
+}
+
+/* Inset ring so the scroll container never clips it. */
+.tab:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-outline-width) - 2px);
+  border-radius: var(--radius-control);
+}
+
+.count {
+  min-inline-size: 1.5rem;
+  padding-inline: var(--space-2);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.tab[aria-selected="true"] .count {
+  background: var(--surface-selected);
+  color: var(--action-primary);
+}
+
+.marker {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border-radius: 50%;
+  font: var(--font-caption);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.marker[data-tone="error"] {
+  background: var(--status-error-text);
+  color: var(--text-inverse);
+}
+
+.marker[data-tone="edited"] {
+  color: var(--status-warning-text);
+}
+
+.panel:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+  border-radius: var(--radius-panel);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab {
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+}

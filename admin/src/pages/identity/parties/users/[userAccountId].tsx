@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
-import styles from "../parties.module.css";
+import styles from "../../../../components/ui/Collection.module.css";
 
 function missing(value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";

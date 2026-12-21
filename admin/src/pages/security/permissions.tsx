@@ -3,9 +3,10 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { FieldGrid, SelectInput, TextInput } from "../../components/ui/Field";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import collection from "../../components/ui/Collection.module.css";
 
 type Grant = {
   grantId: string;
@@ -14,6 +15,26 @@ type Grant = {
   grantedByKeycloakUserId: string;
   grantedAt: string;
 };
+
+/** Persian names for the grantable catalog keys; the key itself stays visible as secondary text. */
+const PERMISSION_LABELS: Record<string, string> = {
+  "smtp:manage": "مدیریت تنظیمات ایمیل",
+  "registration_email_delivery:view": "مشاهدهٔ گزارش ارسال ایمیل",
+  "finnotech:manage": "مدیریت تنظیمات فین‌تک",
+  "identity:users:view": "مشاهدهٔ کاربران",
+  "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
+  "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
+  "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
+};
+
+function permissionLabel(key: string): string {
+  return PERMISSION_LABELS[key] ?? key;
+}
+
+function formatGrantDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("fa-IR");
+}
 
 /**
  * Permission-management page (D-129 / D-133 grant path).
@@ -129,11 +150,11 @@ export default function PermissionsPage() {
   return (
     <>
       <Head>
-        <title>تنظیمات مجوزها · همسو ادمین</title>
+        <title>مدیریت مجوزها · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="تنظیمات مجوزها"
-        support="اعطای صریح مجوزهای کاتالوگ (از جمله smtp:manage، finnotech:manage، registration_email_delivery:view، identity:users:view، identity:organizations:view، kyc:queue:view و kyc:preliminary:review). مشاهده گزارش یا فهرست به‌تنهایی اجازهٔ مدیریت مجوز نمی‌دهد. این صفحه نقش سفارشی نمی‌سازد."
+        title="مدیریت مجوزها"
+        support="اعطا و لغو مجوزهای حساب‌های ادمین."
       >
         {loading ? (
           <p>در حال بارگذاری…</p>
@@ -146,34 +167,35 @@ export default function PermissionsPage() {
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
             {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
             <Panel title="اعطای مجوز">
-              <form onSubmit={(e) => void onGrant(e)}>
-                <TextInput
-                  label="نام کاربری ادمین (IdP)"
-                  value={granteeUsername}
-                  onChange={(e) => setGranteeUsername(e.target.value)}
-                  required
-                  ltr
-                  autoComplete="off"
-                />
-                <label className={panelStyles.muted} htmlFor="perm-key">
-                  کلید مجوز
-                </label>
-                <select
-                  id="perm-key"
-                  className="ltr-isolate"
-                  dir="ltr"
-                  value={permissionKey}
-                  onChange={(e) => setPermissionKey(e.target.value)}
-                  style={{ display: "block", marginBottom: "1rem", width: "100%" }}
-                >
-                  {grantableKeys.map((key) => (
-                    <option key={key} value={key}>
-                      {key}
-                    </option>
-                  ))}
-                </select>
-                <Button type="submit" variant="primary" disabled={busy}>
-                  اعطا
+              <form className={collection.toolbar} onSubmit={(e) => void onGrant(e)}>
+                <FieldGrid>
+                  <TextInput
+                    id="grant-username"
+                    label="نام کاربری ادمین"
+                    requirement="required"
+                    value={granteeUsername}
+                    onChange={(e) => setGranteeUsername(e.target.value)}
+                    required
+                    ltr
+                    autoComplete="off"
+                  />
+                  <SelectInput
+                    id="perm-key"
+                    label="مجوز"
+                    requirement="required"
+                    value={permissionKey}
+                    onChange={(e) => setPermissionKey(e.target.value)}
+                    hint={permissionKey}
+                  >
+                    {grantableKeys.map((key) => (
+                      <option key={key} value={key}>
+                        {permissionLabel(key)}
+                      </option>
+                    ))}
+                  </SelectInput>
+                </FieldGrid>
+                <Button type="submit" variant="primary" disabled={busy} aria-busy={busy}>
+                  اعطای مجوز
                 </Button>
               </form>
             </Panel>
@@ -181,23 +203,51 @@ export default function PermissionsPage() {
               {grants.length === 0 ? (
                 <p className={panelStyles.body}>مجوز اعطاشده‌ای ثبت نشده است.</p>
               ) : (
-                <ul className={panelStyles.body}>
-                  {grants.map((g) => (
-                    <li key={g.grantId} style={{ marginBottom: "0.75rem" }}>
-                      <span className="ltr-isolate" dir="ltr">
-                        {g.permissionKey} → {g.granteeKeycloakUserId}
-                      </span>{" "}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void onRevoke(g.grantId)}
-                      >
-                        لغو
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
+                <div className={collection.tableWrap} role="region" aria-label="جدول مجوزهای فعال" tabIndex={0}>
+                  <table className={collection.table}>
+                    <caption className="visually-hidden">مجوزهای اعطاشده</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">مجوز</th>
+                        <th scope="col">دریافت‌کننده</th>
+                        <th scope="col">تاریخ اعطا</th>
+                        <th scope="col">
+                          <span className="visually-hidden">اقدام</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {grants.map((g) => (
+                        <tr key={g.grantId}>
+                          <td>
+                            {permissionLabel(g.permissionKey)}
+                            <br />
+                            <bdi className={`ltr-isolate ${panelStyles.muted}`} dir="ltr">
+                              {g.permissionKey}
+                            </bdi>
+                          </td>
+                          <td>
+                            <bdi className="ltr-isolate" dir="ltr">
+                              {g.granteeKeycloakUserId}
+                            </bdi>
+                          </td>
+                          <td>{formatGrantDate(g.grantedAt)}</td>
+                          <td>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => void onRevoke(g.grantId)}
+                            >
+                              لغو مجوز
+                              <span className="visually-hidden"> {permissionLabel(g.permissionKey)}</span>
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </Panel>
           </>

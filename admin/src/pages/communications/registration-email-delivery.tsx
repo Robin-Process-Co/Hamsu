@@ -5,6 +5,7 @@ import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import styles from "../../components/ui/Collection.module.css";
 
 type Attempt = {
   attemptId: string;
@@ -18,9 +19,9 @@ type Attempt = {
 const PAGE_SIZE = 50;
 
 const STATUS_LABELS: Record<string, string> = {
-  smtp_accepted: "پذیرش SMTP (نه تأیید صندوق ورودی)",
-  smtp_unconfigured: "SMTP پیکربندی نشده",
-  smtp_send_failed: "ارسال SMTP ناموفق",
+  smtp_accepted: "ارسال‌شده",
+  smtp_unconfigured: "تنظیمات ایمیل ثبت نشده",
+  smtp_send_failed: "ارسال ناموفق",
 };
 
 function formatTs(iso: string): string {
@@ -102,62 +103,52 @@ export default function RegistrationEmailDeliveryPage() {
   return (
     <>
       <Head>
-        <title>گزارش تحویل ایمیل ثبت‌نام · همسو ادمین</title>
+        <title>گزارش ارسال ایمیل · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="گزارش تحویل ایمیل ثبت‌نام"
-        support="وضعیت تلاش‌های ارسال ایمیل تأیید ثبت‌نام. پذیرش SMTP به‌معنی تأیید ایمیل کاربر نیست. رمز OTP و اسرار SMTP اینجا نمایش داده نمی‌شوند."
+        title="گزارش ارسال ایمیل"
+        support="وضعیت ارسال ایمیل‌های تأیید ثبت‌نام."
       >
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         <Panel title="تلاش‌های ارسال">
           <p className={panelStyles.muted}>
-            موفقیت ارسال فقط نتیجهٔ سازوکار ارسال است (مثلاً پذیرش SMTP)، نه تحویل قطعی به
-            صندوق ورودی و نه تأیید آدرس ایمیل. تأیید فقط پس از پذیرش OTP صحیح در برنامهٔ اصلی
-            انجام می‌شود.
+            «ارسال‌شده» یعنی سرور ایمیل پیام را پذیرفته است؛ ایمیل کاربر فقط پس از واردکردن کد
+            تأیید در برنامهٔ همسو تأیید می‌شود.
           </p>
           {loading ? (
             <p>در حال بارگذاری…</p>
           ) : items.length === 0 ? (
             <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
           ) : (
-            <div className="ltr-isolate" dir="ltr" style={{ overflowX: "auto", maxWidth: "100%" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+            <div className={styles.tableWrap} role="region" aria-label="جدول تلاش‌های ارسال" tabIndex={0}>
+              <table className={styles.table}>
+                <caption className="visually-hidden">تلاش‌های ارسال ایمیل تأیید ثبت‌نام</caption>
                 <thead>
                   <tr>
-                    <th style={{ textAlign: "right", padding: "0.5rem" }} dir="rtl">
-                      زمان تلاش
-                    </th>
-                    <th style={{ textAlign: "right", padding: "0.5rem" }} dir="rtl">
-                      ایمیل گیرنده
-                    </th>
-                    <th style={{ textAlign: "right", padding: "0.5rem" }} dir="rtl">
-                      وضعیت ارسال
-                    </th>
-                    <th style={{ textAlign: "right", padding: "0.5rem" }} dir="rtl">
-                      خطای ارسال (سانیتایز)
-                    </th>
+                    <th scope="col">زمان</th>
+                    <th scope="col">گیرنده</th>
+                    <th scope="col">وضعیت</th>
+                    <th scope="col">خطا</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((row) => (
                     <tr key={row.attemptId}>
-                      <td style={{ padding: "0.5rem", verticalAlign: "top" }} dir="rtl">
-                        {formatTs(row.attemptedAt)}
+                      <td>{formatTs(row.attemptedAt)}</td>
+                      <td>
+                        <bdi className="ltr-isolate" dir="ltr">
+                          {row.recipientEmail}
+                        </bdi>
                       </td>
-                      <td
-                        style={{ padding: "0.5rem", verticalAlign: "top" }}
-                        className="ltr-isolate"
-                        dir="ltr"
-                      >
-                        {row.recipientEmail}
-                      </td>
-                      <td style={{ padding: "0.5rem", verticalAlign: "top" }} dir="rtl">
-                        {STATUS_LABELS[row.status] || row.status}
-                      </td>
-                      <td style={{ padding: "0.5rem", verticalAlign: "top" }} dir="rtl">
-                        {row.errorCode
-                          ? `${row.errorCode}${row.errorDetail ? `: ${row.errorDetail}` : ""}`
-                          : "—"}
+                      <td>{STATUS_LABELS[row.status] || "وضعیت دیگر"}</td>
+                      <td>
+                        {row.errorCode ? (
+                          <bdi className="ltr-isolate" dir="ltr">
+                            {`${row.errorCode}${row.errorDetail ? `: ${row.errorDetail}` : ""}`}
+                          </bdi>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -165,7 +156,7 @@ export default function RegistrationEmailDeliveryPage() {
               </table>
             </div>
           )}
-          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1rem" }}>
+          <div className={styles.pager}>
             <Button
               type="button"
               variant="secondary"
@@ -183,7 +174,9 @@ export default function RegistrationEmailDeliveryPage() {
               بعدی
             </Button>
             <span className={panelStyles.muted}>
-              {total === 0 ? "۰ مورد" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} از ${total}`}
+              {total === 0
+                ? "۰ مورد"
+                : `${(offset + 1).toLocaleString("fa-IR")}–${Math.min(offset + PAGE_SIZE, total).toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")}`}
             </span>
           </div>
         </Panel>

@@ -60,3 +60,9 @@
 .block {
   width: 100%;
 }
+
+@media (pointer: coarse) {
+  .button {
+    min-height: var(--touch-min);
+  }
+}
