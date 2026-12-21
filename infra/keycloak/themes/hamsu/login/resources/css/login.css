@@ -292,6 +292,22 @@ input[type="password"]::-ms-clear {
   height: 0;
 }
 
+/* TASK 13E: email, password and code values are left-to-right in every locale and start at the
+   physical left edge; labels, help and errors keep the page direction. */
+input[type="email"],
+input[type="password"],
+input[dir="ltr"] {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+input[type="email"]::placeholder,
+input[type="password"]::placeholder {
+  direction: ltr;
+  text-align: left;
+}
+
 input.otp {
   direction: ltr;
   text-align: center;
@@ -326,7 +342,7 @@ input.invalid {
   border-radius: 0;
   background: transparent;
   direction: ltr;
-  text-align: start;
+  text-align: left;
 }
 
 .password input:focus-visible {

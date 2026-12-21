@@ -74,6 +74,15 @@ img {
   direction: ltr;
 }
 
+/* TASK 13E: LTR form values start at the physical left edge, also when empty or showing a
+   placeholder; the surrounding Persian form stays RTL. */
+input.ltr-isolate,
+textarea.ltr-isolate,
+input.ltr-isolate::placeholder,
+textarea.ltr-isolate::placeholder {
+  text-align: left;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

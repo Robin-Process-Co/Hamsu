@@ -136,10 +136,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* LTR values (email, phone, IDs, passwords, URLs) start at the physical left edge in every
+   locale, including empty, placeholder, focused, invalid, disabled and autofilled states. */
 .ltr {
   direction: ltr;
-  text-align: start;
+  text-align: left;
   unicode-bidi: isolate;
+}
+
+.ltr::placeholder {
+  direction: ltr;
+  text-align: left;
 }
 
 .input.otp {

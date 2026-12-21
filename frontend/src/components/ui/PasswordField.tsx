@@ -57,6 +57,7 @@ export function PasswordField({
           id={id}
           name={name}
           type={visible ? "text" : "password"}
+          dir="ltr"
           className={`${styles.input} ${styles.withTrailing} ${styles.ltr} ${
             error ? styles.invalid : ""
           }`}

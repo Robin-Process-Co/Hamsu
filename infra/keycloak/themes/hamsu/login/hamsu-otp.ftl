@@ -36,7 +36,7 @@
       <form action="${url.loginAction}" method="post" id="otp-form">
         <#if showCode>
           <label for="otp">${msg("otpLabel")}</label>
-          <input id="otp" class="otp<#if state == 'invalid'> invalid</#if>" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" required data-required="${msg("fieldRequired")}">
+          <input id="otp" dir="ltr" class="otp<#if state == 'invalid'> invalid</#if>" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" required data-required="${msg("fieldRequired")}">
           <p class="hint">${msg("otpHelp")}</p>
           <#if otpExpiresAt?? && otpExpiresAt?has_content>
             <p class="countdown" role="status">${msg("otpExpiryLabel")} <span id="otp-remaining" data-expires="${otpExpiresAt}"></span></p>

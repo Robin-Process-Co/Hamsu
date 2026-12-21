@@ -234,7 +234,7 @@ export default function PartiesDirectoryPage() {
                       ? "شناسه حساب، پیشوند ایمیل یا نام"
                       : "شناسه شرکت، نام حقوقی یا شماره ثبت"
                   }
-                  ltr
+                  dir="auto"
                 />
                 <div className={styles.filters}>
                   {tab === "users" ? (
