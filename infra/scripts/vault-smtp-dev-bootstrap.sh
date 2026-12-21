@@ -141,8 +141,15 @@ chmod 644 "$APPROLE_DIR"/*
 
 "${COMPOSE[@]}" up -d vault-agent-identity
 
-SYNTH='dev-synthetic-smtp-password-not-real'
-vault_cli kv put secret/dev/main/smtp password="$SYNTH" >/dev/null
+# Seed a synthetic value only on a store that has never held one. Every deploy runs this
+# script, and the operator's saved SMTP password (Admin → تنظیمات ایمیل) must survive it.
+if vault_cli kv metadata get secret/dev/main/smtp >/dev/null 2>&1; then
+  echo "vault_smtp_bootstrap: existing SMTP secret kept (not overwritten)"
+else
+  SYNTH='dev-synthetic-smtp-password-not-real'
+  vault_cli kv put secret/dev/main/smtp password="$SYNTH" >/dev/null
+  echo "vault_smtp_bootstrap: synthetic SMTP secret seeded on an empty store"
+fi
 
 echo "vault_smtp_bootstrap: PASS"
 echo "vault_smtp_bootstrap: AppRole files under $APPROLE_DIR (mode 600)"

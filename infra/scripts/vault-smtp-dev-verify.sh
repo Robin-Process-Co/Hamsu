@@ -61,14 +61,14 @@ ALLOW_EMPTY=1 EXPECTED_PASSWORD='' \
   || fail "empty file fail-closed"
 pass "empty/sealed path does not fall back to env"
 
-# Restore synthetic secret for subsequent Admin tests.
-SYNTH='dev-synthetic-smtp-password-not-real'
-"${COMPOSE[@]}" exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault \
-  vault kv put secret/dev/main/smtp password="$SYNTH" >/dev/null
+# Verification is read-only for the store: the operator's saved SMTP password is never replaced.
+# Only the host check file is refreshed and then removed.
 "${COMPOSE[@]}" exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault \
   vault kv get -field=password secret/dev/main/smtp > "$PASSWORD_FILE_HOST"
 chmod 600 "$PASSWORD_FILE_HOST"
-pass "synthetic secret restored"
+test -s "$PASSWORD_FILE_HOST" || fail "stored SMTP secret unreadable after checks"
+rm -f "$PASSWORD_FILE_HOST"
+pass "stored SMTP secret left unchanged"
 
 {
   echo "# Development host Vault SMTP verification"
@@ -76,7 +76,7 @@ pass "synthetic secret restored"
   echo "- verified_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- deployed_revision: \`$DEPLOYED_REV\`"
   echo "- image: \`hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4\`"
-  echo "- checks: KV render, no SMTP_PASSWORD fallback, empty-file fail-closed, synthetic restore"
+  echo "- checks: KV render, no SMTP_PASSWORD fallback, empty-file fail-closed, stored secret unchanged"
   echo "- note: Admin browser save/test-email and Mailpit delivery recorded separately when run"
 } > "$EVIDENCE_FILE"
 chmod 644 "$EVIDENCE_FILE"

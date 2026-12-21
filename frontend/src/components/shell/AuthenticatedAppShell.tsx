@@ -43,6 +43,7 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
   const [session, setSession] = useState<BrowserSession | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [signOutState, setSignOutState] = useState<"idle" | "pending" | "failed">("idle");
 
   useEffect(() => {
     let cancelled = false;
@@ -103,8 +104,20 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
   }, [navOpen]);
 
   async function onSignOut() {
-    if (session?.csrfToken) await logoutBrowserSession(session.csrfToken);
-    void router.push("/auth/login?logged_out=1");
+    if (signOutState === "pending") return;
+    setMenuOpen(false);
+    setSignOutState("pending");
+    try {
+      const current = session ?? (await fetchBrowserSession());
+      await logoutBrowserSession(current.csrfToken);
+    } catch (err) {
+      // An already-ended session is a completed sign-out; anything else is reported, not hidden.
+      if (!(isAuthIntegrationError(err) && err.code === "UNAUTHORIZED")) {
+        setSignOutState("failed");
+        return;
+      }
+    }
+    void router.replace("/auth/login?logged_out=1");
   }
 
   const locale = router.locale ?? "fa";
@@ -182,12 +195,17 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
             {menuOpen ? (
               <div className={styles.menu} id={menuId} role="menu">
                 <Link href="/verification" role="menuitem">{t("dashboard:nav.verification")}</Link>
-                <button type="button" role="menuitem" onClick={onSignOut}>{t("dashboard:signOut")}</button>
+                <button type="button" role="menuitem" onClick={onSignOut} disabled={signOutState === "pending"}>
+                  {t("dashboard:signOut")}
+                </button>
               </div>
             ) : null}
           </div>
         </header>
         <div className={styles.content}>
+          {signOutState === "failed" ? (
+            <p className={styles.signOutError} role="alert">{t("dashboard:signOutFailed")}</p>
+          ) : null}
           {children}
         </div>
       </div>

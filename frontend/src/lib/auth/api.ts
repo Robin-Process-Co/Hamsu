@@ -415,17 +415,37 @@ export async function fetchBrowserSession(): Promise<BrowserSession> {
   return (await response.json()) as BrowserSession;
 }
 
+/**
+ * Revokes the application session and confirms it with a fresh session read.
+ * Resolves only when the server no longer accepts the session; any other outcome
+ * throws, so the caller never shows a signed-out state that the server did not reach.
+ */
 export async function logoutBrowserSession(csrfToken: string): Promise<void> {
-  await fetch(`${apiBase()}/api/v1/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-Hamsu-CSRF": csrfToken,
-    },
-    body: "{}",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Hamsu-CSRF": csrfToken,
+      },
+      body: "{}",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Logout request failed");
+  }
+  if (!response.ok) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Logout was not accepted");
+  }
+  try {
+    await fetchBrowserSession();
+  } catch (err) {
+    if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") return;
+    throw err;
+  }
+  throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session still active after logout");
 }
 
 export async function fetchSessionMe(): Promise<SessionMeResponse> {
