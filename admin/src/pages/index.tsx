@@ -11,9 +11,9 @@ export default function AdminHome() {
   return (
     <>
       <Head>
-        <title>صفحه اصلی پنل · همسو ادمین</title>
+        <title>داشبورد · همسو ادمین</title>
       </Head>
-      <AdminShell title="صفحه اصلی پنل" landing>
+      <AdminShell title="داشبورد" landing>
         <OperationalLanding />
       </AdminShell>
     </>

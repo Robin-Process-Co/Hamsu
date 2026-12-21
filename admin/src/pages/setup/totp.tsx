@@ -89,7 +89,7 @@ export default function SetupTotpPage() {
     <AuthLayout
       documentTitle="راه‌اندازی امنیتی · همسو ادمین"
       title="راه‌اندازی اولیه و ارتقای امنیت حساب مدیر سیستم"
-      support="کد QR زیر را با نرم‌افزار اعتبارسنجی خود (مانند Google Authenticator) اسکن کنید، سپس کد ۶ رقمی را وارد نمایید."
+      support="کد QR زیر را با نرم‌افزار اعتبارسنجی خود (مانند Google Authenticator) اسکن کنید، سپس کد شش‌رقمی را وارد کنید."
       setupStep="totp"
       wide
     >
