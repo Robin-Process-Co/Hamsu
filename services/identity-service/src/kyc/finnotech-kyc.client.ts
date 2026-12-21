@@ -1,8 +1,12 @@
 import { randomUUID } from "crypto";
 import {
+  FINNOTECH_REFRESH_WIRE_PATH,
   FINNOTECH_SERVICE_SCOPES,
+  buildClientCredentialRefreshBody,
   finnotechContractPending,
+  invalidateFinnotechRuntimeConfig,
   loadFinnotechRuntimeConfig,
+  storeRotatedFinnotechToken,
   type FinnotechRuntimeConfig,
   type FinnotechServiceKey,
 } from "@hamsu/shared";
@@ -19,8 +23,8 @@ import {
  * Request builders and response parsers follow the extracted public OpenAPI operations
  * (`https://docs.finnotech.ir/openapi-public.json`, 2026-12-18, SHA256
  * d57fa3e1c478528d3922dda67fb91f15abfe20b903a6e3d4ee3204a1a62b0db3). Every call is gated by
- * the Admin-published configuration, the per-service toggle and a token whose returned scope
- * list includes the operation scope. Track IDs are generated server-side for correlation only.
+ * the Admin-managed Vault configuration, the per-service toggle and a token whose scope list
+ * (when known) includes the operation scope. Track IDs are generated server-side for correlation only.
  * Nothing here logs request data, tokens, secrets, identity data, videos or OTP codes.
  */
 
@@ -41,7 +45,7 @@ export function setFinnotechKycFetch(next: FetchLike | null): void {
 
 /** The service is disabled, unconfigured, or the token lacks the operation scope. */
 export class FinnotechServiceUnavailable extends Error {
-  constructor(readonly reason: "not_enabled" | "token_rejected" | "contract_pending") {
+  constructor(readonly reason: "not_enabled" | "token_rejected" | "token_expired" | "contract_pending") {
     super(`FINNOTECH_${reason.toUpperCase()}`);
   }
 }
@@ -194,7 +198,8 @@ async function readyConfig(service: FinnotechServiceKey): Promise<FinnotechRunti
   if (!(await identityFinnotechServiceReady(service))) {
     throw new FinnotechServiceUnavailable("not_enabled");
   }
-  const config = await loadFinnotechRuntimeConfig();
+  // A Vault outage is a technical failure of this call only; nothing else in identity depends on it.
+  const config = await loadFinnotechRuntimeConfig().catch(() => null);
   if (!config) throw new FinnotechServiceUnavailable("not_enabled");
   return config;
 }
@@ -228,19 +233,80 @@ export function parseTokenResponse(
   return { value, lifeTimeMs, refreshToken: typeof result?.refreshToken === "string" ? result.refreshToken : null };
 }
 
-/**
- * Token refresh (`boomrangRefreshToken`) is prepared but has no wire path: the OpenAPI path is
- * `POST /dev/v2/oauth2/token/refresh` while the operation description says
- * `POST /dev/v2/oauth2/token` (D-140 §5). Until the provider confirms one, renewal acquires a
- * new client-credentials token before expiry. Returns the documented JSON body only.
- */
-export const FINNOTECH_REFRESH_WIRE_PATH: string | null = null;
+export { FINNOTECH_REFRESH_WIRE_PATH, buildClientCredentialRefreshBody };
 
-export function buildClientCredentialRefreshBody(refreshToken: string): Record<string, string> {
-  return { grant_type: "refresh_token", token_type: "CLIENT-CREDENTIAL", refresh_token: refreshToken };
+/** Stored tokens the provider refused, per credential generation and token entry version. */
+const refusedStoredTokens = new Set<string>();
+const refreshing = new Map<string, Promise<string>>();
+
+function storedTokenKey(config: FinnotechRuntimeConfig): string {
+  return `${config.credentialVersion}|${config.token?.tokensVersion ?? 0}`;
 }
 
-/** Client-credentials token for one scope. Never logs the secret or the token. */
+function storedTokenUsable(config: FinnotechRuntimeConfig, scope: string): boolean {
+  const token = config.token;
+  if (!token || refusedStoredTokens.has(storedTokenKey(config))) return false;
+  if (token.scopes && !token.scopes.includes(scope)) return false;
+  return token.expiresAt == null || token.expiresAt - 30_000 > Date.now();
+}
+
+/**
+ * Renews an expired direct token through the refresh contract once the owner has approved its
+ * wire path. Concurrent callers share one request; the result is stored with check-and-set, and a
+ * lost race adopts the token the winner stored.
+ */
+async function refreshStoredToken(config: FinnotechRuntimeConfig, scope: string): Promise<string> {
+  const token = config.token;
+  if (!FINNOTECH_REFRESH_WIRE_PATH || !token?.refreshToken || !config.secret) {
+    throw new FinnotechServiceUnavailable("token_expired");
+  }
+  const key = storedTokenKey(config);
+  const pending = refreshing.get(key);
+  if (pending) return pending;
+  const work = (async () => {
+    let response: Response;
+    try {
+      response = await fetchImpl(`${config.host}${FINNOTECH_REFRESH_WIRE_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Basic ${Buffer.from(`${config.clientId}:${config.secret}`).toString("base64")}`,
+        },
+        body: JSON.stringify(buildClientCredentialRefreshBody(token.refreshToken)),
+        signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
+      });
+    } catch {
+      throw new FinnotechServiceUnavailable("token_rejected");
+    }
+    const parsed = parseTokenResponse(response.ok, await response.json().catch(() => null), scope);
+    if (!parsed) throw new FinnotechServiceUnavailable("token_rejected");
+    const stored = await storeRotatedFinnotechToken(token.tokensCas, {
+      credentialVersion: config.credentialVersion,
+      accessToken: parsed.value,
+      refreshToken: parsed.refreshToken ?? token.refreshToken,
+      expiresAt: Date.now() + parsed.lifeTimeMs,
+      scopes: token.scopes,
+      source: "identity_refresh",
+      rotatedAt: new Date().toISOString(),
+    }).catch(() => false);
+    if (stored) return parsed.value;
+    // Another process rotated first: its token supersedes ours (the refresh token may be single-use).
+    const latest = await loadFinnotechRuntimeConfig().catch(() => null);
+    if (latest && latest.credentialVersion === config.credentialVersion && storedTokenUsable(latest, scope)) {
+      return latest.token!.accessToken;
+    }
+    throw new FinnotechServiceUnavailable("token_rejected");
+  })().finally(() => refreshing.delete(key));
+  refreshing.set(key, work);
+  return work;
+}
+
+/**
+ * Bearer token for one scope. Direct-token mode uses the Admin-entered (or rotated) token until it
+ * expires or is refused, then refreshes or falls back to client credentials when those exist.
+ * Client-credentials mode acquires a token per scope. Never logs the secret or any token.
+ */
 async function accessToken(config: FinnotechRuntimeConfig, scope: string): Promise<string> {
   const cached = readIdentityFinnotechToken({
     credentialVersion: config.credentialVersion,
@@ -248,6 +314,15 @@ async function accessToken(config: FinnotechRuntimeConfig, scope: string): Promi
     scope,
   });
   if (cached) return cached;
+
+  if (config.authMode === "direct_token" && config.token) {
+    if (storedTokenUsable(config, scope)) return config.token.accessToken;
+    const expired = config.token.expiresAt != null && config.token.expiresAt - 30_000 <= Date.now();
+    if (expired && FINNOTECH_REFRESH_WIRE_PATH && config.token.refreshToken && config.secret) {
+      return refreshStoredToken(config, scope);
+    }
+  }
+  if (!config.secret || !config.nid) throw new FinnotechServiceUnavailable("token_expired");
 
   let response: Response;
   try {
@@ -267,7 +342,7 @@ async function accessToken(config: FinnotechRuntimeConfig, scope: string): Promi
   const parsed = parseTokenResponse(response.ok, await response.json().catch(() => null), scope);
   if (!parsed) throw new FinnotechServiceUnavailable("token_rejected");
   const lifeTimeMs = parsed.lifeTimeMs;
-  // Renew before expiry: a new client-credentials token is acquired, refresh is not called.
+  // Renew before expiry: a new client-credentials token is acquired.
   const expiresAt = Date.now() + (lifeTimeMs > 60_000 ? lifeTimeMs - 30_000 : lifeTimeMs / 2);
   rememberIdentityFinnotechToken({
     credentialVersion: config.credentialVersion,
@@ -338,6 +413,10 @@ async function call(
   }
   if (response.status === 401) {
     forgetIdentityFinnotechToken({ credentialVersion: config.credentialVersion, environment: config.environment, scope });
+    if (config.token && token === config.token.accessToken) {
+      refusedStoredTokens.add(storedTokenKey(config));
+      invalidateFinnotechRuntimeConfig();
+    }
     return { kind: "transport" };
   }
   return readEnvelope(response);

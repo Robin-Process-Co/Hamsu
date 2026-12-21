@@ -5,13 +5,11 @@
  * duplicates, concurrency, outages, audit rows, and secret / OTP redaction.
  */
 import { strict as assert } from "assert";
-import { chmodSync, mkdtempSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
 import { HttpException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
+import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech-fake-vault.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { SupportService } from "../support.service";
@@ -92,34 +90,14 @@ function installFakeProvider() {
   });
 }
 
-function writeSettings(dir: string, services: Record<string, boolean>, version: number) {
-  const path = join(dir, "settings.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      clientId: "synthetic-client",
-      nid: "0099999999",
-      environment: "sandbox",
-      configVersion: version,
-      credentialVersion: 1,
-      smsFrom: "30001234",
-      templateId: "",
-      services: {
-        shahkar: true,
-        smsOtp: true,
-        visualKyc: true,
-        companyInfo: false,
-        boardMembers: false,
-        authorizedSignatories: false,
-        membershipMatch: false,
-        identificationInquiry: false,
-        ocr: false,
-        ...services,
-      },
-      secretFingerprint: "",
-    }),
-  );
-  chmodSync(path, 0o640);
+let vault: FakeVault;
+
+function writeSettings(_dir: string, services: Record<string, boolean>, _version: number) {
+  putFinnotechBundle(vault, {
+    nid: "0099999999",
+    secret: SECRET,
+    services: { shahkar: true, smsOtp: true, visualKyc: true, ...services },
+  });
   clearIdentityFinnotechTokenCache();
 }
 
@@ -158,11 +136,8 @@ async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for kyc-journey.test.ts");
   await resetIdentitySchemaForTests();
 
-  const dir = mkdtempSync(join(tmpdir(), "hamsu-kyc-journey-"));
-  process.env.FINNOTECH_SETTINGS_PATH = join(dir, "settings.json");
-  process.env.FINNOTECH_CLIENT_SECRET_PATH = join(dir, "client-secret");
-  writeFileSync(join(dir, "client-secret"), SECRET);
-  chmodSync(join(dir, "client-secret"), 0o600);
+  const dir = "";
+  vault = await startFakeVault();
   writeSettings(dir, {}, 1);
   installFakeProvider();
 
@@ -444,6 +419,7 @@ async function run() {
   }
 
   setFinnotechKycFetch(null);
+  await vault.close();
   await closePool();
   console.log("kyc-journey.test.ts: ok");
 }
