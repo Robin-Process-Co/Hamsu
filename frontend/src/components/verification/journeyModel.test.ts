@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { SessionMeResponse } from "@/lib/auth/api";
+import { buildJourney, formatCount, stepTone } from "./journeyModel";
+
+type Case = SessionMeResponse["verificationCases"][number];
+const at = "2026-12-21T08:00:00.000Z";
+const kase = (caseKind: string, status: string, correctionReason: string | null = null): Case => ({
+  caseKind,
+  status,
+  correctionReason,
+  updatedAt: at,
+});
+
+const ALL_READY = { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true };
+
+function me(overrides: Partial<SessionMeResponse> = {}): SessionMeResponse {
+  return {
+    userAccountId: "synthetic-1",
+    email: "synthetic@example.test",
+    accountCategory: "iranian_individual",
+    registrationLifecycle: "active_restricted",
+    emailVerified: true,
+    passwordSet: true,
+    limitedDashboard: true,
+    verificationRequired: true,
+    participationBlocked: true,
+    mobile: {
+      recorded: true,
+      e164Masked: "+989***01",
+      ownershipMatchStatus: "not_checked",
+      accessVerified: false,
+      manuallyVerified: false,
+      smsDeliverySupported: null,
+      usableForRecovery: false,
+    },
+    verificationCases: [],
+    visualKyc: "not_submitted",
+    passportRecorded: false,
+    nextSteps: [],
+    providers: ALL_READY,
+    companyIdentifiersRecorded: false,
+    ...overrides,
+  };
+}
+
+const mobile = (patch: Partial<SessionMeResponse["mobile"]>) => ({ ...me().mobile, ...patch });
+const states = (m: SessionMeResponse) => Object.fromEntries(buildJourney(m).steps.map((s) => [s.id, s.state]));
+
+test("a new Iranian applicant starts at mobile ownership with factual step counts", () => {
+  const journey = buildJourney(me());
+  assert.deepEqual(journey.steps.map((s) => s.id), ["registration", "ownership", "possession", "visual", "review"]);
+  assert.equal(journey.status, "action_available");
+  assert.equal(journey.currentStepId, "ownership");
+  assert.equal(journey.primaryAction, "start");
+  assert.equal(journey.completedCount, 1);
+  assert.equal(journey.totalCount, 5);
+});
+
+test("completed steps are kept and the action becomes continue", () => {
+  const journey = buildJourney(me({ mobile: mobile({ ownershipMatchStatus: "matched" }), verificationCases: [kase("iranian_individual_kyc", "in_progress")] }));
+  assert.equal(journey.currentStepId, "possession");
+  assert.equal(journey.primaryAction, "continue");
+  assert.equal(journey.status, "action_available", "in_progress is not submitted for review");
+});
+
+test("a disabled provider is temporarily unavailable, never a rejection", () => {
+  const journey = buildJourney(me({ providers: { ...ALL_READY, shahkar: false } }));
+  assert.equal(states(me({ providers: { ...ALL_READY, shahkar: false } })).ownership, "provider_unavailable");
+  assert.equal(journey.status, "temporarily_unavailable");
+  assert.equal(journey.primaryAction, null);
+  assert.notEqual(stepTone("provider_unavailable"), "error");
+});
+
+test("an unclear ownership result and a failed visual attempt offer a retry", () => {
+  assert.equal(buildJourney(me({ mobile: mobile({ ownershipMatchStatus: "indeterminate" }) })).primaryAction, "retry");
+  const visual = buildJourney(
+    me({
+      mobile: mobile({ ownershipMatchStatus: "matched", accessVerified: true }),
+      visualKyc: "temporarily_unavailable",
+      verificationCases: [kase("iranian_individual_kyc", "in_progress")],
+    }),
+  );
+  assert.equal(visual.currentStepId, "visual");
+  assert.equal(visual.steps.find((s) => s.id === "visual")?.state, "technical_failure");
+  assert.equal(visual.primaryAction, "retry");
+});
+
+test("a mismatched or missing mobile needs support instead of an online action", () => {
+  for (const m of [me({ mobile: mobile({ ownershipMatchStatus: "mismatched" }) }), me({ mobile: mobile({ recorded: false, e164Masked: null, ownershipMatchStatus: "not_recorded" }) })]) {
+    const journey = buildJourney(m);
+    assert.equal(journey.status, "needs_support");
+    assert.equal(journey.primaryAction, null);
+  }
+});
+
+test("a case under review asks for nothing and offers no resubmission", () => {
+  const journey = buildJourney(
+    me({
+      mobile: mobile({ ownershipMatchStatus: "matched", accessVerified: true }),
+      visualKyc: "submitted",
+      verificationCases: [kase("iranian_individual_kyc", "under_review")],
+    }),
+  );
+  assert.equal(journey.status, "awaiting_review");
+  assert.equal(journey.primaryAction, null);
+  assert.equal(journey.steps.some((s) => s.actionable), false);
+  assert.equal(journey.currentStepId, "review");
+});
+
+test("a correction request reopens the submission step with the reviewer note", () => {
+  const journey = buildJourney(
+    me({
+      mobile: mobile({ ownershipMatchStatus: "matched", accessVerified: true }),
+      visualKyc: "submitted",
+      verificationCases: [kase("iranian_individual_kyc", "correction_required", "Video too dark")],
+    }),
+  );
+  assert.equal(journey.status, "correction_required");
+  assert.equal(journey.currentStepId, "visual");
+  assert.equal(journey.primaryAction, "correct");
+  assert.equal(journey.steps.find((s) => s.id === "visual")?.correctionReason, "Video too dark");
+});
+
+test("approval and rejection are final and never offer completion", () => {
+  const base = { mobile: mobile({ ownershipMatchStatus: "matched", accessVerified: true }), visualKyc: "submitted" as const };
+  const approved = buildJourney(me({ ...base, verificationCases: [kase("iranian_individual_kyc", "approved")] }));
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.primaryAction, null);
+  assert.equal(approved.completedCount, approved.totalCount);
+  const rejected = buildJourney(me({ ...base, verificationCases: [kase("iranian_individual_kyc", "rejected")] }));
+  assert.equal(rejected.status, "rejected");
+  assert.equal(rejected.primaryAction, null);
+});
+
+test("approval does not change the server's participation block", () => {
+  const m = me({ verificationCases: [kase("iranian_individual_kyc", "approved")] });
+  buildJourney(m);
+  assert.equal(m.participationBlocked, true);
+});
+
+test("legal entity: a pending case does not hide a correction on another case", () => {
+  const journey = buildJourney(
+    me({
+      accountCategory: "legal_entity_operator",
+      companyIdentifiersRecorded: true,
+      verificationCases: [kase("company_kyb", "correction_required", "Registry mismatch"), kase("ceo_kyc", "under_review"), kase("authority", "under_review")],
+    }),
+  );
+  assert.deepEqual(journey.steps.map((s) => s.id), ["registration", "company", "ceo", "authority"]);
+  assert.equal(journey.status, "correction_required");
+  assert.equal(journey.currentStepId, "company");
+  assert.equal(journey.steps.find((s) => s.id === "ceo")?.state, "awaiting_review");
+});
+
+test("legal entity: an unfinished provider check is a retry, an unready service is unavailable", () => {
+  const retry = buildJourney(
+    me({
+      accountCategory: "legal_entity_operator",
+      companyIdentifiersRecorded: true,
+      verificationCases: [kase("company_kyb", "in_progress"), kase("ceo_kyc", "under_review"), kase("authority", "under_review")],
+    }),
+  );
+  assert.equal(retry.steps.find((s) => s.id === "company")?.state, "technical_failure");
+  assert.equal(retry.primaryAction, "retry");
+  const off = buildJourney(me({ accountCategory: "legal_entity_operator", providers: { ...ALL_READY, corporateKyb: false } }));
+  assert.equal(off.status, "temporarily_unavailable");
+  const done = buildJourney(
+    me({ accountCategory: "legal_entity_operator", verificationCases: ["company_kyb", "ceo_kyc", "authority"].map((k) => kase(k, "approved")) }),
+  );
+  assert.equal(done.status, "approved");
+});
+
+test("non-Iranian: passport first, then support reviews without applicant action", () => {
+  const fresh = buildJourney(me({ accountCategory: "non_iranian_individual", mobile: mobile({ recorded: false, ownershipMatchStatus: "not_recorded" }) }));
+  assert.deepEqual(fresh.steps.map((s) => s.id), ["registration", "passport", "identity_review", "mobile_review"]);
+  assert.equal(fresh.currentStepId, "passport");
+  const review = buildJourney(
+    me({ accountCategory: "non_iranian_individual", passportRecorded: true, verificationCases: [kase("non_iranian_identity", "under_review")] }),
+  );
+  assert.equal(review.status, "awaiting_review");
+  assert.equal(review.steps.find((s) => s.id === "mobile_review")?.state, "support_handled");
+  assert.equal(review.primaryAction, null);
+});
+
+test("an unknown account category gets no unsupported operations", () => {
+  const journey = buildJourney(me({ accountCategory: "future_category" }));
+  assert.equal(journey.status, "unsupported");
+  assert.equal(journey.primaryAction, null);
+  assert.deepEqual(journey.steps.map((s) => s.id), ["registration"]);
+});
+
+test("counts use Persian digits in Persian and Latin digits in English", () => {
+  assert.equal(formatCount(3, "fa"), "۳");
+  assert.equal(formatCount(3, "en"), "3");
+});
