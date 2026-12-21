@@ -466,6 +466,7 @@ Badges describe states using explicit labels. Long explanations belong in adjace
 - Expose full truncated values through an accessible mechanism.
 - Mask sensitive values according to permissions.
 - Make sorting and pagination state clear.
+- Offer only the sorting, filtering and pagination the API contract supports. Show counts and totals from the source; never compute or invent them.
 
 Compact admin density must preserve legibility and usable interaction targets.
 
@@ -497,6 +498,22 @@ Support keyboard-accessible file selection; drag and drop is optional.
 Derive limits from the specific workflow. The documented 5 MB video limit applies to the relevant visual-verification integration and must not become a universal upload limit.
 
 Distinguish upload receipt, processing, security checks where applicable, and final acceptance. Do not display acceptance while required checks remain pending.
+
+
+### 11.11 Tabs
+
+Added 2026-12-21 (TASK 12B). The Main component is `frontend/src/components/ui/Tabs.tsx`; the Admin one is described in [admin-design-system.md](admin-design-system.md) §2.1. Both follow these rules.
+
+- Use tabs only for peer views of one page or one collection. Commands are buttons, navigation is links, ordered steps use a step indicator, and narrowing a list is a filter.
+- Appearance: a baseline divider under the row and a primary-color underline on the selected tab. Each tab is at least 44px tall. The row scrolls horizontally when it overflows.
+- Keyboard: arrows follow the visual order in RTL and LTR, Home and End jump to the ends, and only the selected tab is in the Tab order. Tabs and panels reference each other with `aria-controls` and `aria-labelledby`.
+- URL state, when used, holds only a validated tab id. Never place form values, credentials or identifiers in the URL.
+- Keep hidden panels mounted so edits survive switching. Warn before discarding unsaved edits. Mark a tab that holds a failing field, open it on submit and focus the first failing field.
+- Labels come from the locale files in both languages.
+
+### 11.12 Page Composition
+
+An authenticated page shows, in order: its title, one short sentence on what the page is for, page-level status messages, then its content sections. The sentence uses plain language: no decision IDs, permission keys or implementation notes. Each task area has one primary action.
 
 ## 12. Authentication and Verification Patterns
 
