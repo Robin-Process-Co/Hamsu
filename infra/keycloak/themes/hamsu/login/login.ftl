@@ -2,6 +2,8 @@
 <#global pageTitle = msg("loginTitle")>
 <#assign app = (client.baseUrl!'')>
 <#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
+<#-- English pages link to the English app routes; Persian routes have no prefix. -->
+<#assign appLocale = (((locale.currentLanguageTag)!"fa") == "en")?then("/en", "")>
 <@layout.registrationLayout displayMessage=true; section>
   <#if section = "header">
     <h1>${msg("loginTitle")}</h1>
@@ -21,9 +23,9 @@
       <button class="primary" type="submit" name="login">${msg("doSignIn")}</button>
     </form>
     <p class="links">
-      <a href="${app}/auth/recover/password">${msg("forgotPassword")}</a>
-      <a href="${app}/auth/recover/username">${msg("recoverEmail")}</a>
-      <a href="${app}/auth/register">${msg("register")}</a>
+      <a href="${app}${appLocale}/auth/recover/password">${msg("forgotPassword")}</a>
+      <a href="${app}${appLocale}/auth/recover/username">${msg("recoverEmail")}</a>
+      <a href="${app}${appLocale}/auth/register">${msg("register")}</a>
     </p>
     <script>
       (function () {

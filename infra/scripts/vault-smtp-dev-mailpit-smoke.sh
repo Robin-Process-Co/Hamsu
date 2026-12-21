@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Controlled synthetic SMTP delivery smoke via Mailpit (development host).
-# Does not use the Admin browser session. Does not leave Mailpit as the live transport.
+# Does not use the Admin browser session. Never touches the live SMTP settings file or the
+# stored password: the smoke uses its own temporary overlay outside the identity mount.
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
 COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
-SETTINGS_HOST="$ROOT/infra/runtime/smtp/settings.json"
+SETTINGS_HOST="$(mktemp /tmp/hamsu-mailpit-smoke.XXXXXX.json)"
+export SETTINGS_HOST
 PASSWORD_FILE_HOST="$ROOT/var/vault/rendered/smtp_password"
-mkdir -p "$(dirname "$SETTINGS_HOST")" "$(dirname "$PASSWORD_FILE_HOST")"
+mkdir -p "$(dirname "$PASSWORD_FILE_HOST")"
+trap 'rm -f "$SETTINGS_HOST" "$PASSWORD_FILE_HOST"; docker rm -f hamsu-mailpit-smoke >/dev/null 2>&1 || true' EXIT
 
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; exit 1; }
@@ -30,10 +33,9 @@ test -s "$PASSWORD_FILE_HOST" || fail "empty password file"
 pass "Vault password rendered for smoke"
 
 python3 - <<'PY'
-import json
+import json, os
 from pathlib import Path
-path = Path("/opt/hamsu/infra/runtime/smtp/settings.json")
-path.parent.mkdir(parents=True, exist_ok=True)
+path = Path(os.environ["SETTINGS_HOST"])
 path.write_text(json.dumps({
   "host": "127.0.0.1",
   "port": 11025,
@@ -45,10 +47,10 @@ PY
 # Send with Python smtplib (no extra npm dependency). Confirms Vault password file is non-empty
 # while Mailpit accepts unauthenticated local smoke traffic.
 python3 - <<'PY'
-import json, smtplib
+import json, os, smtplib
 from email.message import EmailMessage
 from pathlib import Path
-overlay = json.loads(Path("/opt/hamsu/infra/runtime/smtp/settings.json").read_text(encoding="utf-8"))
+overlay = json.loads(Path(os.environ["SETTINGS_HOST"]).read_text(encoding="utf-8"))
 password = Path("/opt/hamsu/var/vault/rendered/smtp_password").read_text(encoding="utf-8").replace("\r", "").replace("\n", "")
 assert password, "password missing"
 msg = EmailMessage()

@@ -1,6 +1,7 @@
 {
   "title": "Dashboard",
   "signOut": "Sign out",
+  "signOutFailed": "Sign-out did not finish and your session is still open. Check your connection and try again.",
   "navLabel": "Primary navigation",
   "openNav": "Open navigation",
   "closeNav": "Close navigation",
