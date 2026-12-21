@@ -56,6 +56,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           required={required}
+          dir={isolateLtr ? "ltr" : undefined}
           {...inputProps}
         />
       </div>

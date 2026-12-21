@@ -170,6 +170,8 @@ Use CSS logical properties for spacing, alignment, borders, and positioning.
 
 Isolate usernames, email addresses, URLs, technical identifiers, and authentication secrets with the correct local direction. Preserve logical reading and keyboard order.
 
+Field direction and digit entry follow `Docs/design-system.md` §11.3 (2026-12-22, TASK 13E): left-to-right values set `dir="ltr"` on the control itself; TOTP codes and numeric identifiers accept Persian, Arabic-Indic and Latin digits and are normalized on the client and again in the API route; passwords and secrets are never transformed. Operator-facing screens show plain labels, not decision identifiers, raw enum values or endpoint names.
+
 Mirror directional navigation icons when appropriate. Do not mirror logos, QR codes, non-directional icons, or text artwork.
 
 Display Persian dates using the Jalali calendar and the Asia/Tehran timezone where the domain requires local timestamps. Preserve canonical backend timestamps; display formatting must not alter stored instants.

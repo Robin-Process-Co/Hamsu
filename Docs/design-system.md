@@ -430,6 +430,15 @@ Placeholders are examples, not labels.
 
 Do not clear valid user input after an error. On failed submission, provide an error summary for long forms and move focus appropriately.
 
+**Field direction and digit entry (2026-12-22, TASK 13E).** These rules apply to the PWA and, through the Admin design system, to the Admin Website:
+
+- Email addresses, URLs, usernames, passwords, OTP and TOTP codes, national IDs, company national IDs, mobile numbers, IBANs and other technical identifiers are left-to-right values. Set `dir="ltr"` on the editable control itself and isolate it from the surrounding text; the label, help text and error message keep the page direction.
+- Names, addresses and free text follow the page language. Do not force them left to right.
+- Numeric identifiers and codes accept Persian (۰–۹), Arabic-Indic (٠–٩) and Latin digits. The client maps them to Latin digits as the user types, and the server maps them again before validation, uniqueness checks and storage. Leading zeros and a leading `+` are kept. A filter such as `/\D/` alone is not enough, because it deletes Persian digits.
+- Never transform passwords, secrets or tokens.
+- Editing must behave normally: caret movement, selection, deletion in the middle of a value and paste must keep the value intact.
+- Regression evidence: unit tests for the digit mapping, and a browser test that types Persian digits into each identifier field and checks the submitted value.
+
 ### 11.4 Password and OTP Inputs
 
 - Support password managers and appropriate autocomplete attributes.
