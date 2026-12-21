@@ -1,7 +1,7 @@
 {
-  "title": "Complete verification",
+  "title": "Verification",
   "subtitle": "Registration and limited dashboard access do not mean KYC, KYB, authority, or participation eligibility. Complete the steps that apply to your account.",
-  "backDashboard": "Back to limited dashboard",
+  "backDashboard": "Back to dashboard",
   "statusTitle": "Current verification status",
   "statusBody": "Each check is recorded separately. Approval of identity does not unlock participation.",
   "category": "Account category",
@@ -126,5 +126,180 @@
     "IDENTIFIERS_LOCKED": "The company identifiers cannot change after a check was submitted. Contact support.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
     "default": "The request could not be completed. Try again later."
+  },
+  "journey": {
+    "progress": "{{done}} of {{total}} steps completed",
+    "stepNumber": "Step {{n}}",
+    "stepOf": "Step {{n}} of {{total}}",
+    "stepsTitle": "Verification steps",
+    "showSteps": "All steps",
+    "hideSteps": "Hide steps",
+    "stepNavLabel": "Move between steps",
+    "previous": "Previous step",
+    "next": "Next step",
+    "prepareTitle": "Before you start",
+    "refreshing": "Updating status…",
+    "unavailableTitle": "Temporarily unavailable",
+    "retryTitle": "The check did not finish",
+    "retryBody": "A technical problem stopped this check. This is not a rejection. You can try again.",
+    "lockedBody": "This step opens after the earlier steps are complete.",
+    "supportHandled": "Hamsu support handles this step. You do not need to do anything now; the result will appear here.",
+    "needsSupportTitle": "Support is needed",
+    "needsSupportBody": "This step cannot continue online. Hamsu support needs to update your details.",
+    "emailVerified": "Email address verified",
+    "passwordSet": "Password created",
+    "resendIn": "Send a new code in {{seconds}} s",
+    "submittedForReview": "Submitted. The Hamsu verification team will review it.",
+    "resubmit": "Resubmit for review",
+    "videoReady": "Video selected ({{size}} MB)",
+    "corporateTogether": "One submission checks the company, the CEO and signing authority together. Each result is reviewed separately.",
+    "state": {
+      "complete": "Completed",
+      "current": "Ready to start",
+      "locked": "Not yet available",
+      "in_progress": "In progress",
+      "awaiting_review": "Awaiting review",
+      "correction_required": "Correction requested",
+      "approved": "Approved",
+      "rejected": "Not approved",
+      "technical_failure": "Try again",
+      "provider_unavailable": "Temporarily unavailable",
+      "needs_support": "Support needed",
+      "support_handled": "With support"
+    },
+    "status": {
+      "correction_required": {
+        "label": "Action needed",
+        "title": "A reviewer asked for a correction",
+        "body": "Update the requested information and resubmit. Your other completed steps are kept.",
+        "unavailable": "A reviewer asked for a correction, but the step is temporarily unavailable. Nothing was rejected; please check again later."
+      },
+      "action_available": {
+        "label": "Verification in progress",
+        "title": "Your next verification step is ready",
+        "body": "Complete the steps below to verify your account. Each finished step is saved."
+      },
+      "awaiting_review": {
+        "label": "Under review",
+        "title": "Your submission is being reviewed",
+        "body": "There is nothing for you to do right now. We will show the result here when the review is complete."
+      },
+      "approved": {
+        "label": "Verified",
+        "title": "Your verification is approved",
+        "body": "All verification steps for your account are approved. Participation still follows separate eligibility rules."
+      },
+      "rejected": {
+        "label": "Not approved",
+        "title": "Your verification was not approved",
+        "body": "A reviewer did not approve your verification. If you think this is a mistake, contact Hamsu support."
+      },
+      "needs_support": {
+        "label": "Support needed",
+        "title": "Hamsu support needs to help with a step",
+        "body": "One of your details cannot be confirmed online. The step below explains what support needs."
+      },
+      "temporarily_unavailable": {
+        "label": "Temporarily unavailable",
+        "title": "Verification is temporarily unavailable",
+        "body": "The next step's service is not available right now. This is not a rejection and your progress is kept. Please check again later."
+      },
+      "unsupported": {
+        "label": "Not available",
+        "title": "Online verification is not available for this account",
+        "body": "Your account type does not have an online verification path yet."
+      }
+    },
+    "action": {
+      "start": "Start verification",
+      "continue": "Continue verification",
+      "correct": "Correct and resubmit",
+      "retry": "Try again"
+    },
+    "step": {
+      "registration": {
+        "title": "Registration",
+        "summary": "Your email address is verified and your password is set.",
+        "done": "Registration is complete."
+      },
+      "ownership": {
+        "title": "Mobile ownership",
+        "summary": "We check with the operator registry that your recorded mobile number belongs to your national ID. No SMS is sent in this step.",
+        "prep1": "The mobile number on your account must be registered under your own national ID.",
+        "prep2": "The check takes a few seconds and does not change your number.",
+        "done": "Your mobile number is registered to your national ID.",
+        "locked": "This step is closed because your verification was already submitted.",
+        "retry": "The operator registry could not give a clear answer. This is not a rejection. Try again.",
+        "needsSupport": "Your recorded mobile is missing or is not registered to your national ID. Contact Hamsu support to change it; it cannot be changed here."
+      },
+      "possession": {
+        "title": "Mobile access",
+        "summary": "We send a 6-digit code by SMS to confirm that you have this phone.",
+        "prep1": "Keep the phone with your matched number nearby.",
+        "prep2": "The code expires after 5 minutes. You can request a new code after a short wait.",
+        "done": "Access to your mobile is confirmed.",
+        "locked": "Complete the mobile ownership step first."
+      },
+      "visual": {
+        "title": "Visual identity",
+        "summary": "Record a short selfie video and enter the details of your smart national card.",
+        "prep1": "Have your smart national card ready: you need its serial number from the back.",
+        "prep2": "Know your birth date in the Solar Hijri calendar (for example 1371/06/18).",
+        "prep3": "Find a well-lit place and record a short video with the front camera; keep your face visible.",
+        "prep4": "The video must be 5 MB or smaller.",
+        "done": "Your identity details were submitted.",
+        "locked": "Complete mobile ownership and mobile access first.",
+        "retry": "The visual identity service had a technical problem with your last attempt. This is not a rejection. Submit again."
+      },
+      "review": {
+        "title": "Review and decision",
+        "summary": "A member of the Hamsu verification team checks your submission and records the decision.",
+        "done": "Review is complete.",
+        "locked": "The review starts after you submit your visual identity details."
+      },
+      "passport": {
+        "title": "Passport details",
+        "summary": "Enter the passport you registered with so Hamsu support can review your identity.",
+        "prep1": "Have your passport ready.",
+        "prep2": "You need the issuing country code (for example DE or DEU) and the passport number.",
+        "done": "Your passport details were submitted for review."
+      },
+      "identity_review": {
+        "title": "Identity review",
+        "summary": "Hamsu support checks your passport details and records the decision.",
+        "done": "Identity review is complete.",
+        "locked": "The review starts after you submit your passport details."
+      },
+      "mobile_review": {
+        "title": "Mobile review",
+        "summary": "Hamsu support confirms your mobile number. You do not need to submit anything for this step.",
+        "done": "Mobile review is complete.",
+        "needsSupport": "Support asked for a correction to your mobile details. Contact Hamsu support to update them."
+      },
+      "company": {
+        "title": "Company verification",
+        "summary": "We check the company's registration with the company registry using its national ID.",
+        "prep1": "The company's 11-digit national ID.",
+        "prep2": "The 10-digit national code of the registered CEO.",
+        "prep3": "Make sure both match the official company registration.",
+        "done": "Company details were submitted for review."
+      },
+      "ceo": {
+        "title": "CEO and board",
+        "summary": "We check that the CEO you entered is listed on the company's board.",
+        "prep1": "The company's 11-digit national ID.",
+        "prep2": "The 10-digit national code of the registered CEO.",
+        "prep3": "The CEO must appear in the company's current board listing.",
+        "done": "CEO details were submitted for review."
+      },
+      "authority": {
+        "title": "Signing authority",
+        "summary": "We check the company's authorized signatories so a reviewer can confirm who may act for the company.",
+        "prep1": "The company's 11-digit national ID.",
+        "prep2": "The 10-digit national code of the registered CEO.",
+        "prep3": "The registry must list the company's current signatories.",
+        "done": "Signing authority details were submitted for review."
+      }
+    }
   }
 }

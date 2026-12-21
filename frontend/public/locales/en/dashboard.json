@@ -1,50 +1,42 @@
 {
-  "title": "Limited dashboard",
-  "subtitle": "Initial authenticated access after registration or sign-in. This access is not KYC approval, KYB approval, authority verification, or participation eligibility.",
-  "restrictedTitle": "Restricted access",
-  "restrictedBody": "You may use the limited dashboard while verification remains incomplete. Offers, commitments, and contracts stay blocked until applicable verification and eligibility conditions are satisfied.",
-  "lifecycle": "Registration lifecycle",
-  "verificationCtaTitle": "Complete verification",
-  "verificationCtaBody": "Continue individual verification or corporate verification from your account when those flows are available. Registration alone does not unlock participation.",
-  "openVerification": "Open verification status",
+  "title": "Dashboard",
   "signOut": "Sign out",
   "navLabel": "Primary navigation",
   "openNav": "Open navigation",
   "closeNav": "Close navigation",
-  "limitedHint": "Limited access",
-  "welcome": "Welcome",
-  "participationBlocked": "Participation, offers, and transactions stay blocked until eligibility is established.",
-  "datePending": "Date is being prepared",
-  "readinessTitle": "Account status",
-  "actionsTitle": "My actions",
-  "actionsEmpty": "There is nothing for you to do right now.",
-  "viewStatus": "View details",
-  "marketTitle": "Latest opportunities",
-  "trackingTitle": "Offer and opportunity tracking",
-  "notificationsTitle": "Recent notifications",
-  "unavailableBody": "This section is not connected to an approved service. No commercial count or record is shown until that connection exists.",
-  "sectionError": "This section could not be loaded.",
-  "offlineTitle": "Live data is unavailable",
-  "offlineBody": "You are offline. Account or competition status is not shown as current data.",
+  "limitedHint": "Verification account",
+  "welcome": "Welcome to Hamsu",
+  "datePending": "Preparing today's date",
+  "viewDetails": "View verification details",
+  "journeyTitle": "Your verification steps",
+  "journeyIntro": {
+    "iranian_individual": "Steps for an Iranian individual account. Each step is recorded on Hamsu servers, so you can stop and continue later.",
+    "non_iranian_individual": "Steps for a non-Iranian individual account. Hamsu support reviews your identity and mobile.",
+    "legal_entity_operator": "Steps for a legal-entity account. The company, its CEO and signing authority are checked and decided separately.",
+    "default": "Your account type does not have an online verification path yet."
+  },
+  "accountTitle": "Account details",
+  "accountEmail": "Email",
+  "accountType": "Account type",
+  "accountStatus": "Registration status",
+  "accountMobile": "Mobile",
+  "mobileNotRecorded": "Not recorded",
+  "guidanceTitle": "Good to know",
+  "guidance": {
+    "progress": "Your progress is saved on Hamsu servers. You can sign out and continue later on any device.",
+    "review": "Submitted steps are checked by the Hamsu verification team. Their result appears here and on the verification page.",
+    "participation": "Verification approval alone does not enable offers, transactions or investment. Those follow separate eligibility rules.",
+    "support": "If a step needs a change you cannot make yourself, such as a different mobile number, the step explains what Hamsu support needs."
+  },
+  "staleTitle": "Status may be out of date",
+  "staleBody": "We could not refresh your status. The last loaded information is shown.",
+  "errorTitle": "Your account status could not be loaded",
+  "errorBody": "This is a temporary problem with the service, not a change to your account. Try again in a moment.",
+  "offlineTitle": "You are offline",
+  "offlineBody": "Your verification status cannot be shown without a connection. Reconnect and try again.",
   "nav": {
     "dashboard": "Dashboard",
-    "verification": "Verification status",
-    "support": "Help and support"
-  },
-  "welcomeAction": {
-    "completeVerification": "Complete verification",
-    "viewReview": "View review status"
-  },
-  "readinessItem": {
-    "email": "Email verification",
-    "password": "Password set",
-    "mobile": "Mobile recorded"
-  },
-  "readinessState": {
-    "complete": "Completed",
-    "not_recorded": "Not recorded",
-    "documented": "Documented step",
-    "case": "Case recorded"
+    "verification": "Verification"
   },
   "category": {
     "iranian_individual": "Iranian individual account",
@@ -54,30 +46,8 @@
   "lifecycleValue": {
     "pending_email": "Waiting for email verification",
     "pending_password": "Waiting for a password",
-    "active_restricted": "Active with limited access",
+    "active_restricted": "Active, verification pending",
     "active": "Active",
-    "deactivated_incomplete": "Deactivated incomplete"
-  },
-  "caseStatus": {
-    "not_started": "Not started",
-    "in_progress": "In progress",
-    "under_review": "Under review",
-    "correction_required": "Correction required",
-    "approved": "Approved",
-    "rejected": "Rejected",
-    "technical_failure": "Technical failure",
-    "matched": "Matched",
-    "mismatched": "Did not match",
-    "indeterminate": "Result unclear"
-  },
-  "steps": {
-    "national_id_mobile_ownership_match": "National ID and mobile ownership match",
-    "sms_access_verification": "SMS access verification of the matched line",
-    "visual_kyc_direct_api": "Visual KYC via Hamsu client capture (D-118)",
-    "support_identity_review": "Authorized support identity review",
-    "support_mobile_review": "Authorized support mobile review",
-    "ceo_kyc": "CEO individual KYC",
-    "company_kyb": "Company KYB",
-    "authority_verification": "Representative / signing authority"
+    "deactivated_incomplete": "Deactivated (incomplete)"
   }
 }
