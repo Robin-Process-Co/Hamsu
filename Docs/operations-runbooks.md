@@ -251,7 +251,7 @@ This plan is the authorized review of the published ports. It does not change th
 
 ---
 
-### 1.10 Admin runtime provisioning — KYC command client, identity read role, Finnotech files (D-139 / D-141 / D-142 / D-144)
+### 1.10 Admin runtime provisioning — KYC command client, identity read role (D-141 / D-142 / D-144)
 
 One-time environment step. Afterwards Finnotech onboarding needs Admin configuration only (`/system/external-services/finnotech`); no code change, file edit or rebuild.
 
@@ -259,13 +259,28 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
 2. Run on the authorized host, from the deployment root:
    `bash infra/scripts/admin-runtime-provision.sh`
    It is idempotent and prints outcomes only:
-   - `infra/runtime/finnotech` owned by root, mode `0750`. Admin writes `settings.json` (`0640`) and `client-secret` (`0600`) there; identity mounts it read-only and re-reads it on use.
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read; `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
 4. Rotation: `--rotate-kyc-secret` regenerates the Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately.
-5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save.
+5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save (§1.11).
+
+### 1.11 Finnotech Vault store (D-139 amendment 2026-12-21)
+
+One-time environment step; the `deploy-vps` workflow runs it on every deployment, and it is idempotent. Afterwards the owner manages Finnotech at `/system/external-services/finnotech` with no server step.
+
+1. Run on the authorized host, from the deployment root: `bash infra/scripts/finnotech-vault-provision.sh`. It prints outcomes only:
+   - Policies `admin-finnotech-manage`, `identity-finnotech-read`, `identity-finnotech-rotate`, scoped to `FINNOTECH_VAULT_PATH` (default `dev/main/finnotech`).
+   - KV metadata for `config` and `tokens`: `cas_required=true`, `max_versions=20`.
+   - AppRoles `finnotech-admin` and `finnotech-identity` (15 min tokens, 1 h max). Role and secret IDs go to `var/vault/approle/finnotech-{admin,identity}/` (directories `0700`, files `0600`). An existing secret ID is kept; `--rotate-secret-ids` issues new ones (then recreate `admin-panel` and `identity-service`).
+   - Legacy migration: if `infra/runtime/finnotech/{settings.json,client-secret}` exist and Vault has no bundle, the pair is imported, verified and the plaintext removed. If Vault already has a bundle, the script stops and changes nothing.
+   - A capability check of both AppRoles.
+2. After the first run, recreate `admin-panel` and `identity-service` with both Compose files so they mount the AppRole directories.
+3. Verify: after the owner saves, the Admin summary shows «وضعیت اتصال: کامل» and the «تاریخچه تغییرات» tab lists Vault versions with changed field names only.
+4. Vault sealed or unreachable: Admin shows a Persian 503 for Finnotech only; identity treats Finnotech as unconfigured and closes the Finnotech-backed steps. Unseal Vault (§1.2.3); no Finnotech re-entry is needed.
+5. Restore: Vault data is covered by the Vault backup (§2). A bad save is undone from the Admin history tab (rollback writes a new version).
+6. Automatic token refresh stays disabled until the refresh wire path is confirmed (D-139 amendment item 6).
 
 ## 2. Backup and restore
 

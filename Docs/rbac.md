@@ -913,7 +913,7 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 
 ### `finnotech:manage` — Finnotech client credentials (Decision D-139)
 
-- **Description:** Manage Finnotech client ID, caller national ID, the approved sandbox or production host, individual service enablement switches, write-only client-secret replacement, and the approved sender and optional template configuration recorded by Decision D-140. Does not authorize KYC approval, SMS challenge verification, production enablement, or reading stored secrets.
+- **Description:** Manage Finnotech client ID, caller national ID, the approved sandbox or production host, individual service enablement switches, write-only client-secret, access-token and refresh-token replacement (D-139 amendment 2026-12-21), the authentication mode, token validity checks, Vault version history and rollback, and the approved sender and optional template configuration recorded by Decision D-140. Does not authorize KYC approval, SMS challenge verification, production enablement, or reading stored secrets.
 - **Day-one default:** `super_admin` only.
 - **Grantable:** Yes, through the existing permissions settings, without assigning full `super_admin`. Not implied by `smtp:manage`, `kyc:decide`, `registration_email_delivery:view`, or a role title.
 - **Exact catalog key:** **`finnotech:manage`**.
