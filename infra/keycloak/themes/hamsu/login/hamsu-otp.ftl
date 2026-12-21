@@ -5,8 +5,8 @@
 <#if app?ends_with("/")><#assign app = app?remove_ending("/")></#if>
 <#-- English pages link to the English app routes; Persian routes have no prefix. -->
 <#assign appLocale = (((locale.currentLanguageTag)!"fa") == "en")?then("/en", "")>
-<#assign showCode = state == "sent" || state == "invalid" || state == "resend_wait" || state == "unknown">
-<#assign showResend = showCode || state == "expired" || state == "not_sent" || state == "unavailable">
+<#assign showCode = state == "sent" || state == "invalid" || state == "resend_wait" || state == "limit" || state == "unknown">
+<#assign showResend = (showCode && state != "limit") || state == "expired" || state == "not_sent" || state == "unavailable">
 <@layout.registrationLayout displayMessage=false; section>
   <#if section = "header">
     <h1>${msg("otpTitle")}</h1>
@@ -25,6 +25,7 @@
         <#elseif state == "hold">${msg("otpHoldBody")}
         <#elseif state == "restricted">${msg("otpRestrictedBody")}
         <#elseif state == "resend_wait">${msg("resendWait")}
+        <#elseif state == "limit">${msg("otpLimitBody")}
         <#elseif state == "unavailable">${msg("otpUnavailableBody")}
         <#elseif state == "restart">${msg("otpRestartBody")}
         <#else>${msg("otpInvalidBody")}

@@ -152,7 +152,9 @@ public final class HamsuLoginOtpAuthenticator implements Authenticator {
     }
     if ("OTP_EXPIRED".equals(result.code)) return "expired";
     if ("OTP_RESTRICTED".equals(result.code) || "RATE_LIMITED".equals(result.code) || "CHALLENGE_RESTRICTED".equals(result.code) || result.status == 429) {
-      return sending ? "resend_wait" : "restricted";
+      if (!sending) return "restricted";
+      // A cooldown names its end; the hourly and daily caps do not, so no resend is offered.
+      return result.resendAt != null ? "resend_wait" : "limit";
     }
     if ("OTP_INVALID".equals(result.code)) return "invalid";
     // The identity API rejects a transaction that expired (10 minutes) or belongs to another sign-in.
