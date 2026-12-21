@@ -1,5 +1,11 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { logInfo } from "@hamsu/shared";
+import {
+  ensureLoginFlow,
+  LOGIN_FLOW_ALIAS,
+  LoginFlowProvisioningError,
+  type KeycloakAdminApi,
+} from "./keycloak-login-flow";
 
 export type KeycloakTokenBundle = {
   accessToken: string;
@@ -202,8 +208,13 @@ export class KeycloakService {
   }
 
   /**
-   * Issues user tokens after registration/login gates succeed.
-   * Prefer token-exchange (no password re-entry); fall back to password grant when password is provided.
+   * Issues user tokens right after identity-service itself set the user's password (registration
+   * and registration continuation), using that password once.
+   *
+   * Legacy Token Exchange V1 with `requested_subject` is not used: it needs Keycloak impersonation,
+   * which D-134 forbids, and on Keycloak 26 it failed with a server error before this fallback ran.
+   * Without a password there is no conforming way to mint tokens here, so the call fails closed;
+   * ordinary sign-in uses the Authorization Code flow instead.
    * Realm lifetimes enforce D-126 (15m access / refresh ≤12h / idle 30m).
    */
   async issueUserTokens(input: {
@@ -212,39 +223,15 @@ export class KeycloakService {
     password?: string;
   }): Promise<KeycloakTokenBundle> {
     this.assertConfigured();
-    try {
-      return await this.tokenExchange(input.keycloakSubject);
-    } catch {
-      if (input.password) {
-        return this.passwordGrant(input.email, input.password);
-      }
+    if (!input.password) {
+      logInfo("identity-service", "keycloak_token_issuance_unavailable", { reason: "no_password_path" });
       throw new ServiceUnavailableException({
         code: "AUTH_SERVICE_UNAVAILABLE",
         message: "Identity provider token issuance failed",
       });
     }
-  }
-
-  private async tokenExchange(keycloakSubject: string): Promise<KeycloakTokenBundle> {
-    const body = new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
-      requested_subject: keycloakSubject,
-      requested_token_type: "urn:ietf:params:oauth:token-type:refresh_token",
-      audience: process.env.KEYCLOAK_PWA_CLIENT_ID || "hamsu-pwa",
-    });
-    const res = await fetch(this.tokenUrl(), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    const json = (await res.json().catch(() => ({}))) as TokenResponse;
-    if (!res.ok || !json.access_token || !json.refresh_token) {
-      logInfo("identity-service", "keycloak_token_exchange_failed", { status: res.status });
-      throw new Error("token_exchange_failed");
-    }
-    return this.toBundle(json, keycloakSubject);
+    const bundle = await this.passwordGrant(input.email, input.password);
+    return { ...bundle, keycloakSubject: input.keycloakSubject };
   }
 
   private async passwordGrant(email: string, password: string): Promise<KeycloakTokenBundle> {
@@ -391,57 +378,49 @@ export class KeycloakService {
     });
   }
 
+  private adminApi(headers: Record<string, string>): KeycloakAdminApi {
+    const base = `${this.baseUrl}/admin/realms/${this.realm}`;
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text().catch(() => "");
+      let parsed: unknown = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        parsed = null;
+      }
+      return { ok: res.ok, status: res.status, body: parsed };
+    };
+    return {
+      get: (path) => call("GET", path),
+      post: (path, body) => call("POST", path, body),
+      put: (path, body) => call("PUT", path, body),
+    };
+  }
+
+  /**
+   * Converges the main confidential client onto the Hamsu sign-in flow in a single startup:
+   * flow, executions and order first ({@link ensureLoginFlow}), then the client binding,
+   * redirect URI, web origin, PKCE S256 and post-logout URI. Safe to run on every start.
+   */
   async configureOrdinaryLogin(redirect: string, appOrigin: string): Promise<void> {
     if (process.env.KEYCLOAK_CONFIGURE_LOGIN_FLOW !== "true") return;
     const token = await this.getServiceAccessToken();
     const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    const flowAlias = "hamsu-main-browser";
-    const flows = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
-      headers: auth,
-    });
-    const flowRows = (await flows.json().catch(() => [])) as Array<{ id?: string; alias?: string }>;
-    if (!flowRows.some((row) => row.alias === flowAlias)) {
-      await fetch(`${this.baseUrl}/admin/realms/${this.realm}/authentication/flows`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({
-          alias: flowAlias,
-          description: "Password then Hamsu OTP",
-          providerId: "basic-flow",
-          topLevel: true,
-          builtIn: false,
-        }),
+    const admin = this.adminApi(auth);
+    let flowId: string;
+    try {
+      flowId = await ensureLoginFlow(admin);
+    } catch (err) {
+      logInfo("identity-service", "keycloak_login_flow_provisioning_failed", {
+        step: err instanceof LoginFlowProvisioningError ? err.step : "unknown",
+        status: err instanceof LoginFlowProvisioningError ? (err.status ?? null) : null,
       });
-      for (const provider of ["auth-username-password-form", "hamsu-login-otp"]) {
-        await fetch(
-          `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions/execution`,
-          {
-            method: "POST",
-            headers: auth,
-            body: JSON.stringify({ provider }),
-          },
-        );
-      }
-    }
-    const executionsRes = await fetch(
-      `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions`,
-      { headers: auth },
-    );
-    const executions = (await executionsRes.json().catch(() => [])) as Array<Record<string, unknown>>;
-    for (const execution of executions) {
-      if (
-        execution.providerId === "auth-username-password-form" ||
-        execution.providerId === "hamsu-login-otp"
-      ) {
-        await fetch(
-          `${this.baseUrl}/admin/realms/${this.realm}/authentication/flows/${flowAlias}/executions`,
-          {
-            method: "PUT",
-            headers: auth,
-            body: JSON.stringify({ ...execution, requirement: "REQUIRED" }),
-          },
-        );
-      }
+      throw err;
     }
     const clientsRes = await fetch(
       `${this.baseUrl}/admin/realms/${this.realm}/clients?clientId=${encodeURIComponent(this.clientId)}`,
@@ -449,36 +428,37 @@ export class KeycloakService {
     );
     const clients = (await clientsRes.json().catch(() => [])) as Array<Record<string, unknown>>;
     const client = clients[0];
-    const flowId = flowRows.find((row) => row.alias === flowAlias)?.id;
-    if (client?.id && flowId) {
-      const clientWithoutSecret = { ...client };
-      delete clientWithoutSecret.secret;
-      const updated = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/clients/${client.id}`, {
-        method: "PUT",
-        headers: auth,
-        body: JSON.stringify({
-          ...clientWithoutSecret,
-          standardFlowEnabled: true,
-          redirectUris: [redirect],
-          webOrigins: [appOrigin],
-          rootUrl: appOrigin,
-          baseUrl: appOrigin,
-          attributes: {
-            ...(client.attributes as Record<string, string> | undefined),
-            "pkce.code.challenge.method": "S256",
-            "post.logout.redirect.uris": `${appOrigin}/auth/login`,
-          },
-          authenticationFlowBindingOverrides: {
-            ...((client.authenticationFlowBindingOverrides as Record<string, string> | undefined) ||
-              {}),
-            browser: flowId,
-          },
-        }),
-      });
-      if (!updated.ok) {
-        logInfo("identity-service", "keycloak_login_client_update_failed", { status: updated.status });
-        return;
-      }
+    if (!clientsRes.ok || !client?.id) {
+      logInfo("identity-service", "keycloak_login_client_missing", { status: clientsRes.status });
+      throw new Error("login_client_missing");
+    }
+    const clientWithoutSecret = { ...client };
+    delete clientWithoutSecret.secret;
+    const updated = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/clients/${client.id}`, {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({
+        ...clientWithoutSecret,
+        standardFlowEnabled: true,
+        redirectUris: [redirect],
+        webOrigins: [appOrigin],
+        rootUrl: appOrigin,
+        baseUrl: appOrigin,
+        attributes: {
+          ...(client.attributes as Record<string, string> | undefined),
+          "pkce.code.challenge.method": "S256",
+          "post.logout.redirect.uris": `${appOrigin}/auth/login`,
+        },
+        authenticationFlowBindingOverrides: {
+          ...((client.authenticationFlowBindingOverrides as Record<string, string> | undefined) ||
+            {}),
+          browser: flowId,
+        },
+      }),
+    });
+    if (!updated.ok) {
+      logInfo("identity-service", "keycloak_login_client_update_failed", { status: updated.status });
+      throw new Error("login_client_update_failed");
     }
     const realmRes = await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, { headers: auth });
     if (realmRes.ok) {
@@ -489,7 +469,7 @@ export class KeycloakService {
         body: JSON.stringify({ ...realm, loginTheme: "hamsu" }),
       });
     }
-    logInfo("identity-service", "keycloak_login_flow_configured", { flow: flowAlias });
+    logInfo("identity-service", "keycloak_login_flow_configured", { flow: LOGIN_FLOW_ALIAS });
   }
 
   async replaceLoginPassword(userId: string, password: string): Promise<void> {
