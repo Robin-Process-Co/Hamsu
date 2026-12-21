@@ -190,7 +190,7 @@ export default function UserPartyDetailPage() {
             </Panel>
             <Panel title="صلاحیت مشارکت و سیاست دسترسی اصلی">
               <p className={styles.unavailable}>صلاحیت مشارکت در این سطح در دسترس نیست.</p>
-              <p className={styles.unavailable}>مدیریت سیاست دسترسی برنامه اصلی فعال نشده است (D-138).</p>
+              <p className={styles.unavailable}>مدیریت سیاست دسترسی برنامه اصلی هنوز فعال نشده است.</p>
             </Panel>
             <Panel title="تاریخچه ممیزی مجاز">
               {!audit?.available ? (
