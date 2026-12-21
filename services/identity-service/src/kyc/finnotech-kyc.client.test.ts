@@ -19,6 +19,8 @@ import {
   buildClientCredentialRefreshBody,
   companyInfo,
   compareLiveVideoWithNationalCard,
+  deathStatusInquiry,
+  foreignerIdInquiry,
   identificationInquiry,
   kybRequestPath,
   matchLegalIdWithMembers,
@@ -237,7 +239,7 @@ async function run() {
   // ---- KYB and prepared KYC operations, all enabled.
   writeSettings(dir, Object.fromEntries([
     "shahkar", "smsOtp", "visualKyc", "companyInfo", "boardMembers", "authorizedSignatories",
-    "membershipMatch", "identificationInquiry", "ocr",
+    "membershipMatch", "identificationInquiry", "ocr", "deathStatusInquiry", "foreignerIdInquiry",
   ].map((k) => [k, true])), 3);
   clearIdentityFinnotechTokenCache();
   calls.length = 0;
@@ -370,6 +372,50 @@ async function run() {
   assert.equal(ocrForm.get("type"), "uploadCardFront");
   assert.equal((ocrForm.get("cardImage") as Blob).type, "image/jpeg");
   assert.equal(new URL(calls[1].url).pathname, "/kyc/v2/clients/synthetic-client/ocr");
+
+  // Death-status inquiry: nationalCode + birthDate + trackId; provider text mapped, never a decision.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:death-status-inquiry:get"]),
+    () => json({ status: "DONE", responseCode: "FN-KCFH-20002500000", result: { deathStatus: "زنده", trackingCode: "123" } }),
+  ];
+  const alive = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(alive.outcome, "found");
+  assert.deepEqual(alive.outcome === "found" && alive.facts, { status: "alive", providerText: "زنده", registryTrackingCode: "123" });
+  const deathUrl = new URL(calls[1].url);
+  assert.equal(deathUrl.pathname, "/kyc/v2/clients/synthetic-client/deathStatusInquiry");
+  assert.equal(deathUrl.searchParams.get("nationalCode"), "0012345678");
+  assert.equal(deathUrl.searchParams.get("birthDate"), "1371/06/18");
+  assert.ok(deathUrl.searchParams.get("trackId"));
+  script = [() => json({ status: "DONE", result: { deathStatus: "مرده" } })];
+  const deceased = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(deceased.outcome === "found" && deceased.facts.status, "deceased");
+  script = [() => json({ status: "DONE", result: { deathStatus: "نامشخص" } })];
+  const odd = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(odd.outcome === "found" && odd.facts.status, "unrecognized");
+  // Malformed body, provider refusal and outage stay distinguishable.
+  script = [() => json({ status: "DONE", result: {} })];
+  assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
+  script = [() => json({ status: "FAILED", error: { code: "SERVICE_UNAVAILABLE_AT_NIGHT" } })];
+  const refused = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(refused.outcome, "not_conclusive");
+  script = [() => json({ status: "FAILED" }, 503)];
+  assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
+
+  // Foreign-national inquiry: foreignerId + birthDate + trackId.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:foreigner-id-inquiry:get"]),
+    () => json({ status: "DONE", result: { firstName: "الف", lastName: "ب", nationality: "Afghanistan", identificationDocumentTypeTitle: "کارت آمایش", identificationDocumentNumber: "9975248674" } }),
+  ];
+  const foreigner = await foreignerIdInquiry({ foreignerId: "9975248674", birthDate: "1370/01/01" });
+  assert.equal(foreigner.outcome, "found");
+  assert.equal(foreigner.outcome === "found" && foreigner.facts.documentNumber, "9975248674");
+  const foreignUrl = new URL(calls[1].url);
+  assert.equal(foreignUrl.pathname, "/kyc/v2/clients/synthetic-client/foreignerIdInquiry");
+  assert.equal(foreignUrl.searchParams.get("foreignerId"), "9975248674");
+  script = [() => json({ status: "DONE", result: { gender: "مرد" } })];
+  assert.equal((await foreignerIdInquiry({ foreignerId: "9975248674", birthDate: "1370/01/01" })).outcome, "technical_failure");
 
   // Visual KYC optional speechText; a body without numeric scores is not evidence.
   calls.length = 0;

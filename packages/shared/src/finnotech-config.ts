@@ -19,6 +19,10 @@ export const FINNOTECH_SERVICE_KEYS = [
   "membershipMatch",
   "identificationInquiry",
   "ocr",
+  "deathStatusInquiry",
+  "foreignerIdInquiry",
+  "smsShahkar",
+  "chaparMessaging",
 ] as const;
 
 export type FinnotechServiceKey = (typeof FINNOTECH_SERVICE_KEYS)[number];
@@ -34,6 +38,11 @@ export const FINNOTECH_SERVICE_SCOPES: Record<FinnotechServiceKey, string> = {
   // Prepared, never required by an applicant journey (D-140 §4).
   identificationInquiry: "kyc:identification-inquiry:get",
   ocr: "kyc:ocr-verification:post",
+  // Contracted 2026-12-21 (TASK 11); evidence adapters, D-140 amendment.
+  deathStatusInquiry: "kyc:death-status-inquiry:get",
+  foreignerIdInquiry: "kyc:foreigner-id-inquiry:get",
+  smsShahkar: "kyc:sms-shahkar-send:get",
+  chaparMessaging: "messaging:chapar:post",
 };
 
 /**
@@ -43,6 +52,11 @@ export const FINNOTECH_SERVICE_SCOPES: Record<FinnotechServiceKey, string> = {
  */
 export const FINNOTECH_CONTRACT_PENDING: Partial<Record<FinnotechServiceKey, string>> = {
   membershipMatch: "LEGAL_ID_SEMANTICS_UNCONFIRMED",
+  // The contract grants kyc:sms-shahkar-send:get; the public OpenAPI documents
+  // facility:sms-shahkar-send:get and no verification step for the sent code.
+  smsShahkar: "SCOPE_AND_VERIFY_STEP_UNCONFIRMED",
+  // messaging:chapar:post is contracted but absent from the public OpenAPI.
+  chaparMessaging: "OPERATION_UNDOCUMENTED",
 };
 
 export function finnotechContractPending(key: FinnotechServiceKey): boolean {
@@ -87,6 +101,10 @@ const EMPTY_SERVICES: Record<FinnotechServiceKey, boolean> = {
   membershipMatch: false,
   identificationInquiry: false,
   ocr: false,
+  deathStatusInquiry: false,
+  foreignerIdInquiry: false,
+  smsShahkar: false,
+  chaparMessaging: false,
 };
 
 export function finnotechSettingsPath(): string | undefined {

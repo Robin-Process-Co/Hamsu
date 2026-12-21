@@ -30,6 +30,11 @@ const IDENTITY_OPERATIONS: Record<FinnotechServiceKey, string | null> = {
   // Prepared adapters with no applicant journey: no operational evidence can exist.
   identificationInquiry: null,
   ocr: null,
+  // Contracted evidence adapters not yet called by an applicant journey, and pending contracts.
+  deathStatusInquiry: null,
+  foreignerIdInquiry: null,
+  smsShahkar: null,
+  chaparMessaging: null,
 };
 
 /** Persian, actionable text for each recorded check failure. */

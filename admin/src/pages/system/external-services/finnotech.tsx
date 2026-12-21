@@ -18,6 +18,10 @@ const SERVICE_LABELS = {
   membershipMatch: "تطبیق عضویت",
   identificationInquiry: "استعلام هویت (آماده، غیراجباری)",
   ocr: "خواندن کارت ملی OCR (آماده، غیراجباری)",
+  deathStatusInquiry: "استعلام وضعیت حیات",
+  foreignerIdInquiry: "استعلام اتباع خارجی",
+  smsShahkar: "تطبیق موبایل و کد ملی با پیامک (در انتظار تأیید قرارداد)",
+  chaparMessaging: "پیامک چاپار (در انتظار مستندات فین‌تک)",
 } as const;
 
 const SERVICE_SCOPES = {
@@ -30,6 +34,10 @@ const SERVICE_SCOPES = {
   membershipMatch: "kyb:match-legal-id-with-members:get",
   identificationInquiry: "kyc:identification-inquiry:get",
   ocr: "kyc:ocr-verification:post",
+  deathStatusInquiry: "kyc:death-status-inquiry:get",
+  foreignerIdInquiry: "kyc:foreigner-id-inquiry:get",
+  smsShahkar: "kyc:sms-shahkar-send:get",
+  chaparMessaging: "messaging:chapar:post",
 } as const;
 
 type ServiceKey = keyof typeof SERVICE_LABELS;
@@ -88,6 +96,10 @@ const EMPTY_SERVICES: Record<ServiceKey, boolean> = {
   membershipMatch: false,
   identificationInquiry: false,
   ocr: false,
+  deathStatusInquiry: false,
+  foreignerIdInquiry: false,
+  smsShahkar: false,
+  chaparMessaging: false,
 };
 
 const TABS = [

@@ -124,6 +124,27 @@ export type IdentificationInquiryFacts = {
   deathStatus: string | null;
 };
 
+/**
+ * Death-status inquiry evidence. `alive`/`deceased` mirror the provider text exactly; any other
+ * text is `unrecognized`. Evidence for human review only: no automatic rejection is derived (D-119).
+ */
+export type DeathStatusFacts = {
+  status: "alive" | "deceased" | "unrecognized";
+  providerText: string;
+  registryTrackingCode: string | null;
+};
+
+/** Foreign-national identity inquiry evidence (`foreignerIdInquiry`), for human review only. */
+export type ForeignerIdInquiryFacts = {
+  firstName: string | null;
+  lastName: string | null;
+  fatherName: string | null;
+  gender: string | null;
+  nationality: string | null;
+  documentTypeTitle: string | null;
+  documentNumber: string | null;
+};
+
 export type OcrFacts = {
   docType: "national-card-front" | "national-card-back" | null;
   nationalCode: string | null;
@@ -568,6 +589,66 @@ export async function identificationInquiry(input: {
       deathStatus: text(r.deathStatus, 32),
     };
     return facts.firstName || facts.lastName ? facts : null;
+  });
+}
+
+/**
+ * Death-status inquiry (`kyc:death-status-inquiry:get`). Query `nationalCode`, `birthDate`
+ * (`yyyy/mm/dd`). The provider documents the service as unavailable 23:00–07:00; that is surfaced
+ * as a technical failure by the provider, not enforced by a local clock (D-140 §3).
+ */
+export async function deathStatusInquiry(input: {
+  nationalCode: string;
+  birthDate: string;
+}): Promise<LookupOutcome<DeathStatusFacts>> {
+  const config = await readyConfig("deathStatusInquiry");
+  const trackId = randomUUID();
+  const env = await call(
+    config,
+    "deathStatusInquiry",
+    clientPath(config, "/kyc/v2/clients/{clientId}/deathStatusInquiry", {
+      nationalCode: input.nationalCode,
+      birthDate: input.birthDate,
+      trackId,
+    }),
+    { method: "GET" },
+  );
+  return lookupOutcome(env, trackId, (r) => {
+    const providerText = text(r.deathStatus, 32);
+    if (!providerText) return null;
+    const status = providerText === "زنده" ? "alive" : providerText === "مرده" ? "deceased" : "unrecognized";
+    return { status, providerText, registryTrackingCode: text(r.trackingCode, 64) };
+  });
+}
+
+/** Foreign-national inquiry (`kyc:foreigner-id-inquiry:get`). Query `foreignerId`, `birthDate`. */
+export async function foreignerIdInquiry(input: {
+  foreignerId: string;
+  birthDate: string;
+}): Promise<LookupOutcome<ForeignerIdInquiryFacts>> {
+  const config = await readyConfig("foreignerIdInquiry");
+  const trackId = randomUUID();
+  const env = await call(
+    config,
+    "foreignerIdInquiry",
+    clientPath(config, "/kyc/v2/clients/{clientId}/foreignerIdInquiry", {
+      foreignerId: input.foreignerId,
+      birthDate: input.birthDate,
+      trackId,
+    }),
+    { method: "GET" },
+  );
+  return lookupOutcome(env, trackId, (r) => {
+    const facts: ForeignerIdInquiryFacts = {
+      firstName: text(r.firstName, 80),
+      lastName: text(r.lastName, 80),
+      fatherName: text(r.fatherName, 80),
+      gender: text(r.gender, 16),
+      nationality: text(r.nationality, 80),
+      documentTypeTitle: text(r.identificationDocumentTypeTitle, 120),
+      documentNumber: text(r.identificationDocumentNumber, 32),
+    };
+    return facts.firstName || facts.lastName || facts.documentNumber ? facts : null;
   });
 }
 
