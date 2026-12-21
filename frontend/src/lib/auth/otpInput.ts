@@ -1,15 +1,23 @@
 const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
-/** Map Persian and Arabic-Indic digits to ASCII without dropping leading zeros. */
-export function normalizeOtpDigits(raw: string, length = 6): string {
+/**
+ * Map Persian and Arabic-Indic digits to ASCII, drop every other character and keep leading
+ * zeros. For numeric identifiers and codes only — never for passwords, secrets or tokens.
+ */
+export function toAsciiDigits(raw: string, maxLength: number): string {
   const mapped = raw.replace(/[۰-۹٠-٩]/g, (char) => {
     const persian = PERSIAN_DIGITS.indexOf(char);
     if (persian >= 0) return String(persian);
     const arabic = ARABIC_DIGITS.indexOf(char);
     return arabic >= 0 ? String(arabic) : "";
   });
-  return mapped.replace(/\D/g, "").slice(0, length);
+  return mapped.replace(/\D/g, "").slice(0, maxLength);
+}
+
+/** Map Persian and Arabic-Indic digits to ASCII without dropping leading zeros. */
+export function normalizeOtpDigits(raw: string, length = 6): string {
+  return toAsciiDigits(raw, length);
 }
 
 /** Server-authoritative remaining time, shown as MM:SS. Persian uses Persian digits. */
