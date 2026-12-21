@@ -1,14 +1,8 @@
 {
   "title": "Dashboard",
-  "signOut": "Sign out",
-  "navLabel": "Primary navigation",
-  "openNav": "Open navigation",
-  "closeNav": "Close navigation",
-  "limitedHint": "Verification account",
   "welcome": "Welcome to Hamsu",
   "datePending": "Preparing today's date",
   "viewDetails": "View verification details",
-  "journeyTitle": "Your verification steps",
   "journeyIntro": {
     "iranian_individual": "Steps for an Iranian individual account. Each step is recorded on Hamsu servers, so you can stop and continue later.",
     "non_iranian_individual": "Steps for a non-Iranian individual account. Hamsu support reviews your identity and mobile.",
@@ -34,10 +28,6 @@
   "errorBody": "This is a temporary problem with the service, not a change to your account. Try again in a moment.",
   "offlineTitle": "You are offline",
   "offlineBody": "Your verification status cannot be shown without a connection. Reconnect and try again.",
-  "nav": {
-    "dashboard": "Dashboard",
-    "verification": "Verification"
-  },
   "category": {
     "iranian_individual": "Iranian individual account",
     "non_iranian_individual": "Non-Iranian individual account",
@@ -49,5 +39,64 @@
     "active_restricted": "Active, verification pending",
     "active": "Active",
     "deactivated_incomplete": "Deactivated (incomplete)"
+  },
+  "welcomeNamed": "Welcome to Hamsu, {{name}}",
+  "accountContext": "Active account",
+  "sectionError": "This section is temporarily unavailable. The other sections are still current.",
+  "readiness": {
+    "title": "Account readiness",
+    "outstanding": "Steps remaining",
+    "actionableNow": "You can do now"
+  },
+  "priorities": {
+    "title": "My actions",
+    "count_one": "{{value}} item needs your action",
+    "count_other": "{{value}} items need your action",
+    "emptyTitle": "Nothing needs your action",
+    "emptyBody": "Items that need your action will appear here.",
+    "deadline": "Official deadline:",
+    "stepDetail": "You can complete this step now.",
+    "correctionDetail": "The reviewer asked for a correction to this step."
+  },
+  "summaries": {
+    "label": "Activity summary"
+  },
+  "market": {
+    "title": "Latest marketplace opportunities",
+    "description": "Opportunities you are allowed to view.",
+    "readOnly": "View only. Submitting an offer follows separate conditions.",
+    "emptyTitle": "No active opportunity to show",
+    "emptyBody": "New opportunities appear here once published.",
+    "col": {
+      "title": "Opportunity and product",
+      "side": "Type",
+      "quantity": "Quantity",
+      "deadline": "Deadline",
+      "status": "Status",
+      "open": "Details"
+    },
+    "side": {
+      "supply": "Supply",
+      "demand": "Demand"
+    },
+    "open": "View details",
+    "openRow": "Details of {{title}}"
+  },
+  "activeWork": {
+    "title": "Work in progress",
+    "emptyTitle": "No work in progress",
+    "open": "Open {{title}}"
+  },
+  "activity": {
+    "title": "Notifications and activity",
+    "emptyTitle": "No new notifications",
+    "unread": "Unread:"
+  },
+  "restriction": {
+    "title": "A restriction applies to your account",
+    "outstanding_debt": "You have an unpaid platform fee. New offers and opportunities are unavailable until it is settled in full.",
+    "negative_score": "A recorded negative history limits new participation.",
+    "administrative": "Your account has an administrative restriction.",
+    "retained": "Your earlier records, current obligations and support stay available."
   }
 }

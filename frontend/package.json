@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "tsc -p tsconfig.json --noEmit",
     "lint:tests": "tsc -p tsconfig.tests.json --noEmit",
-    "test": "npm run lint:tests && node --experimental-strip-types src/lib/auth/api-base.test.ts && node --import ./src/test/register-hooks.mjs --test src/lib/auth/otpInput.test.ts src/components/ui/authFields.render.test.ts src/components/auth/authChrome.contract.test.ts src/components/dashboard/dashboardModel.test.ts src/components/verification/journeyModel.test.ts src/components/dashboard/dashboard.render.test.ts"
+    "test": "npm run lint:tests && node --experimental-strip-types src/lib/auth/api-base.test.ts && node --import ./src/test/register-hooks.mjs --test src/lib/auth/otpInput.test.ts src/components/ui/authFields.render.test.ts src/components/auth/authChrome.contract.test.ts src/components/dashboard/dashboardModel.test.ts src/components/verification/journeyModel.test.ts src/components/dashboard/dashboard.render.test.ts src/lib/navigation/registry.test.ts src/components/shell/shell.render.test.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.1",

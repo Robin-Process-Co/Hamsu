@@ -91,3 +91,8 @@ img {
     scroll-behavior: auto !important;
   }
 }
+
+/* Direction-bearing icons (arrows, chevrons, send, sign out) follow the reading direction. */
+html[dir="rtl"] .hamsu-directional {
+  transform: scaleX(-1);
+}

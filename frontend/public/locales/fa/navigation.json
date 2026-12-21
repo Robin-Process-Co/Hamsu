@@ -1,0 +1,51 @@
+{
+  "group": {
+    "commercial": "فعالیت‌های تجاری",
+    "commitments": "تعهدات و امور مالی",
+    "account": "حساب و ارتباطات"
+  },
+  "item": {
+    "dashboard": "داشبورد",
+    "marketplace": "بازار فرصت‌ها",
+    "myOpportunities": "فرصت‌های من",
+    "myOffers": "پیشنهادهای من",
+    "myTransactions": "معاملات من",
+    "contracts": "قراردادها و تعهدات",
+    "finance": "امور مالی",
+    "notifications": "اعلان‌ها",
+    "account": "حساب کاربری",
+    "verification": "وضعیت احراز هویت",
+    "accountDetails": "اطلاعات حساب",
+    "organization": "اطلاعات سازمان",
+    "representatives": "نمایندگان و اختیارات",
+    "security": "امنیت و روش‌های ورود",
+    "support": "راهنما و پشتیبانی"
+  },
+  "readOnly": "فقط مشاهده",
+  "unread": "خوانده‌نشده",
+  "workspace": {
+    "label": "حساب فعال",
+    "personal": "حساب شخصی",
+    "organization": "حساب سازمانی"
+  },
+  "shell": {
+    "navLabel": "منوی اصلی",
+    "openNav": "باز کردن منو",
+    "closeNav": "بستن منو",
+    "collapseNav": "جمع کردن منو",
+    "expandNav": "باز کردن منو",
+    "breadcrumbs": "مسیر صفحه",
+    "accountMenu": "منوی حساب",
+    "signOut": "خروج",
+    "skipToContent": "رفتن به محتوای اصلی"
+  },
+  "search": {
+    "trigger": "جست‌وجو در بخش‌ها",
+    "title": "جست‌وجوی بخش‌های همسو",
+    "placeholder": "نام بخش را بنویسید",
+    "results": "بخش‌های در دسترس",
+    "empty": "بخشی با این نام در دسترس شما نیست.",
+    "hint": "با کلیدهای بالا و پایین جابه‌جا شوید و با Enter وارد شوید.",
+    "close": "بستن جست‌وجو"
+  }
+}
