@@ -115,6 +115,7 @@ jobs:
           docker compose -f docker-compose.dev.yml config >/dev/null
           bash infra/scripts/main-public-tls-dev.test.sh
           bash infra/scripts/certbot-renewal.test.sh
+          bash infra/scripts/vault-smtp-dev-preserve.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/scripts/network-hardening-ports.py dev
