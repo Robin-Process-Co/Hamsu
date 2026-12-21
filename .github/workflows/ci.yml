@@ -93,6 +93,14 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: mvn -f infra/keycloak/hamsu-login-otp/pom.xml -B -DskipTests package
+      # The deploy workflow ships exactly this jar, built from the deployed SHA, into
+      # infra/keycloak/providers on the host; the repository tracks no binary provider.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keycloak-login-provider
+          path: infra/keycloak/hamsu-login-otp/target/hamsu-login-otp-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 7
 
   compose-config:
     runs-on: ubuntu-latest
