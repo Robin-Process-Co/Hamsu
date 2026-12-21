@@ -103,3 +103,188 @@
 .identifier {
   overflow-wrap: anywhere;
 }
+
+.panelBody {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fieldGroup {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fieldset {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.legend {
+  padding-inline: var(--space-2);
+  font: var(--font-support);
+  color: var(--text-primary);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  font: var(--font-support);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.choice input {
+  flex: none;
+  margin-block-start: var(--space-1);
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  accent-color: var(--action-primary);
+}
+
+.choice input:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.fieldError {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--status-error-text);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--surface-default);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+.summary div {
+  min-width: 0;
+}
+
+.summary dt {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--font-support);
+  color: var(--text-primary);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--border-subtle);
+  font: var(--font-caption);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+.badge[data-tone="success"] {
+  background: var(--status-success-surface);
+  color: var(--status-success-text);
+}
+
+.badge[data-tone="warning"] {
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
+}
+
+.badge[data-tone="error"] {
+  background: var(--status-error-surface);
+  color: var(--status-error-text);
+}
+
+.badge[data-tone="info"] {
+  background: var(--status-info-surface);
+  color: var(--status-info-text);
+}
+
+.scope {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.subTitle {
+  margin: 0;
+  font: var(--font-support);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tableWrap {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font: var(--font-table);
+}
+
+.table th,
+.table td {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* design-system.md: primary touch targets are 44 × 44 CSS px. Shared controls default to
+   --control-height (40px), so this page raises its own buttons, fields and toggles. */
+.touchTargets :global(button),
+.touchTargets select,
+.touchTargets input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: var(--touch-min);
+}
+
+.touchTargets :global(button) {
+  min-width: var(--touch-min);
+}
+
+.touchTargets input[type="checkbox"],
+.touchTargets input[type="radio"] {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.touchTargets label:has(> input[type="checkbox"]),
+.touchTargets label:has(> input[type="radio"]) {
+  min-height: var(--touch-min);
+}

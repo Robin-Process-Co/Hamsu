@@ -25,8 +25,12 @@ export function clearIdentityFinnotechTokenCache(): void {
   cache.clear();
 }
 
+/**
+ * Current Vault-backed configuration. A Vault outage reads as "not configured" so only Finnotech
+ * calls fail closed; sign-in, registration and other identity work never depend on it.
+ */
 async function currentConfig(): Promise<FinnotechRuntimeConfig | null> {
-  const loaded = await loadFinnotechRuntimeConfig();
+  const loaded = await loadFinnotechRuntimeConfig().catch(() => null);
   if (!loaded) {
     clearIdentityFinnotechTokenCache();
     observedCredentialVersion = 0;

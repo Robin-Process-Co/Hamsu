@@ -3,9 +3,6 @@
  * Synthetic identifiers only. Asserts that secrets and tokens never reach URLs or errors.
  */
 import { strict as assert } from "assert";
-import { chmodSync, mkdtempSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
 import {
   allowPendingFinnotechContractsForTests,
   clearIdentityFinnotechTokenCache,
@@ -19,6 +16,8 @@ import {
   buildClientCredentialRefreshBody,
   companyInfo,
   compareLiveVideoWithNationalCard,
+  deathStatusInquiry,
+  foreignerIdInquiry,
   identificationInquiry,
   kybRequestPath,
   matchLegalIdWithMembers,
@@ -29,40 +28,17 @@ import {
   shahkarVerify,
   toIranianDomesticMobile,
 } from "./finnotech-kyc.client";
+import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech-fake-vault.test-helper";
 
 const SECRET = "synth-finnotech-secret-7731";
 const TOKEN = "synth-access-token-5521";
 
 type Call = { url: string; init?: RequestInit };
 
-function writeSettings(dir: string, services: Record<string, boolean>, configVersion: number, credentialVersion = 1) {
-  const settingsPath = join(dir, "settings.json");
-  writeFileSync(
-    settingsPath,
-    JSON.stringify({
-      clientId: "synthetic-client",
-      nid: "0012345678",
-      environment: "sandbox",
-      configVersion,
-      credentialVersion,
-      smsFrom: "30001234",
-      templateId: "tpl-1",
-      services: {
-        shahkar: false,
-        smsOtp: false,
-        visualKyc: false,
-        companyInfo: false,
-        boardMembers: false,
-        authorizedSignatories: false,
-        membershipMatch: false,
-        identificationInquiry: false,
-        ocr: false,
-        ...services,
-      },
-      secretFingerprint: "",
-    }),
-  );
-  chmodSync(settingsPath, 0o640);
+let vault: FakeVault;
+
+function writeSettings(_dir: string, services: Record<string, boolean>, _configVersion: number, credentialVersion = 1, secret = SECRET) {
+  putFinnotechBundle(vault, { services, credentialVersion, secret });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -78,11 +54,8 @@ async function rejectsUnavailable(fn: () => Promise<unknown>, reason: string) {
 }
 
 async function run() {
-  const dir = mkdtempSync(join(tmpdir(), "hamsu-kyc-client-"));
-  process.env.FINNOTECH_SETTINGS_PATH = join(dir, "settings.json");
-  process.env.FINNOTECH_CLIENT_SECRET_PATH = join(dir, "client-secret");
-  writeFileSync(join(dir, "client-secret"), SECRET);
-  chmodSync(join(dir, "client-secret"), 0o600);
+  const dir = "";
+  vault = await startFakeVault();
 
   assert.equal(toIranianDomesticMobile("+989121234567"), "09121234567");
   assert.equal(toIranianDomesticMobile("+4915112345678"), null);
@@ -237,7 +210,7 @@ async function run() {
   // ---- KYB and prepared KYC operations, all enabled.
   writeSettings(dir, Object.fromEntries([
     "shahkar", "smsOtp", "visualKyc", "companyInfo", "boardMembers", "authorizedSignatories",
-    "membershipMatch", "identificationInquiry", "ocr",
+    "membershipMatch", "identificationInquiry", "ocr", "deathStatusInquiry", "foreignerIdInquiry",
   ].map((k) => [k, true])), 3);
   clearIdentityFinnotechTokenCache();
   calls.length = 0;
@@ -371,6 +344,50 @@ async function run() {
   assert.equal((ocrForm.get("cardImage") as Blob).type, "image/jpeg");
   assert.equal(new URL(calls[1].url).pathname, "/kyc/v2/clients/synthetic-client/ocr");
 
+  // Death-status inquiry: nationalCode + birthDate + trackId; provider text mapped, never a decision.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:death-status-inquiry:get"]),
+    () => json({ status: "DONE", responseCode: "FN-KCFH-20002500000", result: { deathStatus: "زنده", trackingCode: "123" } }),
+  ];
+  const alive = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(alive.outcome, "found");
+  assert.deepEqual(alive.outcome === "found" && alive.facts, { status: "alive", providerText: "زنده", registryTrackingCode: "123" });
+  const deathUrl = new URL(calls[1].url);
+  assert.equal(deathUrl.pathname, "/kyc/v2/clients/synthetic-client/deathStatusInquiry");
+  assert.equal(deathUrl.searchParams.get("nationalCode"), "0012345678");
+  assert.equal(deathUrl.searchParams.get("birthDate"), "1371/06/18");
+  assert.ok(deathUrl.searchParams.get("trackId"));
+  script = [() => json({ status: "DONE", result: { deathStatus: "مرده" } })];
+  const deceased = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(deceased.outcome === "found" && deceased.facts.status, "deceased");
+  script = [() => json({ status: "DONE", result: { deathStatus: "نامشخص" } })];
+  const odd = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(odd.outcome === "found" && odd.facts.status, "unrecognized");
+  // Malformed body, provider refusal and outage stay distinguishable.
+  script = [() => json({ status: "DONE", result: {} })];
+  assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
+  script = [() => json({ status: "FAILED", error: { code: "SERVICE_UNAVAILABLE_AT_NIGHT" } })];
+  const deathRefused = await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" });
+  assert.equal(deathRefused.outcome, "not_conclusive");
+  script = [() => json({ status: "FAILED" }, 503)];
+  assert.equal((await deathStatusInquiry({ nationalCode: "0012345678", birthDate: "1371/06/18" })).outcome, "technical_failure");
+
+  // Foreign-national inquiry: foreignerId + birthDate + trackId.
+  calls.length = 0;
+  script = [
+    () => tokenResponse(["kyc:foreigner-id-inquiry:get"]),
+    () => json({ status: "DONE", result: { firstName: "الف", lastName: "ب", nationality: "Afghanistan", identificationDocumentTypeTitle: "کارت آمایش", identificationDocumentNumber: "9975248674" } }),
+  ];
+  const foreigner = await foreignerIdInquiry({ foreignerId: "9975248674", birthDate: "1370/01/01" });
+  assert.equal(foreigner.outcome, "found");
+  assert.equal(foreigner.outcome === "found" && foreigner.facts.documentNumber, "9975248674");
+  const foreignUrl = new URL(calls[1].url);
+  assert.equal(foreignUrl.pathname, "/kyc/v2/clients/synthetic-client/foreignerIdInquiry");
+  assert.equal(foreignUrl.searchParams.get("foreignerId"), "9975248674");
+  script = [() => json({ status: "DONE", result: { gender: "مرد" } })];
+  assert.equal((await foreignerIdInquiry({ foreignerId: "9975248674", birthDate: "1370/01/01" })).outcome, "technical_failure");
+
   // Visual KYC optional speechText; a body without numeric scores is not evidence.
   calls.length = 0;
   script = [() => tokenResponse(), () => json({ status: "DONE", result: { liveness: 0.5 } })];
@@ -403,11 +420,9 @@ async function run() {
   assert.equal(calls.filter((c) => c.url.endsWith("/dev/v2/oauth2/token")).length, 2);
   assert.equal(calls.some((c) => c.url.includes("/refresh")), false);
 
-  // Credential rotation through the Admin-published files: no restart, new secret used at once.
+  // Credential rotation through Vault: no restart, new secret used at once.
   const ROTATED = "synth-finnotech-secret-rotated-9902";
-  writeFileSync(join(dir, "client-secret"), ROTATED);
-  chmodSync(join(dir, "client-secret"), 0o600);
-  writeSettings(dir, { shahkar: true }, 4, 2);
+  writeSettings(dir, { shahkar: true }, 4, 2, ROTATED);
   calls.length = 0;
   script = [() => tokenResponse(), () => json({ status: "DONE", result: { isValid: true } })];
   await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
@@ -425,7 +440,105 @@ async function run() {
     assert.equal(call.url.includes("synth-finnotech-secret"), false);
   }
 
+  // Direct-token mode: the Admin-entered token is used as is; no token request is made.
+  const DIRECT = "synth-direct-access-4410";
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 3,
+    authMode: "direct_token",
+    secret: "",
+    nid: "",
+    accessToken: DIRECT,
+    refreshToken: "synth-refresh-1",
+    accessTokenExpiresAt: Date.now() + 3_600_000,
+    accessTokenScopes: ["facility:shahkar:get"],
+  });
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+  script = [() => json({ status: "DONE", result: { isValid: true } })];
+  assert.equal((await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" })).outcome, "matched");
+  assert.equal(calls.length, 1);
+  assert.equal((calls[0].init?.headers as Record<string, string>).Authorization, `Bearer ${DIRECT}`);
+  // A scope the stored token does not carry, with no client secret, fails closed without a call.
+  putFinnotechBundle(vault, {
+    services: { shahkar: true, companyInfo: true },
+    credentialVersion: 3,
+    authMode: "direct_token",
+    secret: "",
+    nid: "",
+    accessToken: DIRECT,
+    accessTokenScopes: ["facility:shahkar:get"],
+  });
+  calls.length = 0;
+  await rejectsUnavailable(() => companyInfo("10101010101"), "token_expired");
+  assert.equal(calls.length, 0);
+  // An expired direct token does not switch to client credentials implicitly, even with a secret.
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 4,
+    authMode: "direct_token",
+    accessToken: DIRECT,
+    refreshToken: "synth-refresh-1",
+    accessTokenExpiresAt: Date.now() - 1_000,
+  });
+  calls.length = 0;
+  await rejectsUnavailable(() => shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" }), "token_expired");
+  assert.equal(calls.length, 0);
+  // With the Admin fallback setting it acquires a client-credentials token (refresh path unapproved).
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 4,
+    authMode: "direct_token",
+    clientCredentialsFallback: true,
+    accessToken: DIRECT,
+    refreshToken: "synth-refresh-1",
+    accessTokenExpiresAt: Date.now() - 1_000,
+  });
+  calls.length = 0;
+  script = [() => tokenResponse(["facility:shahkar:get"]), () => json({ status: "DONE", result: { isValid: true } })];
+  await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" });
+  assert.equal(calls[0].url, "https://sandboxapi.finnotech.ir/dev/v2/oauth2/token");
+  assert.equal(calls.some((c) => c.url.includes("refresh")), false);
+  // A stored token the provider refuses (401) is not reused; with fallback enabled the next call
+  // acquires a new token, without it the service closes.
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 6,
+    authMode: "direct_token",
+    accessToken: DIRECT,
+    accessTokenExpiresAt: Date.now() + 3_600_000,
+  });
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+  script = [() => json({ status: "FAILED" }, 401)];
+  assert.equal((await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" })).outcome, "technical_failure");
+  await rejectsUnavailable(() => shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" }), "token_expired");
+  assert.equal(calls.length, 1);
+  putFinnotechBundle(vault, {
+    services: { shahkar: true },
+    credentialVersion: 5,
+    authMode: "direct_token",
+    clientCredentialsFallback: true,
+    accessToken: DIRECT,
+    accessTokenExpiresAt: Date.now() + 3_600_000,
+  });
+  clearIdentityFinnotechTokenCache();
+  calls.length = 0;
+  script = [() => json({ status: "FAILED" }, 401)];
+  assert.equal((await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" })).outcome, "technical_failure");
+  script = [() => tokenResponse(["facility:shahkar:get"]), () => json({ status: "DONE", result: { isValid: true } })];
+  assert.equal((await shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" })).outcome, "matched");
+  assert.equal((calls[1].init?.headers as Record<string, string>).Authorization.startsWith("Basic "), true);
+
+  // Vault outage: Finnotech calls fail closed with no provider request.
+  vault.setDown(true);
+  calls.length = 0;
+  await rejectsUnavailable(() => shahkarVerify({ mobileE164: "+989121234567", nationalCode: "0012345678" }), "not_enabled");
+  assert.equal(calls.length, 0);
+  vault.setDown(false);
+
   setFinnotechKycFetch(null);
+  await vault.close();
   console.log("finnotech-kyc.client.test.ts: ok");
 }
 

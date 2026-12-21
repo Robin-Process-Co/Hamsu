@@ -2,8 +2,7 @@
 # Admin runtime provisioning (D-139, D-141, D-142, D-144 amendment). Authorized Linux host only.
 #
 # Idempotent. After this runs once, Finnotech onboarding needs Admin configuration only:
-#   1. Finnotech runtime directory: owner root, 0750; Admin writes settings 0640 / secret 0600,
-#      identity mounts it read-only (docker-compose.dev.yml).
+#   1. (Removed in TASK 11B: Finnotech credentials moved to Vault; see finnotech-vault-provision.sh.)
 #   2. Keycloak hamsu-admin: confidential client hamsu-admin-kyc-command (client credentials only,
 #      audience hamsu-identity-kyc-command). Keycloak generates the secret; it goes straight into
 #      Vault KV secret/dev/admin/kyc-command and is never printed or written to disk here.
@@ -14,7 +13,7 @@
 #
 # Options: --rotate-kyc-secret (regenerate in Keycloak, then Vault), --rotate-read-password.
 # Every container entry point is overridable for isolated verification:
-#   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, RUNTIME_DIR, APPROLE_DIR, READ_DB_HOST.
+#   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, APPROLE_DIR, READ_DB_HOST.
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
@@ -23,7 +22,6 @@ KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak-admin}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 PG_EXEC="${PG_EXEC:-$COMPOSE exec -T postgres}"
 AGENT_START="${AGENT_START:-$COMPOSE up -d --force-recreate vault-agent-admin}"
-RUNTIME_DIR="${RUNTIME_DIR:-$ROOT/infra/runtime/finnotech}"
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle}"
 POLICY_FILE="${POLICY_FILE:-$ROOT/infra/vault/policies/admin-runtime-read.hcl}"
 READ_ROLE_SQL="${READ_ROLE_SQL:-$ROOT/infra/postgres/identity-read-role.sql}"
@@ -56,19 +54,6 @@ if [[ -z "${VAULT_TOKEN:-}" ]]; then
 fi
 vault_cli() { $VAULT_EXEC env VAULT_TOKEN="$VAULT_TOKEN" vault "$@"; }
 kcadm() { $KC_EXEC /opt/keycloak/bin/kcadm.sh "$@"; }
-
-# ---- 1. Finnotech runtime directory -------------------------------------------------------
-mkdir -p "$RUNTIME_DIR"
-chown 0:0 "$RUNTIME_DIR"
-chmod 0750 "$RUNTIME_DIR"
-for f in settings.json:640 client-secret:600; do
-  name=${f%%:*}; want=${f##*:}
-  if [[ -e "$RUNTIME_DIR/$name" ]]; then
-    have=$(stat -c %a "$RUNTIME_DIR/$name")
-    [[ "$have" == "$want" ]] || fail "$name mode $have, expected $want (Admin rewrites it on the next save)"
-  fi
-done
-log "finnotech_runtime_dir=ok mode=$(stat -c %a "$RUNTIME_DIR")"
 
 # ---- 2. Keycloak command client ------------------------------------------------------------
 $KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \

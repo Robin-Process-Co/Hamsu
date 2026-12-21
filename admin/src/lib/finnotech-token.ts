@@ -1,6 +1,9 @@
 import {
   FINNOTECH_HOSTS,
+  FINNOTECH_REFRESH_WIRE_PATH,
   loadFinnotechSecrets,
+  loadFinnotechTokenState,
+  storeRotatedFinnotechToken,
   type FinnotechEnvironment,
 } from "./finnotech-settings";
 
@@ -42,6 +45,12 @@ const defaultFetch: TokenFetch = (url, init) =>
   fetch(url, { ...init, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) });
 
 let tokenFetch: TokenFetch = defaultFetch;
+let staleCheck = true;
+
+/** Test-only: skip the post-acquisition Vault re-read in unit tests without Vault. */
+export function setFinnotechStaleCheck(next: boolean): void {
+  staleCheck = next;
+}
 
 /** Test-only fetch replacement. Production keeps the platform fetch. */
 export function setFinnotechTokenFetch(next: TokenFetch | null): void {
@@ -99,8 +108,14 @@ async function postToken(
   } catch {
     throw new Error("FINNOTECH_TOKEN_NETWORK");
   }
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     throw new Error("FINNOTECH_TOKEN_REJECTED");
+  }
+  if (response.status === 403) {
+    // Finnotech's edge answers a refused source IP with a non-JSON page; the OAuth service
+    // answers a refused credential with a JSON envelope. Only the latter is a credential problem.
+    const body = asRecord(await response.json().catch(() => null));
+    throw new Error(body && (body.status === "FAILED" || body.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED");
   }
   if (!response.ok) {
     throw new Error("FINNOTECH_TOKEN_HTTP_FAILED");
@@ -146,10 +161,8 @@ async function acquire(
   const pending = inflight.get(key);
   if (pending) return pending;
   const work = (async () => {
-    // Refresh stays unused. The OpenAPI path is /dev/v2/oauth2/token/refresh, and the
-    // operation description still says POST /dev/v2/oauth2/token. Do not call either.
     const entry = await postToken(environment, clientId, secret, nid, scope);
-    if (process.env.FINNOTECH_SETTINGS_PATH?.trim()) {
+    if (staleCheck) {
       const current = await loadFinnotechSecrets();
       if (!current || current.credentialVersion !== version) {
         throw new Error("FINNOTECH_TOKEN_STALE");
@@ -203,4 +216,107 @@ export async function checkFinnotechCredential(input: {
       reason,
     };
   }
+}
+
+export type TokenValidity = {
+  present: boolean;
+  source: "bundle" | "rotated" | null;
+  expiresAt: string | null;
+  /** null when the token carries no readable expiry. */
+  expired: boolean | null;
+  scopes: string[] | null;
+  refreshTokenConfigured: boolean;
+  refreshAvailable: boolean;
+  message: string;
+};
+
+/**
+ * Local validity of the stored access token: presence, expiry and scopes read from the token
+ * itself. No provider call is made, because every Finnotech operation that would prove the token
+ * is billable or identity-bearing; the provider's acceptance shows only in a real call.
+ */
+export async function validateStoredFinnotechToken(): Promise<TokenValidity> {
+  const state = await loadFinnotechTokenState();
+  const token = state.token;
+  const refreshAvailable = Boolean(FINNOTECH_REFRESH_WIRE_PATH && token?.refreshToken && state.secret);
+  if (!token) {
+    return {
+      present: false,
+      source: null,
+      expiresAt: null,
+      expired: null,
+      scopes: null,
+      refreshTokenConfigured: false,
+      refreshAvailable: false,
+      message: "توکن دسترسی ذخیره نشده است. توکن صادرشده در کنسول فین‌تک را وارد کنید یا روش دریافت خودکار را برگزینید.",
+    };
+  }
+  const expired = token.expiresAt ? token.expiresAt <= Date.now() : null;
+  const message =
+    expired === true
+      ? refreshAvailable
+        ? "توکن منقضی شده است. «تمدید توکن» را بزنید."
+        : state.secret
+          ? "توکن منقضی شده است. سرویس هویت با شناسه و گذرواژه برنامه توکن تازه دریافت می‌کند؛ یا توکن تازه وارد کنید."
+          : "توکن منقضی شده است. توکن تازه از کنسول فین‌تک وارد کنید."
+      : expired === false
+        ? "توکن ساختار معتبر دارد و منقضی نشده است. پذیرش آن توسط فین‌تک فقط با فراخوانی واقعی سرویس تأیید می‌شود."
+        : "زمان انقضا از خود توکن خوانده نشد. توکن تا زمانی که فین‌تک آن را رد کند استفاده می‌شود.";
+  return {
+    present: true,
+    source: token.source,
+    expiresAt: token.expiresAt ? new Date(token.expiresAt).toISOString() : null,
+    expired,
+    scopes: token.scopes,
+    refreshTokenConfigured: Boolean(token.refreshToken),
+    refreshAvailable,
+    message,
+  };
+}
+
+/**
+ * Renews the stored token through the refresh contract. Refused with FINNOTECH_REFRESH_UNAPPROVED
+ * until the owner records the wire path. The new token is written with check-and-set, so a
+ * concurrent rotation by identity-service wins and this call reports a conflict instead of
+ * overwriting it. Never returns token values.
+ */
+export async function refreshStoredFinnotechToken(): Promise<{ expiresAt: string | null }> {
+  if (!FINNOTECH_REFRESH_WIRE_PATH) throw new Error("FINNOTECH_REFRESH_UNAPPROVED");
+  const state = await loadFinnotechTokenState();
+  const token = state.token;
+  if (!state.environment || !token?.refreshToken || !state.clientId || !state.secret) {
+    throw new Error("FINNOTECH_REFRESH_UNAVAILABLE");
+  }
+  let response: TokenHttpResponse;
+  try {
+    response = await tokenFetch(`${FINNOTECH_HOSTS[state.environment]}${FINNOTECH_REFRESH_WIRE_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: basicAuth(state.clientId, state.secret) },
+      body: JSON.stringify({ grant_type: "refresh_token", token_type: "CLIENT-CREDENTIAL", refresh_token: token.refreshToken }),
+    });
+  } catch {
+    throw new Error("FINNOTECH_TOKEN_NETWORK");
+  }
+  if (response.status === 403) {
+    const body = asRecord(await response.json().catch(() => null));
+    throw new Error(body && (body.status === "FAILED" || body.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED");
+  }
+  const body = asRecord(await response.json().catch(() => null));
+  const result = asRecord(body?.result);
+  const value = typeof result?.value === "string" ? result.value : "";
+  const lifeTime = tokenExpiryMs(result?.lifeTime);
+  if (!response.ok || body?.status !== "DONE" || !value || lifeTime == null) throw new Error("FINNOTECH_TOKEN_REJECTED");
+  const expiresAt = Date.now() + lifeTime;
+  const stored = await storeRotatedFinnotechToken(token.tokensCas, {
+    credentialVersion: state.credentialVersion,
+    accessToken: value,
+    refreshToken: typeof result?.refreshToken === "string" && result.refreshToken ? result.refreshToken : token.refreshToken,
+    expiresAt,
+    scopes: Array.isArray(result?.scopes) ? result.scopes.filter((s): s is string => typeof s === "string") : token.scopes,
+    source: "admin_refresh",
+    rotatedAt: new Date().toISOString(),
+  });
+  if (!stored) throw new Error("FINNOTECH_TOKEN_STALE");
+  clearFinnotechTokenCache();
+  return { expiresAt: new Date(expiresAt).toISOString() };
 }

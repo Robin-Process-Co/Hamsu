@@ -84,8 +84,13 @@ services:
       SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
       # Explicit empty default discourages env fallback when backend=vault.
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Finnotech bundle (TASK 11B): AppRole finnotech-identity, read + token rotation only.
+      FINNOTECH_VAULT_ROLE_ID_FILE: /vault/approle-finnotech/role_id
+      FINNOTECH_VAULT_SECRET_ID_FILE: /vault/approle-finnotech/secret_id
+      FINNOTECH_VAULT_PATH: ${FINNOTECH_VAULT_PATH:-dev/main/finnotech}
     volumes:
       - hamsu-smtp-secret:/run/vault-secrets:ro
+      - ./var/vault/approle/finnotech-identity:/vault/approle-finnotech:ro
 
   admin-panel:
     environment:
@@ -104,7 +109,12 @@ services:
       # Vault-rendered runtime secrets; files are read on use, never logged.
       KYC_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/kyc_command_client_secret
       IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
+      # Finnotech bundle (TASK 11B): AppRole finnotech-admin, manage config + tokens, no delete.
+      FINNOTECH_VAULT_ROLE_ID_FILE: /vault/approle-finnotech/role_id
+      FINNOTECH_VAULT_SECRET_ID_FILE: /vault/approle-finnotech/secret_id
+      FINNOTECH_VAULT_PATH: ${FINNOTECH_VAULT_PATH:-dev/main/finnotech}
     volumes:
+      - ./var/vault/approle/finnotech-admin:/vault/approle-finnotech:ro
       - ./var/vault/approle:/vault/approle:ro
       - hamsu-smtp-secret:/run/vault-secrets:ro
       - hamsu-admin-runtime-secrets:/run/vault-admin-secrets:ro

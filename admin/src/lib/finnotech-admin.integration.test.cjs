@@ -48,12 +48,11 @@ const reportHandler = require("../pages/api/communications/registration-email-de
 const meHandler = require("../pages/api/auth/me.ts").default;
 const http = require("./http.ts");
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hamsu-finnotech-auth-"));
-const settingsPath = path.join(dir, "settings.json");
-const secretPath = path.join(dir, "client-secret");
-process.env.FINNOTECH_SETTINGS_PATH = settingsPath;
-process.env.FINNOTECH_CLIENT_SECRET_PATH = secretPath;
-settings.setFinnotechAuditWriter(async () => {});
+const { startFakeVault } = require("./test-fixtures/fake-vault.cjs");
+const tokenHandler = require("../pages/api/system/finnotech/token.ts").default;
+const historyHandler = require("../pages/api/system/finnotech/history.ts").default;
+const rollbackHandler = require("../pages/api/system/finnotech/rollback.ts").default;
+let vault;
 
 const emptyServices = {
   shahkar: false,
@@ -146,6 +145,8 @@ async function call(handler, sessionId, method, extra) {
 }
 
 (async () => {
+  vault = await startFakeVault();
+  settings.resetFinnotechVaultClient();
   await ensureAdminSchema();
   await resetDb();
 
@@ -239,6 +240,71 @@ async function call(handler, sessionId, method, extra) {
     assert.equal(res.body.configured, true);
     assert.equal(res.body.credentialCheck, "unknown");
     assert.equal(res.body.operational, "unknown");
+    assert.equal(vault.get("test/main/finnotech/config").clientSecret, "synth-secret-one");
+    const https = { headers: { "x-forwarded-proto": "https", origin: "https://admin.iso.test" } };
+    // Replacement without confirmation is refused; with it, a new Vault version is written.
+    const unconfirmed = await call(finnotechHandler, sa.sessionId, "PUT", {
+      ...https,
+      body: { clientId: "client-one", environment: "sandbox", secret: "synth-secret-two", services: emptyServices, configVersion: res.body.configVersion },
+    });
+    assert.equal(unconfirmed.statusCode, 409);
+    assert.equal(unconfirmed.body.code, "FINNOTECH_REPLACE_CONFIRMATION_REQUIRED");
+    const confirmed = await call(finnotechHandler, sa.sessionId, "PUT", {
+      ...https,
+      body: {
+        clientId: "client-one",
+        environment: "sandbox",
+        secret: "synth-secret-two",
+        accessToken: "synth-access-token-one",
+        services: emptyServices,
+        configVersion: res.body.configVersion,
+        replaceCredentials: true,
+      },
+    });
+    assert.equal(confirmed.statusCode, 200);
+    assert.equal(JSON.stringify(confirmed.body).includes("synth-secret-two"), false);
+    assert.equal(JSON.stringify(confirmed.body).includes("synth-access-token-one"), false);
+    const stale = await call(finnotechHandler, sa.sessionId, "PUT", {
+      ...https,
+      body: { clientId: "client-one", environment: "sandbox", services: emptyServices, configVersion: res.body.configVersion },
+    });
+    assert.equal(stale.statusCode, 409);
+    assert.equal(stale.body.code, "FINNOTECH_UPDATE_CONFLICT");
+    const validity = await call(tokenHandler, sa.sessionId, "POST", { ...https, body: { action: "validate" } });
+    assert.equal(validity.statusCode, 200);
+    assert.equal(validity.body.present, true);
+    assert.equal(JSON.stringify(validity.body).includes("synth-access-token-one"), false);
+    const refresh = await call(tokenHandler, sa.sessionId, "POST", { ...https, body: { action: "refresh" } });
+    assert.equal(refresh.statusCode, 422);
+    assert.equal(refresh.body.code, "FINNOTECH_REFRESH_UNAPPROVED");
+    const tokenCsrf = await call(tokenHandler, sa.sessionId, "POST", {
+      headers: { "x-forwarded-proto": "https", origin: "https://evil.example" },
+      body: { action: "validate" },
+    });
+    assert.equal(tokenCsrf.statusCode, 403);
+    const history = await call(historyHandler, sa.sessionId, "GET");
+    assert.equal(history.statusCode, 200);
+    assert.equal(history.body.versions.length, 2);
+    assert.equal(JSON.stringify(history.body).includes("synth-secret"), false);
+    // Super Admin holds audit:view: the audit trail is listed without values.
+    assert.equal(Array.isArray(history.body.audit), true);
+    assert.equal(history.body.audit.some((row) => row.action === "admin.finnotech.replace"), true);
+    assert.equal(JSON.stringify(history.body.audit).includes("synth-"), false);
+    const rollback = await call(rollbackHandler, sa.sessionId, "POST", {
+      ...https,
+      body: { version: 1, configVersion: confirmed.body.configVersion },
+    });
+    assert.equal(rollback.statusCode, 200);
+    assert.equal(vault.get("test/main/finnotech/config").clientSecret, "synth-secret-one");
+    assert.equal(vault.version("test/main/finnotech/config"), 3);
+    // Vault outage: 503 with a Persian message, other Admin routes unaffected.
+    vault.setDown(true);
+    const outage = await call(finnotechHandler, sa.sessionId, "GET");
+    assert.equal(outage.statusCode, 503);
+    assert.equal(outage.body.code, "VAULT_UNAVAILABLE");
+    const meDuringOutage = await call(meHandler, sa.sessionId, "GET");
+    assert.equal(meDuringOutage.statusCode, 200);
+    vault.setDown(false);
   }
 
   const operatorId = `op-${randomUUID()}`;
@@ -250,6 +316,21 @@ async function call(handler, sessionId, method, extra) {
     const res = await call(finnotechHandler, operatorSession, "GET");
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "FORBIDDEN");
+    // Every Finnotech route refuses an operator without finnotech:manage, before any Vault access.
+    const writesBefore = vault.writes.length;
+    const https = { headers: { "x-forwarded-proto": "https", origin: "https://admin.iso.test" } };
+    for (const [handler, method, body] of [
+      [tokenHandler, "POST", { action: "validate" }],
+      [tokenHandler, "POST", { action: "refresh" }],
+      [historyHandler, "GET", undefined],
+      [rollbackHandler, "POST", { version: 1, configVersion: 2 }],
+      [checkHandler, "POST", { scope: "kyb:company-info:get" }],
+    ]) {
+      const denied = await call(handler, operatorSession, method, { ...https, body });
+      assert.equal(denied.statusCode, 403);
+      assert.equal(JSON.stringify(denied.body).includes("synth-secret"), false);
+    }
+    assert.equal(vault.writes.length, writesBefore);
   }
   {
     const smtpOnly = await grantPermission({
@@ -377,7 +458,7 @@ async function call(handler, sessionId, method, extra) {
   assert.equal(after.body.secretConfigured, before.body.secretConfigured);
 
   settings.setFinnotechAuditWriter(null);
-  fs.rmSync(dir, { recursive: true, force: true });
+  await vault.close();
   await getAdminPool().end();
   console.log("finnotech-admin.integration.test.cjs: ok");
 })().catch(async (err) => {
