@@ -79,6 +79,7 @@ The ten destinations below are accepted navigation categories. Their IDs are doc
 
 - **Existing child:** Verification status, `/verification`. Show it directly while it is the only implemented child. Do not create an empty account root.
 - **Future placement:** Account details, contact details, organization information, representatives and authority, security and sign-in methods, personal preferences and, only after policy approval, active sessions.
+- **Active sessions (2026-12-22, owner approval in TASK 13D):** The owner approved session visibility and revocation under [registration and authentication §14.1](user-registration-authentication.md). The page is `/account/security` and is the first M09 security child. Add the M09 security navigation entry when the PR #27 navigation registry is on `main`; until then the page is reachable directly and from that registry, not from a second menu. Sign-in methods on that page remain future work.
 - **Boundary:** Organization and representative controls require valid context and authority. Never construct a person's name from email. A future display name requires an approved contract. See [registration and authentication](user-registration-authentication.md) and [user journeys](user-journeys.md).
 
 #### M10 — Help and Support · Deferred

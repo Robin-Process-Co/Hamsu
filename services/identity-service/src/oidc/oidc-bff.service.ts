@@ -1,8 +1,14 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { logInfo } from "@hamsu/shared";
 import { query } from "../db";
 import { KeycloakService } from "../keycloak.service";
-import { SessionService } from "../session.service";
+import { SESSION_IDLE_MS, SessionService } from "../session.service";
 import {
   clearCookie,
   csrfCookie,
@@ -15,6 +21,7 @@ import {
 } from "./cookies";
 import { assertBrowserMutation, type BrowserMutationInput } from "./browser-session";
 import { signSessionCsrf } from "./csrf";
+import { isSessionHandle, sessionHandle } from "./session-handle";
 import { verifyIdToken } from "./id-token";
 import { bindingMatches, LoginTransactionService, unavailable } from "./login-transaction.service";
 import { consumeOidcState, newTransactionId, saveLoginStart } from "./login-transaction.store";
@@ -202,6 +209,106 @@ export class OidcBffService {
 
   private assertMutation(input: BrowserMutationInput): void {
     assertBrowserMutation(input);
+  }
+
+  /**
+   * The account's live sessions (§14.1), newest activity first. Reading the list is not
+   * genuine activity and does not move the idle clock. No token, cookie value or session id
+   * of another session is returned.
+   */
+  async listSessions(cookieHeader: string | undefined): Promise<{
+    sessions: Array<{
+      handle: string;
+      current: boolean;
+      createdAt: string;
+      lastActivityAt: string;
+      idleExpiresAt: string;
+      absoluteExpiresAt: string;
+    }>;
+  }> {
+    const session = await this.requireSession(cookieHeader);
+    const rows = await this.guarded(() => this.sessions.listActiveForUser(session.userAccountId));
+    return {
+      sessions: rows.map((r) => ({
+        handle: sessionHandle(r.sessionId),
+        current: r.sessionId === session.sessionId,
+        createdAt: r.createdAt.toISOString(),
+        lastActivityAt: r.lastActivityAt.toISOString(),
+        idleExpiresAt: new Date(
+          Math.min(r.lastActivityAt.getTime() + SESSION_IDLE_MS, r.absoluteExpiresAt.getTime()),
+        ).toISOString(),
+        absoluteExpiresAt: r.absoluteExpiresAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Revokes one other session of the same account. The current session is ended only through
+   * logout, so this cannot sign the caller out by mistake.
+   */
+  async revokeSession(input: BrowserMutationInput & { handle?: string }): Promise<{ revoked: true }> {
+    this.assertMutation(input);
+    if (!isSessionHandle(input.handle)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Session handle is invalid" });
+    }
+    const session = await this.requireSession(input.cookieHeader);
+    if (sessionHandle(session.sessionId) === input.handle) {
+      throw new ConflictException({
+        code: "CURRENT_SESSION",
+        message: "Use sign-out to end the current session",
+      });
+    }
+    const rows = await this.guarded(() => this.sessions.listActiveForUser(session.userAccountId));
+    const target = rows.find((r) => sessionHandle(r.sessionId) === input.handle);
+    if (!target) {
+      throw new NotFoundException({ code: "NOT_FOUND", message: "Session not found" });
+    }
+    const result = await this.guarded(() =>
+      this.sessions.revokeForUser({
+        userAccountId: session.userAccountId,
+        keepSessionId: session.sessionId,
+        targetSessionId: target.sessionId,
+        reason: "user_revoked",
+      }),
+    );
+    if (result.revoked === 0) {
+      throw new NotFoundException({ code: "NOT_FOUND", message: "Session not found" });
+    }
+    await this.revokeUpstream(result.refreshTokens);
+    logInfo("identity-service", "auth_session_revoked", { scope: "one" });
+    return { revoked: true };
+  }
+
+  /** Revokes every other session of the account; the current session stays signed in (§14.1). */
+  async revokeOtherSessions(input: BrowserMutationInput): Promise<{ revoked: number }> {
+    this.assertMutation(input);
+    const session = await this.requireSession(input.cookieHeader);
+    const result = await this.guarded(() =>
+      this.sessions.revokeForUser({
+        userAccountId: session.userAccountId,
+        keepSessionId: session.sessionId,
+        reason: "user_revoked_others",
+      }),
+    );
+    await this.revokeUpstream(result.refreshTokens);
+    logInfo("identity-service", "auth_session_revoked", { scope: "others", count: result.revoked });
+    return { revoked: result.revoked };
+  }
+
+  /** Provider revocation is best effort: the PostgreSQL revocation already denies access. */
+  private async revokeUpstream(refreshTokens: string[]): Promise<void> {
+    await Promise.all(
+      refreshTokens.map((token) => this.keycloak.revokeRefreshToken(token).catch(() => undefined)),
+    );
+  }
+
+  /** A database failure fails closed as unavailable, without changing any session. */
+  private async guarded<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch {
+      throw unavailable();
+    }
   }
 
   private async requireSession(cookieHeader: string | undefined) {

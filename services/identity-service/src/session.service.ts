@@ -20,6 +20,13 @@ export type ActiveSession = {
   absoluteExpiresAt: Date;
 };
 
+export type SessionSummary = {
+  sessionId: string;
+  createdAt: Date;
+  lastActivityAt: Date;
+  absoluteExpiresAt: Date;
+};
+
 type TokenRow = {
   session_id: string;
   user_account_id: string;
@@ -92,6 +99,78 @@ export class SessionService {
     const params = [userAccountId, reason];
     const result = client ? await client.query(sql, params) : await query(sql, params);
     return result.rowCount ?? 0;
+  }
+
+  /**
+   * Live sessions of one account for the account's own session list (§14.1). Uses the same
+   * validity rules as readSession: not revoked, within the absolute lifetime and idle window.
+   * Returns no token material.
+   */
+  async listActiveForUser(userAccountId: string): Promise<SessionSummary[]> {
+    const { rows } = await query<{
+      session_id: string;
+      created_at: Date;
+      last_activity_at: Date;
+      absolute_expires_at: Date;
+    }>(
+      `SELECT session_id, created_at, last_activity_at, absolute_expires_at
+       FROM auth_session
+       WHERE user_account_id = $1
+         AND revoked_at IS NULL
+         AND absolute_expires_at > NOW()
+         AND last_activity_at > NOW() - INTERVAL '30 minutes'
+       ORDER BY last_activity_at DESC`,
+      [userAccountId],
+    );
+    return rows.map((r) => ({
+      sessionId: r.session_id,
+      createdAt: new Date(r.created_at),
+      lastActivityAt: new Date(r.last_activity_at),
+      absoluteExpiresAt: new Date(r.absolute_expires_at),
+    }));
+  }
+
+  /**
+   * Revokes the account's sessions other than keepSessionId, or only targetSessionId when given.
+   * PostgreSQL is updated first and is the authority; the returned refresh tokens are only for
+   * best-effort revocation at the identity provider afterwards.
+   */
+  async revokeForUser(input: {
+    userAccountId: string;
+    keepSessionId: string;
+    targetSessionId?: string;
+    reason: string;
+  }): Promise<{ revoked: number; refreshTokens: string[] }> {
+    const { rows } = await query<{ refresh_token_ciphertext: string | null }>(
+      `WITH target AS (
+         SELECT session_id, refresh_token_ciphertext
+         FROM auth_session
+         WHERE user_account_id = $1
+           AND session_id <> $2
+           AND ($3::uuid IS NULL OR session_id = $3::uuid)
+           AND revoked_at IS NULL
+         FOR UPDATE
+       )
+       UPDATE auth_session a
+       SET revoked_at = NOW(),
+           revoke_reason = $4,
+           access_token_ciphertext = NULL,
+           refresh_token_ciphertext = NULL
+       FROM target t
+       WHERE a.session_id = t.session_id
+       RETURNING t.refresh_token_ciphertext`,
+      [input.userAccountId, input.keepSessionId, input.targetSessionId ?? null, input.reason],
+    );
+    const refreshTokens: string[] = [];
+    for (const row of rows) {
+      if (!row.refresh_token_ciphertext) continue;
+      try {
+        refreshTokens.push(decryptToken(row.refresh_token_ciphertext));
+      } catch {
+        /* An unreadable token cannot be revoked upstream; the local revocation stands. */
+      }
+    }
+    return { revoked: rows.length, refreshTokens };
   }
 
   async readRefreshToken(sessionId: string): Promise<string | null> {
