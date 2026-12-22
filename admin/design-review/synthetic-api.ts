@@ -1,0 +1,241 @@
+/**
+ * SYNTHETIC Admin design-review API (admin-design-system.md §1.8 evidence). Not production code.
+ *
+ * `build.sh` copies the Admin app into a throwaway directory, deletes every real BFF route under
+ * `src/pages/api/` and installs this file as the only API route. It answers with invented
+ * records so the real Admin pages render authenticated layouts. It reaches no identity service,
+ * Keycloak, Vault, SMTP server or Finnotech, holds no credential and persists nothing.
+ */
+import type { NextApiRequest, NextApiResponse } from "next";
+
+const NOW = Date.parse("2026-12-21T07:30:00.000Z");
+const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
+
+const PERMISSIONS = [
+  "smtp:manage",
+  "registration_email_delivery:view",
+  "finnotech:manage",
+  "identity:users:view",
+  "identity:organizations:view",
+  "kyc:queue:view",
+  "kyc:preliminary:review",
+  "kyc:decide",
+];
+
+const USERS = [
+  { userAccountId: "00000000-0000-4000-8000-000000000101", accountCategory: "iranian_individual", displayName: "کاربر نمونه یک", emailMasked: "u***1@example.test", registrationLifecycle: "active", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "approved", createdAt: at(-900) },
+  { userAccountId: "00000000-0000-4000-8000-000000000102", accountCategory: "iranian_individual", displayName: null, emailMasked: "u***2@example.test", registrationLifecycle: "active_restricted", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "under_review", createdAt: at(-300) },
+  { userAccountId: "00000000-0000-4000-8000-000000000103", accountCategory: "legal_entity_operator", displayName: "نماینده نمونه", emailMasked: "o***3@example.test", registrationLifecycle: "active_restricted", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "correction_required", createdAt: at(-200) },
+  { userAccountId: "00000000-0000-4000-8000-000000000104", accountCategory: "non_iranian_individual", displayName: null, emailMasked: "f***4@example.test", registrationLifecycle: "pending_password", status: "active", emailVerified: true, passwordConfigured: false, kycCaseStatus: "none", createdAt: at(-30) },
+  { userAccountId: "00000000-0000-4000-8000-000000000105", accountCategory: "iranian_individual", displayName: null, emailMasked: "u***5@example.test", registrationLifecycle: "deactivated_incomplete", status: "deactivated", emailVerified: false, passwordConfigured: false, kycCaseStatus: "none", createdAt: at(-2000) },
+];
+
+const ORGS = [
+  { organizationId: "00000000-0000-4000-8000-000000000201", legalName: "شرکت نمونه پالایش آرین (مصنوعی)", countryOfIncorporation: "IR", registrationNumber: "000001", status: "active", isForeign: false, kybStatus: "approved", registeringOperatorId: USERS[2].userAccountId, registeringOperatorEmailMasked: "o***3@example.test", createdAt: at(-200) },
+  { organizationId: "00000000-0000-4000-8000-000000000202", legalName: "شرکت نمونه بازرگانی کاسپین (مصنوعی)", countryOfIncorporation: "IR", registrationNumber: "000002", status: "active", isForeign: false, kybStatus: "under_review", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-120) },
+  { organizationId: "00000000-0000-4000-8000-000000000203", legalName: "Sample Gulf Trading FZE (synthetic)", countryOfIncorporation: "AE", registrationNumber: null, status: "active", isForeign: true, kybStatus: "none", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-60) },
+];
+
+const QUEUE = [
+  { verificationCaseId: "00000000-0000-4000-8000-000000000301", caseKind: "iranian_individual_kyc", status: "under_review", applicantName: "کاربر نمونه دو", emailMasked: "u***2@example.test", createdAt: at(-26), updatedAt: at(-6) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000302", caseKind: "company_kyb", status: "under_review", applicantName: "شرکت نمونه پالایش آرین", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-20) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000303", caseKind: "ceo_kyc", status: "correction_required", applicantName: "مدیرعامل نمونه", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-4) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000304", caseKind: "authority", status: "under_review", applicantName: "نماینده نمونه", emailMasked: "o***3@example.test", createdAt: at(-48), updatedAt: at(-10) },
+];
+
+function caseDetail(id: string) {
+  const item = QUEUE.find((q) => q.verificationCaseId === id) ?? QUEUE[0];
+  const corporate = item.caseKind === "company_kyb";
+  return {
+    case: {
+      verificationCaseId: item.verificationCaseId,
+      caseKind: item.caseKind,
+      status: item.status,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      decisionReason: null,
+      applicant: { userAccountId: USERS[corporate ? 2 : 1].userAccountId, accountCategory: corporate ? "legal_entity_operator" : "iranian_individual", name: item.applicantName, emailMasked: item.emailMasked },
+      checks: corporate
+        ? [
+            { checkPurpose: "company_registration", providerOperation: "company_info", result: "passed", recordedAt: at(-49), visual: null, kyb: { companyTitle: "شرکت نمونه پالایش آرین", registrationNo: "000001", registrationStatus: "فعال", registrationDate: "1394/02/20", subjectListed: true, subjectRoles: ["مدیرعامل"], signatureCategories: ["اسناد تعهدآور"], newspaperDate: "1402/05/10" } },
+            { checkPurpose: "ceo_board_listing", providerOperation: "board_members", result: "passed", recordedAt: at(-49), visual: null, kyb: null },
+            { checkPurpose: "authorized_signatory_listing", providerOperation: "authorized_signatories", result: "inconclusive", recordedAt: at(-48), visual: null, kyb: null },
+          ]
+        : [
+            { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
+            { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
+            { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "passed", liveness: "passed", speechSimilarity: "0.91", printLiveness: "passed", replayLiveness: "passed" }, kyb: null },
+          ],
+      history: [
+        { action: "status_change", outcome: null, reason: "ارسال برای بررسی", actorId: "system", previousStatus: "in_progress", newStatus: "under_review", decidedAt: item.updatedAt },
+      ],
+    },
+    capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
+  };
+}
+
+const SERVICES = ["identificationInquiry", "shahkar", "smsShahkar", "smsOtp", "chaparMessaging", "deathStatusInquiry", "visualKyc", "foreignerIdInquiry", "companyInfo", "boardMembers", "membershipMatch", "authorizedSignatories", "ocr"];
+const ENABLED = new Set(["shahkar", "smsOtp", "visualKyc", "companyInfo", "boardMembers", "authorizedSignatories"]);
+
+function finnotech() {
+  const services = Object.fromEntries(SERVICES.map((k) => [k, ENABLED.has(k)]));
+  const serviceStatus = Object.fromEntries(
+    SERVICES.map((k) => [
+      k,
+      ENABLED.has(k)
+        ? { contractConfirmed: true, contracted: true, configured: "yes", credentialCheck: "yes", contractEntitlement: "yes", serviceEnabled: true, operationalVerification: k === "visualKyc" ? "unknown" : "yes", state: k === "visualKyc" ? "enabled" : "operational" }
+        : { contractConfirmed: k !== "ocr", contracted: false, configured: "no", credentialCheck: "unknown", contractEntitlement: "no", serviceEnabled: false, operationalVerification: "unknown", state: k === "ocr" ? "contract_clarification" : "not_contracted" },
+    ]),
+  );
+  const readiness = Object.fromEntries(SERVICES.map((k) => [k, { lastCheckedAt: ENABLED.has(k) ? at(-3) : null, message: null, operationalAt: ENABLED.has(k) && k !== "visualKyc" ? at(-72) : null }]));
+  return {
+    authMode: "client_credentials",
+    clientId: "synthetic-client",
+    nidConfigured: true,
+    nidMasked: "101•••••001",
+    environment: "sandbox",
+    host: "sandbox.example.test",
+    configVersion: 7,
+    credentialVersion: 3,
+    secretConfigured: true,
+    accessTokenConfigured: true,
+    token: { source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get", "facility:finnotext-otp:post"], refreshTokenConfigured: true },
+    refreshAvailable: true,
+    clientCredentialsFallback: false,
+    missingFields: [],
+    secureStorageReady: true,
+    services,
+    serviceStatus,
+    readiness,
+    smsFrom: "00000000",
+    templateId: "synthetic-template",
+    smsConfigured: true,
+    configured: true,
+    credentialCheck: "yes",
+    updatedAt: at(-3),
+  };
+}
+
+const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
+  ["GET", /^health$/, () => [200, { ok: true }]],
+  ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
+  ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
+  ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],
+  ["GET", /^identity\/parties\/organizations$/, () => [200, { items: ORGS, total: ORGS.length }]],
+  [
+    "GET",
+    /^identity\/parties\/users\/([^/]+)$/,
+    (m) => {
+      const u = USERS.find((x) => x.userAccountId === m[1]) ?? USERS[0];
+      return [200, {
+        ...u,
+        email: u.emailMasked,
+        nationalIdMasked: "000•••••01",
+        passport: null,
+        termsAcceptance: { termsVersion: "1.0", privacyVersion: "1.0" },
+        mobile: { e164Masked: "+98912***0000", ownershipMatchStatus: "matched", accessVerified: true },
+        organizationOperator: u.accountCategory === "legal_entity_operator" ? { recorded: true, organizationId: ORGS[0].organizationId } : { recorded: false },
+        verificationCases: [{ verificationCaseId: QUEUE[0].verificationCaseId, caseKind: "iranian_individual_kyc", status: u.kycCaseStatus, updatedAt: at(-6) }],
+        verificationChecks: [{ checkPurpose: "national_id_mobile_ownership", result: "passed", recordedAt: at(-26) }],
+        memberships: [],
+        ceoRelationships: [],
+        deactivatedAt: null,
+        deactivationReason: null,
+      }];
+    },
+  ],
+  [
+    "GET",
+    /^identity\/parties\/organizations\/([^/]+)$/,
+    (m) => {
+      const o = ORGS.find((x) => x.organizationId === m[1]) ?? ORGS[0];
+      return [200, {
+        ...o,
+        registeringOperator: { userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
+        memberships: { available: true, items: [{ membershipId: "m1", userAccountId: USERS[2].userAccountId, status: "active" }] },
+        ceoRelationships: { available: true, items: [{ organizationCeoLinkId: "c1", relationshipStatus: "verified" }] },
+        representativeAuthorities: { available: true, items: [{ representativeAuthorityId: "r1", status: "under_review", signingAuthorityStatus: "pending" }] },
+        verificationCases: { available: true, items: [{ verificationCaseId: QUEUE[1].verificationCaseId, caseKind: "company_kyb", status: "under_review" }] },
+        verificationChecks: { available: true, items: [{ checkPurpose: "company_registration", result: "passed" }] },
+        auditHistory: { available: true, items: [{ action: "registered", status: "recorded" }] },
+      }];
+    },
+  ],
+  [
+    "GET",
+    /^identity\/kyc\/queues$/,
+    (_m, req) => {
+      const kind = typeof req.query.kind === "string" ? req.query.kind : "";
+      const items = kind ? QUEUE.filter((q) => q.caseKind === kind) : QUEUE;
+      const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k).length]));
+      return [200, { items, total: items.length, counts: { ...counts, all: QUEUE.length } }];
+    },
+  ],
+  ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
+  ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
+  ["GET", /^system\/finnotech$/, () => [200, finnotech()]],
+  ["PUT", /^system\/finnotech$/, () => [200, finnotech()]],
+  ["POST", /^system\/finnotech\/check$/, () => [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "credentials", message: "اعتبارنامه نمونه پذیرفته شد (مصنوعی)." }]],
+  ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],
+  [
+    "GET",
+    /^system\/finnotech\/history$/,
+    () => [200, {
+      versions: [7, 6, 5].map((v, i) => ({ version: v, createdAt: at(-3 - i * 48), operation: i === 1 ? "rollback" : "update", actorId: "reviewer.synthetic", restoredFrom: i === 1 ? 4 : null, authMode: "client_credentials", environment: "sandbox", changedFields: i === 0 ? ["services.visualKyc"] : ["environment"], servicesEnabled: 6, available: true, current: i === 0 })),
+      audit: [{ at: at(-3), actorId: "reviewer.synthetic", action: "finnotech.update", status: "succeeded", reason: null }],
+      auditMessage: null,
+    }],
+  ],
+  ["POST", /^system\/finnotech\/rollback$/, () => [200, finnotech()]],
+  ["GET", /^communications\/smtp$/, () => [200, { host: "smtp.example.test", port: 587, user: "mailer@example.test", from: "no-reply@example.test", passwordConfigured: true, secureStorageReady: true }]],
+  ["PUT", /^communications\/smtp$/, () => [200, { ok: true }]],
+  ["POST", /^communications\/smtp\/test$/, () => [200, { ok: true }]],
+  [
+    "GET",
+    /^communications\/registration-email-delivery$/,
+    () => [200, {
+      items: [
+        { attemptId: "a1", recipientEmail: "u***2@example.test", attemptedAt: at(-1), status: "smtp_accepted", errorCode: null, errorDetail: null },
+        { attemptId: "a2", recipientEmail: "f***4@example.test", attemptedAt: at(-5), status: "smtp_send_failed", errorCode: "ETIMEDOUT", errorDetail: "Synthetic timeout" },
+        { attemptId: "a3", recipientEmail: "u***5@example.test", attemptedAt: at(-30), status: "smtp_accepted", errorCode: null, errorDetail: null },
+      ],
+      total: 3,
+    }],
+  ],
+  [
+    "GET",
+    /^rbac\/grants$/,
+    () => [200, {
+      grantableKeys: PERMISSIONS,
+      grants: [
+        { grantId: "g1", granteeKeycloakUserId: "reviewer-two", permissionKey: "kyc:queue:view", grantedByKeycloakUserId: "reviewer.synthetic", grantedAt: at(-100) },
+        { grantId: "g2", granteeKeycloakUserId: "reviewer-two", permissionKey: "kyc:preliminary:review", grantedByKeycloakUserId: "reviewer.synthetic", grantedAt: at(-100) },
+      ],
+    }],
+  ],
+  [
+    "GET",
+    /^support\/tickets$/,
+    () => [200, {
+      tickets: [
+        { support_ticket_id: "00000000-0000-4000-8000-000000000401", ticket_type: "identity_conflict", status: "open", user_account_id: USERS[1].userAccountId, summary: "شماره همراه با کد ملی دیگری ثبت شده است (مصنوعی)." },
+        { support_ticket_id: "00000000-0000-4000-8000-000000000402", ticket_type: "non_iranian_identity", status: "under_review", user_account_id: USERS[3].userAccountId, summary: "بررسی گذرنامه کاربر غیرایرانی (مصنوعی)." },
+      ],
+    }],
+  ],
+];
+
+export default function syntheticApi(req: NextApiRequest, res: NextApiResponse) {
+  const parts = req.query.path;
+  const path = Array.isArray(parts) ? parts.join("/") : String(parts || "");
+  for (const [method, pattern, answer] of ROUTES) {
+    const match = path.match(pattern);
+    if (match && req.method === method) {
+      const [status, body] = answer(match, req);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(status).json(body);
+      return;
+    }
+  }
+  res.status(404).json({ code: "NOT_FOUND", message: "Not part of the synthetic review" });
+}
