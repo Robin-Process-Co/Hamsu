@@ -264,7 +264,8 @@ export function RegisterWizard() {
   async function onSubmitDetails(event: FormEvent) {
     event.preventDefault();
     clearErrors();
-    if (!draft || !validateDetails()) return;
+    // Validate first so a blank form (no draft yet) still shows every field error.
+    if (!validateDetails() || !draft) return;
 
     setSubmitting(true);
     try {
