@@ -47,7 +47,7 @@ export default function AdminReviewApp({ Component, pageProps }: AppProps) {
       >
         بازبینی طراحی · داده‌های ساختگی ·{" "}
         {/* Plain link on purpose: the API route sets the synthetic cookie and redirects. */}
-        <a href="/api/review/enter" style={{ color: "inherit" }}>
+        <a href="/api/auth/review-enter" style={{ color: "inherit" }}>
           ورود ساختگی
         </a>
       </p>
