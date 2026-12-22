@@ -577,8 +577,9 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
 - `state` TEXT NOT NULL
-  - Allowed labels per `state-machines.md`: `Draft`, `Pending approval`, `Published`, `Active`, `Ended`, `Allocating`, `Closed, allocated`, `Closed, no winner`
+  - Allowed labels per `state-machines.md`: `Draft`, `Pending approval`, `Published`, `Active`, `Ended`, `Allocating`, `Closed, allocated`, `Closed, no winner`, `Cancelled` (`state-machines.md` §4.12; listed here under Decision D-145)
   - Do not persist bidding-extension `Extended` as utilized (D-025)
+  - Only the transitions in `state-machines.md` §4 are accepted by the database; rows are never deleted (`opportunity-publishing.md` "Record retention")
 - `title` TEXT NULL
 - `transaction_currency` TEXT NOT NULL
 - `qcap` NUMERIC NOT NULL
@@ -623,6 +624,61 @@ Indexes: `(opportunity_id, decided_at)`.
 Indexes: `(opportunity_id)`.
 
 Also: `outbox_message`, `scheduled_job` (e.g. activation), optional `config_local_read_model`.
+
+### 3.4 Decision D-145 amendment — persistence for already approved opportunity rules
+
+Decision D-145 adds storage only. Each field below persists a rule that its cited owner already approves; none creates a rule, a default or a permission. `published_parameters` keeps its purpose: the immutable snapshot written at `Active`.
+
+**Added to `opportunity`:**
+
+| Field | Type | Persists |
+|---|---|---|
+| `created_by_account_id` | UUID NOT NULL | Acting account, kept apart from the organizer party (`competition-rules.md` §2.5; D-114/D-115) |
+| `price_unit`, `quantity_unit` | TEXT NULL | Published price unit and quantity unit (`competition-rules.md` §3.1; D-016) |
+| `price_weight`, `quantity_weight` | NUMERIC NULL | `Wp`, `Wq`; both positive and summing to 100 (`competition-rules.md` §10.1) |
+| `max_price_step` | NUMERIC NULL | Auction maximum upward step; never set for a tender (`competition-rules.md` §5.5) |
+| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1) |
+| `min_total_allocation` | NUMERIC NULL | Minimum acceptable total allocation (§3.3, §13.4) |
+| `max_winner_count` | INT NULL | Maximum winner count (§3.3) |
+| `full_completion_required` | BOOLEAN NOT NULL DEFAULT FALSE | Full-quantity completion condition (§3.3) |
+| `withdrawal_deadline` | TIMESTAMPTZ NULL | End of the announced penalty-free withdrawal window (§15.1). No default exists |
+| `submitted_at` | TIMESTAMPTZ NULL | Draft-submission moment that anchors the minimum start lead time (D-022) |
+| `published_at` | TIMESTAMPTZ NULL | Publication moment; the platform calendar day counted for the daily limit (D-020) |
+| `parent_opportunity_id` | UUID NULL, UNIQUE, FK → `opportunity` | Parent of an Automatic Extension remainder; unique so one parent has at most one remainder (D-009) |
+| `is_remainder` | BOOLEAN NOT NULL DEFAULT FALSE | True exactly when `parent_opportunity_id` is set. A remainder can never have `automatic_extension_enabled` (D-009 once-per-chain) |
+| `closure_reason` | TEXT NULL | Recorded reason for `Closed, no winner` (`opportunity-publishing.md` §2) |
+| `row_version` | BIGINT NOT NULL DEFAULT 1 | Optimistic concurrency for draft edits (`architecture.md` §4) |
+
+Database rules: positive amounts; `end_time > start_time`; currency, price unit and quantity unit cannot change once the row has left `Draft` / `Pending approval` (D-016); competition parameters, `published_parameters` and `bound_config_version_id` cannot change once `parameters_locked_at` is set (D-069).
+
+**Added to `opportunity_approval`:** `submitted_at` TIMESTAMPTZ NOT NULL — the submission round the decision belongs to, so a resubmission after rejection starts a new round (D-020). UNIQUE (`opportunity_id`, `submitted_at`, `approver_actor_id`).
+
+**Added to `opportunity_cancellation`:** `cancelled_by_actor_id` TEXT NULL (administrative actor, D-075); `penalty_points` NUMERIC NULL (the penalty applied to an organizer self-cancel, D-050, with the value in force at that moment); `config_version_id` UUID NULL. UNIQUE (`opportunity_id`).
+
+### 3.5 `opportunity_state_history` (D-145)
+
+Every status change (`opportunity-publishing.md` "Audit logging"). Append-only.
+
+- `history_id` UUID PK
+- `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
+- `from_state` TEXT NULL, `to_state` TEXT NOT NULL
+- `actor_type` TEXT NOT NULL CHECK (`organizer` | `admin` | `system`)
+- `actor_id` TEXT NULL
+- `reason` TEXT NULL
+- `correlation_id` TEXT NULL
+- `occurred_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id, occurred_at)`.
+
+### 3.6 `organizer_publication_day` (D-145)
+
+Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010).
+
+- `organizer_party_id` UUID NOT NULL
+- `platform_day` DATE NOT NULL (platform calendar day, `Asia/Tehran`)
+- `published_count` INT NOT NULL CHECK (≥ 0)
+
+PRIMARY KEY (`organizer_party_id`, `platform_day`).
 
 ---
 
@@ -755,6 +811,72 @@ Payment-confirmation SoR is **not** here (D-063 / D-110); `settled` reflects eve
 UNIQUE (`opportunity_id`, `participant_party_id`).
 
 Also: `outbox_message`, `scheduled_job` (competition-end, auto-bid checks), optional `config_local_read_model`.
+
+### 4.9 Decision D-145 amendment — persistence for already approved competition rules
+
+Storage only, as in §3.4.
+
+**`offer_version` holds accepted versions only.** `accepted` stays and is always `TRUE`. A rejected submission is never an offer version: it takes no `version_no` and no `registration_number`, and cannot become the current version (`competition-rules.md` §5.6). Rejections are kept in `offer_submission_rejection` below.
+
+**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set.
+
+**Added to `offer`:** `exit_reason` TEXT NULL, `exited_at` TIMESTAMPTZ NULL, `exited_by_actor_id` TEXT NULL — withdrawal or exceptional invalidation evidence (§15, §17).
+
+**Added to `automatic_bid_instruction`:** `next_check_at` TIMESTAMPTZ NULL (one interval after the triggering event, D-004); `stop_reason` TEXT NULL; `configured_by_account_id` UUID NULL; `created_at` TIMESTAMPTZ NOT NULL. The queue-entry number of a pending check (§6.7) is taken from sequence `autobid_queue_entry_seq` and carried in the `scheduled_job.payload` of that check.
+
+**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response or signature deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
+
+**Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
+
+### 4.10 `competition_opportunity` (D-145)
+
+Competition-local copy of the published competition parameters. `competition-service` may not read `PG-opportunity` (D-061; `architecture.md` §2.8); it builds this row from the `opportunity.published` event. It is not a second system of record for the opportunity lifecycle.
+
+- `opportunity_id` UUID PK
+- `organizer_party_id` UUID NOT NULL
+- `competition_mode` TEXT NOT NULL CHECK (`auction` | `tender`)
+- `divisible` BOOLEAN NOT NULL
+- `transaction_currency` TEXT NOT NULL
+- `base_price`, `price_step`, `qcap`, `qmin`, `quantity_step`, `price_weight`, `quantity_weight` NUMERIC NOT NULL
+- `max_price_step`, `min_allocation_quantity`, `min_total_allocation` NUMERIC NULL
+- `max_winner_count` INT NULL
+- `full_completion_required`, `automatic_extension_enabled`, `is_remainder` BOOLEAN NOT NULL
+- `start_time`, `end_time` TIMESTAMPTZ NOT NULL; `withdrawal_deadline` TIMESTAMPTZ NULL
+- `rule_version` TEXT NOT NULL
+- `phase` TEXT NOT NULL CHECK (`open` | `closed` | `cancelled`) — `open` means not yet closed; offers are still accepted only inside `[start_time, end_time)`
+- `closed_at` TIMESTAMPTZ NULL
+- `outcome` TEXT NULL CHECK (`allocating` | `closed_allocated` | `closed_no_winner`)
+- `outcome_reason` TEXT NULL
+- `finalization_hold_reason` TEXT NULL (fee inputs unavailable; results are kept and allocation waits — `fx-rate-policy.md`, `competition-rules.md` §16)
+- `remainder_requested_quantity` NUMERIC NULL (set at most once, D-009)
+- `source_event_id` UUID NOT NULL
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+
+### 4.11 `offer_submission_rejection` (D-145)
+
+Rejected submissions and their reasons (`competition-rules.md` §4.2, §17). Append-only. Never read by scoring.
+
+- `rejection_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `offer_id` UUID NULL FK → `offer.offer_id`
+- `attempted_unit_price` TEXT NULL, `attempted_quantity` TEXT NULL (as received)
+- `reason_code` TEXT NOT NULL
+- `is_automatic` BOOLEAN NOT NULL DEFAULT FALSE
+- `submitted_by_account_id` UUID NULL
+- `submission_time` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id, participant_party_id, submission_time)`.
+
+### 4.12 `competition_closure_record` (D-145)
+
+The end-of-competition record of `competition-rules.md` §9.3 and §17. Written once when the competition closes; never updated or deleted.
+
+- `opportunity_id` UUID PK
+- `closed_at` TIMESTAMPTZ NOT NULL
+- `rule_version` TEXT NOT NULL
+- `record` JSONB NOT NULL — effective offers and versions, prices, quantities, `Pmin`, `Pmax`, `Qcap`, `Wp`, `Wq`, exact component and final scores, submission times, registration numbers, rank order, rejected submissions with reasons, allocation constraints
+- `created_at` TIMESTAMPTZ NOT NULL
 
 ---
 
@@ -1037,3 +1159,4 @@ Coverage of registration/authentication durable shape for currently specified fl
 - Commitment / disclosure: D-111; D-112
 - Identity parties: D-114; D-115; D-116
 - Gate artifact: D-102
+- Opportunity and competition persistence for approved rules: D-145 (§3.4–§3.6, §4.9–§4.12)

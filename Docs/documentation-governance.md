@@ -2085,3 +2085,18 @@ This section records explicit product-owner decisions that amend documentation a
   5. Items 6 and 7 stand: non-Iranian review stays Proposed, and D-138 stays inactive.
 - **Affected documents:** `admin-menu.md` §3.2.2 and §3.2.3; `rbac.md` §10.3 and §15; `admin-kyc-permission-matrix.md`; `data-models.md` §2.5A–§2.5C; `admin/review/admin-menu-inventory.md`; this Decision Log.
 - **Effect:** Implements the Iranian KYC case workspace with final decisions through D-141 for current `kyc:decide` holders. Queue access and preliminary review stay closed until D-124 keys exist. Does not create permission keys, grant implicit Super Admin privileges, enable non-Iranian or manual KYB review, change participation eligibility, or call Finnotech KYB services.
+
+### D-145 — Persistence for approved opportunity and competition rules
+
+- **Date:** 2026-12-22
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14 instruction: "Option A approved. Extend data-models.md within the same TASK 14 PR to support all previously approved business rules… This approval covers missing persistence structures for existing approved rules only"; identifier confirmed: "D-145 is approved for the structured persistence amendment covering previously approved rules only")
+- **Decision:**
+  1. `data-models.md` §3 and §4 are extended with the typed columns, tables and constraints listed in its §3.4–§3.6 and §4.9–§4.12. Each one stores a rule that its cited owner already approves (`competition-rules.md`, `opportunity-publishing.md`, `state-machines.md`, and Decisions D-004, D-008–D-010, D-016, D-020, D-022, D-024, D-038, D-039, D-042, D-050, D-061, D-069, D-070, D-075).
+  2. Business-critical values are typed relational columns with database constraints. `published_parameters` JSONB stays the immutable snapshot written at `Active` and is not used as a substitute for those columns.
+  3. `offer_version` holds accepted versions only. A rejected submission is stored in `offer_submission_rejection`; it takes no version number and no registration number and cannot replace the effective version (`competition-rules.md` §5.6).
+  4. `competition-service` keeps a local copy of the published competition parameters (`competition_opportunity`), built from events. It does not read `PG-opportunity` (D-061).
+  5. The amendment is delivered by forward-only Flyway migrations (D-084): `V2` in `opportunity-service` and `V2` in `competition-service`. `V1` files are unchanged.
+- **Explicitly unresolved (not settled here):** the field sets for product specifications, delivery and commercial terms, and attachments; Permission Catalog keys for publication approval, competition configuration and exceptional invalidation; the withdrawal-window value and other Admin policy ranges with no documented value; non-`IRR` fee FX inputs; the post-lock exceptional amendment procedure (IR-02).
+- **Affected documents:** `data-models.md` §3.1, §3.4–§3.6, §4.9–§4.12, §12; this Decision Log.
+- **Effect:** Lets Flyway implement the approved opportunity and competition rules without inventing structure at coding time. Creates no business rule, default value, permission, state or event meaning.
