@@ -1,0 +1,109 @@
+name: postgres-image
+
+# D-132 build-once, scan-once delivery of the hardened PostgreSQL 16.16 image (Main and Admin).
+# Built from infra/docker/postgres exactly once per Dockerfile content, checked and scanned on the
+# strict path (any fixable finding fails; no exception exists for this image) before it is pushed
+# to the PRIVATE GHCR package. Compose references that digest; deploy-vps pulls it and never
+# rebuilds, and recreates a running database server only when the owner authorizes the upgrade.
+# Credentials: only the job's short-lived GITHUB_TOKEN.
+
+on:
+  push:
+    branches: [main, "security/postgres-*"]
+    paths:
+      - infra/docker/postgres/**
+      - .github/workflows/postgres-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/robin-process-co/hamsu-postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Content-addressed tag
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="16.16-hardened-$(sha256sum infra/docker/postgres/Dockerfile | cut -c1-16)"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}"
+
+      - name: Log in to GHCR with the job token
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Skip when this content is already published
+        id: existing
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "${IMAGE}:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "already published: ${IMAGE}:${{ steps.tag.outputs.tag }} (not rebuilt)"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build once
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "${IMAGE}:${{ steps.tag.outputs.tag }}" infra/docker/postgres
+
+      - name: Entrypoint, privilege drop and initialization behave like the official image
+        if: steps.existing.outputs.published == 'false'
+        run: bash infra/docker/postgres/verify-image.sh "${IMAGE}:${{ steps.tag.outputs.tag }}"
+
+      - name: Trivy fixable scan of the image about to be pushed (strict, fails on any fixable finding)
+        if: steps.existing.outputs.published == 'false'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy full report (including unfixed, informational)
+        if: steps.existing.outputs.published == 'false'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+
+      - name: Push the scanned image and report its digest
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE}:${{ steps.tag.outputs.tag }}"
+          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${{ steps.tag.outputs.tag }}")"
+          echo "published_ref=${ref}"
+          {
+            echo "### Published (private GHCR)"
+            echo "- reference: \`${ref}\`"
+            echo "- tag: \`${{ steps.tag.outputs.tag }}\`, source commit \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
