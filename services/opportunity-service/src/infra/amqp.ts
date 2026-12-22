@@ -42,6 +42,12 @@ export async function createPublisher(): Promise<{ publish: Publisher; close: ()
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;
 
+function dedupTtlSeconds(): number {
+  const ttl = Number(process.env.EVENT_DEDUP_TTL_SECONDS);
+  if (!Number.isInteger(ttl) || ttl <= 0) throw new Error("EVENT_DEDUP_TTL_SECONDS is not configured");
+  return ttl;
+}
+
 /**
  * Applies an event once per consumer (Decisions D-062, D-065). Redis holds the processed
  * marker. Handlers are also written to be safe when repeated, because a crash between the
@@ -49,8 +55,7 @@ export type EventHandler = (envelope: Envelope) => Promise<void>;
  */
 export async function handleOnce(consumer: string, envelope: Envelope, handler: EventHandler): Promise<boolean> {
   const key = `evt:${consumer}:${envelope.event_id}`;
-  const ttl = Number(process.env.EVENT_DEDUP_TTL_SECONDS);
-  if (!Number.isInteger(ttl) || ttl <= 0) throw new Error("EVENT_DEDUP_TTL_SECONDS is not configured");
+  const ttl = dedupTtlSeconds();
   if ((await redisCommand(["GET", key])) === "done") return false;
   await handler(envelope);
   await redisCommand(["SET", key, "done", "EX", String(ttl)]);
@@ -66,7 +71,12 @@ export async function startConsumer(opts: {
   bindings: string[];
   handlers: Record<string, EventHandler>;
   maxDeliveries: number;
+  /** Told about every failed delivery: event type and id and the error, never the payload. */
+  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
 }): Promise<() => Promise<void>> {
+  // Without its settings the consumer does not start, so events wait in the queue
+  // instead of being dead-lettered for a reason that is not theirs.
+  dedupTtlSeconds();
   const { channel, close } = await openChannel();
   const dlq = `${opts.queue}.dlq`;
   await channel.assertQueue(dlq, { durable: true });
@@ -78,12 +88,18 @@ export async function startConsumer(opts: {
   await channel.prefetch(1);
   await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
     if (!message) return;
+    let envelope: Envelope | null = null;
     try {
-      const envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
+      envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
       const handler = opts.handlers[envelope.event_type];
       if (handler) await handleOnce(opts.queue, envelope, handler);
       channel.ack(message);
-    } catch {
+    } catch (err) {
+      opts.onFailure?.({
+        eventType: envelope?.event_type ?? null,
+        eventId: envelope?.event_id ?? null,
+        error: String((err as Error)?.message ?? err).slice(0, 300),
+      });
       channel.nack(message, false, true);
     }
   });

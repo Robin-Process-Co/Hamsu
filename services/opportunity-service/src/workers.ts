@@ -74,6 +74,7 @@ export async function startWorkers(): Promise<() => Promise<void>> {
       queue: "opportunity-service.inbox",
       bindings: EVENT_BINDINGS,
       handlers: EVENT_HANDLERS,
+      onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });
   };
