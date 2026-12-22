@@ -148,7 +148,7 @@ export function OrganizationPage({ lang, data, readOnly, onRetry }: PageProps) {
             { label: L("نوع شرکت", "Company type"), value: L("سهامی خاص", "Private joint-stock") },
             { label: L("شناسه ملی", "National identifier"), value: { ltr: "10100000000" } },
             { label: L("شماره ثبت", "Registration number"), value: { ltr: "000000" } },
-            { label: L("تاریخ ثبت", "Registration date"), value: { date: "2015-05-10T08:00:00.000Z" } },
+            { label: L("تاریخ ثبت", "Registration date"), value: { date: "2015-05-10" } },
           ]}
         />
         <FactCard

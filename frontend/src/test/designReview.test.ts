@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModuleView, REVIEW_PAGES, reviewHref } from "../../design-review/modules/ModuleView";
 import { COLLECTIONS } from "../../design-review/modules/content";
-import { toLatinDigits } from "../../design-review/modules/kit";
+import { formatDate, toLatinDigits } from "../../design-review/modules/kit";
 
 const frontend = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -120,4 +120,9 @@ test("exported nav hrefs resolve to review pages", () => {
   assert.equal(reviewHref("/dashboard/"), "/dashboard");
   assert.equal(reviewHref("#M09.security"), "#M09.security");
   for (const page of REVIEW_PAGES) assert.equal(reviewHref(page.startsWith("#") ? `/${page}` : `${page}/`), page);
+});
+
+test("calendar dates show no time; timestamps keep it", () => {
+  assert.equal(formatDate("2015-05-10", "en"), "10 May 2015");
+  assert.match(formatDate("2015-05-10T08:00:00.000Z", "en"), /12:30/);
 });

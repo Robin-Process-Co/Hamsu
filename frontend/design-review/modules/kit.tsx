@@ -149,12 +149,13 @@ export function formatCell(cell: Cell, lang: Lang): ReactNode {
   return cell[lang];
 }
 
+/** Timestamps show date and time; a calendar date (`YYYY-MM-DD`) shows the date only. */
 export function formatDate(iso: string, lang: Lang): string {
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso);
   return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", {
     dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Tehran",
-  }).format(new Date(iso));
+    ...(dayOnly ? { timeZone: "UTC" } : { timeStyle: "short", timeZone: "Asia/Tehran" }),
+  }).format(new Date(dayOnly ? `${iso}T00:00:00Z` : iso));
 }
 
 function cellText(cell: Cell | undefined, lang: Lang): string {
