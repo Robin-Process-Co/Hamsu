@@ -1,0 +1,13 @@
+import { CompetitionWorkspace } from "@/components/market/CompetitionWorkspace";
+import { MarketPage } from "@/components/market/MarketPage";
+import { marketIdProps } from "@/lib/market/pageProps";
+
+export default function CompetitionPage({ opportunityId }: { opportunityId: string }) {
+  return (
+    <MarketPage titleKey="workspace.title">
+      <CompetitionWorkspace opportunityId={opportunityId} />
+    </MarketPage>
+  );
+}
+
+export const getServerSideProps = marketIdProps;

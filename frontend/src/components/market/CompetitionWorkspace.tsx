@@ -1,0 +1,592 @@
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "next-i18next/pages";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { CheckboxField, TextField } from "@/components/ui/TextField";
+import { marketApi, newIdempotencyKey } from "@/lib/market/api";
+import { compareDecimal, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
+import { nextPrice, offerHints } from "@/lib/market/rules";
+import { serverOffsetMs } from "@/lib/market/time";
+import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
+import { useLoad } from "@/lib/market/useLoad";
+import { useRankingStream } from "@/lib/market/useRankingStream";
+import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, Panel, Term } from "./MarketParts";
+import styles from "./market.module.css";
+
+const STATE_REFRESH_MS = 30_000;
+
+export function RankingTable({ entries, currency }: { entries: RankingEntry[]; currency: string }) {
+  const { t } = useTranslation("market");
+  if (entries.length === 0) return <EmptyBlock title={t("market:ranking.empty")} />;
+  return (
+    <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={t("market:ranking.title")}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th scope="col">{t("market:fields.rank")}</th>
+            <th scope="col">{t("market:fields.alias")}</th>
+            <th scope="col">{t("market:fields.unitPrice")}</th>
+            <th scope="col">{t("market:fields.quantity")}</th>
+            <th scope="col">{t("market:fields.score")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr key={entry.alias} className={entry.mine ? styles.rowMine : undefined}>
+              <td><Amount value={String(entry.rank)} /></td>
+              <td>
+                <span className="ltr-isolate">{entry.alias}</span>
+                {entry.mine ? <span className={`${styles.badge} ${styles.tone_brand}`}>{t("market:ranking.you")}</span> : null}
+              </td>
+              <td><Amount value={entry.unitPrice} unit={currency} /></td>
+              <td><Amount value={entry.quantity} /></td>
+              <td><Amount value={entry.score} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+type OfferFormProps = {
+  competition: CompetitionState;
+  mine: MyOffer;
+  onChanged: () => Promise<void>;
+};
+
+function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
+  const { t } = useTranslation("market");
+  const current = mine.versions.find((v) => v.effective) ?? null;
+  const [price, setPrice] = useState("");
+  const [quantity, setQuantity] = useState(current?.quantity ?? (competition.divisible ? "" : competition.quantityCap));
+  const [allOrNothing, setAllOrNothing] = useState(current?.allOrNothing ?? false);
+  const [minAcceptable, setMinAcceptable] = useState(current?.minAcceptableQuantity ?? "");
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [ack, setAck] = useState<OfferAck | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  // One key per distinct submission: an identical retry after a lost answer is replayed, not doubled.
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  const parsedPrice = price ? parseDecimal(price) : null;
+  const parsedQuantity = quantity ? parseDecimal(quantity) : null;
+  const parsedMin = minAcceptable ? parseDecimal(minAcceptable) : null;
+  const hints = useMemo(
+    () => (parsedPrice && parsedQuantity ? offerHints(competition, current, parsedPrice, parsedQuantity) : []),
+    [competition, current, parsedPrice, parsedQuantity],
+  );
+  const suggestion = nextPrice(competition, current);
+  const total = parsedPrice && parsedQuantity ? multiplyDecimal(parsedPrice, parsedQuantity) : null;
+  const formInvalid =
+    !parsedPrice || !parsedQuantity || (minAcceptable !== "" && !parsedMin) ||
+    (parsedMin !== null && parsedQuantity !== null && compareDecimal(parsedMin, parsedQuantity) > 0);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy || formInvalid || !accepted || !parsedPrice || !parsedQuantity) return;
+    const input = {
+      opportunityId: competition.opportunityId,
+      unitPrice: parsedPrice,
+      quantity: parsedQuantity,
+      ...(competition.divisible ? { allOrNothing, minAcceptableQuantity: allOrNothing ? null : parsedMin } : {}),
+      acceptedRuleVersion: competition.ruleVersion,
+    };
+    const fingerprint = JSON.stringify(input);
+    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newIdempotencyKey() };
+    setBusy(true);
+    setError(null);
+    setAck(null);
+    try {
+      const result = await marketApi.submitOffer(input, attempt.current.key);
+      attempt.current = null;
+      setAck(result);
+      if (result.status === "accepted") setPrice("");
+      await onChanged();
+    } catch (err) {
+      // The key is kept: pressing submit again with the same values asks for the same answer.
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className={styles.form} onSubmit={submit} noValidate>
+      {ack?.status === "accepted" ? (
+        <Alert tone="success" title={t("market:offer.acceptedTitle")}>
+          {t("market:offer.acceptedBody")} <span className="ltr-isolate">{ack.registrationNumber}</span>
+          {" · "}<Instant iso={ack.submissionTime} />
+        </Alert>
+      ) : null}
+      {ack?.status === "rejected" ? (
+        <Alert tone="error" title={t("market:offer.rejectedTitle")}>
+          {t(`market:rejections.${ack.reason}`, { defaultValue: t("market:rejections.UNKNOWN") })}
+          {current ? ` ${t("market:offer.rejectedKeepsCurrent")}` : ""}
+        </Alert>
+      ) : null}
+      {error ? <Alert tone="error"><ErrorText error={error} /> {t("market:offer.retrySafe")}</Alert> : null}
+
+      <div className={styles.fieldGrid}>
+        <TextField
+          id="offer-price"
+          label={t(competition.mode === "auction" ? "market:offer.priceAuction" : "market:offer.priceTender")}
+          helpText={suggestion ? undefined : t("market:offer.noLowerPrice")}
+          required
+          requiredLabel={t("market:required")}
+          inputMode="decimal"
+          autoComplete="off"
+          isolateLtr
+          value={price}
+          error={price && !parsedPrice ? t("market:form.invalidValue") : undefined}
+          onChange={(event) => setPrice(event.target.value)}
+        />
+        <TextField
+          id="offer-quantity"
+          label={t("market:fields.quantity")}
+          required
+          requiredLabel={t("market:required")}
+          inputMode="decimal"
+          autoComplete="off"
+          isolateLtr
+          readOnly={!competition.divisible}
+          helpText={competition.divisible ? undefined : t("market:offer.indivisibleQuantity")}
+          value={quantity}
+          error={quantity && !parsedQuantity ? t("market:form.invalidValue") : undefined}
+          onChange={(event) => setQuantity(event.target.value)}
+        />
+      </div>
+      {suggestion ? (
+        <p className={styles.note}>
+          {t("market:offer.nextValidPrice")}{" "}
+          <button type="button" className={styles.textButton} onClick={() => setPrice(suggestion)}>
+            <Amount value={suggestion} unit={competition.transactionCurrency} />
+          </button>
+        </p>
+      ) : null}
+
+      {competition.divisible ? (
+        <div className={styles.stack}>
+          <CheckboxField id="offer-aon" label={t("market:offer.allOrNothing")} checked={allOrNothing} onChange={setAllOrNothing} />
+          {!allOrNothing ? (
+            <TextField
+              id="offer-min"
+              label={t("market:offer.minAcceptable")}
+              optionalLabel={t("market:optional")}
+              inputMode="decimal"
+              autoComplete="off"
+              isolateLtr
+              value={minAcceptable}
+              error={
+                minAcceptable && !parsedMin ? t("market:form.invalidValue")
+                : parsedMin && parsedQuantity && compareDecimal(parsedMin, parsedQuantity) > 0 ? t("market:offer.minAboveQuantity")
+                : undefined
+              }
+              onChange={(event) => setMinAcceptable(event.target.value)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {hints.length > 0 ? (
+        <Alert tone="warning" title={t("market:offer.hintsTitle")}>
+          <ul className={styles.problemList}>
+            {hints.map((hint) => <li key={hint}>{t(`market:rejections.${hint}`)}</li>)}
+          </ul>
+        </Alert>
+      ) : null}
+      {total ? (
+        <p className={styles.note}>
+          {t("market:offer.total")}: <Amount value={total} unit={competition.transactionCurrency} />
+        </p>
+      ) : null}
+
+      <CheckboxField
+        id="offer-rules"
+        label={`${t("market:offer.acceptRules")} (${competition.ruleVersion})`}
+        checked={accepted}
+        required
+        onChange={setAccepted}
+      />
+      <p className={styles.note}>{t("market:offer.serverDecides")}</p>
+      <div className={styles.actions}>
+        <Button type="submit" loading={busy} disabled={formInvalid || !accepted}>
+          {t(current ? "market:actions.reviseOffer" : "market:actions.submitOffer")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function AutoBidPanel({ competition, mine, onChanged }: OfferFormProps) {
+  const { t } = useTranslation("market");
+  const instruction = mine.automaticBidding;
+  const [limit, setLimit] = useState(instruction?.limitPrice ?? "");
+  const [interval, setIntervalText] = useState(instruction ? String(instruction.intervalSeconds) : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const parsedLimit = limit ? parseDecimal(limit) : null;
+  const parsedInterval = interval ? parseDecimal(interval) : null;
+  const intervalValid = interval === "" || (parsedInterval !== null && /^[1-9]\d{0,4}$/.test(parsedInterval));
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      await onChanged();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.stack}>
+      <p className={styles.note}>{t(competition.mode === "auction" ? "market:autobid.introAuction" : "market:autobid.introTender")}</p>
+      {instruction ? (
+        <dl className={styles.terms}>
+          <Term label={t("market:autobid.status")}>{t(`market:autobid.state.${instruction.status}`)}</Term>
+          <Term label={t("market:autobid.limit")}><Amount value={instruction.limitPrice} unit={competition.transactionCurrency} /></Term>
+          <Term label={t("market:autobid.interval")}><Amount value={String(instruction.intervalSeconds)} /> {t("market:autobid.seconds")}</Term>
+          {instruction.status === "active" && instruction.nextCheckAt ? (
+            <Term label={t("market:autobid.nextCheck")}><Instant iso={instruction.nextCheckAt} /></Term>
+          ) : null}
+        </dl>
+      ) : null}
+      {instruction?.status === "exhausted" ? <Alert tone="warning">{t("market:autobid.exhausted")}</Alert> : null}
+      {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
+      <form
+        className={styles.form}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!parsedLimit || !intervalValid) return;
+          void run(() =>
+            marketApi.configureAutoBid({
+              opportunityId: competition.opportunityId,
+              limitPrice: parsedLimit,
+              ...(parsedInterval ? { intervalSeconds: Number(parsedInterval) } : {}),
+            }),
+          );
+        }}
+      >
+        <div className={styles.fieldGrid}>
+          <TextField
+            id="autobid-limit"
+            label={t(competition.mode === "auction" ? "market:autobid.limitAuction" : "market:autobid.limitTender")}
+            required
+            requiredLabel={t("market:required")}
+            inputMode="decimal"
+            autoComplete="off"
+            isolateLtr
+            value={limit}
+            error={limit && !parsedLimit ? t("market:form.invalidValue") : undefined}
+            onChange={(event) => setLimit(event.target.value)}
+          />
+          <TextField
+            id="autobid-interval"
+            label={t("market:autobid.intervalSeconds")}
+            optionalLabel={t("market:optional")}
+            helpText={t("market:autobid.intervalHelp")}
+            inputMode="numeric"
+            isolateLtr
+            value={interval}
+            error={intervalValid ? undefined : t("market:form.invalidValue")}
+            onChange={(event) => setIntervalText(event.target.value)}
+          />
+        </div>
+        <div className={styles.actions}>
+          <Button type="submit" loading={busy} disabled={!parsedLimit || !intervalValid}>
+            {t(instruction?.status === "active" ? "market:actions.updateAutoBid" : "market:actions.enableAutoBid")}
+          </Button>
+          {instruction?.status === "active" ? (
+            <Button variant="secondary" disabled={busy} onClick={() => void run(() => marketApi.stopAutoBid(competition.opportunityId))}>
+              {t("market:actions.stopAutoBid")}
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AllocationPanel({ competition, list, onChanged }: { competition: CompetitionState; list: AllocationList; onChanged: () => Promise<void> }) {
+  const { t } = useTranslation("market");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [declining, setDeclining] = useState<string | null>(null);
+
+  async function act(allocationId: string, action: "confirm" | "decline") {
+    setBusy(allocationId);
+    setError(null);
+    try {
+      if (action === "confirm") await marketApi.confirmAllocation(competition.opportunityId, allocationId);
+      else await marketApi.declineAllocation(competition.opportunityId, allocationId);
+      setDeclining(null);
+      await onChanged();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className={styles.stack}>
+      {list.onHold ? <Alert tone="warning">{t("market:allocation.onHold")}</Alert> : null}
+      {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
+      {list.items.length === 0 ? (
+        <EmptyBlock title={t(competition.viewerIsOrganizer ? "market:allocation.noneOrganizer" : "market:allocation.noneParticipant")} />
+      ) : (
+        <ul className={styles.allocationList}>
+          {list.items.map((row) => (
+            <li key={row.allocationId} className={styles.card}>
+              <div className={styles.badges}>
+                <span className={`${styles.badge} ${styles[`tone_${row.status === "finalized" ? "success" : row.status === "released" ? "neutral" : "warning"}`]}`}>
+                  {t(`market:allocationStatus.${row.status}`)}
+                </span>
+                {row.reserveInvitation ? <span className={`${styles.badge} ${styles.tone_info}`}>{t("market:allocation.reserve")}</span> : null}
+                {row.mine ? <span className={`${styles.badge} ${styles.tone_brand}`}>{t("market:ranking.you")}</span> : null}
+              </div>
+              <dl className={styles.terms}>
+                <Term label={t("market:fields.alias")}><span className="ltr-isolate">{row.alias}</span></Term>
+                <Term label={t("market:fields.rank")}><Amount value={String(row.rank)} /></Term>
+                <Term label={t("market:fields.allocatedQuantity")}><Amount value={row.quantity} /></Term>
+                <Term label={t("market:fields.unitPrice")}><Amount value={row.unitPrice} unit={competition.transactionCurrency} /></Term>
+                {row.status === "provisional" && row.reservationExpiresAt ? (
+                  <Term label={t(row.confirmedAt ? "market:fields.signatureDeadline" : "market:fields.responseDeadline")}>
+                    <Instant iso={row.reservationExpiresAt} />
+                  </Term>
+                ) : null}
+              </dl>
+              {row.status === "provisional" ? <p className={styles.note}>{t("market:allocation.provisionalNote")}</p> : null}
+              {row.mine && row.status === "provisional" && !row.confirmedAt ? (
+                declining === row.allocationId ? (
+                  <div className={styles.inlineForm}>
+                    <Alert tone="warning">{t("market:allocation.declineWarning")}</Alert>
+                    <div className={styles.actions}>
+                      <Button loading={busy === row.allocationId} onClick={() => void act(row.allocationId, "decline")}>{t("market:actions.confirmDecline")}</Button>
+                      <Button variant="tertiary" onClick={() => setDeclining(null)}>{t("market:actions.keep")}</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.actions}>
+                    <Button loading={busy === row.allocationId} onClick={() => void act(row.allocationId, "confirm")}>{t("market:actions.confirmAllocation")}</Button>
+                    <Button variant="secondary" disabled={busy !== null} onClick={() => setDeclining(row.allocationId)}>{t("market:actions.declineAllocation")}</Button>
+                  </div>
+                )
+              ) : null}
+              {row.mine && row.status === "provisional" && row.confirmedAt ? <Alert tone="info">{t("market:allocation.awaitingSignature")}</Alert> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Competition workspace: server-time countdown, live anonymous ranking, the participant's
+ * own offer and automatic bidding, and the allocation outcome after the end.
+ * The organizer sees the same ranking by alias and no offer controls.
+ */
+export function CompetitionWorkspace({ opportunityId }: { opportunityId: string }) {
+  const { t } = useTranslation("market");
+  const competition = useLoad<CompetitionState>(() => marketApi.getCompetition(opportunityId), [opportunityId]);
+  const state = competition.data;
+  const participant = state ? !state.viewerIsOrganizer : false;
+  const mine = useLoad<MyOffer>(participant ? () => marketApi.getMyOffer(opportunityId) : null, [opportunityId, participant]);
+  const afterEnd = state ? !["scheduled", "open"].includes(state.status) && state.status !== "cancelled" : false;
+  const allocations = useLoad<AllocationList>(afterEnd ? () => marketApi.getAllocations(opportunityId) : null, [opportunityId, afterEnd]);
+  const stream = useRankingStream(opportunityId, Boolean(state) && state?.status !== "cancelled");
+  const [stateOffset, setStateOffset] = useState<number | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<unknown>(null);
+  const withdrawKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (state) setStateOffset(serverOffsetMs(state.serverTime, Date.now()));
+  }, [state]);
+  const offsetMs = stream.offsetMs ?? stateOffset;
+
+  // Re-read the state at the announced boundaries and periodically; the server decides the phase.
+  const reloadState = competition.reload;
+  useEffect(() => {
+    if (!state || offsetMs === null) return;
+    const timers: number[] = [window.setInterval(() => void reloadState(), STATE_REFRESH_MS)];
+    for (const boundary of [state.startTime, state.endTime]) {
+      const wait = Date.parse(boundary) - (Date.now() + offsetMs);
+      if (wait > 0 && wait < 2 ** 31 - 1) timers.push(window.setTimeout(() => void reloadState(), wait + 500));
+    }
+    return () => timers.forEach((id) => {
+      window.clearInterval(id);
+      window.clearTimeout(id);
+    });
+  }, [state, offsetMs, reloadState]);
+
+  // A ranking change may be this participant's own automatic bid: refresh their offer view.
+  const version = stream.snapshot?.version;
+  const reloadMine = mine.reload;
+  useEffect(() => {
+    if (version !== undefined && participant) void reloadMine();
+  }, [version, participant, reloadMine]);
+
+  if (competition.loading && !state) return <LoadingBlock label={t("market:loading")} />;
+  if (competition.error || !state) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
+
+  const refreshAll = async () => {
+    await Promise.all([competition.reload(), mine.reload(), allocations.reload()]);
+  };
+  const current = mine.data?.versions.find((v) => v.effective) ?? null;
+  const offerActive = mine.data?.offer?.status === "active";
+  const exited = mine.data?.offer && mine.data.offer.status !== "active";
+  const canWithdraw = state.status === "open" && offerActive && state.withdrawalDeadline !== null;
+
+  async function withdraw() {
+    withdrawKey.current ??= newIdempotencyKey();
+    setWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await marketApi.withdrawOffer(opportunityId, withdrawKey.current);
+      withdrawKey.current = null;
+      await refreshAll();
+    } catch (err) {
+      setWithdrawError(err);
+    } finally {
+      setWithdrawing(false);
+    }
+  }
+
+  return (
+    <div className={styles.stack}>
+      <header className={styles.workspaceHeader}>
+        <div className={styles.badges}>
+          <span className={`${styles.badge} ${styles.tone_brand}`}>{t(`market:mode.${state.mode}`)}</span>
+          <span className={`${styles.badge} ${styles[`tone_${state.status === "open" ? "success" : state.status === "cancelled" ? "error" : "neutral"}`]}`}>
+            {t(`market:competitionStatus.${state.status}`)}
+          </span>
+          {state.status === "open" || state.status === "scheduled" ? (
+            <span className={`${styles.badge} ${styles[stream.live ? "tone_success" : "tone_warning"]}`} role="status">
+              {t(stream.live ? "market:ranking.live" : "market:ranking.delayed")}
+            </span>
+          ) : null}
+        </div>
+        {state.status === "scheduled" ? (
+          <Countdown targetIso={state.startTime} offsetMs={offsetMs} label={t("market:countdown.toStart")} doneLabel={t("market:countdown.awaitingServer")} />
+        ) : null}
+        {state.status === "open" ? (
+          <Countdown targetIso={state.endTime} offsetMs={offsetMs} label={t("market:countdown.toEnd")} doneLabel={t("market:countdown.awaitingServer")} />
+        ) : null}
+        <Link className={styles.linkButtonSecondary} href={`/market/${opportunityId}`}>{t("market:actions.viewTerms")}</Link>
+      </header>
+
+      {state.status === "cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
+      {state.status === "closed_no_winner" ? (
+        <Alert tone="info">
+          {t("market:detail.noWinner")}
+          {state.outcomeReason ? ` ${t(`market:closure.${state.outcomeReason}`, { defaultValue: "" })}` : ""}
+        </Alert>
+      ) : null}
+      {state.viewerIsOrganizer ? <Alert tone="info">{t("market:workspace.organizerView")}</Alert> : null}
+
+      <div className={styles.workspaceGrid}>
+        <div className={styles.stack}>
+          <Panel
+            id="ranking"
+            title={t("market:ranking.title")}
+            action={<span className={styles.note}>{t("market:ranking.offers")}: <Amount value={String(state.activeOfferCount)} /></span>}
+          >
+            {stream.failed && !stream.snapshot ? (
+              <Alert tone="error">{t("market:ranking.unavailable")}</Alert>
+            ) : stream.snapshot ? (
+              <RankingTable entries={stream.snapshot.entries} currency={state.transactionCurrency} />
+            ) : (
+              <LoadingBlock label={t("market:loading")} />
+            )}
+            <p className={styles.note}>{t("market:ranking.anonymous")}</p>
+          </Panel>
+
+          {afterEnd ? (
+            <Panel id="allocation" title={t("market:allocation.title")}>
+              {allocations.loading && !allocations.data ? <LoadingBlock label={t("market:loading")} /> : null}
+              {allocations.error ? <ErrorBlock error={allocations.error} onRetry={() => void allocations.reload()} /> : null}
+              {allocations.data ? <AllocationPanel competition={state} list={allocations.data} onChanged={refreshAll} /> : null}
+            </Panel>
+          ) : null}
+        </div>
+
+        {participant ? (
+          <div className={styles.stack}>
+            <Panel id="my-offer" title={t("market:offer.title")}>
+              {mine.loading && !mine.data ? <LoadingBlock label={t("market:loading")} /> : null}
+              {mine.error ? <ErrorBlock error={mine.error} onRetry={() => void mine.reload()} /> : null}
+              {mine.data ? (
+                <div className={styles.stack}>
+                  {current ? (
+                    <dl className={styles.terms}>
+                      <Term label={t("market:offer.currentPrice")}><Amount value={current.unitPrice} unit={state.transactionCurrency} /></Term>
+                      <Term label={t("market:fields.quantity")}><Amount value={current.quantity} /></Term>
+                      <Term label={t("market:fields.rank")}>{mine.data.offer?.rank ? <Amount value={String(mine.data.offer.rank)} /> : "—"}</Term>
+                      <Term label={t("market:fields.alias")}><span className="ltr-isolate">{mine.data.offer?.alias ?? "—"}</span></Term>
+                    </dl>
+                  ) : state.status === "open" ? (
+                    <p className={styles.note}>{t("market:offer.none")}</p>
+                  ) : null}
+                  {exited ? <Alert tone="warning">{t(`market:offer.exited.${mine.data.offer!.status}`)}</Alert> : null}
+                  {state.status === "scheduled" ? <Alert tone="info">{t("market:offer.notOpenYet")}</Alert> : null}
+                  {state.status === "open" && !exited ? (
+                    <OfferForm key={current?.versionId ?? "first"} competition={state} mine={mine.data} onChanged={refreshAll} />
+                  ) : null}
+                  {state.status !== "open" && state.status !== "scheduled" && !current ? <p className={styles.note}>{t("market:offer.noneAfterEnd")}</p> : null}
+                </div>
+              ) : null}
+            </Panel>
+
+            {mine.data && state.status === "open" && offerActive ? (
+              <Panel id="autobid" title={t("market:autobid.title")}>
+                <AutoBidPanel key={mine.data.automaticBidding?.status ?? "none"} competition={state} mine={mine.data} onChanged={refreshAll} />
+              </Panel>
+            ) : null}
+
+            {canWithdraw ? (
+              <Panel id="withdraw" title={t("market:withdraw.title")}>
+                <div className={styles.stack}>
+                  <p className={styles.note}>{t("market:withdraw.body")} <Instant iso={state.withdrawalDeadline} /></p>
+                  {withdrawError ? <Alert tone="error"><ErrorText error={withdrawError} /></Alert> : null}
+                  <div><Button variant="secondary" loading={withdrawing} onClick={() => void withdraw()}>{t("market:actions.withdrawOffer")}</Button></div>
+                </div>
+              </Panel>
+            ) : null}
+
+            {mine.data && (mine.data.versions.length > 0 || mine.data.rejections.length > 0) ? (
+              <Panel id="history" title={t("market:history.title")}>
+                <ol className={styles.timeline}>
+                  {mine.data.versions.map((v) => (
+                    <li key={v.versionId}>
+                      <span className={`${styles.badge} ${styles[v.effective ? "tone_success" : "tone_neutral"]}`}>
+                        {t(v.effective ? "market:history.effective" : "market:history.replaced")}
+                      </span>
+                      <span><Amount value={v.unitPrice} unit={state.transactionCurrency} /> × <Amount value={v.quantity} /></span>
+                      {v.automatic ? <span className={`${styles.badge} ${styles.tone_info}`}>{t("market:history.automatic")}</span> : null}
+                      <Instant iso={v.submissionTime} />
+                    </li>
+                  ))}
+                  {mine.data.rejections.map((r, index) => (
+                    <li key={`r-${r.submissionTime}-${index}`}>
+                      <span className={`${styles.badge} ${styles.tone_error}`}>{t("market:history.rejected")}</span>
+                      <span>{t(`market:rejections.${r.reason}`, { defaultValue: t("market:rejections.UNKNOWN") })}</span>
+                      <Instant iso={r.submissionTime} />
+                    </li>
+                  ))}
+                </ol>
+              </Panel>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

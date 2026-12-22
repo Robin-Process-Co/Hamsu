@@ -1,0 +1,187 @@
+import Link from "next/link";
+import { useState } from "react";
+import { useTranslation } from "next-i18next/pages";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { TextAreaField } from "@/components/ui/TextField";
+import { marketApi } from "@/lib/market/api";
+import type { Opportunity } from "@/lib/market/types";
+import { useLoad } from "@/lib/market/useLoad";
+import { ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, StateBadge } from "./MarketParts";
+import { OpportunityTerms } from "./OpportunityTerms";
+import styles from "./market.module.css";
+
+const CANCELLABLE = new Set(["Draft", "Published", "Active"]);
+const COMPETITION_STATES = new Set(["Active", "Ended", "Allocating", "Closed, allocated", "Closed, no winner"]);
+
+type Props = {
+  opportunityId: string;
+  /** True on the organizer's own management page (M03); false in the marketplace (M02). */
+  manage: boolean;
+};
+
+export function OpportunityDetail({ opportunityId, manage }: Props) {
+  const { t } = useTranslation("market");
+  const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
+  const [busy, setBusy] = useState<"submit" | "cancel" | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [problems, setProblems] = useState<Array<{ field: string; code: string }>>([]);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState("");
+
+  if (loading && !data) return <LoadingBlock label={t("market:loading")} />;
+  if (error || !data) return <ErrorBlock error={error} onRetry={() => void reload()} />;
+
+  const item = data;
+  const owner = manage && item.viewerIsOrganizer;
+
+  async function submit() {
+    if (!item.rowVersion) return;
+    setBusy("submit");
+    setActionError(null);
+    setProblems([]);
+    try {
+      await marketApi.submitDraft(item.opportunityId, item.rowVersion);
+      await reload();
+    } catch (err) {
+      const list = (err as { details?: { problems?: Array<{ field: string; code: string }> } }).details?.problems;
+      if (Array.isArray(list)) setProblems(list);
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancel() {
+    setBusy("cancel");
+    setActionError(null);
+    try {
+      await marketApi.cancelOpportunity(item.opportunityId, reason.trim() || undefined);
+      setCancelOpen(false);
+      setReason("");
+      await reload();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const needsReason = item.state !== "Draft";
+
+  return (
+    <div className={styles.stack}>
+      <header className={styles.pageHeader}>
+        <div>
+          <h2 className={styles.pageTitle}>{item.title || t("market:untitled")}</h2>
+          <div className={styles.badges}>
+            <ModeBadge mode={item.mode} />
+            <StateBadge state={item.state} />
+            {item.isRemainder ? <span className={`${styles.badge} ${styles.tone_neutral}`}>{t("market:remainder")}</span> : null}
+          </div>
+        </div>
+        <div className={styles.actions}>
+          {COMPETITION_STATES.has(item.state) ? (
+            <Link className={styles.linkButton} href={`/market/${item.opportunityId}/compete`}>
+              {t(item.viewerIsOrganizer ? "market:actions.watchCompetition" : item.state === "Active" ? "market:actions.enterCompetition" : "market:actions.viewResult")}
+            </Link>
+          ) : null}
+          {!manage && item.viewerIsOrganizer ? (
+            <Link className={styles.linkButtonSecondary} href={`/opportunities/${item.opportunityId}`}>{t("market:actions.manage")}</Link>
+          ) : null}
+        </div>
+      </header>
+
+      {item.state === "Published" && !item.viewerIsOrganizer ? <Alert tone="info">{t("market:detail.notStarted")}</Alert> : null}
+      {item.state === "Cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
+      {item.state === "Closed, no winner" ? (
+        <Alert tone="info">
+          {t("market:detail.noWinner")}
+          {item.closureReason ? ` ${t(`market:closure.${item.closureReason}`, { defaultValue: "" })}` : ""}
+        </Alert>
+      ) : null}
+
+      {owner && item.state === "Draft" && item.lastRejection ? (
+        <Alert tone="warning" title={t("market:manage.rejectedTitle")}>
+          <p>{item.lastRejection.reason}</p>
+          <p><Instant iso={item.lastRejection.decidedAt} /></p>
+        </Alert>
+      ) : null}
+      {owner && item.state === "Pending approval" ? <Alert tone="info">{t("market:manage.pending")}</Alert> : null}
+
+      <Panel id="terms" title={t("market:detail.terms")}>
+        <OpportunityTerms item={item} />
+        {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
+      </Panel>
+
+      {owner ? (
+        <Panel id="manage" title={t("market:manage.title")}>
+          <div className={styles.stack}>
+            {actionError ? <Alert tone="error"><ErrorText error={actionError} /></Alert> : null}
+            {problems.length > 0 ? (
+              <ul className={styles.problemList}>
+                {problems.map((p) => (
+                  <li key={`${p.field}-${p.code}`}>
+                    {t(`market:fields.${p.field}`, { defaultValue: p.field })}: {t(`market:problems.${p.code}`, { defaultValue: p.code })}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className={styles.actions}>
+              {item.state === "Draft" && !item.isRemainder ? (
+                <>
+                  <Link className={styles.linkButtonSecondary} href={`/opportunities/${item.opportunityId}?edit=1`}>{t("market:actions.editDraft")}</Link>
+                  <Button loading={busy === "submit"} onClick={() => void submit()}>{t("market:actions.submitForApproval")}</Button>
+                </>
+              ) : null}
+              {CANCELLABLE.has(item.state) && !cancelOpen ? (
+                <Button variant="secondary" onClick={() => setCancelOpen(true)}>{t("market:actions.cancelOpportunity")}</Button>
+              ) : null}
+            </div>
+            {cancelOpen ? (
+              <form
+                className={styles.inlineForm}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void cancel();
+                }}
+              >
+                <Alert tone="warning">{t(needsReason ? "market:manage.cancelWarningPublished" : "market:manage.cancelWarningDraft")}</Alert>
+                {needsReason ? (
+                  <TextAreaField
+                    id="cancel-reason"
+                    label={t("market:manage.cancelReason")}
+                    required
+                    requiredLabel={t("market:required")}
+                    value={reason}
+                    maxLength={2000}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                ) : null}
+                <div className={styles.actions}>
+                  <Button type="submit" loading={busy === "cancel"} disabled={needsReason && reason.trim().length < 3}>
+                    {t("market:actions.confirmCancel")}
+                  </Button>
+                  <Button variant="tertiary" onClick={() => setCancelOpen(false)}>{t("market:actions.keep")}</Button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        </Panel>
+      ) : null}
+
+      {owner && item.history && item.history.length > 0 ? (
+        <Panel id="history" title={t("market:manage.history")}>
+          <ol className={styles.timeline}>
+            {item.history.map((h) => (
+              <li key={`${h.at}-${h.to}`}>
+                <StateBadge state={h.to as Opportunity["state"]} />
+                <Instant iso={h.at} />
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      ) : null}
+    </div>
+  );
+}

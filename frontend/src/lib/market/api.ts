@@ -1,0 +1,160 @@
+/**
+ * Main-plane marketplace client → Kong → opportunity-service / competition-service.
+ * Admin APIs are never called from this module (D-054 / D-055).
+ *
+ * Every command carries the session CSRF token and, where the server asks for one, an
+ * Idempotency-Key that stays the same across retries of the same user action.
+ */
+
+import { fetchBrowserSession } from "@/lib/auth/api";
+import { resolveBrowserApiBase } from "@/lib/auth/api-base";
+import type {
+  AllocationList, AutomaticBidding, CompetitionState, DraftInput, MyOffer, MyOfferRow, OfferAck, OfferInput,
+  Opportunity, Page, RankingSnapshot,
+} from "./types";
+
+export class MarketApiError extends Error {
+  /** Stable server code, or NETWORK when no answer arrived. */
+  readonly code: string;
+  readonly status: number;
+  readonly details?: Record<string, unknown>;
+
+  constructor(code: string, status: number, details?: Record<string, unknown>) {
+    super(code);
+    this.name = "MarketApiError";
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export function isMarketApiError(value: unknown): value is MarketApiError {
+  return value instanceof MarketApiError;
+}
+
+export function marketApiBase(): string {
+  return resolveBrowserApiBase({
+    configuredBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+    pageHostname: typeof window === "undefined" ? null : window.location.hostname,
+  });
+}
+
+/** A fresh key for one user action; reuse it when retrying that same action. */
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
+}
+
+type RequestOptions = {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  idempotencyKey?: string;
+  ifMatch?: string;
+  /** Statuses whose JSON body is a normal answer (for example a 422 offer rejection). */
+  accept?: number[];
+};
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (method !== "GET") {
+    // The token is read just before the command so an expired session is seen as 401 here.
+    let csrf: string;
+    try {
+      csrf = (await fetchBrowserSession()).csrfToken;
+    } catch (err) {
+      const unauthorized = (err as { code?: string } | null)?.code === "UNAUTHORIZED";
+      throw new MarketApiError(unauthorized ? "UNAUTHORIZED" : "NETWORK", unauthorized ? 401 : 0);
+    }
+    headers["X-Hamsu-CSRF"] = csrf;
+  }
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+  if (options.ifMatch) headers["If-Match"] = options.ifMatch;
+
+  let response: Response;
+  try {
+    response = await fetch(`${marketApiBase()}${path}`, {
+      method,
+      headers,
+      credentials: "include",
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new MarketApiError("NETWORK", 0);
+  }
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (response.ok || options.accept?.includes(response.status)) return payload as T;
+  const body = (payload ?? {}) as { code?: unknown; details?: unknown };
+  const code = typeof body.code === "string" ? body.code : response.status === 401 ? "UNAUTHORIZED" : "UNEXPECTED";
+  throw new MarketApiError(code, response.status, body.details as Record<string, unknown> | undefined);
+}
+
+function queryString(params: Record<string, string | number | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export type MarketplaceQuery = {
+  q?: string;
+  mode?: string;
+  currency?: string;
+  state?: string;
+  sort?: "newest" | "ending_soon" | "starting_soon";
+  cursor?: string | null;
+  limit?: number;
+};
+
+export const marketApi = {
+  listMarketplace: (query: MarketplaceQuery) => request<Page<Opportunity>>(`/api/v1/opportunities${queryString(query)}`),
+  listMyOpportunities: (query: { state?: string; cursor?: string | null; limit?: number }) =>
+    request<Page<Opportunity>>(`/api/v1/opportunities/mine${queryString(query)}`),
+  getOpportunity: (id: string) => request<Opportunity>(`/api/v1/opportunities/${id}`),
+  createDraft: (input: DraftInput, idempotencyKey: string) =>
+    request<Opportunity>("/api/v1/opportunities", { method: "POST", body: input, idempotencyKey }),
+  updateDraft: (id: string, rowVersion: string, input: DraftInput) =>
+    request<Opportunity>(`/api/v1/opportunities/${id}`, { method: "PATCH", body: input, ifMatch: rowVersion }),
+  submitDraft: (id: string, rowVersion: string) =>
+    request<Opportunity>(`/api/v1/opportunities/${id}/submit`, { method: "POST", ifMatch: rowVersion }),
+  cancelOpportunity: (id: string, reason?: string) =>
+    request<{ opportunityId: string; state: string }>(`/api/v1/opportunities/${id}/cancel`, {
+      method: "POST",
+      body: reason ? { reason } : {},
+    }),
+
+  getCompetition: (id: string) => request<CompetitionState>(`/api/v1/competitions/${id}`),
+  getRanking: (id: string) => request<RankingSnapshot>(`/api/v1/competitions/${id}/ranking`),
+  getMyOffer: (id: string) => request<MyOffer>(`/api/v1/competitions/${id}/my-offer`),
+  getAllocations: (id: string) => request<AllocationList>(`/api/v1/competitions/${id}/allocations`),
+  confirmAllocation: (id: string, allocationId: string) =>
+    request<{ status: string; signatureDeadline: string }>(
+      `/api/v1/competitions/${id}/allocations/${allocationId}/confirm`,
+      { method: "POST" },
+    ),
+  declineAllocation: (id: string, allocationId: string) =>
+    request<{ status: string }>(`/api/v1/competitions/${id}/allocations/${allocationId}/decline`, { method: "POST" }),
+
+  listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
+    request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),
+  /** A rule rejection (422) is a normal answer: the server recorded it and says why. */
+  submitOffer: (input: OfferInput, idempotencyKey: string) =>
+    request<OfferAck>("/api/v1/offers", { method: "POST", body: input, idempotencyKey, accept: [422] }),
+  withdrawOffer: (opportunityId: string, idempotencyKey: string) =>
+    request<{ status: string }>("/api/v1/offers/withdraw", { method: "POST", body: { opportunityId }, idempotencyKey }),
+  configureAutoBid: (input: { opportunityId: string; limitPrice: string; intervalSeconds?: number }) =>
+    request<AutomaticBidding>("/api/v1/offers/automatic-bidding", { method: "PUT", body: input }),
+  stopAutoBid: (opportunityId: string) =>
+    request<{ status: string }>(`/api/v1/offers/automatic-bidding/${opportunityId}`, { method: "DELETE" }),
+};
+
+export function rankingStreamUrl(opportunityId: string): string {
+  return `${marketApiBase()}/api/v1/competitions/${opportunityId}/ranking/stream`;
+}
