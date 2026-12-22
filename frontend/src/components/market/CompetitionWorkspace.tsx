@@ -497,7 +497,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
           <Panel
             id="ranking"
             title={t("market:ranking.title")}
-            action={<span className={styles.note}>{t("market:ranking.offers")}: <Amount value={String(state.activeOfferCount)} /></span>}
+            action={<span className={styles.note}>{t("market:ranking.offers")}: <Amount value={String(stream.snapshot ? stream.snapshot.entries.length : state.activeOfferCount)} /></span>}
           >
             {stream.failed && !stream.snapshot ? (
               <Alert tone="error">{t("market:ranking.unavailable")}</Alert>

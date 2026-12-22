@@ -171,7 +171,7 @@
 
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-3);
   align-items: end;
   padding: var(--space-4);
@@ -512,7 +512,7 @@
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1180px) {
   .workspaceGrid {
     grid-template-columns: minmax(0, 1fr);
   }
