@@ -12,7 +12,7 @@ import { MainShellView } from "@/components/shell/MainShellView";
 import { DashboardView } from "@/components/dashboard/DashboardView";
 import { formatWorkspaceDate } from "@/components/dashboard/dashboardModel";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
-import { ModuleView, isReviewPage } from "./modules/ModuleView";
+import { ModuleView, isReviewPage, reviewHref } from "./modules/ModuleView";
 import { SCENARIOS, SCENARIO_ORDER, buildReview, defaultSwitches, type DataState, type Lang, type ScenarioId, type Switches } from "./scenarios";
 import styles from "./design-review.module.css";
 
@@ -88,7 +88,8 @@ export function DesignReviewApp() {
   }, []);
 
   /** Review pages open in place; anything else only names its destination. */
-  const go = useCallback((href: string) => {
+  const go = useCallback((raw: string) => {
+    const href = reviewHref(raw);
     if (href === "/dashboard" || isReviewPage(href)) {
       setPage(href);
       setNotice(null);

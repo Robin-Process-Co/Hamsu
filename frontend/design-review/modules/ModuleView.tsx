@@ -70,3 +70,13 @@ export function ModuleView({ target, lang, data, access, me, onRetry }: Props): 
     }
   }
 }
+
+/**
+ * The static export writes Link hrefs as `/#M02` and `/verification/` (trailing-slash export);
+ * the review pages are keyed `#M02` and `/verification`.
+ */
+export function reviewHref(raw: string): string {
+  let href = raw.startsWith("/#") ? raw.slice(1) : raw;
+  if (href.length > 1 && href.endsWith("/")) href = href.slice(0, -1);
+  return href;
+}

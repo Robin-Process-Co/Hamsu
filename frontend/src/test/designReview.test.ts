@@ -7,7 +7,7 @@ import { composeSnapshot, modeOf, SCENARIO_ORDER, buildReview, defaultSwitches }
 import { canView, decisionFor } from "@/lib/access/capabilities";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ModuleView, REVIEW_PAGES } from "../../design-review/modules/ModuleView";
+import { ModuleView, REVIEW_PAGES, reviewHref } from "../../design-review/modules/ModuleView";
 import { COLLECTIONS } from "../../design-review/modules/content";
 import { toLatinDigits } from "../../design-review/modules/kit";
 
@@ -112,4 +112,12 @@ test("scenarios stay synthetic and supply marketplace data only where it is visi
   const registered = buildReview("registered", "fa", defaultSwitches("registered"), "ready");
   assert.equal(registered.content.opportunities, null);
   assert.equal(canView(registered.access, "view_marketplace"), false);
+});
+
+test("exported nav hrefs resolve to review pages", () => {
+  assert.equal(reviewHref("/#M02"), "#M02");
+  assert.equal(reviewHref("/verification/"), "/verification");
+  assert.equal(reviewHref("/dashboard/"), "/dashboard");
+  assert.equal(reviewHref("#M09.security"), "#M09.security");
+  for (const page of REVIEW_PAGES) assert.equal(reviewHref(page.startsWith("#") ? `/${page}` : `${page}/`), page);
 });
