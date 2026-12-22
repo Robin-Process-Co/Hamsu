@@ -1,6 +1,7 @@
 import { useTranslation } from "next-i18next/pages";
 import type { AccountSession } from "@/lib/auth/api";
 import { Button } from "@/components/ui/Button";
+import { formatCount } from "@/components/verification/journeyModel";
 import { formatSessionTime, orderSessions, sessionEndsAt } from "./sessionsModel";
 import styles from "./account.module.css";
 
@@ -42,7 +43,7 @@ export function SessionList({
           <li key={s.handle} className={styles.sessionRow}>
             <div className={styles.sessionText}>
               <p className={styles.sessionName}>
-                {s.current ? t("sessions.current") : t("sessions.other", { n: index })}
+                {s.current ? t("sessions.current") : t("sessions.other", { n: formatCount(index, locale) })}
                 {s.current ? <span className={styles.badge}>{t("sessions.thisDevice")}</span> : null}
               </p>
               <dl className={styles.facts}>
