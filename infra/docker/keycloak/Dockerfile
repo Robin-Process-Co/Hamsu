@@ -17,6 +17,7 @@ COPY --from=upstream / /mnt/rootfs
 RUN set -eux; \
     test "$(uname -m)" = x86_64; \
     rpm --root /mnt/rootfs -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | grep -v '^gpg-pubkey-' | sort > /tmp/before; \
+    rpm --root /mnt/rootfs -ql sqlite-libs | sort > /tmp/old-files; \
     mkdir /tmp/rpms; \
     dnf -q download --destdir /tmp/rpms "${SQLITE_NEVRA}"; \
     echo "${SQLITE_SHA256}  /tmp/rpms/${SQLITE_NEVRA}.rpm" | sha256sum -c -; \
@@ -34,10 +35,19 @@ RUN set -eux; \
       if [ -L "/mnt/rootfs$f" ] || [ -f "/mnt/rootfs$f" ]; then \
         mkdir -p "/out$(dirname "$f")"; cp -a "/mnt/rootfs$f" "/out$f"; fi; done; \
     cp -a /mnt/rootfs/var/lib/rpm /out/var/lib/; \
-    cp -a /mnt/rootfs/etc/ld.so.cache /out/etc/
+    cp -a /mnt/rootfs/etc/ld.so.cache /out/etc/; \
+    # COPY would otherwise reset parent directories (e.g. /usr/lib64 is 0555 on RHEL). \
+    (cd /out && find . -mindepth 1 -type d | while read -r d; do chmod --reference="/mnt/rootfs/${d#./}" "$d"; done); \
+    # Files the old package owned and the upgrade removed (its build-id link), for the last stage. \
+    rpm --root /mnt/rootfs -ql sqlite-libs | sort > /tmp/new-files; \
+    comm -23 /tmp/old-files /tmp/new-files | while read -r f; do \
+      if [ ! -e "/mnt/rootfs$f" ] && [ ! -L "/mnt/rootfs$f" ]; then echo "$f"; fi; done > /removed-files
 
 FROM upstream
 COPY --from=patch /out/ /
+COPY --from=patch /removed-files /tmp/hamsu-removed-files
+USER root
+RUN while read -r f; do rm -f -- "$f"; done < /tmp/hamsu-removed-files && rm -f /tmp/hamsu-removed-files
 LABEL org.opencontainers.image.title="hamsu-keycloak-hardened" \
       org.opencontainers.image.version="26.8.4" \
       org.opencontainers.image.base.name="quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee489034dfc342026693464fb19fb184b40322e312fd4f63673452a276" \
