@@ -524,7 +524,8 @@ restore_nginx() {
 
 restore_env() {
   if [[ -f "$BACKUP_DIR/env" ]]; then
-    cp -a "$BACKUP_DIR/env" "$ENV_FILE"
+    # Never bring back a revoked secret from an older backup (infra/security/revoked-secret-fingerprints.txt).
+    python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/../security" && pwd)/env-revoked-guard.py" restore "$BACKUP_DIR/env" "$ENV_FILE"
   elif [[ -f "$ENV_FILE" ]]; then
     rm -f "$ENV_FILE"
   fi
