@@ -699,6 +699,32 @@ Before accepting the baseline or a component:
 
 These are future acceptance activities. This document does not report that they have been executed.
 
+### 19.1 Interaction and visual quality standard (2026-12-23, TASK 13E; owner-authorized permanent standard)
+
+Applies to every new or materially changed Main, public, authentication and Keycloak-theme page, and through `Docs/admin-design-system.md` §1.10 to the Admin Panel. These rules refine this document and never replace its tokens, components or the Hamsu brand. Agent workflow requirements (the `design-taste-frontend` skill, screenshots outside Git, no external preview without owner authorization) are in the root `CLAUDE.md`.
+
+*Hierarchy and density.*
+- Each page starts inside its task: the first screen shows the user's current state and the next action, not a decorative hero, illustration or marketing copy. On the dashboard the welcome banner carries the functional verification-progress panel (or approved facts, or a server restriction), never an illustration.
+- Group each label, value and unit at reading size. Put evidence next to answers and the effect of an edit next to the edit. Explain every block in one plain sentence when its purpose is not obvious.
+- Avoid wasted whitespace, card trios that repeat one idea, badges or glows as decoration, eyebrow labels, uppercase monospace labels, numbered section ornaments and routine arrows. Use one-color monochrome icons (§8 of `agent.md`).
+- Use the type scale and spacing tokens only. Adjust widths and line breaks before tightening type.
+
+*Interaction.*
+- Keep controls beside the results they change. Preserve the user's choices, focus and scroll position across tab changes, validation and re-renders; return focus to the trigger when a menu, drawer or dialog closes.
+- Every interactive element has visible hover, active, focus-visible and disabled states; disabled controls explain why. Prevent duplicate submits and show progress on the control that started it.
+- Tabs follow the WAI-ARIA tabs pattern (arrow keys, Home/End, `aria-selected`, labelled panels). When a submit fails, reveal the tab holding the first invalid field and focus that field.
+- Motion is short, affects only the changed object and is removed under `prefers-reduced-motion`. Keep native scrolling, keyboard and touch behavior.
+- Tables: labelled horizontal scroll for intrinsically wide data, readable column widths, no truncation of identifiers without a full-value tooltip or detail view.
+
+*Responsive and bidirectional.*
+- Recompose layouts for phones rather than shrinking them: 390 px and 1440 px are the minimum review widths; the drawer and menu must remain reachable and 44 px touch targets hold on phones.
+- Persian RTL and English LTR are reviewed separately. Field direction follows §11.3.
+
+*Acceptance (add to every applicable change).*
+- Rendered screenshots at desktop and phone width, in Persian and, where the page is bilingual, English; reviewed by eye for hierarchy, alignment, cropping, wording and half-spaces. A successful build or a zero-overflow check alone is not acceptance.
+- Representative before/after screenshots for significant changes, kept outside Git and free of secrets, OTPs, tokens and personal data.
+- Keyboard pass of the main action, tab order and focus return.
+
 ## 20. Open Decisions
 
 | Item | Current status | Required resolution |
