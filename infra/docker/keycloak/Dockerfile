@@ -26,8 +26,9 @@ RUN set -eux; \
     rpm --root /mnt/rootfs -V sqlite-libs; \
     test "$(rpm --root /mnt/rootfs -q sqlite-libs)" = "${SQLITE_NEVRA}"; \
     rpm --root /mnt/rootfs -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | grep -v '^gpg-pubkey-' | sort > /tmp/after; \
-    test "$(diff /tmp/before /tmp/after | grep -c '^[<>]')" = 2; \
-    diff /tmp/before /tmp/after | grep -q "^> ${SQLITE_NEVRA}$"; \
+    comm -23 /tmp/before /tmp/after | grep -qx 'sqlite-libs-3\.34\.1-12\.el9_9\.x86_64'; \
+    test "$(comm -23 /tmp/before /tmp/after | wc -l)" = 1; \
+    test "$(comm -13 /tmp/before /tmp/after)" = "${SQLITE_NEVRA}"; \
     mkdir -p /out/var/lib /out/etc; \
     rpm --root /mnt/rootfs -ql sqlite-libs | while read -r f; do \
       if [ -L "/mnt/rootfs$f" ] || [ -f "/mnt/rootfs$f" ]; then \

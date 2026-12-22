@@ -53,6 +53,8 @@ Matching is **vulnerability ID + package + target class** from the raw scan — 
 
 **Gate behavior:** Trivy remains mandatory. Digest mismatch, expiry, scanner failure, or any fixable finding outside this package+CVE+target allowlist **fails** CI. A green Keycloak job under this exception is **passed with a temporary D-132 exception**, not a clean scan.
 
+**2026-12-22 note:** PR #32 moves both IdPs to the hardened `hamsu/keycloak:26.8.4-hardened` build, which CI scans on the strict path with no exception. Once that PR is merged, this exception binds only a retired digest and no service or CI job uses it. Its status and expiry are unchanged here; retiring it is an owner decision.
+
 ---
 
 ### SE-132-VAULT-2.2.2-18c03dcc
