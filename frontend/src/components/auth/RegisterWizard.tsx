@@ -28,11 +28,9 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { PasswordField } from "@/components/ui/PasswordField";
-import {
-  CheckboxField,
-  TextAreaField,
-  TextField,
-} from "@/components/ui/TextField";
+import { CheckboxField, SelectField, TextField } from "@/components/ui/TextField";
+import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
+import { legalEntityFieldErrors, toLatinDigits } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
 type Step =
@@ -60,9 +58,13 @@ export function RegisterWizard() {
   const [nationality, setNationality] = useState("");
   const [legalName, setLegalName] = useState("");
   const [countryOfIncorporation, setCountryOfIncorporation] = useState("");
-  const [companyRegistrationInfo, setCompanyRegistrationInfo] = useState("");
-  const [ceoFullName, setCeoFullName] = useState("");
-  const [ceoIdentityInfo, setCeoIdentityInfo] = useState("");
+  const [companyType, setCompanyType] = useState<CompanyType | "">("");
+  const [companyTypeOther, setCompanyTypeOther] = useState("");
+  const [registrationNumber, setRegistrationNumber] = useState("");
+  const [registrationDate, setRegistrationDate] = useState("");
+  const [ceoFirstName, setCeoFirstName] = useState("");
+  const [ceoLastName, setCeoLastName] = useState("");
+  const [ceoNationality, setCeoNationality] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
@@ -86,6 +88,8 @@ export function RegisterWizard() {
 
   const requiredLabel = t("common:required");
   const clockLocale = router.locale === "en" ? "en" : "fa";
+  const allCountryOptions = useMemo(() => countryOptions(clockLocale), [clockLocale]);
+  const foreignNationalityOptions = useMemo(() => countryOptions(clockLocale, ["IR"]), [clockLocale]);
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -133,23 +137,40 @@ export function RegisterWizard() {
     };
   }, [router.isReady, router.query.request, step]);
 
+  /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
+    const common = { category, email: email.trim(), termsAccepted };
+    if (category === "legal_entity") {
+      return {
+        ...common,
+        legalName: legalName.trim() || undefined,
+        countryOfIncorporation: countryOfIncorporation || undefined,
+        companyType: companyType || undefined,
+        companyTypeOther: companyType === "other" ? companyTypeOther.trim() || undefined : undefined,
+        registrationNumber: toLatinDigits(registrationNumber).trim() || undefined,
+        registrationDate: registrationDate || undefined,
+        ceoFirstName: ceoFirstName.trim() || undefined,
+        ceoLastName: ceoLastName.trim() || undefined,
+        ceoNationality: ceoNationality || undefined,
+      };
+    }
+    if (origin === "non_iranian") {
+      return {
+        ...common,
+        individualOrigin: origin,
+        firstName: firstName || undefined,
+        lastName: lastName || undefined,
+        nationality: nationality || undefined,
+      };
+    }
     return {
-      category,
-      individualOrigin: category === "individual" ? origin ?? undefined : undefined,
+      ...common,
+      individualOrigin: origin ?? undefined,
       firstName: firstName || undefined,
       lastName: lastName || undefined,
       nationalId: nationalId || undefined,
       mobile: mobile || undefined,
-      email: email.trim(),
-      nationality: nationality || undefined,
-      legalName: legalName || undefined,
-      countryOfIncorporation: countryOfIncorporation || undefined,
-      companyRegistrationInfo: companyRegistrationInfo || undefined,
-      ceoFullName: ceoFullName || undefined,
-      ceoIdentityInfo: ceoIdentityInfo || undefined,
-      termsAccepted,
     };
   }, [
     category,
@@ -162,9 +183,13 @@ export function RegisterWizard() {
     nationality,
     legalName,
     countryOfIncorporation,
-    companyRegistrationInfo,
-    ceoFullName,
-    ceoIdentityInfo,
+    companyType,
+    companyTypeOther,
+    registrationNumber,
+    registrationDate,
+    ceoFirstName,
+    ceoLastName,
+    ceoNationality,
     termsAccepted,
   ]);
 
@@ -210,18 +235,26 @@ export function RegisterWizard() {
     if (!termsAccepted) next.terms = t("auth:termsRequired");
 
     if (category === "individual" && origin === "non_iranian") {
-      if (!nationality.trim()) next.nationality = t("auth:fieldRequired");
+      if (!nationality) next.nationality = t("auth:selectRequired");
     }
     if (category === "legal_entity") {
-      if (!legalName.trim()) next.legalName = t("auth:fieldRequired");
-      if (!countryOfIncorporation.trim()) {
-        next.countryOfIncorporation = t("auth:fieldRequired");
-      }
-      if (!companyRegistrationInfo.trim()) {
-        next.companyRegistrationInfo = t("auth:fieldRequired");
-      }
-      if (!ceoFullName.trim()) next.ceoFullName = t("auth:fieldRequired");
-      if (!ceoIdentityInfo.trim()) next.ceoIdentityInfo = t("auth:fieldRequired");
+      Object.assign(
+        next,
+        legalEntityFieldErrors(
+          {
+            legalName,
+            countryOfIncorporation,
+            companyType,
+            companyTypeOther,
+            registrationNumber,
+            registrationDate,
+            ceoFirstName,
+            ceoLastName,
+            ceoNationality,
+          },
+          (key) => t(`auth:${key}`),
+        ),
+      );
     }
 
     setFieldErrors(next);
@@ -567,70 +600,133 @@ export function RegisterWizard() {
             ) : null}
 
             {category === "individual" && origin === "non_iranian" ? (
-              <TextField
+              <SelectField
                 id="reg-nationality"
                 label={t("auth:nationality")}
                 value={nationality}
                 onChange={(e) => setNationality(e.target.value)}
+                options={foreignNationalityOptions}
+                placeholder={t("auth:selectCountry")}
                 required
                 requiredLabel={requiredLabel}
                 error={fieldErrors.nationality}
-                autoComplete="country-name"
               />
             ) : null}
 
             {category === "legal_entity" ? (
               <>
-                <TextField
-                  id="reg-legal-name"
-                  label={t("auth:legalName")}
-                  value={legalName}
-                  onChange={(e) => setLegalName(e.target.value)}
-                  required
-                  requiredLabel={requiredLabel}
-                  error={fieldErrors.legalName}
-                  autoComplete="organization"
-                />
-                <TextField
-                  id="reg-country"
-                  label={t("auth:countryOfIncorporation")}
-                  value={countryOfIncorporation}
-                  onChange={(e) => setCountryOfIncorporation(e.target.value)}
-                  required
-                  requiredLabel={requiredLabel}
-                  error={fieldErrors.countryOfIncorporation}
-                  autoComplete="country-name"
-                />
-                <TextAreaField
-                  id="reg-company-info"
-                  label={t("auth:companyRegistrationInfo")}
-                  value={companyRegistrationInfo}
-                  onChange={(e) => setCompanyRegistrationInfo(e.target.value)}
-                  required
-                  requiredLabel={requiredLabel}
-                  helpText={t("auth:companyRegistrationHelp")}
-                  error={fieldErrors.companyRegistrationInfo}
-                />
-                <TextField
-                  id="reg-ceo-name"
-                  label={t("auth:ceoFullName")}
-                  value={ceoFullName}
-                  onChange={(e) => setCeoFullName(e.target.value)}
-                  required
-                  requiredLabel={requiredLabel}
-                  error={fieldErrors.ceoFullName}
-                  autoComplete="name"
-                />
-                <TextAreaField
-                  id="reg-ceo-identity"
-                  label={t("auth:ceoIdentityInfo")}
-                  value={ceoIdentityInfo}
-                  onChange={(e) => setCeoIdentityInfo(e.target.value)}
-                  required
-                  requiredLabel={requiredLabel}
-                  helpText={t("auth:ceoIdentityHelp")}
-                  error={fieldErrors.ceoIdentityInfo}
-                />
+                <fieldset className={fieldStyles.group}>
+                  <legend className={fieldStyles.legend}>{t("auth:companySection")}</legend>
+                  <TextField
+                    id="reg-legal-name"
+                    label={t("auth:legalName")}
+                    value={legalName}
+                    onChange={(e) => setLegalName(e.target.value)}
+                    required
+                    requiredLabel={requiredLabel}
+                    helpText={t("auth:legalNameHelp")}
+                    error={fieldErrors.legalName}
+                    autoComplete="organization"
+                    maxLength={200}
+                  />
+                  <SelectField
+                    id="reg-country"
+                    label={t("auth:countryOfIncorporation")}
+                    value={countryOfIncorporation}
+                    onChange={(e) => setCountryOfIncorporation(e.target.value)}
+                    options={allCountryOptions}
+                    placeholder={t("auth:selectCountry")}
+                    required
+                    requiredLabel={requiredLabel}
+                    error={fieldErrors.countryOfIncorporation}
+                  />
+                  <SelectField
+                    id="reg-company-type"
+                    label={t("auth:companyType")}
+                    value={companyType}
+                    onChange={(e) => setCompanyType(e.target.value as CompanyType | "")}
+                    options={COMPANY_TYPES.map((value) => ({ value, label: t(`auth:companyTypes.${value}`) }))}
+                    placeholder={t("auth:selectCompanyType")}
+                    required
+                    requiredLabel={requiredLabel}
+                    error={fieldErrors.companyType}
+                  />
+                  {companyType === "other" ? (
+                    <TextField
+                      id="reg-company-type-other"
+                      label={t("auth:companyTypeOther")}
+                      value={companyTypeOther}
+                      onChange={(e) => setCompanyTypeOther(e.target.value)}
+                      required
+                      requiredLabel={requiredLabel}
+                      error={fieldErrors.companyTypeOther}
+                      maxLength={100}
+                    />
+                  ) : null}
+                  <TextField
+                    id="reg-registration-number"
+                    label={t("auth:registrationNumber")}
+                    value={registrationNumber}
+                    onChange={(e) => setRegistrationNumber(e.target.value)}
+                    required
+                    requiredLabel={requiredLabel}
+                    helpText={t("auth:registrationNumberHelp")}
+                    error={fieldErrors.registrationNumber}
+                    isolateLtr
+                    maxLength={50}
+                    autoComplete="off"
+                  />
+                  <TextField
+                    id="reg-registration-date"
+                    label={t("auth:registrationDate")}
+                    type="date"
+                    value={registrationDate}
+                    onChange={(e) => setRegistrationDate(e.target.value)}
+                    max={new Date().toISOString().slice(0, 10)}
+                    optionalLabel={t("common:optional")}
+                    helpText={t("auth:registrationDateHelp")}
+                    error={fieldErrors.registrationDate}
+                    isolateLtr
+                  />
+                </fieldset>
+                <fieldset className={fieldStyles.group}>
+                  <legend className={fieldStyles.legend}>{t("auth:ceoSection")}</legend>
+                  <TextField
+                    id="reg-ceo-first-name"
+                    label={t("auth:ceoFirstName")}
+                    value={ceoFirstName}
+                    onChange={(e) => setCeoFirstName(e.target.value)}
+                    required
+                    requiredLabel={requiredLabel}
+                    error={fieldErrors.ceoFirstName}
+                    maxLength={100}
+                    autoComplete="off"
+                  />
+                  <TextField
+                    id="reg-ceo-last-name"
+                    label={t("auth:ceoLastName")}
+                    value={ceoLastName}
+                    onChange={(e) => setCeoLastName(e.target.value)}
+                    required
+                    requiredLabel={requiredLabel}
+                    error={fieldErrors.ceoLastName}
+                    maxLength={100}
+                    autoComplete="off"
+                  />
+                  <SelectField
+                    id="reg-ceo-nationality"
+                    label={t("auth:ceoNationality")}
+                    value={ceoNationality}
+                    onChange={(e) => setCeoNationality(e.target.value)}
+                    options={allCountryOptions}
+                    placeholder={t("auth:selectCountry")}
+                    required
+                    requiredLabel={requiredLabel}
+                    helpText={t("auth:ceoNationalityHelp")}
+                    error={fieldErrors.ceoNationality}
+                  />
+                  <Alert tone="info">{t("auth:legalEntityLaterNote")}</Alert>
+                </fieldset>
               </>
             ) : null}
 

@@ -27,7 +27,8 @@ async function run() {
   assert.ok(files.includes("V8__verification_decision_audit.sql"));
   assert.equal(files.includes("V8__verification_check.sql"), false);
   assert.deepEqual(files, [...files].sort(compareFlywaySqlFiles));
-  assert.equal(files[files.length - 1], "V9__kyc_kyb_provider_evidence.sql");
+  assert.equal(files[files.length - 1], "V10__structured_legal_entity_registration.sql");
+  assert.equal(files[files.length - 2], "V9__kyc_kyb_provider_evidence.sql");
   // Ordering beyond V9: numeric, not lexical; same-version files keep name order.
   assert.deepEqual(
     ["V10__next.sql", "V9__kyc.sql", "V7__b.sql", "V100__later.sql", "V7__a.sql", "V2__x.sql"].sort(compareFlywaySqlFiles),
@@ -111,21 +112,117 @@ async function run() {
   const again = await applyIdentitySchemaBootstrap();
   assert.equal(again.applied.length, 0);
 
-  // --- Beyond V9: a future V10 that depends on a V9 table applies after V9, on a fresh schema
-  // and as an upgrade of a V9 database, and is then skipped on restart.
+  // --- V10 structured legal-entity registration: upgrade of a V9 database keeps legacy rows
+  // verbatim, new rows are structured, and neither shape can be stored empty.
+  const v9Dir = mkdtempSync(join(tmpdir(), "identity-sql-v9-"));
+  for (const f of files.filter((name) => !name.startsWith("V10__"))) {
+    copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(v9Dir, f));
+  }
+  await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
+  await applyIdentitySchemaBootstrap(v9Dir);
+  rmSync(v9Dir, { recursive: true, force: true });
+  const legacyUser = "00000000-0000-4000-8000-00000000a001";
+  const legacyOrg = "00000000-0000-4000-8000-00000000b001";
+  await query(
+    `INSERT INTO user_account (user_account_id, account_category, email, registration_lifecycle, status, created_at, updated_at)
+     VALUES ($1, 'legal_entity_operator', 'legacy-org@example.test', 'active_restricted', 'active', NOW(), NOW())`,
+    [legacyUser],
+  );
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1, 'Synthetic Legacy Co', 'IR', 'Reg 123 / Tehran — free text', NOW(), NOW())`,
+    [legacyOrg],
+  );
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1, $2, 'Synthetic CEO', 'free text identity', NOW())`,
+    [legacyUser, legacyOrg],
+  );
+  const upgradeV10 = await applyIdentitySchemaBootstrap();
+  assert.deepEqual(upgradeV10.applied, ["V10__structured_legal_entity_registration.sql"]);
+  const { rows: legacyRows } = await query<{
+    company_registration_info: string; registration_data_format: string; company_type: string | null;
+    registration_number: string | null; ceo_identity_info: string; ceo_first_name: string | null;
+  }>(
+    `SELECT o.company_registration_info, o.registration_data_format, o.company_type, o.registration_number,
+            op.ceo_identity_info, op.ceo_first_name
+     FROM organization o JOIN organization_operator op USING (organization_id) WHERE o.organization_id = $1`,
+    [legacyOrg],
+  );
+  assert.deepEqual(legacyRows[0], {
+    company_registration_info: "Reg 123 / Tehran — free text",
+    registration_data_format: "legacy_text",
+    company_type: null,
+    registration_number: null,
+    ceo_identity_info: "free text identity",
+    ceo_first_name: null,
+  }, "legacy text is preserved and never parsed into structured columns");
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, registration_data_format,
+       company_type, registration_number, registration_date, created_at, updated_at)
+     VALUES ('00000000-0000-4000-8000-00000000b002', 'Synthetic Structured Co', 'AE', 'structured',
+       'other', 'CN-1', '2019-03-01', NOW(), NOW())`,
+  );
+  await assert.rejects(
+    query(
+      `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, registration_data_format, created_at, updated_at)
+       VALUES ('00000000-0000-4000-8000-00000000b003', 'Empty', 'IR', 'structured', NOW(), NOW())`,
+    ),
+    /organization_registration_data_present_check/,
+  );
+  await assert.rejects(
+    query(
+      `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, created_at, updated_at)
+       VALUES ('00000000-0000-4000-8000-00000000b004', 'Empty legacy', 'IR', NOW(), NOW())`,
+    ),
+    /organization_registration_data_present_check/,
+  );
+  const structuredUser = "00000000-0000-4000-8000-00000000a002";
+  await query(
+    `INSERT INTO user_account (user_account_id, account_category, email, registration_lifecycle, status, created_at, updated_at)
+     VALUES ($1, 'legal_entity_operator', 'structured-org@example.test', 'active_restricted', 'active', NOW(), NOW())`,
+    [structuredUser],
+  );
+  await assert.rejects(
+    query(
+      `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, created_at)
+       VALUES ($1, '00000000-0000-4000-8000-00000000b002', 'Nobody', NOW())`,
+      [structuredUser],
+    ),
+    /organization_operator_ceo_data_present_check/,
+  );
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_first_name,
+       ceo_last_name, ceo_nationality_country_code, created_at)
+     VALUES ($1, '00000000-0000-4000-8000-00000000b002', 'Sara Example', 'Sara', 'Example', 'DE', NOW())`,
+    [structuredUser],
+  );
+  assert.equal((await applyIdentitySchemaBootstrap()).applied.length, 0, "V10 is skipped on restart");
+
+  // --- Beyond V10: numeric ordering (V11 after V10), failure leaves nothing applied or recorded,
+  // and the corrected file then applies once.
   const dir = mkdtempSync(join(tmpdir(), "identity-sql-"));
   for (const f of files) copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(dir, f));
   writeFileSync(
-    join(dir, "V10__synthetic_after_v9.sql"),
-    "ALTER TABLE visual_kyc_result ADD COLUMN IF NOT EXISTS synthetic_ordering_probe TEXT;\n",
+    join(dir, "V11__synthetic_after_v10.sql"),
+    "ALTER TABLE organization ADD COLUMN synthetic_probe TEXT;\nALTER TABLE organization ADD COLUMN no_such_type_probe NOT_A_TYPE;\n",
   );
+  await assert.rejects(applyIdentitySchemaBootstrap(dir));
+  const { rows: probe } = await query<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'organization' AND column_name = 'synthetic_probe') AS exists`,
+  );
+  assert.equal(probe[0].exists, false, "a failed migration file leaves no partial change");
+  const { rows: notRecorded } = await query(`SELECT 1 FROM schema_bootstrap WHERE filename = 'V11__synthetic_after_v10.sql'`);
+  assert.equal(notRecorded.length, 0);
+  writeFileSync(
+    join(dir, "V11__synthetic_after_v10.sql"),
+    "ALTER TABLE organization ADD COLUMN IF NOT EXISTS synthetic_probe TEXT;\n",
+  );
+  assert.deepEqual((await applyIdentitySchemaBootstrap(dir)).applied, ["V11__synthetic_after_v10.sql"]);
   await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
-  const freshTen = await applyIdentitySchemaBootstrap(dir);
-  assert.deepEqual(freshTen.applied, [...files, "V10__synthetic_after_v9.sql"]);
-  await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
-  await applyIdentitySchemaBootstrap();
-  const upgradeTen = await applyIdentitySchemaBootstrap(dir);
-  assert.deepEqual(upgradeTen.applied, ["V10__synthetic_after_v9.sql"]);
+  const freshEleven = await applyIdentitySchemaBootstrap(dir);
+  assert.deepEqual(freshEleven.applied, [...files, "V11__synthetic_after_v10.sql"]);
   assert.equal((await applyIdentitySchemaBootstrap(dir)).applied.length, 0);
   rmSync(dir, { recursive: true, force: true });
 

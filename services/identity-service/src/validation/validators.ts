@@ -9,6 +9,7 @@ import {
   isValidIranianNationalId,
   isValidPasswordPolicy,
 } from "./iran";
+import { COUNTRY_CODES, isPastIsoDate } from "./legal-entity";
 
 @ValidatorConstraint({ name: "iranianNationalId", async: false })
 export class IranianNationalIdConstraint implements ValidatorConstraintInterface {
@@ -75,6 +76,53 @@ export function IsPasswordPolicy(validationOptions?: ValidationOptions) {
       options: validationOptions,
       constraints: [],
       validator: PasswordPolicyConstraint,
+    });
+  };
+}
+
+@ValidatorConstraint({ name: "countryCode", async: false })
+export class CountryCodeConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args?: { constraints?: unknown[] }) {
+    const exclude = (args?.constraints?.[0] as string[] | undefined) ?? [];
+    return typeof value === "string" && COUNTRY_CODES.has(value) && !exclude.includes(value);
+  }
+  defaultMessage() {
+    return "must be an ISO 3166-1 alpha-2 country code";
+  }
+}
+
+/** Decorator: ISO 3166-1 alpha-2 country code, optionally excluding some codes. */
+export function IsCountryCode(options: { exclude?: string[] } = {}, validationOptions?: ValidationOptions) {
+  return (object: object, propertyName: string) => {
+    registerDecorator({
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      constraints: [options.exclude ?? []],
+      validator: CountryCodeConstraint,
+    });
+  };
+}
+
+@ValidatorConstraint({ name: "pastIsoDate", async: false })
+export class PastIsoDateConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    return isPastIsoDate(value);
+  }
+  defaultMessage() {
+    return "must be a past date in YYYY-MM-DD form";
+  }
+}
+
+/** Decorator: a real calendar date, not in the future. */
+export function IsPastIsoDate(validationOptions?: ValidationOptions) {
+  return (object: object, propertyName: string) => {
+    registerDecorator({
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      constraints: [],
+      validator: PastIsoDateConstraint,
     });
   };
 }

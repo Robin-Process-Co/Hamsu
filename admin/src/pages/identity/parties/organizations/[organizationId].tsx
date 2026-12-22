@@ -7,6 +7,18 @@ import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import styles from "../parties.module.css";
 
+/** Iranian Commercial Code legal forms (identity-service `COMPANY_TYPES`, TASK 13C). */
+const COMPANY_TYPE_LABELS: Record<string, string> = {
+  private_joint_stock: "سهامی خاص",
+  public_joint_stock: "سهامی عام",
+  limited_liability: "با مسئولیت محدود",
+  general_partnership: "تضامنی",
+  mixed_non_joint_stock: "مختلط غیرسهامی",
+  mixed_joint_stock: "مختلط سهامی",
+  proportional_liability: "نسبی",
+  cooperative: "تعاونی",
+};
+
 function missing(value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";
   if (typeof value === "boolean") return value ? "بله" : "خیر";
@@ -86,7 +98,20 @@ export default function OrganizationPartyDetailPage() {
                 <li>شناسه: <span className="ltr-isolate" dir="ltr">{missing(detail.organizationId)}</span></li>
                 <li>نام حقوقی: {missing(detail.legalName)}</li>
                 <li>کشور محل ثبت: {missing(detail.countryOfIncorporation)}</li>
-                <li>شماره ثبت: {missing(detail.registrationNumber)}</li>
+                <li>شماره ثبت: <span className="ltr-isolate" dir="ltr">{missing(detail.registrationNumber)}</span></li>
+                <li>
+                  نوع شرکت:{" "}
+                  {detail.companyType === "other"
+                    ? `سایر — ${missing(detail.companyTypeOther)}`
+                    : COMPANY_TYPE_LABELS[String(detail.companyType)] ?? missing(detail.companyType)}
+                </li>
+                <li>تاریخ ثبت: <span className="ltr-isolate" dir="ltr">{missing(detail.registrationDate)}</span></li>
+                <li>
+                  قالب اطلاعات ثبت:{" "}
+                  {detail.registrationDataFormat === "structured"
+                    ? "ساخت‌یافته"
+                    : "متن آزاد پیش از ثبت‌نام ساخت‌یافته (نمایش داده نمی‌شود)"}
+                </li>
                 <li>وضعیت شرکت: {missing(detail.status)}</li>
                 <li>خارجی: {missing(detail.isForeign)}</li>
                 <li>وضعیت ذخیره‌شده KYB: {missing(detail.kybStatus)}</li>
