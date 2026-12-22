@@ -3,7 +3,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-IMAGE="postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2"
+IMAGE="postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae"
+# The drill restores into the same PostgreSQL 16.16 server; CI uses the official image (no registry login).
+export HAMSU_RESTORE_PG_IMAGE="$IMAGE"
 PY="$ROOT/infra/scripts/network-hardening-manifest.py"
 BACKUP_SH="$ROOT/infra/scripts/network-hardening-backup.sh"
 RESTORE_SH="$ROOT/infra/scripts/network-hardening-restore-verify.sh"
