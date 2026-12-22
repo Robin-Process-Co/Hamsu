@@ -39,6 +39,19 @@ export const ALLOCATION_STATUS_LABELS: Record<string, string> = {
   superseded: "جایگزین‌شده",
 };
 
+export const LIABLE_SIDE_LABELS: Record<string, string> = {
+  organizer: "برگزارکننده",
+  winning_participant: "شرکت‌کننده‌ی برنده",
+};
+
+export const INVOICE_STATUS_LABELS: Record<string, string> = {
+  issued: "صادرشده",
+  debt_posted: "ثبت‌شده به‌عنوان بدهی",
+  partially_paid: "پرداخت جزئی",
+  settled: "تسویه‌شده",
+  voided: "باطل‌شده",
+};
+
 const ERROR_LABELS: Record<string, string> = {
   PERMISSION_KEY_NOT_APPROVED: "برای این عملیات هنوز مجوزی در کاتالوگ دسترسی تصویب نشده است. تا زمان تصویب، برای همه غیرفعال می‌ماند.",
   FORBIDDEN: "مجوز این عملیات برای حساب شما ثبت نشده است.",

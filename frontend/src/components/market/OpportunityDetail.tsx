@@ -114,7 +114,8 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
       </Panel>
 
-      {owner ? (
+      {/* No empty panel: it appears only while an action, or the result of one, exists. */}
+      {owner && ((item.state === "Draft" && !item.isRemainder) || CANCELLABLE.has(item.state) || actionError || problems.length > 0) ? (
         <Panel id="manage" title={t("market:manage.title")}>
           <div className={styles.stack}>
             {actionError ? <Alert tone="error"><ErrorText error={actionError} /></Alert> : null}

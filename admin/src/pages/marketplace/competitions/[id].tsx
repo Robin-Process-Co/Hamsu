@@ -11,6 +11,8 @@ import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import {
   ALLOCATION_STATUS_LABELS,
+  INVOICE_STATUS_LABELS,
+  LIABLE_SIDE_LABELS,
   COMPETITION_OUTCOME_LABELS,
   COMPETITION_PHASE_LABELS,
   MODE_LABELS,
@@ -113,6 +115,7 @@ function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () 
 function DetailView(props: { id: string; capabilities: MarketCapabilities | null }) {
   const { data, loading, error, reload } = useMarketLoad<Detail>(`/competitions/${props.id}`);
   const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
@@ -188,11 +191,13 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         )}
       </Panel>
 
+      {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
       {mayInvalidate && target ? (
         <Invalidate
           opportunityId={data.opportunityId}
           row={target}
           onDone={() => {
+            setNotice(`پیشنهاد ${target.alias} باطل و رتبه‌بندی دوباره محاسبه شد.`);
             setSelected(null);
             reload();
           }}
@@ -256,9 +261,9 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                 {data.invoices.map((i) => (
                   <tr key={i.invoiceId}>
                     <td>{marketTs(i.issuedAt)}</td>
-                    <td>{i.liableSide === "organizer" ? "برگزارکننده" : i.liableSide === "participant" ? "شرکت‌کننده" : i.liableSide}</td>
+                    <td>{labelOf(LIABLE_SIDE_LABELS, i.liableSide)}</td>
                     <td className={styles.mono}>{i.feeAmount}</td>
-                    <td className={styles.mono}>{i.status}</td>
+                    <td>{labelOf(INVOICE_STATUS_LABELS, i.status)}</td>
                     <td className={styles.mono}>{i.allocationId}</td>
                   </tr>
                 ))}

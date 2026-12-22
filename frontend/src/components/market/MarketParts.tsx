@@ -127,9 +127,12 @@ export function Countdown({ targetIso, offsetMs, label, doneLabel }: CountdownPr
     <div className={`${styles.countdown} ${urgent ? styles.countdownUrgent : ""}`} role="timer" aria-live="off">
       <span className={styles.countdownLabel}>{left.totalMs > 0 ? label : doneLabel}</span>
       {left.totalMs > 0 ? (
-        <span className={`${styles.countdownValue} ltr-isolate`}>
-          {left.days > 0 ? `${formatInteger(left.days, locale)} ${t("market:countdown.days")} ` : ""}
-          {two(left.hours)}:{two(left.minutes)}:{two(left.seconds)}
+        <span className={styles.countdownValue}>
+          {/* The day count follows the page direction; only the clock is isolated left-to-right. */}
+          {left.days > 0 ? <span>{`${formatInteger(left.days, locale)} ${t("market:countdown.days")} `}</span> : null}
+          <span className="ltr-isolate">
+            {two(left.hours)}:{two(left.minutes)}:{two(left.seconds)}
+          </span>
         </span>
       ) : null}
     </div>
