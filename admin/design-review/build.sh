@@ -42,10 +42,14 @@ export default function AdminReviewApp({ Component, pageProps }: AppProps) {
         style={{
           position: "fixed", insetInlineEnd: 8, insetBlockEnd: 8, zIndex: 9999, margin: 0,
           padding: "2px 10px", borderRadius: 6, background: "#ffd772", color: "#2a2003",
-          font: "600 12px/1.8 system-ui, sans-serif", pointerEvents: "none",
+          font: "600 12px/1.8 system-ui, sans-serif",
         }}
       >
-        بازبینی طراحی · داده‌های ساختگی
+        بازبینی طراحی · داده‌های ساختگی ·{" "}
+        {/* Plain link on purpose: the API route sets the synthetic cookie and redirects. */}
+        <a href="/api/review/enter" style={{ color: "inherit" }}>
+          ورود ساختگی
+        </a>
       </p>
     </>
   );

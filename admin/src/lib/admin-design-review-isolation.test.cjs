@@ -24,4 +24,7 @@ const api = fs.readFileSync(path.join(root, "design-review/synthetic-api.ts"), "
 for (const banned of ["fetch(", "process.env", "requireSession", "VAULT", "Bearer"]) {
   assert.equal(api.includes(banned), false, banned);
 }
+// The review-only entry route may set only the fixed synthetic placeholder cookie.
+assert.match(api, /hamsu_admin_session=synthetic-review; Path=\/; HttpOnly; SameSite=Strict/);
+assert.equal((api.match(/Set-Cookie/g) || []).length, 1);
 console.log("admin-design-review-isolation.test.cjs ok");

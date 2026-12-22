@@ -225,9 +225,22 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ],
 ];
 
+/**
+ * Lets a reviewer open the authenticated pages from a browser without the multi-step sign-in.
+ * The cookie value is a fixed placeholder that only this synthetic route set answers; the real
+ * Admin app never accepts it because review builds are never deployed.
+ */
+const REVIEW_SESSION_COOKIE = "hamsu_admin_session=synthetic-review; Path=/; HttpOnly; SameSite=Strict";
+
 export default function syntheticApi(req: NextApiRequest, res: NextApiResponse) {
   const parts = req.query.path;
   const path = Array.isArray(parts) ? parts.join("/") : String(parts || "");
+  if (req.method === "GET" && path === "review/enter") {
+    res.setHeader("Set-Cookie", REVIEW_SESSION_COOKIE);
+    res.setHeader("Cache-Control", "no-store");
+    res.redirect(302, "/");
+    return;
+  }
   for (const [method, pattern, answer] of ROUTES) {
     const match = path.match(pattern);
     if (match && req.method === method) {
