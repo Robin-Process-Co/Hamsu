@@ -127,6 +127,9 @@ jobs:
           grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/security/check-keycloak-tracing.py infra/security/keycloak-trivy-exception.json
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-postgres-pins.py .github/workflows/deploy-vps.yml
+          bash -n infra/scripts/postgres-upgrade-gate.sh infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
   network-backup-drill:

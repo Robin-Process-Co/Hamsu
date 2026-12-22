@@ -10,7 +10,10 @@ x-service-common: &service-common
 
 services:
   postgres:
-    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    # Hardened PostgreSQL 16.16 (postgres-image.yml), the same digest for Main and Admin. Pulled by
+    # deploy-vps only; a running server is recreated on a new image only with postgres_upgrade_authorized.
+    image: ghcr.io/robin-process-co/hamsu-postgres@sha256:c45ea5c0dabfbda63ce0e03740b14db4caa4c182043dad994ca06e461bc945fc
+    pull_policy: never
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu
@@ -30,7 +33,10 @@ services:
 
   # Separate Admin plane database — never attach main-plane services here (D-054/D-057).
   postgres-admin:
-    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    # Hardened PostgreSQL 16.16 (postgres-image.yml), the same digest for Main and Admin. Pulled by
+    # deploy-vps only; a running server is recreated on a new image only with postgres_upgrade_authorized.
+    image: ghcr.io/robin-process-co/hamsu-postgres@sha256:c45ea5c0dabfbda63ce0e03740b14db4caa4c182043dad994ca06e461bc945fc
+    pull_policy: never
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu_admin

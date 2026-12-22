@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 # Restore target: the hardened server image by digest (pulled on the host by an authorized deploy).
 # HAMSU_RESTORE_PG_IMAGE may name another digest-pinned PostgreSQL 16 image (CI uses the official one).
-DEFAULT_IMAGE = "HARDENED_POSTGRES_DIGEST_PENDING"
+DEFAULT_IMAGE = "ghcr.io/robin-process-co/hamsu-postgres@sha256:c45ea5c0dabfbda63ce0e03740b14db4caa4c182043dad994ca06e461bc945fc"
 IMAGE = os.environ.get("HAMSU_RESTORE_PG_IMAGE") or DEFAULT_IMAGE
 MAC_SALT = b"hamsu-backup-hmac-v1"
 PBKDF2_ROUNDS = 210000

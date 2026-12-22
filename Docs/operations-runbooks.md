@@ -330,13 +330,20 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 **Effect.** 16.11 rejects the option, so a strict restore (`pg_restore --exit-on-error`, `ON_ERROR_STOP=1`) of any current dump into 16.11 stops at the first table. The restore drill in `network-hardening-restore-verify.sh` uses 16.11 and requires the source and target versions to match, so it cannot pass on these servers today. A lenient restore logs about 492 errors per database but keeps all rows.
 
-**Tested procedure.** With source and target on `postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae`, the unmodified backup and restore drill passed on disposable copies of both instances on 2026-12-22:
-- encrypted backup: 15 databases, 17 artifacts
-- `verify_ok`
-- strict restore with `restore_ok` for main (11 databases) and admin (4 databases)
-- cleanup complete
+**Correction (2026-12-22, later the same day).** The shared servers hold **13** databases: Main 10 (`audit`, `competition`, `config`, `contract`, `identity`, `identity_d133_test`, `keycloak`, `notification`, `opportunity`, `postgres`) and Admin 3 (`admin`, `keycloak_admin`, `postgres`). The earlier counts of 15 databases (11 + 4) came from the copy method, which added one extra database per instance; they did not exist on the servers.
 
-The shared servers were only read. Making this the live procedure needs the Compose and drill Postgres pin moved to 16.16, which is an owner decision (see `IMAGE_PINS.md`).
+**Resolution (hardened image).** Main and Admin are configured on the hardened 16.16 image (`IMAGE_PINS.md`), which reads these catalogs. Validation on 2026-12-22, entirely on disposable containers and read-only base-backup copies (the shared servers' start times were unchanged):
+- fresh initialization of both instances through the official entrypoint and init SQL; all server processes as `postgres`
+- all 17 application migrations on the fresh servers, none failed
+- the copied servers on the hardened image: row counts identical to 16.11 in every database; `schema_bootstrap` 11 of 11
+- strict dump and restore of every database into a fresh hardened server: all passed despite the `pg_attver` columns (2006 per instance), which 16.16 accepts
+- Keycloak 26.8.4 started on both copies without errors
+- encrypted backup and strict restore drill: `backup_complete databases=13 artifacts=15`, `verify_ok`, `restore_ok` Main 10 and Admin 3, cleanup complete
+- rollback: official 16.11 starts on data directories the hardened server used, with identical non-Keycloak rows (16.11 still cannot strictly restore dumps, as above)
+
+The drill now restores database-level grants, compares effective privileges (`acldefault`), and accepts a restore target of the same major version at an equal or newer patch. Its default restore image is the hardened digest; `HAMSU_RESTORE_PG_IMAGE` may name another digest-pinned PostgreSQL 16 image.
+
+**No implicit upgrade.** `deploy-vps` runs `infra/scripts/postgres-upgrade-gate.sh` before any `up`. Unless the dispatch sets `postgres_upgrade_authorized` (default false), each running server is pinned to the image it runs now through a temporary Compose override, so dependency recreation cannot replace it. The hardened image is pulled only when it will be used, so a manual `up` on the host without the override fails (`pull_policy: never`, image absent) instead of upgrading. CI (`check-postgres-pins.py`) guards both.
 
 ### 2.3 Restore procedure (meet RTO)
 
@@ -515,6 +522,7 @@ In **development**, the temporary password is the known development bootstrap va
      The published digest is then pinned in Compose (`pull_policy: never`, no build) and in the exception. `dependency-security.yml` pulls that digest read-only, confirms it is the image published for the current Dockerfile content, and scans it on the exception path. `deploy-vps.yml` pulls the same digest with the job's read-only token in a throwaway Docker config, checks the pulled RepoDigest, and never builds Keycloak on the host.
 
      **2026-12-22:** the first push was refused until the organization allowed private package creation. The retry published `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`: private, linked to this repository, and refused for anonymous pulls (HTTP 403).
+   - PostgreSQL (build once, scan once): `postgres-image.yml` builds `infra/docker/postgres` once per Dockerfile content, runs `verify-image.sh` (fresh init, uid 70, no gosu, 16.16), scans on the strict path (any fixable finding fails; no exception exists) and pushes to the private `ghcr.io/robin-process-co/hamsu-postgres`. `dependency-security.yml` pulls the pinned digest, confirms it matches the current Dockerfile tag, re-runs `verify-image.sh` and scans it strictly. Upgrading the running shared servers is a separate owner authorization (§2.2a).
    - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
