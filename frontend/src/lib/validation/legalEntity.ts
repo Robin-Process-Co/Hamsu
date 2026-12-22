@@ -1,3 +1,4 @@
+import { toLatinDigits } from "./iran";
 import { COMPANY_TYPES, COUNTRY_CODES } from "@/lib/countries";
 
 /**
@@ -17,12 +18,8 @@ export type LegalEntityInput = {
   ceoNationality: string;
 };
 
-/** Persian and Arabic-Indic digits to Latin; everything else unchanged. */
-export function toLatinDigits(value: string): string {
-  return value
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-}
+/** Shared digit normalization (`./iran`); re-exported for the legal-entity callers. */
+export { toLatinDigits };
 
 const REGISTRATION_NUMBER = /^[0-9A-Za-z][0-9A-Za-z/\-. ]{0,49}$/;
 

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
+import { latinDigitsTransform } from "../validation/iran";
 import {
   Equals,
   IsBoolean,
@@ -15,7 +16,7 @@ import {
   ValidateNested,
 } from "class-validator";
 import { IsCountryCode, IsIranianMobile, IsIranianNationalId, IsPasswordPolicy, IsPastIsoDate } from "../validation/validators";
-import { COMPANY_TYPES, REGISTRATION_NUMBER_PATTERN, toLatinDigits, type CompanyType } from "../validation/legal-entity";
+import { COMPANY_TYPES, REGISTRATION_NUMBER_PATTERN, type CompanyType } from "../validation/legal-entity";
 
 /**
  * Start registration body — dual-validated with PWA Zod/Formik.
@@ -147,7 +148,7 @@ export class StartRegistrationDto {
 
   @ApiPropertyOptional({ maxLength: 50, description: "Registration number as printed; Persian digits are accepted" })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
-  @Transform(({ value }) => (typeof value === "string" ? toLatinDigits(value).trim() : value))
+  @Transform(latinDigitsTransform)
   @Matches(REGISTRATION_NUMBER_PATTERN)
   registrationNumber?: string;
 

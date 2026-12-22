@@ -22,7 +22,7 @@ import {
   passwordSchema,
   zodToFieldErrors,
 } from "@/lib/validation/authSchemas";
-import { normalizeIranianMobile } from "@/lib/validation/iran";
+import { normalizeIranianMobile, toLatinDigits } from "@/lib/validation/iran";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -30,7 +30,7 @@ import { OtpField } from "@/components/ui/OtpField";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { CheckboxField, SelectField, TextField } from "@/components/ui/TextField";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
-import { legalEntityFieldErrors, toLatinDigits } from "@/lib/validation/legalEntity";
+import { legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
 type Step =

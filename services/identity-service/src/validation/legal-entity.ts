@@ -1,3 +1,5 @@
+import { toLatinDigits } from "./iran";
+
 /**
  * Structured legal-entity registration vocabulary (D-123 amendment 2026-12-22, TASK 13C).
  *
@@ -33,12 +35,8 @@ export const COMPANY_TYPES = [
 ] as const;
 export type CompanyType = (typeof COMPANY_TYPES)[number];
 
-/** Persian and Arabic-Indic digits to Latin; everything else unchanged. */
-export function toLatinDigits(value: string): string {
-  return value
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-}
+/** Shared digit normalization (`./iran`); re-exported for the legal-entity callers. */
+export { toLatinDigits };
 
 /** Registration numbers: letters, digits and the separators used on registry certificates. */
 export const REGISTRATION_NUMBER_PATTERN = /^[0-9A-Za-z][0-9A-Za-z/\-. ]{0,49}$/;
