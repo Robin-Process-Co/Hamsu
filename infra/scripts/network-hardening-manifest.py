@@ -13,7 +13,10 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-IMAGE = "postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2"
+# Restore target: the hardened server image by digest (pulled on the host by an authorized deploy).
+# HAMSU_RESTORE_PG_IMAGE may name another digest-pinned PostgreSQL 16 image (CI uses the official one).
+DEFAULT_IMAGE = "HARDENED_POSTGRES_DIGEST_PENDING"
+IMAGE = os.environ.get("HAMSU_RESTORE_PG_IMAGE") or DEFAULT_IMAGE
 MAC_SALT = b"hamsu-backup-hmac-v1"
 PBKDF2_ROUNDS = 210000
 NAME_RE = __import__("re").compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -86,6 +89,23 @@ def psql(container, user, database, sql, password_file=None):
     return result.stdout.decode("utf-8").splitlines()
 
 
+def restore_version_ok(source, target):
+    """Same major version, target patch equal or newer: the supported direction for a restore.
+
+    A catalog written by a newer patch (for example the `pg_attver` column option) cannot be
+    restored strictly into an older patch, so older targets are refused.
+    """
+    def parts(version):
+        numbers = [int(x) for x in __import__("re").findall(r"\d+", str(version))[:2]]
+        return numbers + [0] * (2 - len(numbers))
+    src, tgt = parts(source), parts(target)
+    return src[0] == tgt[0] and tgt[1] >= src[1]
+
+
+def quote_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def quote_ident(name):
     if not NAME_RE.match(name):
         die(f"Refusing an unexpected SQL name: {name!r}")
@@ -136,7 +156,7 @@ def query_meta(container, user, database):
         user,
         database,
         "SELECT n.nspname || '|' || c.relname || '|' || pg_catalog.pg_get_userbyid(c.relowner) "
-        "|| '|' || COALESCE(c.relacl::text, '') FROM pg_class c "
+        "|| '|' || COALESCE(c.relacl, acldefault('r', c.relowner))::text FROM pg_class c "
         "JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema') "
         "AND n.nspname NOT LIKE 'pg\\_%' ORDER BY n.nspname, c.relname",
@@ -231,7 +251,7 @@ def dump_instance(container, user, instance, outdir, passfile, version):
             container,
             user,
             "postgres",
-            "SELECT COALESCE(datacl::text, '') FROM pg_database WHERE datname = "
+            "SELECT COALESCE(datacl, acldefault('d', datdba))::text FROM pg_database WHERE datname = "
             f"'{name}'",
         )
         artifacts.append(
@@ -344,6 +364,8 @@ def wait_ready(container, user):
 
 
 def start_container(name, network, db_passfile, state_path):
+    if "@sha256:" not in IMAGE:
+        die("Restore image must be pinned by digest (HAMSU_RESTORE_PG_IMAGE)")
     with open(state_path, "a", encoding="utf-8") as handle:
         handle.write(f"container {name}\n")
         handle.write(f"network {network}\n")
@@ -420,6 +442,16 @@ def restore_instance(container, instance, manifest, outdir, passfile):
             "postgres",
             f"ALTER DATABASE {quote_ident(database)} OWNER TO {quote_ident(owner)}",
         )
+        # pg_restore without --create does not carry database-level grants (datacl). Restore the
+        # exact ACL recorded at backup time; the roles it names come from the globals artifact.
+        acl = item.get("acl") or ""
+        if acl:
+            psql(
+                container,
+                "hamsu_restore_drill",
+                "postgres",
+                f"UPDATE pg_database SET datacl = {quote_literal(acl)}::aclitem[] WHERE datname = {quote_literal(database)}",
+            )
 
 
 def observed_instance(container, instance):
@@ -443,7 +475,7 @@ def observed_instance(container, instance):
             container,
             "hamsu_restore_drill",
             "postgres",
-            f"SELECT COALESCE(datacl::text, '') FROM pg_database WHERE datname = '{name}'",
+            f"SELECT COALESCE(datacl, acldefault('d', datdba))::text FROM pg_database WHERE datname = '{name}'",
         )
         artifacts.append(
             {
@@ -477,11 +509,23 @@ def compare(expected, observed, instance):
     for name, item in exp_dbs.items():
         got = obs_dbs[name]
         if got["owner"] != item["owner"] or got.get("acl") != item.get("acl"):
-            die(f"Ownership or privilege mismatch on {instance}.{name}")
-        if got["schemas"] != item["schemas"] or got["extensions"] != item["extensions"] or got["tables"] != item["tables"]:
-            die(f"Schema, extension, table, or grant mismatch on {instance}.{name}")
-        if got["postgres_version"] != item["postgres_version"]:
-            die(f"PostgreSQL version mismatch on {instance}.{name}")
+            die(
+                f"Ownership or privilege mismatch on {instance}.{name}: "
+                f"owner {item['owner']} -> {got['owner']}, acl {item.get('acl')!r} -> {got.get('acl')!r}"
+            )
+        for key in ("schemas", "extensions", "tables"):
+            if got[key] != item[key]:
+                expected = [entry for entry in item[key] if entry not in got[key]][:2]
+                observed = [entry for entry in got[key] if entry not in item[key]][:2]
+                die(
+                    f"Schema, extension, table, or grant mismatch on {instance}.{name} ({key}): "
+                    f"expected {expected} observed {observed}"
+                )
+        if not restore_version_ok(item["postgres_version"], got["postgres_version"]):
+            die(
+                f"PostgreSQL version mismatch on {instance}.{name}: "
+                f"{item['postgres_version']} cannot be restored into {got['postgres_version']}"
+            )
     print(f"restore_ok instance={instance} databases={len(exp_dbs)}")
 
 
