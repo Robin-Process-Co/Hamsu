@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type Detail = {
@@ -147,17 +147,17 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           <Term label="نوع رقابت" value={labelOf(MODE_LABELS, data.mode)} />
           <Term label="تقسیم‌پذیری" value={data.divisible ? "تقسیم‌پذیر" : "تقسیم‌ناپذیر"} />
           <Term label="ارز معامله" value={data.transactionCurrency} />
-          <Term label="قیمت پایه" value={data.basePrice} ltr />
-          <Term label="گام قیمت" value={data.priceStep} ltr />
-          <Term label="حداکثر گام قیمت" value={data.maxPriceStep} ltr />
-          <Term label="سقف مقدار" value={data.quantityCap ? `${data.quantityCap}${unit}` : null} ltr />
-          <Term label="حداقل مقدار" value={data.minimumQuantity ? `${data.minimumQuantity}${unit}` : null} ltr />
-          <Term label="گام مقدار" value={data.quantityStep} ltr />
-          <Term label="وزن قیمت" value={data.priceWeight} ltr />
-          <Term label="وزن مقدار" value={data.quantityWeight} ltr />
-          <Term label="حداقل تخصیص هر برنده" value={data.minAllocationQuantity} ltr />
-          <Term label="حداقل مجموع تخصیص" value={data.minTotalAllocation} ltr />
-          <Term label="حداکثر تعداد برنده" value={data.maxWinnerCount} />
+          <Term label="قیمت پایه" value={data.basePrice ? marketNumber(data.basePrice) : null} />
+          <Term label="گام قیمت" value={data.priceStep ? marketNumber(data.priceStep) : null} />
+          <Term label="حداکثر گام قیمت" value={data.maxPriceStep ? marketNumber(data.maxPriceStep) : null} />
+          <Term label="سقف مقدار" value={data.quantityCap ? `${marketNumber(data.quantityCap)}${unit}` : null} />
+          <Term label="حداقل مقدار" value={data.minimumQuantity ? `${marketNumber(data.minimumQuantity)}${unit}` : null} />
+          <Term label="گام مقدار" value={data.quantityStep ? marketNumber(data.quantityStep) : null} />
+          <Term label="وزن قیمت" value={data.priceWeight ? marketNumber(data.priceWeight) : null} />
+          <Term label="وزن مقدار" value={data.quantityWeight ? marketNumber(data.quantityWeight) : null} />
+          <Term label="حداقل تخصیص هر برنده" value={data.minAllocationQuantity ? marketNumber(data.minAllocationQuantity) : null} />
+          <Term label="حداقل مجموع تخصیص" value={data.minTotalAllocation ? marketNumber(data.minTotalAllocation) : null} />
+          <Term label="حداکثر تعداد برنده" value={data.maxWinnerCount ? marketNumber(data.maxWinnerCount) : null} />
           <Term label="تکمیل کامل الزامی" value={data.fullCompletionRequired ? "بله" : null} />
           <Term label="شروع" value={marketTs(data.startTime)} />
           <Term label="پایان" value={marketTs(data.endTime)} />
@@ -184,7 +184,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       ) : null}
       {data.approvals.length > 0 ? (
         <Panel title="تصمیم‌های بررسی">
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" aria-label="سوابق تأیید" tabIndex={0}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -199,7 +199,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                   <tr key={`${a.decidedAt}-${index}`}>
                     <td>{marketTs(a.decidedAt)}</td>
                     <td>{a.decision === "approved" ? "تأیید" : a.decision === "rejected" ? "رد" : a.decision}</td>
-                    <td>{a.reason ?? "—"}</td>
+                    <td className={styles.wrap}>{a.reason ?? "—"}</td>
                     <td className={styles.mono}>{a.approver}</td>
                   </tr>
                 ))}
@@ -210,7 +210,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       ) : null}
       {data.history.length > 0 ? (
         <Panel title="تاریخچه‌ی وضعیت">
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" aria-label="تاریخچه‌ی وضعیت" tabIndex={0}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -226,7 +226,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                     <td>{marketTs(h.at)}</td>
                     <td>{labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</td>
                     <td>{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</td>
-                    <td>{h.reason ?? "—"}</td>
+                    <td className={styles.wrap}>{h.reason ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

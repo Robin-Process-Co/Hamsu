@@ -26,9 +26,11 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
           <tr>
             <th scope="col">{t("market:fields.rank")}</th>
             <th scope="col">{t("market:fields.alias")}</th>
-            <th scope="col">{t("market:fields.unitPrice")}</th>
-            <th scope="col">{t("market:fields.quantity")}</th>
-            <th scope="col">{t("market:fields.score")}</th>
+            <th scope="col" className={styles.numeric}>
+              {t("market:fields.unitPrice")} <span className={`${styles.unit} ltr-isolate`}>{currency}</span>
+            </th>
+            <th scope="col" className={styles.numeric}>{t("market:fields.quantity")}</th>
+            <th scope="col" className={styles.numeric}>{t("market:fields.score")}</th>
           </tr>
         </thead>
         <tbody>
@@ -39,9 +41,10 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
                 <span className="ltr-isolate">{entry.alias}</span>
                 {entry.mine ? <span className={`${styles.badge} ${styles.tone_brand}`}>{t("market:ranking.you")}</span> : null}
               </td>
-              <td><Amount value={entry.unitPrice} unit={currency} /></td>
-              <td><Amount value={entry.quantity} /></td>
-              <td><Amount value={entry.score} /></td>
+              {/* The currency is stated once in the column header instead of on every row. */}
+              <td className={styles.numeric}><Amount value={entry.unitPrice} /></td>
+              <td className={styles.numeric}><Amount value={entry.quantity} /></td>
+              <td className={`${styles.numeric} ${styles.score}`} title={entry.score}><Amount value={entry.score} /></td>
             </tr>
           ))}
         </tbody>

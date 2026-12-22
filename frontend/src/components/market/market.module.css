@@ -137,7 +137,8 @@
 }
 
 .textButton {
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--color-surface-selected);
@@ -275,6 +276,12 @@
   font-size: 1.125rem;
 }
 
+/* A card shows its four facts as two pairs, so a row of cards stays scannable. */
+.card .terms {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
 /* Terms */
 
 .terms {
@@ -374,6 +381,10 @@
   text-align: start;
   white-space: nowrap;
   border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.table .numeric {
+  text-align: end;
 }
 
 .table th {
@@ -522,6 +533,35 @@
   .panel,
   .fieldset {
     padding: var(--space-4);
+  }
+
+  /* All five ranking columns stay visible on a phone without scrolling sideways. */
+  .table th,
+  .table td {
+    padding-inline: var(--space-2);
+  }
+
+  .table td .badge {
+    margin-inline-start: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+
+  /*
+   * A score can carry many decimals. On a phone the cell shows its leading digits and an
+   * ellipsis; the full value stays in the markup and in the cell's title. Nothing is rounded.
+   */
+  .table td.score {
+    max-width: 7.5ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: ltr;
+    text-align: start;
+  }
+
+  /* The cell is already left-to-right; plain inline content lets the ellipsis be drawn. */
+  .table td.score span {
+    display: inline;
+    unicode-bidi: normal;
   }
 
   .actions > *,

@@ -95,3 +95,41 @@ export function marketTs(iso: string | null | undefined): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "—" : TS.format(date);
 }
+
+/** Reason codes the competition service records for releases, holds and no-winner outcomes. */
+export const MARKET_REASON_LABELS: Record<string, string> = {
+  declined_by_participant: "انصراف شرکت‌کننده",
+  response_deadline_expired: "پایان مهلت پاسخ",
+  signature_deadline_expired: "پایان مهلت امضا",
+  deadline_expired: "پایان مهلت",
+  reserves_exhausted: "ذخیره‌ای باقی نمانده",
+  no_winner: "بدون برنده",
+  minimum_total_not_met_after_reserves: "حداقل مجموع تخصیص پس از ذخیره‌ها تأمین نشد",
+  tariff_configuration_unavailable: "پیکربندی تعرفه در دسترس نیست",
+  tariff_configuration_invalid: "پیکربندی تعرفه نامعتبر است",
+  tiered_tariff_inputs_unavailable: "ورودی‌های تعرفه‌ی پلکانی در دسترس نیست",
+  fee_fx_rate_unavailable: "نرخ تبدیل کارمزد در دسترس نیست",
+  deadline_configuration_unavailable: "پیکربندی مهلت‌ها در دسترس نیست",
+};
+
+const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
+/**
+ * Display form of an exact decimal string: Persian digits and grouped thousands.
+ * Works on the string itself, so no value is rounded or passed through a float.
+ */
+export function marketNumber(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const text = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return text;
+  const [, sign, whole, fraction] = match;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "٬");
+  const fa = (s: string) => s.replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
+  return `${sign ? "−" : ""}${fa(grouped)}${fraction ? `٫${fa(fraction)}` : ""}`;
+}
+
+/** Short form of an identifier for dense tables; the full value stays in the title and the link. */
+export function shortId(id: string): string {
+  return id.length > 8 ? id.slice(0, 8) : id;
+}

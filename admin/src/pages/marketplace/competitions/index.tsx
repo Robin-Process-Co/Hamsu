@@ -7,7 +7,7 @@ import { MarketSectionLinks } from "../../../components/marketplace/MarketSectio
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { COMPETITION_PHASES, COMPETITION_PHASE_LABELS, MODE_LABELS, labelOf, marketTs } from "../../../lib/market-admin-labels";
+import { COMPETITION_PHASES, COMPETITION_PHASE_LABELS, MARKET_REASON_LABELS, MODE_LABELS, labelOf, marketNumber, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Item = {
@@ -51,11 +51,11 @@ function CompetitionTable() {
       {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
       {!loading && !error && data && data.items.length === 0 ? <p className={styles.muted}>رقابتی در این مرحله وجود ندارد.</p> : null}
       {data && data.items.length > 0 ? (
-        <div className={styles.tableWrap}>
+        <div className={styles.tableWrap} role="region" aria-label="فهرست رقابت‌ها" tabIndex={0}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">رقابت</th>
+                <th scope="col">شناسه</th>
                 <th scope="col">مرحله</th>
                 <th scope="col">نوع</th>
                 <th scope="col">ارز</th>
@@ -70,22 +70,23 @@ function CompetitionTable() {
               {data.items.map((item) => (
                 <tr key={item.opportunityId}>
                   <td className={styles.mono}>
-                    <Link href={`/marketplace/competitions/${item.opportunityId}`}>{item.opportunityId}</Link>
+                    <Link href={`/marketplace/competitions/${item.opportunityId}`} title={item.opportunityId}>{shortId(item.opportunityId)}</Link>
                   </td>
                   <td>{labelOf(COMPETITION_PHASE_LABELS, item.phase)}</td>
                   <td>{labelOf(MODE_LABELS, item.mode)}</td>
                   <td>{item.transactionCurrency}</td>
                   <td>{marketTs(item.startTime)}</td>
                   <td>{marketTs(item.endTime)}</td>
-                  <td>{item.activeOfferCount.toLocaleString("fa-IR")}</td>
-                  <td>{item.liveAllocationCount.toLocaleString("fa-IR")}</td>
-                  <td className={styles.mono}>{item.holdReason ?? "—"}</td>
+                  <td className={styles.num}>{marketNumber(item.activeOfferCount)}</td>
+                  <td className={styles.num}>{marketNumber(item.liveAllocationCount)}</td>
+                  <td>{labelOf(MARKET_REASON_LABELS, item.holdReason)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : null}
+      {cursors.length > 0 || data?.nextCursor ? (
       <div className={styles.actions}>
         <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
           صفحه‌ی قبل
@@ -98,6 +99,7 @@ function CompetitionTable() {
           صفحه‌ی بعد
         </Button>
       </div>
+      ) : null}
     </>
   );
 }

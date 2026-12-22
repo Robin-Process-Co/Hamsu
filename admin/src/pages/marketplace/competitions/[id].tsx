@@ -17,8 +17,7 @@ import {
   COMPETITION_PHASE_LABELS,
   MODE_LABELS,
   labelOf,
-  marketTs,
-} from "../../../lib/market-admin-labels";
+  marketTs, MARKET_REASON_LABELS, marketNumber, shortId } from "../../../lib/market-admin-labels";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type RankingRow = {
@@ -132,14 +131,14 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           <div><dt>پایان</dt><dd>{marketTs(data.endTime)}</dd></div>
           <div><dt>زمان سرور</dt><dd>{marketTs(data.serverTime)}</dd></div>
           {data.outcome ? <div><dt>نتیجه</dt><dd>{labelOf(COMPETITION_OUTCOME_LABELS, data.outcome)}</dd></div> : null}
-          {data.outcomeReason ? <div><dt>دلیل نتیجه</dt><dd className={styles.mono}>{data.outcomeReason}</dd></div> : null}
+          {data.outcomeReason ? <div><dt>دلیل نتیجه</dt><dd>{labelOf(MARKET_REASON_LABELS, data.outcomeReason)}</dd></div> : null}
           {data.remainderRequestedQuantity ? (
-            <div><dt>مقدار باقی‌مانده‌ی درخواست‌شده</dt><dd className={styles.mono}>{data.remainderRequestedQuantity}</dd></div>
+            <div><dt>مقدار باقی‌مانده‌ی درخواست‌شده</dt><dd className={styles.num}>{marketNumber(data.remainderRequestedQuantity)}</dd></div>
           ) : null}
         </dl>
         {data.holdReason ? (
           <StatusBanner tone="warning">
-            نهایی‌سازی متوقف است: <span className={styles.mono}>{data.holdReason}</span>. تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود.
+            نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, data.holdReason)}. تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود.
           </StatusBanner>
         ) : null}
       </Panel>
@@ -148,7 +147,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.ranking.length === 0 ? (
           <p className={styles.muted}>پیشنهاد معتبری ثبت نشده است.</p>
         ) : (
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" aria-label="رتبه‌بندی پیشنهادها" tabIndex={0}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -167,15 +166,15 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
               <tbody>
                 {data.ranking.map((r) => (
                   <tr key={r.offerId}>
-                    <td>{r.rank.toLocaleString("fa-IR")}</td>
+                    <td className={styles.num}>{marketNumber(r.rank)}</td>
                     <td className={styles.mono}>{r.alias}</td>
-                    <td className={styles.mono}>{r.unitPrice}</td>
-                    <td className={styles.mono}>{r.quantity}</td>
-                    <td className={styles.mono}>{r.score}</td>
+                    <td className={styles.num}>{marketNumber(r.unitPrice)}</td>
+                    <td className={styles.num}>{marketNumber(r.quantity)}</td>
+                    <td className={styles.num}>{marketNumber(r.score)}</td>
                     <td>{marketTs(r.submissionTime)}</td>
                     <td className={styles.mono}>{r.registrationNumber}</td>
                     <td>{r.automatic ? "بله" : "خیر"}</td>
-                    <td className={styles.mono}>{r.participantPartyId}</td>
+                    <td className={styles.mono} title={r.participantPartyId}>{shortId(r.participantPartyId)}</td>
                     {mayInvalidate ? (
                       <td>
                         <Button variant="ghost" onClick={() => setSelected(r.offerId)}>
@@ -208,7 +207,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.allocations.length === 0 ? (
           <p className={styles.muted}>تخصیصی ثبت نشده است.</p>
         ) : (
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" aria-label="تخصیص‌ها" tabIndex={0}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -225,14 +224,14 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
               <tbody>
                 {data.allocations.map((a) => (
                   <tr key={a.allocationId}>
-                    <td>{a.rank.toLocaleString("fa-IR")}</td>
+                    <td className={styles.num}>{marketNumber(a.rank)}</td>
                     <td className={styles.mono}>{a.alias}</td>
-                    <td className={styles.mono}>{a.quantity}</td>
-                    <td className={styles.mono}>{a.unitPrice}</td>
+                    <td className={styles.num}>{marketNumber(a.quantity)}</td>
+                    <td className={styles.num}>{marketNumber(a.unitPrice)}</td>
                     <td>{labelOf(ALLOCATION_STATUS_LABELS, a.status)}</td>
                     <td>{a.reserveInvitation ? "بله" : "خیر"}</td>
                     <td>{marketTs(a.reservationExpiresAt)}</td>
-                    <td className={styles.mono}>{a.releaseReason ?? "—"}</td>
+                    <td>{labelOf(MARKET_REASON_LABELS, a.releaseReason)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -246,7 +245,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.invoices.length === 0 ? (
           <p className={styles.muted}>صورت‌حسابی صادر نشده است.</p>
         ) : (
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" aria-label="صورت‌حساب‌های کارمزد" tabIndex={0}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -262,9 +261,9 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                   <tr key={i.invoiceId}>
                     <td>{marketTs(i.issuedAt)}</td>
                     <td>{labelOf(LIABLE_SIDE_LABELS, i.liableSide)}</td>
-                    <td className={styles.mono}>{i.feeAmount}</td>
+                    <td className={styles.num}>{marketNumber(i.feeAmount)}</td>
                     <td>{labelOf(INVOICE_STATUS_LABELS, i.status)}</td>
-                    <td className={styles.mono}>{i.allocationId}</td>
+                    <td className={styles.mono} title={i.allocationId}>{shortId(i.allocationId)}</td>
                   </tr>
                 ))}
               </tbody>

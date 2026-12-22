@@ -7,7 +7,7 @@ import { MarketSectionLinks } from "../../../components/marketplace/MarketSectio
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Item = {
@@ -52,7 +52,7 @@ function OpportunityTable() {
         <p className={styles.muted}>موردی با این وضعیت وجود ندارد.</p>
       ) : null}
       {data && data.items.length > 0 ? (
-        <div className={styles.tableWrap}>
+        <div className={styles.tableWrap} role="region" aria-label="فهرست فرصت‌ها" tabIndex={0}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -77,13 +77,14 @@ function OpportunityTable() {
                   <td>{item.transactionCurrency ?? "—"}</td>
                   <td>{marketTs(item.startTime)}</td>
                   <td>{marketTs(item.endTime)}</td>
-                  <td className={styles.mono}>{item.organizerPartyId}</td>
+                  <td className={styles.mono} title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : null}
+      {cursors.length > 0 || data?.nextCursor ? (
       <div className={styles.actions}>
         <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
           صفحه‌ی قبل
@@ -96,6 +97,7 @@ function OpportunityTable() {
           صفحه‌ی بعد
         </Button>
       </div>
+      ) : null}
     </>
   );
 }

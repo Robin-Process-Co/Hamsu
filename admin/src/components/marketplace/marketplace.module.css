@@ -18,7 +18,7 @@
 }
 
 .filter {
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: var(--space-4);
   border: 1px solid var(--border-subtle, #d5dde3);
   border-radius: 8px;
@@ -39,6 +39,11 @@
   max-width: 100%;
 }
 
+.tableWrap:focus-visible {
+  outline: 2px solid var(--action-primary, #006b64);
+  outline-offset: 2px;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -51,6 +56,23 @@
   border-block-end: 1px solid var(--border-subtle, #d5dde3);
   text-align: start;
   vertical-align: top;
+  /* Cells never wrap: a narrow screen scrolls the labelled region instead of squashing columns. */
+  white-space: nowrap;
+}
+
+.table th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted, #5b6b75);
+}
+
+.table td.wrap {
+  white-space: normal;
+  min-width: 14rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }
 
 .table caption {
@@ -69,8 +91,8 @@
 
 .terms {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3) var(--space-4);
   margin: 0;
 }
 

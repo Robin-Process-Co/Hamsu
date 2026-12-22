@@ -261,6 +261,9 @@ export function OpportunityForm({ draft, onSaved }: Props) {
           {decimal("priceStep")}
           {values.mode === "auction" ? decimal("maxPriceStep") : null}
           <TextField id="f-priceUnit" label={t("market:fields.priceUnit")} optionalLabel={t("market:optional")} maxLength={30} value={values.priceUnit} onChange={(event) => set("priceUnit", event.target.value)} />
+        </div>
+        {/* The two weights are one decision (they must add up to 100), so they share a row. */}
+        <div className={styles.fieldGrid}>
           {decimal("priceWeight")}
           {decimal("quantityWeight")}
         </div>
