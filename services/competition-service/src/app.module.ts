@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
 import { HealthModule } from "@hamsu/shared";
+import { CsrfGuard } from "./infra/csrf";
 import { pingDb } from "./infra/db";
 import { InternalCompetitionsController } from "./http/internal.controller";
 import { CompetitionsController, InvoicesController, OffersController } from "./http/public.controller";
@@ -7,5 +9,6 @@ import { CompetitionsController, InvoicesController, OffersController } from "./
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
   controllers: [OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController],
+  providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}

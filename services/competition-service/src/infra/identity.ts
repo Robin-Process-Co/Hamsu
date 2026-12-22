@@ -21,6 +21,8 @@ export type IdentityPort = {
   resolveSession(headers: { cookie?: string; sessionId?: string }): Promise<Session>;
   /** Eligibility, representative authority, restrictions and fee debt (kyc-eligibility.md). */
   participationContext(userAccountId: string): Promise<ParticipationContext>;
+  /** CSRF token identity-service issued for the session behind this cookie. */
+  sessionCsrfToken(cookie: string): Promise<string>;
 };
 
 const TIMEOUT_MS = 5000; // architecture.md §3.1
@@ -63,6 +65,23 @@ export const httpIdentityPort: IdentityPort = {
       throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
     }
     return { userAccountId: id };
+  },
+
+  async sessionCsrfToken(cookie) {
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw unavailable("IDENTITY_UNAVAILABLE", "Identity service is not configured");
+    let result: { status: number; body: unknown };
+    try {
+      result = await getJson(`${base}/api/v1/auth/session`, { cookie });
+    } catch {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    if (result.status === 401 || result.status === 403) throw unauthorized("Session invalid");
+    const token = (result.body as { csrfToken?: unknown } | null)?.csrfToken;
+    if (result.status !== 200 || typeof token !== "string" || !token) {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    return token;
   },
 
   async participationContext(userAccountId) {
