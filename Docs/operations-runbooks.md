@@ -303,6 +303,20 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 5. Record backup completion in ops monitoring; alert on failure.
 6. After the one-year audit retention clock (Decision D-100), move eligible rows to **encrypted cold archive** with **no hard-delete** (Decision D-101); keep Splunk retention aligned to the same minimum.
 
+### 2.2a Development PostgreSQL restore compatibility (2026-12-22)
+
+**Finding.** Every database on the shared development servers carries a non-standard column option `pg_attver` on catalog and application columns (2006 columns in `keycloak` and `keycloak_admin`). The data volumes were created on 2026-12-10, when Compose still used the floating `postgres:16-alpine` tag. That tag resolved to 16.16, whose server knows this option. Compose was pinned to the older 16.11 on 2026-12-12, so the servers now run an older patch than the one that wrote their catalogs.
+
+**Effect.** 16.11 rejects the option, so a strict restore (`pg_restore --exit-on-error`, `ON_ERROR_STOP=1`) of any current dump into 16.11 stops at the first table. The restore drill in `network-hardening-restore-verify.sh` uses 16.11 and requires the source and target versions to match, so it cannot pass on these servers today. A lenient restore logs about 492 errors per database but keeps all rows.
+
+**Tested procedure.** With source and target on `postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae`, the unmodified backup and restore drill passed on disposable copies of both instances on 2026-12-22:
+- encrypted backup: 15 databases, 17 artifacts
+- `verify_ok`
+- strict restore with `restore_ok` for main (11 databases) and admin (4 databases)
+- cleanup complete
+
+The shared servers were only read. Making this the live procedure needs the Compose and drill Postgres pin moved to 16.16, which is an owner decision (see `IMAGE_PINS.md`).
+
 ### 2.3 Restore procedure (meet RTO)
 
 1. Declare incident; estimate data-loss window against RPO.
@@ -472,7 +486,13 @@ In **development**, the temporary password is the known development bootstrap va
    - `npm audit` on root workspaces, `frontend/`, and `admin/` (fails when npm reports a fixable issue at any severity).
    - Trivy filesystem scan of the repository (fails on findings **with** an available fix).
    - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
-   - Keycloak: CI builds `infra/docker/keycloak` (official 26.8.4 by digest + vendor-fixed `sqlite-libs`, verified by SHA-256 and Red Hat signature at build time), records the built image ID in the job summary, checks that it runs as UID 1000 without package managers, and scans that exact image on the strict path: no D-132 exception applies, so any fixable finding fails the job. Compose builds the same Dockerfile for `keycloak` and `keycloak-admin` (`hamsu/keycloak:26.8.4-hardened`); every build input is immutable, so a deploy build has the same content as the scanned image. The earlier digest-bound allowlist (`infra/security/keycloak-trivy-exception.json`, `SE-132-KEYCLOAK-26.8.2-410dba71`) applies only to the retired 26.8.2 digest.
+   - Keycloak (build once, scan once): `keycloak-image.yml` builds `infra/docker/keycloak` once per Dockerfile content. The base is the official 26.8.4 image by digest; the build adds the vendor-fixed `sqlite-libs`, verified by SHA-256 and Red Hat signature. The job then:
+     - checks that the image runs as UID 1000 without package managers and reports `kc.tracing-enabled = false`
+     - allows only the finding approved in `SE-132-KEYCLOAK-26.8.4-OTEL-118259` (CVE, package, version and jar path)
+     - pushes the image to the private `ghcr.io/robin-process-co/hamsu-keycloak` with the job's own token
+
+     The published digest is then pinned in Compose and the exception, and the deployment pulls that digest without rebuilding. **Status 2026-12-22:** GHCR refused the first push, so no digest exists yet. Until it does, the full Keycloak scan fails closed.
+   - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
 3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.

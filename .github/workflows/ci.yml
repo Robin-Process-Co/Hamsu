@@ -125,6 +125,8 @@ jobs:
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'hamsu/keycloak:26.8.4-hardened' docker-compose.dev.yml
           grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-keycloak-tracing.py
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
   network-backup-drill:
