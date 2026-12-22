@@ -28,6 +28,27 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 2. Mount **internal-CA** certificates as Docker secrets; rotate before expiry.
 3. Confirm **TLS-only** listeners for internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak. Plain HTTP is prohibited on deployment networks.
 4. Kong terminates external TLS (Let’s Encrypt / certbot or manual renewal as configured).
+5. Never print a container's environment or rendered Compose config: no `docker inspect` of `.Config.Env`, `env`, `printenv` or `docker compose config` to a terminal or log. Check a secret only inside a script that prints an equality result or a length.
+
+#### 1.2.0 Login-transaction secret rotation (development, 2026-12-22)
+
+`LOGIN_TRANSACTION_SECRET` in the host `.env` authenticates Keycloak main's OTP authenticator to identity-service. It reaches Keycloak as `HAMSU_LOGIN_TRANSACTION_SECRET` and identity-service as `LOGIN_TRANSACTION_SECRET`. No other service, image or log holds it, and its internal route is not published at the edge (HTTP 404).
+
+The value was disclosed in an operator transcript, so the owner authorized rotation. Procedure:
+1. Copy `.env` to a single mode-600 file under the existing `var/backups/` as the rollback point.
+2. Generate the new value on the host. It is never printed.
+3. Recreate only `identity-service` and `keycloak` (`up -d --no-deps --force-recreate`, no build).
+4. Confirm both containers hold the same new value (equality only), identity probes pass, and discovery returns 200. Sign-in was unavailable for about 40 s.
+
+Rollback: restore that `.env` copy and recreate the same two services.
+
+Verification with a temporary `@example.com` account:
+- Public-origin sign-in passed: password, OTP sent, wrong OTP rejected, OTP accepted, PKCE callback, session, logout and revocation.
+- After the 60 s OTP cooldown, re-login and a second logout passed: 15/15 checks.
+- OTP mail was captured by a disposable sink through a DNAT rule limited to the identity container's network namespace. The rule and sink were removed afterwards.
+- The temporary Keycloak users were deleted. Their `user_account` rows are disabled, because `auth_challenge` references them.
+
+Older `.env` copies under `var/backups/` hold the retired value, which no service accepts any more.
 
 #### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
 
@@ -491,7 +512,9 @@ In **development**, the temporary password is the known development bootstrap va
      - allows only the finding approved in `SE-132-KEYCLOAK-26.8.4-OTEL-118259` (CVE, package, version and jar path)
      - pushes the image to the private `ghcr.io/robin-process-co/hamsu-keycloak` with the job's own token
 
-     The published digest is then pinned in Compose and the exception, and the deployment pulls that digest without rebuilding. **Status 2026-12-22:** GHCR refused the first push, so no digest exists yet. Until it does, the full Keycloak scan fails closed.
+     The published digest is then pinned in Compose (`pull_policy: never`, no build) and in the exception. `dependency-security.yml` pulls that digest read-only, confirms it is the image published for the current Dockerfile content, and scans it on the exception path. `deploy-vps.yml` pulls the same digest with the job's read-only token in a throwaway Docker config, checks the pulled RepoDigest, and never builds Keycloak on the host.
+
+     **2026-12-22:** the first push was refused until the organization allowed private package creation. The retry published `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`: private, linked to this repository, and refused for anonymous pulls (HTTP 403).
    - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.

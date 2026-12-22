@@ -95,10 +95,10 @@ services:
       retries: 20
 
   keycloak:
-    # Official 26.8.4 by digest + vendor-fixed sqlite-libs (infra/docker/keycloak; IMAGE_PINS.md).
-    build:
-      context: ./infra/docker/keycloak
-    image: hamsu/keycloak:26.8.4-hardened
+    # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
+    # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    pull_policy: never
     <<: *service-common
     # token-exchange: identity-service mints user tokens after OTP without re-collecting password (D-126).
     command:
@@ -135,10 +135,10 @@ services:
 
   # Separate Admin IdP deployment (D-055) — not a second realm on main Keycloak.
   keycloak-admin:
-    # Official 26.8.4 by digest + vendor-fixed sqlite-libs (infra/docker/keycloak; IMAGE_PINS.md).
-    build:
-      context: ./infra/docker/keycloak
-    image: hamsu/keycloak:26.8.4-hardened
+    # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
+    # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    pull_policy: never
     <<: *service-common
     command:
       [

@@ -20,6 +20,8 @@ concurrency:
 permissions:
   contents: read
   deployments: read
+  # Read-only pull of the private hardened Keycloak image (GHCR) by the scan and deploy jobs.
+  packages: read
 
 jobs:
   authorize:
@@ -158,7 +160,12 @@ jobs:
 
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          # Short-lived job token, read-only packages scope; used once on the host and never stored.
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         with:
+          envs: GHCR_TOKEN,GHCR_USER
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_SSH_PASSWORD }}
@@ -180,13 +187,21 @@ jobs:
             COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
             # 1) Dependencies first (postgres/redis healthy before identity listens).
             $COMPOSE up -d --build postgres redis postgres-admin
-            $COMPOSE up -d --build keycloak keycloak-admin
+            # Build once, scan once: pull the exact Keycloak digest CI scanned; never build it on the host.
+            KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
+            GHCR_CFG="$(mktemp -d)"
+            echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+            if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${KC_IMAGE}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${KC_IMAGE}"; exit 1; fi
+            rm -rf "${GHCR_CFG}"
+            docker image inspect --format '{{join .RepoDigests "\n"}}' "${KC_IMAGE}" | grep -qx "${KC_IMAGE}"
+            echo "keycloak_image=${KC_IMAGE}"
+            $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
             # Ensure Admin IdP DB exists on volumes created before init-admin-dbs.sql was added.
             $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "SELECT 1 FROM pg_database WHERE datname='keycloak_admin'" | grep -q 1 \
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
-            $COMPOSE up -d --build keycloak-admin
+            $COMPOSE up -d keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
             # The bootstrap container reaches keycloak-admin on backend-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap

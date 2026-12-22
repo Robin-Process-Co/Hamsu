@@ -6,12 +6,13 @@
   "owner_approval": "Owner instruction in the TASK 13 session, 2026-12-22: narrowly scoped temporary exception for CVE-2026-118259 only, bound to the hardened Keycloak 26.8.4 image digest, tracing explicitly disabled.",
   "approved_at": "2026-12-22",
   "component": "Keycloak hardened image (main + admin IdP), ghcr.io/robin-process-co/hamsu-keycloak",
-  "image_ref": "PENDING-PUBLISH",
-  "digest": "PENDING-PUBLISH",
+  "image_ref": "ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f",
+  "digest": "sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f",
   "evidence": {
     "captured_at": "2026-12-22",
     "policy": "trivy 0.77.0 ignore-unfixed=true (fixable findings only); the only fixable finding on the hardened image",
-    "upstream_issue": "https://github.com/keycloak/keycloak/issues/54856"
+    "upstream_issue": "https://github.com/keycloak/keycloak/issues/54856",
+    "publish_run": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/51065271561"
   },
   "allowed_findings": [
     {

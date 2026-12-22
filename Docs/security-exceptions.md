@@ -17,9 +17,9 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.4-OTEL-118259` |
-| Status | **approved** (owner instruction, 2026-12-22); **not yet enforceable** until the hardened image is published and its digest is recorded |
+| Status | **approved** (owner instruction, 2026-12-22), active |
 | Component | Hardened Keycloak 26.8.4 image (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
-| Exact digest | Pending: the first publish to GHCR was refused (2026-12-22). Until a digest is recorded, the enforcer fails closed. |
+| Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f` (private package; published 2026-12-22 by `keycloak-image.yml` run 51065271561) |
 | Scope | Only `CVE-2026-118259` in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java). Another version, path, CVE or image fails CI. |
 | Justification | The jar ships inside Keycloak's Quarkus distribution; replacing it in an augmented build is not vendor-supported. The flaw (W3C tracestate parsing) is reachable only with tracing enabled. No supported release carries the fix (1.67.0). |
 | Compensating controls | `KC_TRACING_ENABLED=false` on both services; `infra/security/check-keycloak-tracing.py` fails CI if tracing could be enabled; the publish job checks the image reports `kc.tracing-enabled = false`. |
