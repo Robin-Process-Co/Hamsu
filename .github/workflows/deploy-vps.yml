@@ -190,13 +190,10 @@ jobs:
             fi
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
             COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
-            # 0) Shared PostgreSQL never changes image implicitly: without postgres_upgrade_authorized,
-            #    running servers stay on their current image for every `up` below (dependencies included).
-            PG_HOLD=docker-compose.pg-hold.yml
-            bash infra/scripts/postgres-upgrade-gate.sh "$PG_HOLD" "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" $COMPOSE
-            if [[ -f "$PG_HOLD" ]]; then COMPOSE="$COMPOSE -f $PG_HOLD"; fi
-            # The configured hardened image is pulled by digest only when this run will create or upgrade with it.
-            PG_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["postgres"]["image"]; b=s["postgres-admin"]["image"]; print(a if a == b else "")')"
+            # 0) Shared PostgreSQL never changes image implicitly. The gate records each server's image in
+            #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
+            #    to the configured target. Uncertain database state stops the deployment here.
+            python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" -- $COMPOSE
             PG_PULL=""
             for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(s["postgres"]["image"], s["postgres-admin"]["image"])'); do
               docker image inspect "$img" >/dev/null 2>&1 || PG_PULL="$PG_PULL $img"
@@ -211,7 +208,7 @@ jobs:
               docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qx "${img}"
             done
             rm -rf "${GHCR_CFG}"
-            echo "keycloak_image=${KC_IMAGE} postgres_image=${PG_IMAGE:-mixed}"
+            echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
             $COMPOSE up -d postgres redis postgres-admin
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.

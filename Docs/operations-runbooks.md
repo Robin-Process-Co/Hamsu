@@ -343,7 +343,14 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 The drill now restores database-level grants, compares effective privileges (`acldefault`), and accepts a restore target of the same major version at an equal or newer patch. Its default restore image is the hardened digest; `HAMSU_RESTORE_PG_IMAGE` may name another digest-pinned PostgreSQL 16 image.
 
-**No implicit upgrade.** `deploy-vps` runs `infra/scripts/postgres-upgrade-gate.sh` before any `up`. Unless the dispatch sets `postgres_upgrade_authorized` (default false), each running server is pinned to the image it runs now through a temporary Compose override, so dependency recreation cannot replace it. The hardened image is pulled only when it will be used, so a manual `up` on the host without the override fails (`pull_policy: never`, image absent) instead of upgrading. CI (`check-postgres-pins.py`) guards both.
+**No implicit upgrade.** Compose takes the Main and Admin server images only from `HAMSU_POSTGRES_MAIN_IMAGE` and `HAMSU_POSTGRES_ADMIN_IMAGE` (no default); the target digest is the top-level `x-hamsu-postgres-image`. `infra/scripts/postgres-upgrade-gate.py` is the only writer of the two variables. `deploy-vps` runs it before any `up`, and it inspects each server's Compose container (running or stopped), its named data volume and `PG_VERSION`:
+- an existing container keeps its image
+- a removed container with retained PostgreSQL 16 data keeps the image recorded earlier; with nothing recorded the deployment stops
+- only a genuinely fresh install (no volume, or an empty one) gets the target
+- data of another major version, or unreadable content, always stops it
+- `postgres_upgrade_authorized` (default false) moves PostgreSQL 16 data to the target
+
+Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
 
 ### 2.3 Restore procedure (meet RTO)
 
