@@ -96,11 +96,11 @@ jobs:
           - name: certbot-hardened
             build_context: infra/docker/certbot
             image_tag: hamsu/certbot:ci
-          - name: keycloak
-            build_context: ""
-            image_tag: quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee489034dfc342026693464fb19fb184b40322e312fd4f63673452a276
-            # Time-bounded D-132 allowlist only; never skip Trivy or continue-on-error.
-            d132_exception: keycloak
+          - name: keycloak-hardened
+            # The image compose builds for both IdPs (official 26.8.4 by digest + fixed sqlite-libs).
+            # Strict path: no D-132 exception applies to it.
+            build_context: infra/docker/keycloak
+            image_tag: hamsu/keycloak:ci
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
@@ -113,6 +113,28 @@ jobs:
       - name: Build hardened image (when applicable)
         if: matrix.build_context != ''
         run: docker build -t "${{ matrix.image_tag }}" "${{ matrix.build_context }}"
+
+      - name: Record immutable identity of the scanned image
+        if: matrix.build_context != ''
+        run: |
+          set -euo pipefail
+          # The image ID is the content digest of exactly what Trivy scans below.
+          id=$(docker image inspect --format '{{.Id}}' "${{ matrix.image_tag }}")
+          echo "scanned_image_id=$id"
+          {
+            echo "### ${{ matrix.name }}"
+            echo "- image ID: \`$id\`"
+            echo "- build context: \`${{ matrix.build_context }}\` at \`${{ inputs.ref || github.sha }}\`"
+            docker image inspect --format '- base: `{{index .Config.Labels "org.opencontainers.image.base.name"}}`' "${{ matrix.image_tag }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keycloak hardened image keeps its non-root runtime
+        if: matrix.name == 'keycloak-hardened'
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Config.User}}' "${{ matrix.image_tag }}")" = 1000
+          test "$(docker run --rm --entrypoint /bin/sh "${{ matrix.image_tag }}" -c 'id -u')" = 1000
+          docker run --rm --entrypoint /bin/sh "${{ matrix.image_tag }}" -c 'test ! -e /usr/bin/rpm && test ! -e /usr/bin/dnf && test ! -e /usr/bin/microdnf'
 
       - name: Trivy image scan (fixable vulns fail the job)
         if: matrix.d132_exception == ''
@@ -204,7 +226,8 @@ jobs:
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
-          grep -q 'keycloak:26.8.4@sha256:' docker-compose.dev.yml
+          grep -q 'hamsu/keycloak:26.8.4-hardened' docker-compose.dev.yml
+          grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
           grep -q 'sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51' infra/security/keycloak-trivy-exception.json
           grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml

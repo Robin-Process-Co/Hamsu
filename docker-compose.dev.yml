@@ -95,7 +95,10 @@ services:
       retries: 20
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee489034dfc342026693464fb19fb184b40322e312fd4f63673452a276
+    # Official 26.8.4 by digest + vendor-fixed sqlite-libs (infra/docker/keycloak; IMAGE_PINS.md).
+    build:
+      context: ./infra/docker/keycloak
+    image: hamsu/keycloak:26.8.4-hardened
     <<: *service-common
     # token-exchange: identity-service mints user tokens after OTP without re-collecting password (D-126).
     command:
@@ -130,7 +133,10 @@ services:
 
   # Separate Admin IdP deployment (D-055) — not a second realm on main Keycloak.
   keycloak-admin:
-    image: quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee489034dfc342026693464fb19fb184b40322e312fd4f63673452a276
+    # Official 26.8.4 by digest + vendor-fixed sqlite-libs (infra/docker/keycloak; IMAGE_PINS.md).
+    build:
+      context: ./infra/docker/keycloak
+    image: hamsu/keycloak:26.8.4-hardened
     <<: *service-common
     command:
       [
