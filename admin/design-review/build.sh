@@ -38,8 +38,9 @@ export default function AdminReviewApp({ Component, pageProps }: AppProps) {
       <Component {...pageProps} />
       <p
         role="note"
+        // Content side (left in RTL), clear of the sidebar footer.
         style={{
-          position: "fixed", insetInlineStart: 8, insetBlockEnd: 8, zIndex: 9999, margin: 0,
+          position: "fixed", insetInlineEnd: 8, insetBlockEnd: 8, zIndex: 9999, margin: 0,
           padding: "2px 10px", borderRadius: 6, background: "#ffd772", color: "#2a2003",
           font: "600 12px/1.8 system-ui, sans-serif", pointerEvents: "none",
         }}
