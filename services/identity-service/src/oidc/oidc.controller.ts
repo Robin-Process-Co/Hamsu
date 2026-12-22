@@ -9,6 +9,7 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import type { Response } from "express";
+import { csrfCookie } from "./cookies";
 import { OidcBffService } from "./oidc-bff.service";
 
 @ApiTags("auth")
@@ -40,11 +41,17 @@ export class OidcController {
   @Get("session")
   @ApiOperation({ summary: "DRAFT: current application session without tokens (D-136)" })
   @ApiOkResponse({ description: "Account identity and CSRF token. No access or refresh token." })
-  session(
+  async session(
+    @Res({ passthrough: true }) res: Response,
     @Headers("cookie") cookie?: string,
     @Headers("x-hamsu-activity") activity?: string,
   ) {
-    return this.oidc.currentSession(cookie, activity === "1");
+    const current = await this.oidc.currentSession(cookie, activity === "1");
+    // Re-issue the double-submit cookie so it always matches the returned token.
+    // This migrates sessions that still hold a legacy v1 token (raw session id).
+    const maxAge = Math.floor((Date.parse(current.absoluteExpiresAt) - Date.now()) / 1000);
+    res.setHeader("Set-Cookie", [csrfCookie(current.csrfToken, maxAge)]);
+    return current;
   }
 
   @Post("session/refresh")

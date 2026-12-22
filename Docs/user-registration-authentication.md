@@ -732,6 +732,7 @@ Sign-out shall immediately invalidate the current session server-side. Users sha
 - `POST /api/v1/auth/sessions/{handle}/revoke` ends one other session.
 - `POST /api/v1/auth/sessions/revoke-others` ends every other session. The current session stays signed in.
 - Both commands require the D-136 mutation proof: an allowed Origin, the session cookie and the bound CSRF token.
+- CSRF token binding (2026-12-22, TASK 13D review): the double-submit CSRF cookie is readable by page script, so the token carries a keyed one-way binding of the session, never the session id itself (format `v2`). Legacy tokens that embedded the session id are rejected; `GET /api/v1/auth/session` re-issues the cookie so live sessions migrate without signing in again.
 - The current session cannot be revoked by handle (`CURRENT_SESSION`). It ends only through sign-out, so the user cannot sign themselves out by mistake.
 - PostgreSQL is updated first and is authoritative. Provider refresh tokens are then revoked on a best-effort basis; a provider failure does not undo the revocation.
 - A database failure answers unavailable and changes nothing.
