@@ -17,7 +17,7 @@ export function OpportunityCard({ item, href }: { item: Opportunity; href: strin
     <article className={styles.card}>
       <header className={styles.cardHeader}>
         <h3 className={styles.cardTitle}>
-          <Link href={href}>{item.title || t("market:untitled")}</Link>
+          <Link href={href}><bdi>{item.title || t("market:untitled")}</bdi></Link>
         </h3>
         <div className={styles.badges}>
           <ModeBadge mode={item.mode} />

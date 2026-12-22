@@ -172,7 +172,8 @@
 
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* Wide enough that the longest status option is never cut off. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--space-3);
   align-items: end;
   padding: var(--space-4);
@@ -461,8 +462,10 @@
 }
 
 .timeline li {
-  display: flex;
-  flex-wrap: wrap;
+  /* State and time sit in two aligned columns so the times can be scanned downwards. */
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  justify-items: start;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   padding-block-end: var(--space-3);
@@ -533,6 +536,11 @@
   .panel,
   .fieldset {
     padding: var(--space-4);
+  }
+
+  /* Short label/value pairs share a row on a phone instead of one long column. */
+  .terms {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
   }
 
   /* All five ranking columns stay visible on a phone without scrolling sideways. */

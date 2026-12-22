@@ -73,7 +73,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
     <div className={styles.stack}>
       <header className={styles.pageHeader}>
         <div>
-          <h2 className={styles.pageTitle}>{item.title || t("market:untitled")}</h2>
+          <h2 className={styles.pageTitle}><bdi>{item.title || t("market:untitled")}</bdi></h2>
           <div className={styles.badges}>
             <ModeBadge mode={item.mode} />
             <StateBadge state={item.state} />
