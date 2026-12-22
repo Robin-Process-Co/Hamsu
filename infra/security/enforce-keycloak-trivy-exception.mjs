@@ -44,10 +44,16 @@ function findingKey(cve, pkg, targetClass) {
   return `${String(cve).toUpperCase()}|${normalizePkg(pkg)}|${targetClass || "*"}`;
 }
 
-const [, , scanPath, exceptionPath, expectedImageRef] = process.argv;
-if (!scanPath || !exceptionPath || !expectedImageRef) {
+// --scope-only: used once, before the image is pushed and its digest exists (keycloak-image.yml).
+// Everything except the digest/image_ref binding is still enforced. Every other caller passes the
+// expected digest-pinned reference.
+const args = process.argv.slice(2);
+const scopeOnly = args[0] === "--scope-only";
+if (scopeOnly) args.shift();
+const [scanPath, exceptionPath, expectedImageRef] = args;
+if (!scanPath || !exceptionPath || (!scopeOnly && !expectedImageRef)) {
   fail(
-    "usage: enforce-keycloak-trivy-exception.mjs <trivy.json> <exception.json> <expected-image-ref>",
+    "usage: enforce-keycloak-trivy-exception.mjs [--scope-only <trivy.json> <exception.json>] | <trivy.json> <exception.json> <expected-image-ref>",
   );
 }
 
@@ -68,6 +74,8 @@ for (const result of results) {
       target: result.Target || "",
       targetClass,
       severity: vuln.Severity || null,
+      installed: vuln.InstalledVersion || "",
+      pkgPath: vuln.PkgPath || "",
     });
   }
 }
@@ -131,6 +139,7 @@ if (Number.isNaN(activatedAt)) {
   fail(`activated_at is not a valid ISO date: ${exception.activated_at}`);
 }
 
+if (!scopeOnly) {
 const expectedDigest = expectedImageRef.includes("@")
   ? expectedImageRef.split("@").pop()
   : null;
@@ -147,6 +156,7 @@ if (exception.image_ref !== expectedImageRef) {
     `exception image_ref mismatch.\n  exception: ${exception.image_ref}\n  expected:  ${expectedImageRef}`,
   );
 }
+}
 
 const allowedFindings = Array.isArray(exception.allowed_findings)
   ? exception.allowed_findings
@@ -155,8 +165,13 @@ if (allowedFindings.length === 0) {
   fail("exception allowed_findings is empty");
 }
 
-/** @type {Set<string>} */
-const allowedKeys = new Set();
+/**
+ * Rows may also pin the exact installed version (`installed`) and the file the finding was
+ * reported in (`pkg_path`). When present, both must match, so the same CVE in another version
+ * or another jar is a new finding and fails.
+ * @type {Map<string, Array<{installed: string | null, pkgPath: string | null}>>}
+ */
+const allowed = new Map();
 for (const row of allowedFindings) {
   const cve = String(row.cve || "").toUpperCase();
   const targetClass = row.target_class || "*";
@@ -164,19 +179,31 @@ for (const row of allowedFindings) {
   if (!cve || packages.length === 0) {
     fail(`invalid allowed_findings row: ${JSON.stringify(row)}`);
   }
+  const scope = {
+    installed: row.installed ? String(row.installed) : null,
+    pkgPath: row.pkg_path ? String(row.pkg_path) : null,
+  };
   for (const pkg of packages) {
-    allowedKeys.add(findingKey(cve, pkg, targetClass));
+    const key = findingKey(cve, pkg, targetClass);
+    allowed.set(key, [...(allowed.get(key) || []), scope]);
   }
 }
 
 for (const o of observed) {
-  const exact = findingKey(o.cve, o.pkg, o.targetClass);
-  const wildcard = findingKey(o.cve, o.pkg, "*");
-  if (!allowedKeys.has(exact) && !allowedKeys.has(wildcard)) {
+  const scopes = [
+    ...(allowed.get(findingKey(o.cve, o.pkg, o.targetClass)) || []),
+    ...(allowed.get(findingKey(o.cve, o.pkg, "*")) || []),
+  ];
+  const matched = scopes.some(
+    (scope) =>
+      (scope.installed === null || scope.installed === o.installed) &&
+      (scope.pkgPath === null || scope.pkgPath === o.pkgPath),
+  );
+  if (!matched) {
     fail(
-      `out-of-scope or unmatched finding (CVE+package+target must match allowlist): ` +
-        `${o.cve} pkg=${o.pkg || "?"} target=${o.target || "?"} class=${o.targetClass}. ` +
-        `CVE ID alone is not sufficient.`,
+      `out-of-scope or unmatched finding (CVE+package+target${scopes.length ? "+version+path" : ""} must match allowlist): ` +
+        `${o.cve} pkg=${o.pkg || "?"} installed=${o.installed || "?"} path=${o.pkgPath || "?"} ` +
+        `target=${o.target || "?"} class=${o.targetClass}. CVE ID alone is not sufficient.`,
     );
   }
 }
@@ -185,7 +212,9 @@ console.log(
   JSON.stringify(
     {
       keycloak_trivy_exception: "PASS",
-      verdict: "passed_with_temporary_d132_exception",
+      verdict: scopeOnly
+        ? "scope_passed_before_publish_digest_not_yet_bound"
+        : "passed_with_temporary_d132_exception",
       exception_id: exception.exception_id,
       digest: exception.digest,
       activated_at: exception.activated_at,
@@ -197,6 +226,8 @@ console.log(
         cve: o.cve,
         pkg: o.pkg,
         targetClass: o.targetClass,
+        installed: o.installed,
+        pkgPath: o.pkgPath,
       })),
       note: "Not a clean scan. Temporary D-132 exception applied to exact package+CVE+target allowlist only.",
     },

@@ -228,7 +228,7 @@ jobs:
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
           grep -q 'hamsu/keycloak:26.8.4-hardened' docker-compose.dev.yml
           grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
-          grep -q 'sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51' infra/security/keycloak-trivy-exception.json
+          grep -q '"exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259"' infra/security/keycloak-trivy-exception.json
           grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml

@@ -1,95 +1,40 @@
 {
   "schema_version": 1,
-  "exception_id": "SE-132-KEYCLOAK-26.8.2-410dba71",
+  "exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259",
   "status": "approved",
-  "approval_metadata_required": false,
-  "component": "Keycloak (main + admin IdP container images)",
-  "image_ref": "quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
-  "digest": "sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51",
+  "approval_metadata_required": true,
+  "owner_approval": "Owner instruction in the TASK 13 session, 2026-12-22: narrowly scoped temporary exception for CVE-2026-118259 only, bound to the hardened Keycloak 26.8.4 image digest, tracing explicitly disabled.",
+  "approved_at": "2026-12-22",
+  "component": "Keycloak hardened image (main + admin IdP), ghcr.io/robin-process-co/hamsu-keycloak",
+  "image_ref": "PENDING-PUBLISH",
+  "digest": "PENDING-PUBLISH",
   "evidence": {
-    "ci_run": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304",
-    "ci_job": "https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304/job/151208547459",
-    "captured_at": "2026-12-13T19:38:34Z",
-    "policy": "trivy ignore-unfixed=true (fixable findings only)"
+    "captured_at": "2026-12-22",
+    "policy": "trivy 0.77.0 ignore-unfixed=true (fixable findings only); the only fixable finding on the hardened image",
+    "upstream_issue": "https://github.com/keycloak/keycloak/issues/54856"
   },
   "allowed_findings": [
     {
-      "cve": "CVE-2026-136270",
-      "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
-      "target_class": "os",
-      "severity": "HIGH",
-      "installed": "2.34-290.el9_9",
-      "fixed_version": "2.34-290.el9_9.2"
-    },
-    {
-      "cve": "CVE-2026-84243",
-      "packages": ["glibc", "glibc-common", "glibc-langpack-en"],
-      "target_class": "os",
-      "severity": "MEDIUM",
-      "installed": "2.34-290.el9_9",
-      "fixed_version": null
-    },
-    {
-      "cve": "CVE-2026-102554",
-      "packages": ["com.google.guava:guava"],
-      "target_class": "java",
-      "severity": "HIGH",
-      "installed": "33.6.0-jre",
-      "fixed_version": "33.7.2-android"
-    },
-    {
       "cve": "CVE-2026-118259",
-      "packages": ["io.opentelemetry:opentelemetry-api"],
+      "packages": [
+        "io.opentelemetry:opentelemetry-api"
+      ],
       "target_class": "java",
       "severity": "MEDIUM",
       "installed": "1.62.0",
+      "pkg_path": "opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar",
       "fixed_version": "1.67.0"
-    },
-    {
-      "cve": "CVE-2026-119210",
-      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
-      "target_class": "java",
-      "severity": null,
-      "installed": "3.5.10",
-      "fixed_version": "3.3.7, 3.4.5, 3.5.11"
-    },
-    {
-      "cve": "CVE-2026-119276",
-      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
-      "target_class": "java",
-      "severity": null,
-      "installed": "3.5.10",
-      "fixed_version": null
-    },
-    {
-      "cve": "CVE-2026-119281",
-      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
-      "target_class": "java",
-      "severity": null,
-      "installed": "3.5.10",
-      "fixed_version": null
-    },
-    {
-      "cve": "CVE-2026-119280",
-      "packages": ["org.mariadb.jdbc:mariadb-java-client"],
-      "target_class": "java",
-      "severity": "LOW",
-      "installed": "3.5.10",
-      "fixed_version": null
     }
   ],
-  "justification": "Vendor-managed Quay image; transitive JARs and OS RPMs cannot be patched in-repo without an unsupported Keycloak rebuild. Guava path assessed not-vulnerable by upstream Keycloak (#54855). Deployment uses PostgreSQL, not MariaDB. Planes isolated per D-054–D-060. Allowlist is CVE+package+target_class; CVE ID alone does not waive a new occurrence.",
+  "justification": "The jar is part of Keycloak's Quarkus distribution; replacing it in an augmented Quarkus build is not vendor-supported. The vulnerable W3C tracestate parsing is reachable only when tracing is enabled. No supported Keycloak release with the fix exists on 2026-12-22.",
   "compensating_controls": [
-    "Separate Admin vs Main IdP/realms/DBs",
-    "Admin not on Kong JWT routes",
-    "Admin edge isolation on :3100",
-    "Trivy job remains mandatory; unfiltered report always printed",
-    "Package+target mismatch, new finding, digest change, expiry, or scan failure still fail the job",
-    "No automatic renewal"
+    "KC_TRACING_ENABLED=false set explicitly on keycloak and keycloak-admin (docker-compose.dev.yml).",
+    "CI fails if either service's effective compose config enables tracing or passes a tracing flag.",
+    "CI checks the image's effective config reports kc.tracing-enabled = false.",
+    "Any other fixable finding, another version or jar path of this CVE, a digest change, or expiry fails CI."
   ],
-  "activated_at": "2026-12-14T12:59:46Z",
-  "expires_at": "2027-01-13T12:59:46Z",
-  "remediation_ticket": "https://github.com/Robin-Process-Co/Hamsu/issues/4",
-  "notes": "Owner instructed 2026-12-14: no approver full name/role/approval-date metadata for this exception. Lifetime is exactly 30 calendar days from activated_at (expires_at = activated_at + 30d) (technical activation timestamp). Does not cover Vault or other images."
+  "activated_at": "2026-12-22",
+  "expires_at": "2027-01-13T00:00:00Z",
+  "remediation_ticket": "https://github.com/keycloak/keycloak/issues/54856",
+  "notes": "Supersedes SE-132-KEYCLOAK-26.8.2-410dba71, whose 26.8.2 image is retired by PR #32. Remove this exception and return the image to the strict scan once a supported Keycloak release ships opentelemetry-api >= 1.67.0."
 }
-
