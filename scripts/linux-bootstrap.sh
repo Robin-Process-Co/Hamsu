@@ -18,6 +18,7 @@ echo "==> Generating internal TLS material (dev)"
 bash infra/tls/generate-dev-certs.sh || echo "WARN: openssl cert generation skipped/failed"
 
 echo "==> Bringing up infrastructure dependencies first"
+python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized false -- docker compose -f docker-compose.dev.yml
 docker compose -f docker-compose.dev.yml up -d postgres postgres-admin redis rabbitmq minio
 
 echo "==> Waiting for postgres"

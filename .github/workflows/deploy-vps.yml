@@ -12,6 +12,11 @@ on:
         description: Exact 40-character commit SHA that already belongs to main
         required: true
         type: string
+      postgres_upgrade_authorized:
+        description: Owner authorized replacing the running Main/Admin PostgreSQL servers with the configured image
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-vps
@@ -185,16 +190,26 @@ jobs:
             fi
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
             COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
-            # 1) Dependencies first (postgres/redis healthy before identity listens).
-            $COMPOSE up -d --build postgres redis postgres-admin
+            # 0) Shared PostgreSQL never changes image implicitly. The gate records each server's image in
+            #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
+            #    to the configured target. Uncertain database state stops the deployment here.
+            python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" -- $COMPOSE
+            PG_PULL=""
+            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(s["postgres"]["image"], s["postgres-admin"]["image"])'); do
+              docker image inspect "$img" >/dev/null 2>&1 || PG_PULL="$PG_PULL $img"
+            done
+            # 1) Dependencies first (postgres/redis healthy before identity listens). No host builds.
             # Build once, scan once: pull the exact Keycloak digest CI scanned; never build it on the host.
             KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
             GHCR_CFG="$(mktemp -d)"
             echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
-            if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${KC_IMAGE}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${KC_IMAGE}"; exit 1; fi
+            for img in "${KC_IMAGE}" ${PG_PULL}; do
+              if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${img}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; fi
+              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qx "${img}"
+            done
             rm -rf "${GHCR_CFG}"
-            docker image inspect --format '{{join .RepoDigests "\n"}}' "${KC_IMAGE}" | grep -qx "${KC_IMAGE}"
-            echo "keycloak_image=${KC_IMAGE}"
+            echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            $COMPOSE up -d postgres redis postgres-admin
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
