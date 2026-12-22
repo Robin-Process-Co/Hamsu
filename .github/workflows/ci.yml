@@ -179,3 +179,85 @@ jobs:
               ELSE 'MISSING'
             END"
             echo "verify-vps-otp-schema-readonly: complete"
+
+  # TASK 14 marketplace domain: Flyway migrations (D-084), opportunity/competition service
+  # tests against PostgreSQL and Redis, and the market tests of the Main and Admin apps.
+  marketplace:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: opportunity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d opportunity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379
+      # Verified 2026-12-22 against the Flyway release notes and Docker Hub (D-132).
+      FLYWAY_IMAGE: flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Create the competition database
+        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
+      - name: Flyway — V1 baseline, upgrade, repeat and validate
+        run: |
+          set -euo pipefail
+          for service in opportunity competition; do
+            fly() {
+              docker run --rm --network host \
+                -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
+                "$FLYWAY_IMAGE" \
+                -url="jdbc:postgresql://localhost:5432/${service}" -user=hamsu -password=test \
+                -locations=filesystem:/flyway/sql "$@"
+            }
+            fly -target=1 migrate
+            fly migrate
+            fly migrate | tee "/tmp/flyway-${service}-repeat.log"
+            grep -q "No migration necessary" "/tmp/flyway-${service}-repeat.log"
+            fly validate
+          done
+      - run: npm install
+      - run: npm run build:shared
+      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - name: Opportunity service integration tests
+        run: npm run test:integration -w @hamsu/opportunity-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/opportunity
+      - name: Competition service integration tests
+        run: npm run test:integration -w @hamsu/competition-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+      - name: Main app market tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint:tests
+          node --import ./src/test/register-hooks.mjs --test src/lib/market/market.test.ts src/components/market/market.render.test.ts
+      - name: Admin marketplace policy test
+        working-directory: admin
+        run: |
+          npm ci
+          node src/lib/market-admin-policy.test.cjs
