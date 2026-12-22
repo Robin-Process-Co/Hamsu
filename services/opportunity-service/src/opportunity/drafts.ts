@@ -1,0 +1,271 @@
+import { randomUUID } from "crypto";
+import type { PoolClient } from "pg";
+import { Frac, fromNumeric, parseDecimal } from "../domain/decimal";
+import { CONFIG_KEYS, readConfig, requireConfig, requireNumber } from "../infra/config";
+import { query, withTransaction } from "../infra/db";
+import { badRequest, conflict, forbidden, notFound, unprocessable } from "../infra/errors";
+import type { Actor } from "../infra/identity";
+import { ownerView, SELECT_COLUMNS, type OpportunityRow } from "./model";
+import { dbNow, loadOpportunity, recordHistory, transition } from "./store";
+
+type Kind = "text" | "decimal" | "bool" | "int" | "time" | "mode";
+
+/** Organizer-editable fields. Only fields the documents define are accepted. */
+const FIELDS: Record<string, { column: string; kind: Kind; max?: number }> = {
+  title: { column: "title", kind: "text", max: 200 },
+  mode: { column: "competition_mode", kind: "mode" },
+  divisible: { column: "divisible", kind: "bool" },
+  transactionCurrency: { column: "transaction_currency", kind: "text", max: 10 },
+  priceUnit: { column: "price_unit", kind: "text", max: 50 },
+  quantityUnit: { column: "quantity_unit", kind: "text", max: 50 },
+  quantityCap: { column: "qcap", kind: "decimal" },
+  minimumQuantity: { column: "qmin", kind: "decimal" },
+  quantityStep: { column: "quantity_step", kind: "decimal" },
+  basePrice: { column: "base_price", kind: "decimal" },
+  priceStep: { column: "price_step", kind: "decimal" },
+  maxPriceStep: { column: "max_price_step", kind: "decimal" },
+  priceWeight: { column: "price_weight", kind: "decimal" },
+  quantityWeight: { column: "quantity_weight", kind: "decimal" },
+  minAllocationQuantity: { column: "min_allocation_quantity", kind: "decimal" },
+  minTotalAllocation: { column: "min_total_allocation", kind: "decimal" },
+  maxWinnerCount: { column: "max_winner_count", kind: "int" },
+  fullCompletionRequired: { column: "full_completion_required", kind: "bool" },
+  automaticExtensionEnabled: { column: "automatic_extension_enabled", kind: "bool" },
+  startTime: { column: "start_time", kind: "time" },
+  endTime: { column: "end_time", kind: "time" },
+  withdrawalDeadline: { column: "withdrawal_deadline", kind: "time" },
+};
+const NOT_NULL = new Set(["divisible", "transactionCurrency", "quantityCap", "fullCompletionRequired", "automaticExtensionEnabled"]);
+
+function invalid(field: string, message: string): never {
+  throw badRequest("VALIDATION_FAILED", message, { field });
+}
+
+/** Converts request fields into column values. Decimals stay exact strings end to end. */
+function toColumns(input: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    const spec = FIELDS[field];
+    if (!spec) invalid(field, "Unknown field");
+    if (value === null) {
+      if (NOT_NULL.has(field)) invalid(field, "This field cannot be empty");
+      out[spec.column] = null;
+      continue;
+    }
+    switch (spec.kind) {
+      case "text": {
+        if (typeof value !== "string") invalid(field, "Must be text");
+        const text = (value as string).trim();
+        if (!text || text.length > spec.max!) invalid(field, `Must be 1..${spec.max} characters`);
+        out[spec.column] = field === "transactionCurrency" ? text.toUpperCase() : text;
+        break;
+      }
+      case "mode":
+        if (value !== "auction" && value !== "tender") invalid(field, "Must be auction or tender");
+        out[spec.column] = value;
+        break;
+      case "bool":
+        if (typeof value !== "boolean") invalid(field, "Must be true or false");
+        out[spec.column] = value;
+        break;
+      case "int":
+        if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100000) {
+          invalid(field, "Must be a positive whole number");
+        }
+        out[spec.column] = value;
+        break;
+      case "decimal": {
+        const parsed = parseDecimal(value);
+        if (!parsed || !parsed.isPositive()) invalid(field, "Must be a positive decimal string");
+        out[spec.column] = parsed!.toDecimal();
+        break;
+      }
+      case "time": {
+        // Millisecond precision, with an explicit zone (competition-rules.md §4.5).
+        if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+          invalid(field, "Must be an ISO 8601 date-time with a time zone");
+        }
+        const time = new Date(value as string);
+        if (Number.isNaN(time.getTime())) invalid(field, "Must be a valid date-time");
+        out[spec.column] = time.toISOString();
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+async function requireAllowedCurrency(db: PoolClient, currency: string): Promise<void> {
+  // Decisions D-016 / D-036: only currencies on the Admin Panel allowlist.
+  const allow = await requireConfig<unknown>(CONFIG_KEYS.currencyAllowlist, db);
+  if (!Array.isArray(allow.value) || !allow.value.includes(currency)) {
+    throw unprocessable("CURRENCY_NOT_ALLOWED", "This transaction currency is not permitted", { field: "transactionCurrency" });
+  }
+}
+
+/** Creates a Draft. Nothing is visible to other users and no quota is consumed. */
+export async function createDraft(actor: Actor, input: Record<string, unknown>) {
+  const columns = toColumns(input);
+  if (columns.transaction_currency === undefined) invalid("transactionCurrency", "Required");
+  if (columns.qcap === undefined) invalid("quantityCap", "Required");
+  return withTransaction(async (db) => {
+    await requireAllowedCurrency(db, columns.transaction_currency as string);
+    const id = randomUUID();
+    const names = Object.keys(columns);
+    const rows = await query<OpportunityRow>(
+      `INSERT INTO opportunity
+         (opportunity_id, organizer_party_id, created_by_account_id, state, created_at, updated_at${names.map((n) => `, ${n}`).join("")})
+       VALUES ($1, $2, $3, 'Draft', clock_timestamp(), clock_timestamp()${names.map((_, i) => `, $${i + 4}`).join("")})
+       RETURNING ${SELECT_COLUMNS}`,
+      [id, actor.partyId, actor.accountId, ...names.map((n) => columns[n])],
+      db,
+    );
+    await recordHistory(db, id, null, "Draft", { type: "organizer", id: actor.accountId, correlationId: actor.correlationId }, null);
+    return ownerView(rows[0]);
+  });
+}
+
+async function ownDraft(db: PoolClient, actor: Actor, id: string, expectedVersion: string | null): Promise<OpportunityRow> {
+  const row = await loadOpportunity(db, id, true);
+  // Another organizer's draft is indistinguishable from a missing one.
+  if (!row || row.organizer_party_id !== actor.partyId) throw notFound("Opportunity not found");
+  if (row.state !== "Draft") throw conflict("NOT_EDITABLE", "Only a draft can be edited or submitted");
+  if (expectedVersion !== null && expectedVersion !== row.row_version) {
+    throw conflict("VERSION_CONFLICT", "The draft was changed elsewhere; reload it", { rowVersion: row.row_version });
+  }
+  return row;
+}
+
+export function parseIfMatch(value: string | string[] | undefined): string {
+  const raw = (Array.isArray(value) ? value[0] : value)?.trim().replace(/^W\//, "").replace(/^"|"$/g, "") ?? "";
+  if (!/^\d{1,18}$/.test(raw)) throw badRequest("IF_MATCH_REQUIRED", "If-Match must carry the draft rowVersion");
+  return raw;
+}
+
+/** Edits a Draft with optimistic concurrency: a stale `rowVersion` is refused, never merged. */
+export async function updateDraft(actor: Actor, id: string, expectedVersion: string, input: Record<string, unknown>) {
+  const columns = toColumns(input);
+  return withTransaction(async (db) => {
+    const row = await ownDraft(db, actor, id, expectedVersion);
+    if (row.is_remainder) throw forbidden("NOT_EDITABLE", "A remainder opportunity is not edited");
+    if (columns.transaction_currency !== undefined) await requireAllowedCurrency(db, columns.transaction_currency as string);
+    const names = Object.keys(columns);
+    if (names.length === 0) return ownerView(row);
+    const rows = await query<OpportunityRow>(
+      `UPDATE opportunity
+          SET row_version = row_version + 1, updated_at = clock_timestamp()${names.map((n, i) => `, ${n} = $${i + 2}`).join("")}
+        WHERE opportunity_id = $1 RETURNING ${SELECT_COLUMNS}`,
+      [id, ...names.map((n) => columns[n])],
+      db,
+    ).catch((err: { code?: string; constraint?: string }) => {
+      if (err.code === "23514") {
+        throw unprocessable("CONSTRAINT_VIOLATED", "The values are inconsistent with each other", { constraint: err.constraint });
+      }
+      throw err;
+    });
+    return ownerView(rows[0]);
+  });
+}
+
+export type Problem = { field: string; code: string };
+
+/**
+ * Completeness and consistency of a draft before submission (opportunity-publishing.md §2;
+ * competition-rules.md §3, §5.5, §5.5A, §10.1). Returns every problem at once so the form
+ * can show them together.
+ */
+export function submissionProblems(row: OpportunityRow): Problem[] {
+  const problems: Problem[] = [];
+  const need = (field: string, value: unknown) => {
+    if (value === null || value === undefined || value === "") problems.push({ field, code: "REQUIRED" });
+  };
+  need("title", row.title);
+  need("mode", row.competition_mode);
+  need("priceUnit", row.price_unit);
+  need("quantityUnit", row.quantity_unit);
+  need("minimumQuantity", row.qmin);
+  need("quantityStep", row.quantity_step);
+  need("basePrice", row.base_price);
+  need("priceStep", row.price_step);
+  need("priceWeight", row.price_weight);
+  need("quantityWeight", row.quantity_weight);
+  need("startTime", row.start_time);
+  need("endTime", row.end_time);
+  if (problems.length > 0) return problems;
+
+  const qcap = fromNumeric(row.qcap)!;
+  const qmin = fromNumeric(row.qmin)!;
+  const qstep = fromNumeric(row.quantity_step)!;
+  const pstep = fromNumeric(row.price_step)!;
+  const onQuantityGrid = (q: Frac) => q.gte(qmin) && q.lte(qcap) && q.sub(qmin).div(qstep).isInteger();
+
+  if (!fromNumeric(row.price_weight)!.add(fromNumeric(row.quantity_weight)!).eq(Frac.HUNDRED)) {
+    problems.push({ field: "priceWeight", code: "WEIGHTS_MUST_TOTAL_100" });
+  }
+  if (qmin.gt(qcap)) problems.push({ field: "minimumQuantity", code: "ABOVE_QUANTITY_CAP" });
+  // §2.3: an indivisible offer must cover the whole quantity, so the cap itself must be a valid quantity.
+  if (!row.divisible && !onQuantityGrid(qcap)) problems.push({ field: "quantityCap", code: "CAP_OFF_QUANTITY_GRID" });
+  const maxStep = fromNumeric(row.max_price_step);
+  if (maxStep) {
+    if (row.competition_mode !== "auction") problems.push({ field: "maxPriceStep", code: "AUCTION_ONLY" });
+    else if (!maxStep.div(pstep).isInteger()) problems.push({ field: "maxPriceStep", code: "NOT_A_MULTIPLE_OF_PRICE_STEP" });
+  }
+  if (row.competition_mode === "tender" && !fromNumeric(row.base_price)!.gt(pstep)) {
+    // A tender offer must be below the base and still positive (§5.2).
+    problems.push({ field: "priceStep", code: "NO_VALID_PRICE_BELOW_BASE" });
+  }
+  const minAllocation = fromNumeric(row.min_allocation_quantity);
+  if (minAllocation && minAllocation.gt(qcap)) problems.push({ field: "minAllocationQuantity", code: "ABOVE_QUANTITY_CAP" });
+  const minTotal = fromNumeric(row.min_total_allocation);
+  if (minTotal && minTotal.gt(qcap)) problems.push({ field: "minTotalAllocation", code: "ABOVE_QUANTITY_CAP" });
+
+  const start = row.start_time!.getTime();
+  const end = row.end_time!.getTime();
+  if (end <= start) problems.push({ field: "endTime", code: "END_NOT_AFTER_START" });
+  if (row.withdrawal_deadline) {
+    // §15.1: the window is announced before the competition and ends before initial selection.
+    if (row.withdrawal_deadline.getTime() > end) problems.push({ field: "withdrawalDeadline", code: "AFTER_END" });
+  }
+  return problems;
+}
+
+/**
+ * `Draft` → `Pending approval`. The scheduled start must be at least the configured lead
+ * time after this submission moment (Decisions D-022 / D-052).
+ */
+export async function submitDraft(actor: Actor, id: string, expectedVersion: string) {
+  return withTransaction(async (db) => {
+    const row = await ownDraft(db, actor, id, expectedVersion);
+    const problems = submissionProblems(row);
+    if (problems.length > 0) throw unprocessable("DRAFT_INCOMPLETE", "The draft cannot be submitted yet", { problems });
+    await requireAllowedCurrency(db, row.transaction_currency);
+
+    const lead = await requireNumber(CONFIG_KEYS.minStartLeadHours, db, 0);
+    const now = await dbNow(db);
+    const earliest = now.getTime() + Math.round(lead.value * 3_600_000);
+    if (row.start_time!.getTime() < earliest) {
+      throw unprocessable("START_TOO_SOON", "The start time is inside the minimum lead time", {
+        field: "startTime",
+        earliestStart: new Date(earliest).toISOString(),
+        leadHours: lead.value,
+      });
+    }
+    const duration = (row.end_time!.getTime() - row.start_time!.getTime()) / 60000;
+    const minDuration = await readConfig<unknown>(CONFIG_KEYS.minDurationMinutes, db);
+    const maxDuration = await readConfig<unknown>(CONFIG_KEYS.maxDurationMinutes, db);
+    if ((minDuration && duration < Number(minDuration.value)) || (maxDuration && duration > Number(maxDuration.value))) {
+      throw unprocessable("DURATION_OUT_OF_RANGE", "The competition duration is outside the permitted range", {
+        field: "endTime",
+        minMinutes: minDuration ? Number(minDuration.value) : null,
+        maxMinutes: maxDuration ? Number(maxDuration.value) : null,
+      });
+    }
+    const next = await transition(
+      db, row, "Pending approval",
+      { type: "organizer", id: actor.accountId, correlationId: actor.correlationId }, null,
+      { submitted_at: now.toISOString() },
+    );
+    return ownerView(next);
+  });
+}

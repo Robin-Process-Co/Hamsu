@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { requireCommandPermission } from "../../src/infra/admin-command";
+import { DomainError } from "../../src/infra/errors";
+import { submissionProblems } from "../../src/opportunity/drafts";
+import type { OpportunityRow } from "../../src/opportunity/model";
+import { opportunityView } from "../../src/opportunity/model";
+import { test } from "../harness";
+
+const row = (extra: Partial<OpportunityRow> = {}): OpportunityRow => ({
+  opportunity_id: "00000000-0000-4000-8000-000000000001", organizer_party_id: "00000000-0000-4000-8000-0000000000aa",
+  created_by_account_id: "00000000-0000-4000-8000-0000000000ab", state: "Draft", title: "Base oil SN-150",
+  competition_mode: "auction", divisible: true, transaction_currency: "IRR", price_unit: "IRR/kg", quantity_unit: "kg",
+  qcap: "100", qmin: "10", quantity_step: "5", base_price: "1000", price_step: "50", max_price_step: null,
+  price_weight: "70", quantity_weight: "30", min_allocation_quantity: null, min_total_allocation: null,
+  max_winner_count: null, full_completion_required: false, automatic_extension_enabled: false,
+  start_time: new Date("2027-01-01T10:00:00Z"), end_time: new Date("2027-01-01T11:00:00Z"), withdrawal_deadline: null,
+  rule_version: null, bound_config_version_id: null, parameters_locked_at: null, submitted_at: null, published_at: null,
+  parent_opportunity_id: null, is_remainder: false, closure_reason: null, row_version: "1",
+  created_at: new Date(), updated_at: new Date(), ...extra,
+});
+const codes = (extra: Partial<OpportunityRow>) => submissionProblems(row(extra)).map((p) => `${p.field}:${p.code}`);
+
+test("submission: a complete draft has no problems", () => {
+  assert.deepEqual(codes({}), []);
+});
+
+test("submission: every missing required field is reported together", () => {
+  assert.deepEqual(
+    codes({ title: null, competition_mode: null, qmin: null, base_price: null, price_weight: null, start_time: null }),
+    ["title:REQUIRED", "mode:REQUIRED", "minimumQuantity:REQUIRED", "basePrice:REQUIRED", "priceWeight:REQUIRED", "startTime:REQUIRED"],
+  );
+});
+
+test("submission: weights must total exactly 100 (§10.1)", () => {
+  assert.deepEqual(codes({ price_weight: "70", quantity_weight: "29.99" }), ["priceWeight:WEIGHTS_MUST_TOTAL_100"]);
+  assert.deepEqual(codes({ price_weight: "33.3", quantity_weight: "66.7" }), []);
+});
+
+test("submission: grids, steps and limits must be consistent", () => {
+  assert.deepEqual(codes({ divisible: false, qcap: "100", qmin: "10", quantity_step: "7" }), ["quantityCap:CAP_OFF_QUANTITY_GRID"]);
+  assert.deepEqual(codes({ divisible: false, qcap: "100", qmin: "100" }), []);
+  assert.deepEqual(codes({ max_price_step: "120" }), ["maxPriceStep:NOT_A_MULTIPLE_OF_PRICE_STEP"]);
+  assert.deepEqual(codes({ competition_mode: "tender", max_price_step: "100" }), ["maxPriceStep:AUCTION_ONLY"]);
+  assert.deepEqual(codes({ competition_mode: "tender", base_price: "50", price_step: "50" }), ["priceStep:NO_VALID_PRICE_BELOW_BASE"]);
+  assert.deepEqual(codes({ min_allocation_quantity: "150" }), ["minAllocationQuantity:ABOVE_QUANTITY_CAP"]);
+  assert.deepEqual(codes({ end_time: new Date("2027-01-01T10:00:00Z") }), ["endTime:END_NOT_AFTER_START"]);
+  assert.deepEqual(codes({ withdrawal_deadline: new Date("2027-01-01T12:00:00Z") }), ["withdrawalDeadline:AFTER_END"]);
+});
+
+test("public view never carries the organizer's identity", () => {
+  const view = JSON.stringify(opportunityView(row(), "00000000-0000-4000-8000-0000000000ff"));
+  assert.equal(view.includes("0000000000aa"), false);
+  assert.equal(view.includes("0000000000ab"), false);
+  assert.equal(opportunityView(row(), "00000000-0000-4000-8000-0000000000aa").viewerIsOrganizer, true);
+});
+
+test("admin commands: only opportunity.cancel has an approved key; the rest fail closed", () => {
+  assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
+  for (const command of ["opportunity.approve", "opportunity.reject", "opportunity.review"]) {
+    assert.throws(() => requireCommandPermission(command, "opportunity:cancel"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
+  }
+});
+
+test("public edge and D-025: no internal route in Kong, no extension path in the API or schema", () => {
+  const kong = readFileSync(join(__dirname, "../../../../infra/kong/kong.yml"), "utf8");
+  assert.equal(/\/internal\b/.test(kong), false);
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V2__opportunity_domain.sql"), "utf8");
+  assert.equal(/'Extended'/.test(sql), false);
+  const routes = readFileSync(join(__dirname, "../../src/http/public.controller.ts"), "utf8")
+    + readFileSync(join(__dirname, "../../src/http/internal.controller.ts"), "utf8");
+  assert.equal(/extend(?!ed)/i.test(routes.replace(/Automatic Extension/g, "")), false);
+});
