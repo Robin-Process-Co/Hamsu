@@ -1,0 +1,233 @@
+import {
+  Body, Controller, Delete, Get, Headers, HttpCode, MessageEvent, Param, Post, Put, Query, Res, Sse,
+} from "@nestjs/common";
+import { ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import type { Response } from "express";
+import { Observable } from "rxjs";
+import { configureAutoBid, stopAutoBid } from "../competition/autobid";
+import { confirmAllocation, declineAllocation } from "../competition/closure";
+import { submitOffer, withdrawOffer } from "../competition/offers";
+import {
+  getCompetitionState, getMyOffer, getRanking, listAllocations, listMyInvoices, listMyOffers,
+} from "../competition/queries";
+import { rankingHub } from "../competition/ranking-hub";
+import { badRequest, requireUuid } from "../infra/errors";
+import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
+import { requireParticipant, requireParty } from "../infra/identity";
+import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
+
+type HeaderBag = Record<string, string | string[] | undefined>;
+
+function idempotencyKey(headers: HeaderBag): string {
+  const raw = headers["idempotency-key"];
+  const key = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(key)) {
+    throw badRequest("IDEMPOTENCY_KEY_REQUIRED", "A valid Idempotency-Key header is required");
+  }
+  return key;
+}
+
+const SESSION_NOTE =
+  "DRAFT transport: the Main session is resolved through identity-service. " +
+  "How services receive a proven session is not decided (architecture.md §6, D-134/D-135).";
+
+@ApiTags("offers")
+@ApiCookieAuth()
+@Controller("api/v1/offers")
+export class OffersController {
+  @Get()
+  @ApiOperation({ summary: "The caller's offers across opportunities (M04)", description: SESSION_NOTE })
+  async mine(
+    @Headers() headers: HeaderBag,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+    @Query("status") status?: string,
+  ) {
+    const { actor } = await requireParty(headers);
+    return listMyOffers(actor.partyId, { limit, cursor, status });
+  }
+
+  @Post()
+  @ApiOperation({
+    summary: "Submit the first offer or revise the current one",
+    description:
+      "One effective offer per participant and opportunity. Acceptance is decided on server time inside " +
+      "[start_time, end_time). A rejected submission never changes the effective offer or the ranking.",
+  })
+  @ApiHeader({ name: "Idempotency-Key", required: true })
+  @ApiResponse({ status: 201, description: "First offer accepted" })
+  @ApiResponse({ status: 200, description: "Revision accepted" })
+  @ApiResponse({ status: 409, type: ErrorDto, description: "Idempotency conflict" })
+  @ApiResponse({ status: 422, type: ErrorDto, description: "Offer rejected by a competition rule" })
+  async submit(@Headers() headers: HeaderBag, @Body() body: SubmitOfferDto, @Res({ passthrough: true }) res: Response) {
+    const actor = await requireParticipant(headers);
+    const outcome = await runIdempotent(
+      redisIdempotencyStore,
+      {
+        operation: "offer_submit",
+        scope: actor.partyId,
+        key: idempotencyKey(headers),
+        fingerprint: fingerprint({ party: actor.partyId, body }),
+        ttlSeconds: idempotencyTtlSeconds("offer_submit"),
+      },
+      () => submitOffer(actor, body),
+    );
+    res.status(outcome.response.status);
+    if (outcome.replayed) res.setHeader("Idempotency-Replayed", "true");
+    return outcome.response.body;
+  }
+
+  @Post("withdraw")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Withdraw within the announced penalty-free window" })
+  @ApiHeader({ name: "Idempotency-Key", required: true })
+  @ApiResponse({ status: 409, type: ErrorDto })
+  async withdraw(@Headers() headers: HeaderBag, @Body() body: OpportunityRefDto, @Res({ passthrough: true }) res: Response) {
+    const { actor } = await requireParty(headers);
+    const outcome = await runIdempotent(
+      redisIdempotencyStore,
+      {
+        operation: "offer_withdraw",
+        scope: actor.partyId,
+        key: idempotencyKey(headers),
+        fingerprint: fingerprint({ party: actor.partyId, body }),
+        ttlSeconds: idempotencyTtlSeconds("offer_withdraw"),
+      },
+      () => withdrawOffer(actor, body.opportunityId),
+    );
+    res.status(outcome.response.status);
+    if (outcome.replayed) res.setHeader("Idempotency-Replayed", "true");
+    return outcome.response.body;
+  }
+
+  @Put("automatic-bidding")
+  @ApiOperation({
+    summary: "Enable or reconfigure automatic bidding",
+    description: "The next check runs one full interval after this call (Decision D-004).",
+  })
+  async configure(@Headers() headers: HeaderBag, @Body() body: ConfigureAutoBidDto) {
+    const actor = await requireParticipant(headers);
+    return configureAutoBid(actor, body);
+  }
+
+  @Delete("automatic-bidding/:opportunityId")
+  @ApiOperation({ summary: "Stop automatic bidding; the current offer is kept" })
+  async stop(@Headers() headers: HeaderBag, @Param("opportunityId") opportunityId: string) {
+    const { actor } = await requireParty(headers);
+    return stopAutoBid(actor, requireUuid(opportunityId, "opportunityId"));
+  }
+}
+
+@ApiTags("competitions")
+@ApiCookieAuth()
+@Controller("api/v1/competitions")
+export class CompetitionsController {
+  @Get(":id")
+  @ApiOperation({ summary: "Competition parameters, state and server time", description: SESSION_NOTE })
+  async state(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { actor } = await requireParty(headers);
+    return getCompetitionState(requireUuid(id, "id"), actor.partyId);
+  }
+
+  @Get(":id/ranking")
+  @ApiOperation({ summary: "Anonymous ranking snapshot (alias only, Decision D-113)" })
+  async ranking(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { actor } = await requireParty(headers);
+    return getRanking(requireUuid(id, "id"), actor.partyId);
+  }
+
+  @Sse(":id/ranking/stream")
+  @ApiOperation({
+    summary: "Ranking stream (SSE)",
+    description: "Sends the current snapshot on connect and reconnect, then a snapshot after each committed change (D-074).",
+  })
+  async stream(@Headers() headers: HeaderBag, @Param("id") id: string): Promise<Observable<MessageEvent>> {
+    const { actor } = await requireParty(headers);
+    const opportunityId = requireUuid(id, "id");
+    const first = await getRanking(opportunityId, actor.partyId);
+    const heartbeatMs = Number(process.env.SSE_HEARTBEAT_MS || 15000);
+    return new Observable<MessageEvent>((subscriber) => {
+      subscriber.next({ type: "snapshot", data: first });
+      let busy = false;
+      let again = false;
+      const push = async () => {
+        if (busy) {
+          again = true;
+          return;
+        }
+        busy = true;
+        try {
+          do {
+            again = false;
+            subscriber.next({ type: "snapshot", data: await getRanking(opportunityId, actor.partyId) });
+          } while (again);
+        } catch {
+          // The client reconnects and resyncs from a fresh snapshot.
+          subscriber.complete();
+        } finally {
+          busy = false;
+        }
+      };
+      const onChanged = (changedId: string) => {
+        if (changedId === opportunityId) void push();
+      };
+      const onResync = () => void push();
+      rankingHub.on("changed", onChanged);
+      rankingHub.on("resync", onResync);
+      const timer = setInterval(
+        () => subscriber.next({ type: "ping", data: { serverTime: new Date().toISOString() } }),
+        heartbeatMs,
+      );
+      return () => {
+        clearInterval(timer);
+        rankingHub.off("changed", onChanged);
+        rankingHub.off("resync", onResync);
+      };
+    });
+  }
+
+  @Get(":id/my-offer")
+  @ApiOperation({ summary: "The caller's own offer, versions, rejections and automatic bidding" })
+  async myOffer(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { actor } = await requireParty(headers);
+    return getMyOffer(actor.partyId, requireUuid(id, "id"));
+  }
+
+  @Get(":id/allocations")
+  @ApiOperation({
+    summary: "Allocation outcome",
+    description: "A participant sees its own rows; the organizer sees all rows by alias. Provisional is not final.",
+  })
+  async allocations(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { actor } = await requireParty(headers);
+    return listAllocations(requireUuid(id, "id"), actor.partyId);
+  }
+
+  @Post(":id/allocations/:allocationId/confirm")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Confirm a provisional selection within the response deadline (D-038)" })
+  async confirm(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
+    const actor = await requireParticipant(headers);
+    return confirmAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
+  }
+
+  @Post(":id/allocations/:allocationId/decline")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Decline a provisional selection; the quantity goes to the next reserve (D-039)" })
+  async decline(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
+    const { actor } = await requireParty(headers);
+    return declineAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
+  }
+}
+
+@ApiTags("invoices")
+@ApiCookieAuth()
+@Controller("api/v1/invoices")
+export class InvoicesController {
+  @Get()
+  @ApiOperation({ summary: "The caller's own platform-fee invoices" })
+  async mine(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
+    const { actor } = await requireParty(headers);
+    return listMyInvoices(actor.partyId, { limit, cursor });
+  }
+}
