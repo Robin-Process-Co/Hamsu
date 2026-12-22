@@ -211,7 +211,9 @@ export function flattenNavigation(groups: readonly NavGroupView[]): NavItemView[
 
 /** Current page match: exact route, a declared prefix, or a detail path under the route. */
 export function isActive(item: NavItemView, pathname: string): boolean {
-  if (!item.href || item.href.startsWith("#")) return false;
+  if (!item.href) return false;
+  // Review-mode fragments ("#M02") exist only in the isolated design review; match them exactly.
+  if (item.href.startsWith("#")) return pathname === item.href;
   if (pathname === item.href || pathname.startsWith(`${item.href}/`)) return true;
   return item.matchPrefixes.some((p) => pathname.startsWith(p));
 }

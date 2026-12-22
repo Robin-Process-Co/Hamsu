@@ -14,7 +14,16 @@ import styles from "./dashboard.module.css";
  * outstanding steps kept apart from steps actionable now, a service outage kept apart from a
  * rejection, and a quiet compact form once the account case is approved.
  */
-export function AccountReadiness({ journey, compact = false }: { journey: Journey; compact?: boolean }) {
+export function AccountReadiness({
+  journey,
+  compact = false,
+  detailOnly = false,
+}: {
+  journey: Journey;
+  compact?: boolean;
+  /** The welcome banner already states the status, title and explanation; show only the detail. */
+  detailOnly?: boolean;
+}) {
   const { t } = useTranslation(["dashboard", "verification"]);
   const locale = useUiLocale();
   const tone = statusTone(journey.status);
@@ -44,9 +53,13 @@ export function AccountReadiness({ journey, compact = false }: { journey: Journe
       }
     >
       <div className={styles.readinessHead}>
-        <StatusBadge tone={tone} label={t(`verification:journey.status.${journey.status}.label`)} />
-        <h3 className={styles.readinessTitle}>{t(`verification:journey.status.${journey.status}.title`)}</h3>
-        {!compact ? <p className={styles.muted}>{statusBody}</p> : null}
+        {!detailOnly ? (
+          <>
+            <StatusBadge tone={tone} label={t(`verification:journey.status.${journey.status}.label`)} />
+            <h3 className={styles.readinessTitle}>{t(`verification:journey.status.${journey.status}.title`)}</h3>
+            {!compact ? <p className={styles.muted}>{statusBody}</p> : null}
+          </>
+        ) : null}
         {reasons.map((reason) => (
           <p key={reason} className={styles.reviewerNote}>
             <strong>{t("verification:case.correctionReason")}:</strong> <bdi>{reason}</bdi>
@@ -55,7 +68,7 @@ export function AccountReadiness({ journey, compact = false }: { journey: Journe
       </div>
       {journey.status !== "unsupported" ? (
         <>
-          <JourneyProgress steps={journey.steps} />
+          {!detailOnly ? <JourneyProgress steps={journey.steps} /> : null}
           {!compact ? (
             <dl className={styles.readinessCounts}>
               <div>

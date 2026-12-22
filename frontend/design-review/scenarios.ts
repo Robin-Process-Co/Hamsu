@@ -203,6 +203,8 @@ export type ScenarioId =
   | "negative"
   | "combined"
   | "correction"
+  | "pending"
+  | "rejected"
   | "provider";
 
 export type DataState = "ready" | "loading" | "empty" | "partial";
@@ -231,10 +233,12 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDef> = {
   negative: { label: { fa: "امتیاز منفی", en: "Negative score" }, me: approvedIndividual, baseline: "agreement", ceilings: ["negative"], org: null, displayName: { fa: "کاربر نمونه", en: "Sample User" }, agreementAction: false, fullSummaries: true },
   combined: { label: { fa: "محدودیت‌های ترکیبی", en: "Combined restrictions" }, me: approvedIndividual, baseline: "agreement", ceilings: ["debtor", "negative"], org: null, displayName: { fa: "کاربر نمونه", en: "Sample User" }, agreementAction: false, fullSummaries: true },
   correction: { label: { fa: "نیازمند اصلاح", en: "Correction required" }, me: me({ mobile: verifiedMobile, visualKyc: "submitted", verificationCases: [{ caseKind: "iranian_individual_kyc", status: "correction_required", correctionReason: "نور ویدئو کافی نیست؛ دوباره در محیط روشن ضبط کنید. (synthetic)", updatedAt: earlier(3) }] }), baseline: "registered", ceilings: [], org: null, displayName: null, agreementAction: false, fullSummaries: false },
+  pending: { label: { fa: "در انتظار بررسی", en: "Pending review" }, me: me({ mobile: verifiedMobile, visualKyc: "submitted", verificationCases: [{ caseKind: "iranian_individual_kyc", status: "under_review", correctionReason: null, updatedAt: earlier(6) }] }), baseline: "registered", ceilings: [], org: null, displayName: null, agreementAction: false, fullSummaries: false },
+  rejected: { label: { fa: "تأیید نشده", en: "Not approved" }, me: me({ mobile: verifiedMobile, visualKyc: "submitted", verificationCases: [{ caseKind: "iranian_individual_kyc", status: "rejected", correctionReason: null, updatedAt: earlier(30) }] }), baseline: "registered", ceilings: [], org: null, displayName: null, agreementAction: false, fullSummaries: false },
   provider: { label: { fa: "سرویس در دسترس نیست", en: "Provider unavailable" }, me: me({ providers: { shahkar: false, smsOtp: true, visualKyc: true, corporateKyb: true } }), baseline: "registered", ceilings: [], org: null, displayName: null, agreementAction: false, fullSummaries: false },
 };
 
-export const SCENARIO_ORDER: ScenarioId[] = ["all", "registered", "verified", "agreement", "eligible", "corporate", "debtor", "negative", "combined", "correction", "provider"];
+export const SCENARIO_ORDER: ScenarioId[] = ["all", "registered", "verified", "agreement", "eligible", "corporate", "debtor", "negative", "combined", "correction", "pending", "rejected", "provider"];
 
 export function defaultSwitches(id: ScenarioId): Switches {
   const def = SCENARIOS[id];

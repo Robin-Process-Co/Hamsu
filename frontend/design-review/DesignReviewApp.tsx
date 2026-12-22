@@ -11,7 +11,8 @@ import { useTranslation } from "next-i18next/pages";
 import { MainShellView } from "@/components/shell/MainShellView";
 import { DashboardView } from "@/components/dashboard/DashboardView";
 import { formatWorkspaceDate } from "@/components/dashboard/dashboardModel";
-import { filterNavigation } from "@/lib/navigation/registry";
+import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
+import { ModuleView, isReviewPage } from "./modules/ModuleView";
 import { SCENARIOS, SCENARIO_ORDER, buildReview, defaultSwitches, type DataState, type Lang, type ScenarioId, type Switches } from "./scenarios";
 import styles from "./design-review.module.css";
 
@@ -62,6 +63,7 @@ export function DesignReviewApp() {
   const [data, setData] = useState<DataState>("ready");
   const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
   const [notice, setNotice] = useState<string | null>(null);
+  const [page, setPage] = useState("/dashboard");
   const c = COPY[lang];
 
   useEffect(() => {
@@ -82,6 +84,19 @@ export function DesignReviewApp() {
     setData("ready");
     setViewport("desktop");
     setNotice(null);
+    setPage("/dashboard");
+  }, []);
+
+  /** Review pages open in place; anything else only names its destination. */
+  const go = useCallback((href: string) => {
+    if (href === "/dashboard" || isReviewPage(href)) {
+      setPage(href);
+      setNotice(null);
+      document.getElementById("main-content")?.focus();
+      window.scrollTo(0, 0);
+    } else {
+      setNotice(href);
+    }
   }, []);
 
   function onClickCapture(event: MouseEvent<HTMLDivElement>) {
@@ -90,13 +105,19 @@ export function DesignReviewApp() {
     const href = anchor.getAttribute("href") ?? "";
     if (href === "#main-content") return;
     event.preventDefault();
-    setNotice(href);
+    go(href);
   }
+
+  const items = flattenNavigation(groups);
+  const current = items.find((item) => item.href === page);
+  // A destination hidden by the scenario falls back to the dashboard rather than rendering.
+  const target = page === "/dashboard" || current ? page : "/dashboard";
+  const title = target === "/dashboard" ? t("dashboard:title") : t(`navigation:${current?.labelKey ?? "item.dashboard"}`);
 
   const shell = (
     <MainShellView
-      title={t("dashboard:title")}
-      pathname="/dashboard"
+      title={title}
+      pathname={target}
       groups={groups}
       workspace={review.workspace}
       account={{
@@ -105,18 +126,22 @@ export function DesignReviewApp() {
         showVerification: true,
       }}
       onSignOut={() => setNotice("sign-out")}
-      onNavigate={(href) => setNotice(href)}
+      onNavigate={go}
       persistLayout={false}
       forceNarrow={viewport === "mobile"}
     >
       <main>
-        <DashboardView
-          content={review.content}
-          dateLabel={formatWorkspaceDate(lang, SYNTHETIC_NOW)}
-          stale={false}
-          refreshing={false}
-          onRetry={() => undefined}
-        />
+        {target === "/dashboard" ? (
+          <DashboardView
+            content={review.content}
+            dateLabel={formatWorkspaceDate(lang, SYNTHETIC_NOW)}
+            stale={false}
+            refreshing={false}
+            onRetry={() => undefined}
+          />
+        ) : (
+          <ModuleView target={target} lang={lang} data={data} access={review.access} me={review.content.me} onRetry={() => setData("ready")} />
+        )}
       </main>
     </MainShellView>
   );

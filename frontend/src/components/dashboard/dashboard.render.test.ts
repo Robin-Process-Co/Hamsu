@@ -125,6 +125,53 @@ test("a restriction appears only when supplied, with retained access stated", ()
   assert.equal(html.includes("dashboard:restriction.negative_score"), false);
 });
 
+const count = (html: string, text: string) => html.split(text).length - 1;
+const approvedMe = () =>
+  me({
+    registrationLifecycle: "active",
+    mobile: { ...me().mobile, ownershipMatchStatus: "matched", accessVerified: true },
+    visualKyc: "submitted",
+    verificationCases: [{ caseKind: "iranian_individual_kyc", status: "approved", correctionReason: null, updatedAt: "2026-12-21T00:00:00.000Z" }],
+  });
+
+test("the banner panel states the status once, with progress and no illustration", () => {
+  const html = render(me());
+  assert.match(html, /aria-labelledby="banner-status-title"/);
+  assert.equal(count(html, "verification:journey.status.action_available.title"), 1);
+  assert.equal(count(html, "verification:journey.status.action_available.body"), 1);
+  assert.equal(count(html, "verification:journey.progress"), 1);
+  assert.equal(/refinery|bannerArt/i.test(html), false);
+  // Detailed steps are kept below the banner.
+  assert.match(html, /dashboard:readiness\.title/);
+});
+
+test("an approved account sees facts instead of verification progress", () => {
+  const html = render(approvedMe());
+  assert.match(html, /dashboard:banner\.approved\.title/);
+  assert.match(html, /dashboard:banner\.approved\.steps/);
+  assert.equal(html.includes("dashboard:readiness.title"), false);
+  assert.deepEqual(actionLinks(html), []);
+});
+
+test("an operational action replaces the verification panel action", () => {
+  const base = liveDashboardContent(approvedMe(), existingPolicySnapshot(), workspaceFromCategory("iranian_individual"));
+  const html = renderContent({ ...base, primaryAction: { label: "Open opportunities", href: "#M02" } });
+  assert.match(html, /dashboard:banner\.operational\.title/);
+  assert.equal(count(html, "Open opportunities"), 1);
+  assert.equal(html.includes("dashboard:viewDetails"), false);
+});
+
+test("a restriction takes over the panel once, without a separate duplicate alert", () => {
+  const base = liveDashboardContent(me(), existingPolicySnapshot(), workspaceFromCategory("iranian_individual"));
+  const html = renderContent({ ...base, restriction: { codes: ["outstanding_debt", "negative_score"], remedy: { label: "Pay", href: "#M07" } } });
+  assert.match(html, /dashboard:banner\.restricted\.label/);
+  assert.equal(count(html, "dashboard:restriction.title"), 1);
+  assert.equal(count(html, "dashboard:restriction.outstanding_debt"), 1);
+  assert.equal(count(html, "Pay"), 1);
+  // The restriction outranks verification: no competing verification primary action in the panel.
+  assert.deepEqual(actionLinks(html), []);
+});
+
 test("a synthetic display name is shown as given; production passes none", () => {
   assert.equal(liveDashboardContent(me(), existingPolicySnapshot(), workspaceFromCategory("x")).displayName, null);
   const html = renderContent({ ...liveDashboardContent(me(), existingPolicySnapshot(), workspaceFromCategory("x")), displayName: "Sample" });

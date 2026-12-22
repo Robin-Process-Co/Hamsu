@@ -98,5 +98,19 @@
     "negative_score": "A recorded negative history limits new participation.",
     "administrative": "Your account has an administrative restriction.",
     "retained": "Your earlier records, current obligations and support stay available."
+  },
+  "banner": {
+    "restricted": {
+      "label": "Restricted"
+    },
+    "approved": {
+      "title": "Your account verification is complete",
+      "body": "Every verification step is approved. Taking part in trading follows separate conditions.",
+      "steps": "Verification steps"
+    },
+    "operational": {
+      "title": "Your account is ready",
+      "body": "Your next task is available."
+    }
   }
 }

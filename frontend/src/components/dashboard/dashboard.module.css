@@ -16,39 +16,91 @@
 /* A. Welcome banner */
 
 .banner {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr);
   align-items: center;
-  column-gap: var(--space-5);
-  min-height: 176px;
-  padding: var(--space-5) var(--space-6);
+  gap: var(--space-6);
+  padding: var(--space-6);
   border-radius: var(--radius-dialog);
-  background: var(--color-brand-navy);
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--color-brand-teal) 34%, transparent) 0%, transparent 55%),
+    var(--color-brand-navy);
   color: var(--color-text-inverse);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
-  isolation: isolate;
 }
 
-/* The illustration owns its own column, so the copy never runs over it at any width. */
-.bannerArt {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: end;
-  justify-self: end;
-  width: min(100%, 460px);
-  height: auto;
-  margin-block-end: calc(-1 * var(--space-5));
-  margin-inline-end: calc(-1 * var(--space-6));
-}
-
+/* Logical order: the greeting sits at the inline start (right in Persian, left in English). */
 .bannerCopy {
-  grid-column: 1;
-  grid-row: 1;
   display: grid;
   justify-items: start;
+  align-content: center;
   gap: var(--space-2);
-  max-width: 560px;
+  min-width: 0;
+}
+
+/* Translucent functional status panel: the one current situation and at most one action. */
+.bannerPanel {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-text-inverse) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-text-inverse) 16%, transparent);
+}
+
+.bannerPanelTitle {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.bannerPanelBody {
+  margin: 0;
+  color: color-mix(in srgb, var(--color-text-inverse) 86%, transparent);
+  font-size: 0.9375rem;
+  line-height: 1.8;
+}
+
+.bannerPanel > div {
+  width: 100%;
+}
+
+.bannerFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  margin: 0;
+}
+
+.bannerFacts dt {
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--color-text-inverse) 72%, transparent);
+}
+
+.bannerFacts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bannerSecondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-text-inverse);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bannerSecondary:focus-visible {
+  outline: 2px solid var(--color-text-inverse);
+  outline-offset: 3px;
 }
 
 .bannerDate {
@@ -72,15 +124,9 @@
   line-height: 1.45;
 }
 
-.bannerMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .bannerContext {
-  font-size: 0.875rem;
+  margin: 0;
+  font-size: 0.9375rem;
   color: rgb(255 255 255 / 88%);
 }
 
@@ -398,8 +444,7 @@
 .rows,
 .feed,
 .workRows,
-.cardList,
-.restrictionList {
+.cardList {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -781,12 +826,6 @@
   color: var(--color-brand-teal);
 }
 
-.restrictionList {
-  display: grid;
-  gap: var(--space-1);
-  margin-block-end: var(--space-2);
-}
-
 .muted {
   margin: 0;
   color: var(--color-text-secondary);
@@ -850,16 +889,12 @@
 
   .banner {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
     padding: var(--space-5);
-    min-height: 0;
   }
 
-  .bannerCopy {
-    max-width: 100%;
-  }
-
-  .bannerArt {
-    display: none;
+  .bannerPanel {
+    padding: var(--space-4);
   }
 }
 
@@ -874,6 +909,7 @@
   }
 
   .readinessCounts,
+  .bannerFacts,
   .opCardFacts {
     grid-template-columns: minmax(0, 1fr);
   }

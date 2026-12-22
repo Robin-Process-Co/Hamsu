@@ -5,7 +5,8 @@ import type { WorkspaceInfo } from "@/lib/navigation/workspace";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { IconInfo } from "@/components/icons/MaterialIcon";
-import { buildJourney, statusTone, type Journey } from "@/components/verification/journeyModel";
+import { buildJourney, formatCount, type Journey } from "@/components/verification/journeyModel";
+import { useUiLocale } from "@/lib/i18n/useUiLocale";
 import { AccountReadiness } from "./AccountReadiness";
 import { AccountSummary } from "./AccountSummary";
 import { ActiveWork } from "./ActiveWork";
@@ -14,9 +15,10 @@ import { DashboardSection } from "./DashboardSection";
 import { OpportunityTable } from "./OpportunityTable";
 import { PriorityActions } from "./PriorityActions";
 import { SummaryCard } from "./SummaryCard";
-import { WelcomeBanner } from "./WelcomeBanner";
+import { WelcomeBanner, type BannerFact } from "./WelcomeBanner";
 import {
   actionableStepIds,
+  isKnownLifecycle,
   type ActiveWorkPanel,
   type ActivityItem,
   type OpportunityRow,
@@ -76,6 +78,23 @@ export function liveDashboardContent(me: SessionMeResponse, access: AccessSnapsh
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
+/** Approved accounts see facts, not progress: completed steps and the registration status. */
+function approvedFacts(me: SessionMeResponse, journey: Journey, t: Translate, locale: string): BannerFact[] {
+  const done = journey.steps.filter((s) => s.state === "complete" || s.state === "approved").length;
+  return [
+    {
+      id: "steps",
+      label: t("dashboard:banner.approved.steps"),
+      value: t("verification:journey.progress", { done: formatCount(done, locale), total: formatCount(journey.steps.length, locale) }),
+    },
+    {
+      id: "status",
+      label: t("dashboard:accountStatus"),
+      value: isKnownLifecycle(me.registrationLifecycle) ? t(`dashboard:lifecycleValue.${me.registrationLifecycle}`) : me.registrationLifecycle,
+    },
+  ];
+}
+
 function verificationPriorities(journey: Journey, t: Translate): PriorityItem[] {
   return actionableStepIds(journey.steps).map((id) => {
     const step = journey.steps.find((s) => s.id === id);
@@ -99,14 +118,10 @@ function verificationPriorities(journey: Journey, t: Translate): PriorityItem[] 
  */
 export function DashboardView({ content, dateLabel, stale, refreshing, onRetry }: DashboardViewProps) {
   const { t } = useTranslation(["dashboard", "verification", "common"]);
+  const locale = useUiLocale();
   const { me, access, workspace } = content;
   const journey = buildJourney(me);
   const approved = journey.status === "approved";
-
-  const verificationAction: PrimaryAction | null = journey.primaryAction
-    ? { label: t(`verification:journey.action.${journey.primaryAction}`), href: "/verification" }
-    : null;
-  const primaryAction = content.primaryAction ?? verificationAction;
 
   const priorities: PriorityItem[] = [...(content.extraPriorities ?? []), ...verificationPriorities(journey, t)];
   const summaries = (content.summaries ?? []).filter((s) => canView(access, s.capability));
@@ -125,13 +140,14 @@ export function DashboardView({ content, dateLabel, stale, refreshing, onRetry }
           </Button>
         </Alert>
       ) : null}
-      {content.restriction ? <RestrictionAlert notice={content.restriction} /> : null}
       <WelcomeBanner
         dateLabel={dateLabel}
         displayName={content.displayName}
         contextLabel={workspace.organizationName ?? categoryLabel}
-        status={{ tone: statusTone(journey.status), label: t(`verification:journey.status.${journey.status}.label`) }}
-        primaryAction={primaryAction}
+        journey={journey}
+        restriction={content.restriction}
+        operationalAction={content.primaryAction}
+        facts={approved ? approvedFacts(me, journey, t, locale) : []}
       />
       {summaries.length > 0 ? (
         <section className={styles.summaryGrid} aria-label={t("dashboard:summaries.label")}>
@@ -140,34 +156,18 @@ export function DashboardView({ content, dateLabel, stale, refreshing, onRetry }
       ) : null}
       <div className={styles.columns}>
         <div className={styles.primaryColumn}>
-          {!approved ? <AccountReadiness journey={journey} /> : null}
+          {!approved ? <AccountReadiness journey={journey} detailOnly /> : null}
           <PriorityActions state={{ status: "ready", items: priorities }} />
           {showMarket && content.opportunities ? <OpportunityTable state={content.opportunities} readOnly={isReadOnly(access, "view_marketplace")} /> : null}
           {showWork && content.activeWork ? <ActiveWork state={content.activeWork} /> : null}
         </div>
         <div className={styles.secondaryColumn}>
-          {approved ? <AccountReadiness journey={journey} compact /> : null}
           {showActivity && content.activity ? <ActivityFeed state={content.activity} /> : null}
           <AccountSummary me={me} workspace={workspace} />
           {!showMarket ? <GuidanceSection /> : null}
         </div>
       </div>
     </div>
-  );
-}
-
-function RestrictionAlert({ notice }: { notice: RestrictionNotice }) {
-  const { t } = useTranslation(["dashboard"]);
-  return (
-    <Alert tone="warning" title={t("dashboard:restriction.title")}>
-      <ul className={styles.restrictionList}>
-        {notice.codes.map((code) => <li key={code}>{t(`dashboard:restriction.${code}`)}</li>)}
-      </ul>
-      <p>{t("dashboard:restriction.retained")}</p>
-      {notice.remedy?.href ? (
-        <p><a className={styles.textLink} href={notice.remedy.href}>{notice.remedy.label}</a></p>
-      ) : null}
-    </Alert>
   );
 }
 
