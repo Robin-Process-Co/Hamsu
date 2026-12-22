@@ -3,6 +3,12 @@
 
 name: hamsu-dev
 
+# Target image for Main and Admin PostgreSQL (hardened, private GHCR, postgres-image.yml). The servers
+# themselves take their image only from HAMSU_POSTGRES_MAIN_IMAGE / HAMSU_POSTGRES_ADMIN_IMAGE, which
+# infra/scripts/postgres-upgrade-gate.py records in .env from the actual container and volume state.
+# Unset variables stop Compose, so no ordinary command can move existing data to a new image.
+x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:c45ea5c0dabfbda63ce0e03740b14db4caa4c182043dad994ca06e461bc945fc
+
 x-service-common: &service-common
   restart: unless-stopped
   networks:
@@ -10,7 +16,8 @@ x-service-common: &service-common
 
 services:
   postgres:
-    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    image: ${HAMSU_POSTGRES_MAIN_IMAGE:?run infra/scripts/postgres-upgrade-gate.py}
+    pull_policy: never
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu
@@ -30,7 +37,8 @@ services:
 
   # Separate Admin plane database — never attach main-plane services here (D-054/D-057).
   postgres-admin:
-    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    image: ${HAMSU_POSTGRES_ADMIN_IMAGE:?run infra/scripts/postgres-upgrade-gate.py}
+    pull_policy: never
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu_admin
