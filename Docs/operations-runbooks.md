@@ -28,6 +28,27 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 2. Mount **internal-CA** certificates as Docker secrets; rotate before expiry.
 3. Confirm **TLS-only** listeners for internal services, PostgreSQL, Redis, RabbitMQ, MinIO, and Keycloak. Plain HTTP is prohibited on deployment networks.
 4. Kong terminates external TLS (Let’s Encrypt / certbot or manual renewal as configured).
+5. Never print a container's environment or rendered Compose config: no `docker inspect` of `.Config.Env`, `env`, `printenv` or `docker compose config` to a terminal or log. Check a secret only inside a script that prints an equality result or a length.
+
+#### 1.2.0 Login-transaction secret rotation (development, 2026-12-22)
+
+`LOGIN_TRANSACTION_SECRET` in the host `.env` authenticates Keycloak main's OTP authenticator to identity-service. It reaches Keycloak as `HAMSU_LOGIN_TRANSACTION_SECRET` and identity-service as `LOGIN_TRANSACTION_SECRET`. No other service, image or log holds it, and its internal route is not published at the edge (HTTP 404).
+
+The value was disclosed in an operator transcript, so the owner authorized rotation. Procedure:
+1. Copy `.env` to a single mode-600 file under the existing `var/backups/` as the rollback point.
+2. Generate the new value on the host. It is never printed.
+3. Recreate only `identity-service` and `keycloak` (`up -d --no-deps --force-recreate`, no build).
+4. Confirm both containers hold the same new value (equality only), identity probes pass, and discovery returns 200. Sign-in was unavailable for about 40 s.
+
+Rollback: restore that `.env` copy and recreate the same two services.
+
+Verification with a temporary `@example.com` account:
+- Public-origin sign-in passed: password, OTP sent, wrong OTP rejected, OTP accepted, PKCE callback, session, logout and revocation.
+- After the 60 s OTP cooldown, re-login and a second logout passed: 15/15 checks.
+- OTP mail was captured by a disposable sink through a DNAT rule limited to the identity container's network namespace. The rule and sink were removed afterwards.
+- The temporary Keycloak users were deleted. Their `user_account` rows are disabled, because `auth_challenge` references them.
+
+Older `.env` copies under `var/backups/` hold the retired value, which no service accepts any more.
 
 #### 1.2.1 Current VPS bring-up — SMTP credential entry (D-122 / D-128 ops path / architecture §8.4)
 
@@ -303,6 +324,20 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 5. Record backup completion in ops monitoring; alert on failure.
 6. After the one-year audit retention clock (Decision D-100), move eligible rows to **encrypted cold archive** with **no hard-delete** (Decision D-101); keep Splunk retention aligned to the same minimum.
 
+### 2.2a Development PostgreSQL restore compatibility (2026-12-22)
+
+**Finding.** Every database on the shared development servers carries a non-standard column option `pg_attver` on catalog and application columns (2006 columns in `keycloak` and `keycloak_admin`). The data volumes were created on 2026-12-10, when Compose still used the floating `postgres:16-alpine` tag. That tag resolved to 16.16, whose server knows this option. Compose was pinned to the older 16.11 on 2026-12-12, so the servers now run an older patch than the one that wrote their catalogs.
+
+**Effect.** 16.11 rejects the option, so a strict restore (`pg_restore --exit-on-error`, `ON_ERROR_STOP=1`) of any current dump into 16.11 stops at the first table. The restore drill in `network-hardening-restore-verify.sh` uses 16.11 and requires the source and target versions to match, so it cannot pass on these servers today. A lenient restore logs about 492 errors per database but keeps all rows.
+
+**Tested procedure.** With source and target on `postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae`, the unmodified backup and restore drill passed on disposable copies of both instances on 2026-12-22:
+- encrypted backup: 15 databases, 17 artifacts
+- `verify_ok`
+- strict restore with `restore_ok` for main (11 databases) and admin (4 databases)
+- cleanup complete
+
+The shared servers were only read. Making this the live procedure needs the Compose and drill Postgres pin moved to 16.16, which is an owner decision (see `IMAGE_PINS.md`).
+
 ### 2.3 Restore procedure (meet RTO)
 
 1. Declare incident; estimate data-loss window against RPO.
@@ -472,7 +507,15 @@ In **development**, the temporary password is the known development bootstrap va
    - `npm audit` on root workspaces, `frontend/`, and `admin/` (fails when npm reports a fixable issue at any severity).
    - Trivy filesystem scan of the repository (fails on findings **with** an available fix).
    - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
-   - Keycloak only: after printing the fixable Trivy table, CI enforces a digest-bound **CVE + package + target class** allowlist from `infra/security/keycloak-trivy-exception.json` when exception status is `approved` (`Docs/security-exceptions.md` active `SE-132-KEYCLOAK-26.8.2-410dba71`, expires 2027-01-13). New findings outside the allowlist, digest changes, expiry, unapproved status, or scan failure still fail the job. No job skip / no blanket `continue-on-error`. A pass under this allowlist is **passed with a temporary D-132 exception**, not a clean scan.
+   - Keycloak (build once, scan once): `keycloak-image.yml` builds `infra/docker/keycloak` once per Dockerfile content. The base is the official 26.8.4 image by digest; the build adds the vendor-fixed `sqlite-libs`, verified by SHA-256 and Red Hat signature. The job then:
+     - checks that the image runs as UID 1000 without package managers and reports `kc.tracing-enabled = false`
+     - allows only the finding approved in `SE-132-KEYCLOAK-26.8.4-OTEL-118259` (CVE, package, version and jar path)
+     - pushes the image to the private `ghcr.io/robin-process-co/hamsu-keycloak` with the job's own token
+
+     The published digest is then pinned in Compose (`pull_policy: never`, no build) and in the exception. `dependency-security.yml` pulls that digest read-only, confirms it is the image published for the current Dockerfile content, and scans it on the exception path. `deploy-vps.yml` pulls the same digest with the job's read-only token in a throwaway Docker config, checks the pulled RepoDigest, and never builds Keycloak on the host.
+
+     **2026-12-22:** the first push was refused until the organization allowed private package creation. The retry published `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`: private, linked to this repository, and refused for anonymous pulls (HTTP 403).
+   - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
 3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.

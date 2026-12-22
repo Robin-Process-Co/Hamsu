@@ -8,16 +8,34 @@ Machine-readable allowlists:
 - Keycloak: `infra/security/keycloak-trivy-exception.json` (enforced by `dependency-security.yml`)
 - Vault: `infra/security/vault-trivy-exception.json` (enforced by `dependency-security.yml`; **separate** from Keycloak)
 
-Matching is **vulnerability ID + package + target class** from the raw scan — an ID alone does not waive a new occurrence.
+Matching is **vulnerability ID + package + target class** (plus installed version and file path when a row records them) from the raw scan — an ID alone does not waive a new occurrence.
 
 ## Active exceptions
 
+### SE-132-KEYCLOAK-26.8.4-OTEL-118259
+
+| Field | Value |
+|---|---|
+| Exception ID | `SE-132-KEYCLOAK-26.8.4-OTEL-118259` |
+| Status | **approved** (owner instruction, 2026-12-22), active |
+| Component | Hardened Keycloak 26.8.4 image (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
+| Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f` (private package; published 2026-12-22 by `keycloak-image.yml` run 51065271561) |
+| Scope | Only `CVE-2026-118259` in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java). Another version, path, CVE or image fails CI. |
+| Justification | The jar ships inside Keycloak's Quarkus distribution; replacing it in an augmented build is not vendor-supported. The flaw (W3C tracestate parsing) is reachable only with tracing enabled. No supported release carries the fix (1.67.0). |
+| Compensating controls | `KC_TRACING_ENABLED=false` on both services; `infra/security/check-keycloak-tracing.py` fails CI if tracing could be enabled; the publish job checks the image reports `kc.tracing-enabled = false`. |
+| Remediation | [keycloak/keycloak#54856](https://github.com/keycloak/keycloak/issues/54856). Remove this exception and return the image to the strict scan once a supported Keycloak release ships `opentelemetry-api` ≥ 1.67.0. |
+| Activated / expires | 2026-12-22 / **2027-01-13T00:00:00Z**, no automatic renewal |
+
+## Superseded exceptions
+
 ### SE-132-KEYCLOAK-26.8.2-410dba71
+
+**2026-12-22 — superseded.** PR #32 retires the 26.8.2 image this exception bound. Its allowlist file was replaced by `SE-132-KEYCLOAK-26.8.4-OTEL-118259`, which keeps only the OpenTelemetry row. The record below is kept for history.
 
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.2-410dba71` |
-| Status | **approved** (active) |
+| Status | **superseded** 2026-12-22 (was approved) |
 | Component | Keycloak (main + admin IdP container images) |
 | Exact digest | `quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51` |
 | Evidence (raw CI scan) | [dependency-security run 49154432304](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304) / [keycloak job 151208547459](https://github.com/Robin-Process-Co/Hamsu/actions/runs/49154432304/job/151208547459) (2026-12-13). Policy: Trivy `ignore-unfixed: true`. Unfiltered report remains visible in CI. |
@@ -52,6 +70,8 @@ Matching is **vulnerability ID + package + target class** from the raw scan — 
 **Eight distinct CVE IDs:** `CVE-2026-136270`, `CVE-2026-84243`, `CVE-2026-102554`, `CVE-2026-118259`, `CVE-2026-119210`, `CVE-2026-119276`, `CVE-2026-119281`, `CVE-2026-119280`.
 
 **Gate behavior:** Trivy remains mandatory. Digest mismatch, expiry, scanner failure, or any fixable finding outside this package+CVE+target allowlist **fails** CI. A green Keycloak job under this exception is **passed with a temporary D-132 exception**, not a clean scan.
+
+**2026-12-22 note:** superseded by `SE-132-KEYCLOAK-26.8.4-OTEL-118259` on owner instruction (see above).
 
 ---
 
