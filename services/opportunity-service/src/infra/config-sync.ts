@@ -151,16 +151,26 @@ export async function syncState(): Promise<SyncState> {
   };
 }
 
-export type ApplyResult = "applied" | "unchanged" | "ignored_older";
+export type ApplyResult = "applied" | "unchanged" | "ignored_older" | "conflicting_identity";
 
-/** Applies a snapshot if it is newer than the applied one. The state row serialises concurrent calls. */
+/**
+ * Applies a snapshot if it is newer than the applied one. The state row serialises concurrent calls.
+ * A snapshot with the applied version number and another version id is refused: one number names one
+ * version, so the source is not the store this service synchronized with.
+ */
 export async function applySnapshot(snapshot: ConfigSnapshot): Promise<ApplyResult> {
   return withTransaction(async (db: PoolClient) => {
-    const state = (await query<{ applied_version_no: string }>("SELECT applied_version_no FROM config_sync_state FOR UPDATE", [], db))[0];
+    const state = (await query<{ applied_version_no: string; applied_config_version_id: string | null }>(
+      "SELECT applied_version_no, applied_config_version_id FROM config_sync_state FOR UPDATE", [], db,
+    ))[0];
     const applied = Number(state.applied_version_no);
     if (snapshot.versionNo < applied) {
       await db.query("UPDATE config_sync_state SET last_attempt_at = clock_timestamp(), last_error = 'source_behind_applied_version'");
       return "ignored_older";
+    }
+    if (snapshot.versionNo === applied && applied > 0 && snapshot.configVersionId !== state.applied_config_version_id) {
+      await db.query("UPDATE config_sync_state SET last_attempt_at = clock_timestamp(), last_error = 'version_identity_conflict'");
+      return "conflicting_identity";
     }
     if (snapshot.versionNo === applied) {
       await db.query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_attempt_at = clock_timestamp(), last_error = NULL");
@@ -191,6 +201,7 @@ export async function synchronizeConfig(): Promise<{ ok: true; result: ApplyResu
   try {
     const snapshot = await source.fetchCurrent();
     const result = await applySnapshot(snapshot);
+    if (result === "conflicting_identity") return { ok: false, code: "CONFIG_VERSION_IDENTITY_CONFLICT" };
     if (result !== "ignored_older" && snapshot.configVersionId) {
       // Reporting is for the operators' status view; its failure does not undo the applied version.
       await source.acknowledge({ configVersionId: snapshot.configVersionId, versionNo: snapshot.versionNo }).catch(() => undefined);

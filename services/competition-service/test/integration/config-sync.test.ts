@@ -101,6 +101,24 @@ test("config sync: out-of-order events never move the applied version backwards"
   assert.deepEqual(await model(), { [A]: [8, v3.configVersionId] });
 });
 
+test("config sync: the applied version number under another version id is refused and changes nothing", async () => {
+  await resetConfigSync();
+  const v2 = snapshot(2, { [A]: 8 });
+  const source = fakeSource(v2);
+  await synchronizeConfig();
+  source.current = snapshot(2, { [A]: 99 });
+  assert.deepEqual(await synchronizeConfig(), { ok: false, code: "CONFIG_VERSION_IDENTITY_CONFLICT" });
+  assert.deepEqual(await model(), { [A]: [8, v2.configVersionId] });
+  const state = await syncState();
+  assert.equal(state.appliedConfigVersionId, v2.configVersionId);
+  assert.equal(state.lastError, "version_identity_conflict");
+  assert.deepEqual(source.acks, [2]);
+  // The right source again: the conflict clears.
+  source.current = v2;
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "unchanged", versionNo: 2 });
+  assert.equal((await syncState()).lastError, null);
+});
+
 test("config sync: an event for a version the API does not serve yet fails so the broker redelivers it", async () => {
   await resetConfigSync();
   const source = fakeSource(snapshot(1, { [A]: 4 }));
