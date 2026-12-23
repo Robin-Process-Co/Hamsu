@@ -99,6 +99,10 @@ jobs:
           - name: certbot-hardened
             build_context: infra/docker/certbot
             image_tag: hamsu/certbot:ci
+          - name: flyway-hardened
+            # Development marketplace migrations (infra/scripts/marketplace-flyway-dev.sh). Strict path.
+            build_context: infra/docker/flyway
+            image_tag: hamsu/flyway:ci
           - name: keycloak-hardened
             # The exact image both IdPs deploy: published once by keycloak-image.yml, pulled by digest.
             # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259 (one CVE, one jar, this digest).
