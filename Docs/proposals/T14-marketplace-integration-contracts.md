@@ -74,7 +74,7 @@ Not emitted today, needs an owner answer: whether the counter is per organizatio
 
 ### A.3 Admin permission decisions required
 
-Admin marketplace commands go from the Admin backend to `/internal/marketplace/…` with a dedicated client (`azp = MARKET_COMMAND_CLIENT_ID`, `aud = MARKET_COMMAND_AUDIENCE`; separate from the KYC command client). The Admin backend states the permission it verified for the operator in `x-admin-permission`; the service accepts a command only when that key equals the key configured for the command. A command with no configured key returns `403 PERMISSION_KEY_NOT_APPROVED` for everyone, including the Super Admin.
+Admin marketplace commands go from the Admin backend to `/internal/marketplace/…` with a dedicated client (`azp = MARKET_COMMAND_CLIENT_ID`, `aud = MARKET_COMMAND_AUDIENCE`; separate from the KYC command client). The Admin backend states the permission it verified for the operator in `x-admin-permission`; the service accepts a command only when that key equals the catalogue key compiled into the service for the command. A command with no catalogue key returns `403 PERMISSION_KEY_NOT_APPROVED` for everyone, including the Super Admin. **Update 2026-12-23 (TASK 14N):** the earlier `MARKET_COMMAND_KEY_<COMMAND>` environment lookup is removed from the Admin backend and from both services. No environment variable, header or stored grant can make an unresolved command usable; a key becomes usable only through a recorded owner decision, `rbac.md` §15 and a code change. The isolated bench can therefore no longer exercise review, approval, rejection, monitoring or invalidation through the Admin; those paths are covered by service tests that call the domain functions directly, which is simulated authorization and not an operational one.
 
 | Command | Route (backend network only) | Catalogue key today | Decision needed |
 |---|---|---|---|
@@ -167,6 +167,28 @@ Not emitted: a rank-change event per participant. Live rank is delivered to open
 
 No notification is sent by TASK 14 code. No consumer queue is declared for notification-service.
 
+### A.4 Identity handoff — what the participation-context answer must cover
+
+This is the consolidated list for the identity owner. It restates approved rules with their source and marks what is missing; it defines no new eligibility rule. An approved KYC or KYB decision alone is not trading eligibility: the answer is the conjunction of every gate in `kyc-eligibility.md` §12 that identity owns. The market services compute none of it and keep no default.
+
+| Subject | Approved rule (source) | In `identity-service` at `f47d42f` | What the contract needs | Status |
+|---|---|---|---|---|
+| Request | A.1 | No route | `GET /internal/identity/participation-context/{userAccountId}`, backend network only, callable without a user session (automatic bidding, D-152) | Missing |
+| Service authentication | `architecture.md` internal-call rules; D-141 as precedent | KYC command routes verify an Admin IdP client token; nothing exists for Main-plane service callers | The callers are `opportunity-service` and `competition-service`. `x-hamsu-caller` is a label, not authentication. The mechanism (client-credentials token with a dedicated audience, or mutual TLS) is identity's to choose | **OPEN** |
+| Response shape | A.1 | — | `partyId`, `partyType`, `organizer.allowed`, `participant.allowed`, `reasons[]`. Anything else, or any non-200 answer, is treated as "cannot verify" and refused with 503 | Draft, not ratified |
+| Reason codes | `kyc-eligibility.md` §10 (user-facing status and privacy) | None | Stable machine codes, shown to the user and never branched on. Candidates that follow from §12 only: identity not approved, representative authority not approved, foreign path incomplete, active restriction, outstanding fee debt, organizer under review, account not active. The list, its wording and which codes may be shown to the user are not decided | **OPEN** |
+| Natural and legal persons | D-114, D-115 | `user_account`, `organization`, `organization_membership`, `representative_authority` tables exist | `partyId` is the account for a natural person and the organization for a legal entity acting through an approved representative; `partyType` says which | Tables exist; no resolver |
+| Party selection | — | — | Whether one account may act for more than one party. If yes, the request needs a party selector and A.1 is insufficient as drafted | **OPEN** |
+| KYC and KYB decision | `kyc-eligibility.md` §2–§4, §12 gates 2–5 | `verification_case`, `verification_check`, decision audit exist | Included in `allowed`; not exposed separately to the market | Data exists; not connected |
+| Account lifecycle | `user-registration-authentication.md` | `registration_lifecycle` on `user_account`; `session/me` returns `participationBlocked: true` for every account | An account that is not active is `allowed: false` for both roles | Not connected |
+| Restrictions | D-053; `data-models.md` §2.9 `participation_restriction` | Table not created | Active manual restriction → `allowed: false` with its code | Missing |
+| Fee debt | D-017; `fees-invoices-payment.md` §10; gate 8 | No source of debt state | Outstanding platform-fee debt bars both roles. Identity needs a debt signal from the financial owner; the market emits invoices but does not decide debt | Missing; signal source **OPEN** |
+| Organizer Under Review | D-024, D-049, D-079; `data-models.md` §2.10 | Table and consumer not created | `organizer.allowed: false` while under review; cleared by `organizer:clear_under_review` | Missing |
+| Cancellation events | A.2; D-065 | No message consumer of any kind | Consume `opportunity.cancelled` at-least-once; count once per `event_id`; ignore `counts_toward_self_cancel: false`; a replayed or reordered event must not change the count twice. Whether the count is per organization or per acting account is not decided | Missing; scope **OPEN** |
+| Rules acceptance | §12 gate 9 | — | Owned by the market (`opportunity-service` compliance record). Not part of this answer | Implemented in the market |
+| Decision evidence | §12 gate 11 | — | The gate decision is to be recorded with the verification and configuration versions. The draft answer carries no version or decision id, so the market can record only the time and the outcome. Adding `decisionId` / version fields to the answer is identity's decision | **OPEN** |
+| Change during an active competition | D-152 | — | The answer is read on every mutation and before every automatic submission and is never cached. `allowed: false` or no answer: new manual offers are refused, automatic submissions are held and not caught up, existing valid offers stay. The first `allowed: true` resumes. Whether a restriction should also withdraw existing offers is not specified by any decision | Market side implemented; withdrawal question **OPEN** |
+
 ---
 
 ## Part C — SESSION 3 (shared private object storage and antivirus)
@@ -210,6 +232,23 @@ No notification is sent by TASK 14 code. No consumer queue is declared for notif
 ### C.6 Gateway
 
 Uploads are raw request bodies on `POST /api/v1/opportunities/{id}/documents`. The public edge and Kong must accept a body of `documents.max_file_bytes` plus headers on that route (Kong and nginx default to 1 MB). TASK 14 changed neither. Downloads are served by `opportunity-service` through the existing `/api/v1/opportunities` route with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`; the gateway must not cache them.
+
+### C.7 Infrastructure handoff — consolidated requirements and open policies
+
+Nothing here selects a product or changes a deployment file; live storage and antivirus are not connected by TASK 14.
+
+| Subject | Approved baseline | Present in the repository at `f47d42f` | Required before real use | Status |
+|---|---|---|---|---|
+| Object storage | S3 API, private encrypted buckets (D-086) | `docker-compose.dev.yml` runs one S3-compatible store for development; no marketplace bucket or credential is defined | C.1: a dedicated private bucket; a credential limited to put and get on it; the five `DOCUMENT_S3_*` values delivered through Vault | Not provisioned |
+| Antivirus | Scan before release (`architecture.md` §6, D-148) | No scanner service in any compose or deployment file | C.2: a clamd-protocol scanner on the backend network, image selected and digest-pinned under D-132 by the infrastructure owner; `StreamMaxLength` ≥ 10 MB | Not provisioned; product choice **OPEN** |
+| Upload size, every ingress layer | 10 MB per file (D-148) | `infra/nginx/main-https.conf.template` raises the body limit for the Visual KYC route only; every other route, the document upload included, keeps the nginx default of 1 MB. Kong sets no limit for the route | A route-scoped limit of 10 MB plus headers on `POST /api/v1/opportunities/{id}/documents` at the public nginx and at Kong, with no wider change. Until then files above 1 MB are refused at the edge before the service sees them | Not configured |
+| Totals | 50 MB per opportunity; 50 MB per participant per opportunity (D-148) | Enforced in `opportunity-service` inside the upload transaction, including concurrent uploads and replacement | Configuration values of C.3 published by config-service | Implemented; values needed |
+| Signing key | Five-minute signed download links (D-148) | `DOCUMENT_URL_SIGNING_KEY` read from the environment; without it no link is issued | A Vault-managed secret of at least 32 characters, with a rotation procedure. Rotation invalidates outstanding links only | Not provisioned |
+| Quarantine and scanning | D-148 item 4 | Every upload is stored as `scan_status = pending` and is unreadable by anyone but its uploader's status view; a `document_scan` job moves it to `clean`, `infected` or back to retry. No scanner, an unreachable scanner or an unclear answer never yields `clean` | Monitoring of files that stay pending; alerting is the operations owner's | Implemented; observability missing |
+| Access authorization | D-148, D-151 | Decided per request in `opportunity-service`; storage is never reached by a browser | — | Implemented |
+| Retention and deletion | Opportunities are never physically deleted (`opportunity-publishing.md`) | No object is ever deleted; a removed attachment keeps its object | Retention period for document objects and for removed or rejected files; who may delete; legal-hold behaviour | **OPEN** |
+| Periodic rescanning | — | Not implemented | Whether stored clean files are rescanned when signatures change, and what happens to a file that later scans infected | **OPEN** |
+| Contract document exchange | `contract-service` scope | Not implemented | Model and owner | **OPEN** |
 
 **Status:** MOCK VERIFIED (SeaweedFS S3 and a clamd-protocol stub on the isolated bench). Real integration is BLOCKED until C.1 and C.2 exist.
 
