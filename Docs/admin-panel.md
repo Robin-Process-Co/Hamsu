@@ -160,7 +160,7 @@ These interfaces configure the product model within approved policy. They do not
 
 **Decisions D-149, D-150 (2026-12-23):** the catalog screens are gated by `catalog:view`, editing by `catalog:manage`, template publication by `catalog:publish`, and document review by `opportunity_document:review`. The keys are grant-only; no role holds them by default. An operator who created or edited a draft template version cannot publish it; the screen says so and the service refuses.
 
-Catalog screens call internal commands of `opportunity-service` (`catalog.read`, `catalog.manage`, `catalog.publish_template`, `document.review`). Their Permission Catalog keys are **OPEN** (D-124); the commands are refused for every caller until the owner records them. Navigation entries are integrated by the Admin shell owner.
+Catalog screens call internal commands of `opportunity-service` (`catalog.read`, `catalog.manage`, `catalog.publish_template`, `document.review`), each checked against its D-149 key by the Admin API and again by the service. The Admin sidebar lists the catalog under "بازار و کاتالوگ" only for an operator who holds `catalog:view`. The opportunity review queue and competition monitoring have no sidebar entry while their keys are **OPEN** (D-124); they stay reachable only by address and refuse every caller until the owner records the keys.
 
 ### Publication and approval oversight
 

@@ -215,6 +215,18 @@ Uploads are raw request bodies on `POST /api/v1/opportunities/{id}/documents`. T
 
 ---
 
+## Part D — State after TASK 13 reached `main` (checked at `f47d42f`, 2026-12-23)
+
+TASK 13 being on `main` does not supply the contracts in Part A. What was checked in the merged `identity-service` source:
+
+| Contract | State on `main` | Effect on the marketplace |
+|---|---|---|
+| A.1 participation context (`GET /internal/identity/participation-context/{userAccountId}`) | Not implemented. The only internal identity routes are the KYC command routes and login transactions. `session/me` reports `participationBlocked: true` for every account. | Organizer and participant eligibility cannot be confirmed. Submitting an opportunity and submitting an offer are refused, and every automatic check is held as `eligibility_unverified` (D-152). Verified against a test double only. |
+| A.2 organizer self-cancellation counter | No message consumer exists in `identity-service`; the Admin keys `organizer:clear_under_review` and `organizer:reset_self_cancel_count` are catalogued, with no behaviour behind them. | `opportunity-service` emits the cancellation events through its outbox. Nothing counts them, so the Under Review threshold (D-050) is not enforced outside the test double. |
+| A.3 role mapping for the D-149 keys; the five OPEN opportunity and competition keys | Not decided. | The catalog is reachable by explicit grant. Review, approval, rejection, monitoring and invalidation stay refused. |
+
+Shared interface parts adopted from `main` in this task: the application shell and its navigation registry (M02–M04, flag-gated), `ui/DateField` for every marketplace date, `ui/Tabs` in the Admin marketplace lists, and the Admin sidebar entry for the catalog.
+
 ## Inbound contract the marketplace still waits for
 
 `competition-service` consumes `commitment.signed` (contract-service, baseline identifier, payload unspecified) and finalizes an allocation only when the payload carries `opportunity_id`, `allocation_id` and `all_required_signatures_complete: true`. Until contract-service emits it, an allocation stays `provisional` and expires at its deadline; `Closed, allocated` is reachable only with a test double.

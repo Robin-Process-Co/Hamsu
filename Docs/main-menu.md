@@ -40,6 +40,7 @@ The ten destinations below are accepted navigation categories. Their IDs are doc
 - **Purpose:** Discover opportunities the user may see. Candidate filters: all, buying and selling. Saved items require separate feature support.
 - **Access:** Registered users may view permitted opportunities independently of bidding eligibility. Do not hide an otherwise available market solely because participation is blocked. Do not show it before an approved listing integration exists.
 - **Actions:** Open an authorized detail view. Offer submission needs its own opportunity-specific decision. See [eligibility §4](kyc-eligibility.md) and [competition rules](competition-rules.md).
+- **Build status (TASK 14):** The M02–M04 pages exist and take their place in the navigation registry only in a build made with the marketplace preview flag, used for isolated acceptance. Every other build keeps M02–M04 without a route, so the disposition above is unchanged. Activating them in production is an owner decision and needs the identity participation contract.
 
 #### M03 — My Opportunities · Deferred
 
