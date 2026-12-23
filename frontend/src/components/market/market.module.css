@@ -1330,3 +1330,21 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Six stages on the narrowest phones: tighter gaps keep every number inside the row. */
+@media (max-width: 360px) {
+  .steps {
+    gap: var(--space-1);
+  }
+
+  .step button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .stepNumber {
+    width: 24px;
+    height: 24px;
+    font-size: 0.8125rem;
+  }
+}

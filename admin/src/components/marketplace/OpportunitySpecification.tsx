@@ -184,7 +184,7 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
     }
     setBusy(true);
     setError(null);
-    const result = await marketFetch(`/documents/${item.documentId}/review`, {
+    const result = await marketFetch(`/documents/${item.documentId}/decision`, {
       method: "POST",
       body: { decision, reason: decision === "rejected" ? text : undefined },
     });
