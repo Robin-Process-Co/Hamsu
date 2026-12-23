@@ -21,6 +21,23 @@ assert.equal(decryptToken(packed, rotated), "refresh-token-sample");
 const next = encryptToken("access-token-sample", rotated);
 assert.equal(next.split(".")[1], "v2");
 
-assert.throws(() => decryptToken(packed.slice(0, -2) + "aa", ring));
+/**
+ * Tampering is done on decoded bytes: rewriting the base64url text is not deterministic, because
+ * the replacement can equal the original and the last character carries unused padding bits.
+ */
+function flipBit(packedToken: string, partIndex: number): string {
+  const parts = packedToken.split(".");
+  const bytes = Buffer.from(parts[partIndex], "base64url");
+  bytes[0] ^= 0x01;
+  parts[partIndex] = bytes.toString("base64url");
+  const tampered = parts.join(".");
+  assert.notEqual(tampered, packedToken);
+  return tampered;
+}
+
+// Any change to the IV, authentication tag or ciphertext must fail AES-GCM authentication.
+for (const [partIndex, name] of [[2, "iv"], [3, "tag"], [4, "ciphertext"]] as const) {
+  assert.throws(() => decryptToken(flipBit(packed, partIndex), ring), `tampered ${name} must be rejected`);
+}
 
 console.log("token-cipher.test.ts ok");
