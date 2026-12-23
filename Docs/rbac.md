@@ -844,13 +844,22 @@ The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring for
 
 Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
 
-**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane resolves effective permissions only from this catalog (`admin/src/lib/admin-rbac.ts`, `APPROVED_PERMISSION_KEYS`, which must stay a subset of the keys in this section). Storage alone never makes a key valid:
-- The singleton `super_admin` receives its day-one defaults.
-- An active row in `admin_permission_grant` is effective only when its key is one that the Admin grant path may grant (`GRANTABLE_PERMISSION_KEYS`).
-- Every other stored key grants nothing. This covers unknown, misspelled or malformed keys, internal command names, marketplace command boundaries without a catalogued key, and catalog keys for which the Admin Panel has no grant path yet. A permission check for a key outside the catalog is refused before any lookup.
-- Ignored rows are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id only: the stored text is not copied into the audit trail.
+**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog (`admin/src/lib/admin-rbac.ts`, `PERMISSION_CATALOG`). A document never authorizes anything at runtime, and neither does a key's presence in the database. Every identifier falls into exactly one category:
+
+| Category | Meaning | Effective? |
+|---|---|---|
+| Grantable | Approved and operationally grantable through the audited Admin grant path (`GRANTABLE_PERMISSION_KEYS`) | Through an active explicit grant, or as a `super_admin` day-one default |
+| Restricted | Approved, but with special grant restrictions: day-one `super_admin` defaults that have no implemented Admin grant path, and catalogued keys with no Admin path (`payment:confirm`) | Only as a `super_admin` day-one default; never through a stored grant row |
+| Proposed | Named in a proposal, not approved (none on this revision) | Never |
+| Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
+| Unresolved | Capability boundaries without an approved key, such as marketplace opportunity review, approval and rejection, competition monitoring and offer invalidation | Never |
+| Unknown | Anything else, including misspelled or malformed stored values | Never |
+
+- A permission check for a key that is not approved is refused before any lookup.
+- Stored rows that grant nothing are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id and category only; the stored text is not copied into the audit trail.
 - The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
-- No marketplace key becomes effective implicitly.
+- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. No marketplace key becomes effective implicitly.
+- A test checks that every approved code key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### `audit:view`
 

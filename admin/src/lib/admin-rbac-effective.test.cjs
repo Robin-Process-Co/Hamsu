@@ -66,20 +66,20 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       { grantId: "g2", permissionKey: rbac.IDENTITY_USERS_VIEW },
     ] });
     assert.deepStrictEqual(r.permissions.sort(), [rbac.IDENTITY_USERS_VIEW, rbac.KYC_QUEUE_VIEW].sort(), "approved explicit grants are effective");
-    assert.deepStrictEqual(r.ineffectiveGrantIds, []);
+    assert.deepStrictEqual(r.ineffective.map((g) => g.grantId), []);
   }
   {
     const grants = UNKNOWN.map((k, i) => ({ grantId: `u${i}`, permissionKey: k }));
     const r = rbac.effectivePermissions({ isSuperAdminSingleton: false, grants });
     assert.deepStrictEqual(r.permissions, [], "unknown or malformed persisted keys never become effective");
-    assert.deepStrictEqual(r.ineffectiveGrantIds, grants.map((g) => g.grantId));
+    assert.deepStrictEqual(r.ineffective.map((g) => g.grantId), grants.map((g) => g.grantId));
   }
   {
     const grants = UNAPPROVED_MARKETPLACE.map((k, i) => ({ grantId: `m${i}`, permissionKey: k }));
     for (const s of [false, true]) {
       const r = rbac.effectivePermissions({ isSuperAdminSingleton: s, grants });
       for (const k of UNAPPROVED_MARKETPLACE) assert.ok(!r.permissions.includes(k), `unapproved marketplace key ${k} is not effective (super admin: ${s})`);
-      assert.strictEqual(r.ineffectiveGrantIds.length, UNAPPROVED_MARKETPLACE.length);
+      assert.strictEqual(r.ineffective.map((g) => g.grantId).length, UNAPPROVED_MARKETPLACE.length);
     }
     for (const k of UNAPPROVED_MARKETPLACE) {
       assert.ok(!rbac.isApprovedPermission(k), `${k} is not in the approved catalog`);
@@ -104,11 +104,46 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       { grantId: "d1", permissionKey: "audit:view" }, { grantId: "d2", permissionKey: "kyc:decide" },
     ] });
     assert.deepStrictEqual(r.permissions, []);
-    assert.deepStrictEqual(r.ineffectiveGrantIds, ["d1", "d2"]);
+    assert.deepStrictEqual(r.ineffective.map((g) => g.grantId), ["d1", "d2"]);
   }
   for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.isApprovedPermission(k), `grantable ${k} is catalogued`);
   {
-    // The code catalog never exceeds the authoritative catalog in Docs/rbac.md §15.
+    // Six categories, each classified and enforced from the code allowlist only.
+    const C = rbac.classifyPermission;
+    assert.strictEqual(C(rbac.KYC_QUEUE_VIEW), "grantable");
+    for (const k of ["kyc:decide", "audit:view", "audit:export", "opportunity:cancel", "fx:resolve_hold",
+      "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm"]) {
+      assert.strictEqual(C(k), "restricted", `${k} is approved with special grant restrictions`);
+    }
+    for (const k of ["super_admin", "admin", "*", "admin:*", "marketplace:*", "kyc:*"]) assert.strictEqual(C(k), "reserved", `${k} is reserved`);
+    for (const k of ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor", "competition:view", "offer:invalidate"]) {
+      assert.strictEqual(C(k), "unresolved", `${k} is an unresolved marketplace boundary`);
+    }
+    for (const k of ["superuser", "kyc:queue:veiw", "opportunity.review", "catalog.read", " kyc:queue:view", "KYC:QUEUE:VIEW", "kyc:queue:view\u200c", "", null, 7, {}]) {
+      assert.strictEqual(C(k), "unknown", `${JSON.stringify(k)} is unknown`);
+    }
+    const cat = rbac.PERMISSION_CATALOG;
+    const all = [...cat.grantable, ...cat.restricted, ...cat.proposed, ...cat.reserved, ...cat.unresolved];
+    assert.strictEqual(new Set(all).size, all.length, "categories are disjoint");
+    assert.deepStrictEqual(cat.proposed, [], "no proposed key on this revision");
+    // A proposed key is never effective, even when it is also stored as a grant (synthetic catalog).
+    const synthetic = { ...cat, proposed: ["catalog:view"] };
+    assert.strictEqual(C("catalog:view", synthetic), "proposed");
+    const pr = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [{ grantId: "p1", permissionKey: "catalog:view" }], catalog: synthetic });
+    assert.ok(!pr.permissions.includes("catalog:view"));
+    assert.deepStrictEqual(pr.ineffective, [{ grantId: "p1", category: "proposed" }]);
+    // Each refused grant carries its category for the audit trail.
+    const mixed = rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [
+      { grantId: "a", permissionKey: rbac.SMTP_MANAGE }, { grantId: "b", permissionKey: "audit:view" },
+      { grantId: "c", permissionKey: "admin" }, { grantId: "d", permissionKey: "offer:invalidate" }, { grantId: "e", permissionKey: "x:y:z" } ] });
+    assert.deepStrictEqual(mixed.permissions, [rbac.SMTP_MANAGE]);
+    assert.deepStrictEqual(mixed.ineffective, [{ grantId: "b", category: "restricted" }, { grantId: "c", category: "reserved" },
+      { grantId: "d", category: "unresolved" }, { grantId: "e", category: "unknown" }]);
+    // Approved = grantable + restricted, nothing else.
+    for (const k of rbac.APPROVED_PERMISSION_KEYS) assert.ok(["grantable", "restricted"].includes(C(k)));
+  }
+  {
+    // Supplementary consistency evidence only (runtime never reads documents): every approved code key is\n    // named in Docs/rbac.md §15, and no unresolved boundary is approved in code even if a document names it.
     const fs = require("fs");
     const doc = fs.readFileSync(path.join(__dirname, "../../../Docs/rbac.md"), "utf8").replace(/\r\n/g, "\n");
     const section = doc.slice(doc.indexOf("## 15. Permission Catalog"));
@@ -116,6 +151,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     const documented = new Set([...section.matchAll(/`([a-z_]+(?::[a-z_*]+)+)`/g)].map((m) => m[1]));
     assert.ok(documented.size >= 10, "catalog headings found");
     for (const k of rbac.APPROVED_PERMISSION_KEYS) assert.ok(documented.has(k), `${k} is documented in rbac.md §15`);
+    for (const k of rbac.PERMISSION_CATALOG.unresolved) assert.ok(!rbac.isApprovedPermission(k));
   }
 
   // ---- resolution through the database path ----
@@ -134,7 +170,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     assert.strictEqual(a.action, "admin.permission.grant_ineffective");
     assert.strictEqual(a.status, "denied");
     assert.strictEqual(a.actor, OPERATOR);
-    assert.deepStrictEqual(Object.keys(a.detail).sort(), ["grantId", "reason"], "the stored key is not copied into the audit");
+    assert.deepStrictEqual(Object.keys(a.detail).sort(), ["category", "grantId", "reason"], "the stored key is not copied into the audit");
     assert.ok(!JSON.stringify(a).includes("secret-value") && !JSON.stringify(a).includes("opportunity:approve"));
   }
   await rbac.resolveAdminPermissions(session(OPERATOR));

@@ -58,58 +58,123 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
 
 
 /**
- * Authoritative approved Permission Catalog of the Admin plane (`Docs/rbac.md`): the `super_admin` day-one
- * defaults and the explicitly grantable keys. A key is never valid merely because it is stored in the database.
+ * Category of a permission identifier in the Admin runtime catalog. Runtime authorization comes only from
+ * this code allowlist; `Docs/rbac.md` §15 is the authority it follows, but text in a document never
+ * authorizes anything at runtime, and neither does a key's presence in the database.
+ * - `grantable`: approved and operationally grantable through the audited Admin grant path.
+ * - `restricted`: approved, but under special grant restrictions (day-one `super_admin` defaults with no
+ *   implemented Admin grant path, or catalogued keys with no Admin path). An explicit grant row never
+ *   makes them effective.
+ * - `proposed`: named in a proposal, not approved. Never effective.
+ * - `reserved`: role titles and wildcard forms. Never a permission.
+ * - `unresolved`: capability boundaries whose key the owner has not approved. Never effective.
+ * - `unknown`: anything else, including malformed or misspelled stored values.
  */
+export type PermissionCategory = "grantable" | "restricted" | "proposed" | "reserved" | "unresolved" | "unknown";
+
+export type PermissionCatalog = {
+  readonly grantable: readonly string[];
+  readonly restricted: readonly string[];
+  readonly proposed: readonly string[];
+  readonly reserved: readonly string[];
+  readonly unresolved: readonly string[];
+};
+
+/** The Admin runtime catalog (`Docs/rbac.md` §15; TASK 13F effective-permission validation). */
+export const PERMISSION_CATALOG: PermissionCatalog = {
+  grantable: GRANTABLE_PERMISSION_KEYS,
+  restricted: [
+    ...SUPER_ADMIN_DAY_ONE_PERMISSIONS.filter((k) => !GRANTABLE_PERMISSION_KEYS.includes(k)),
+    "payment:confirm",
+  ],
+  // No proposed key exists on this revision. Marketplace keys enter `grantable` only with their decision.
+  proposed: [],
+  // "Role title alone is never treated as a grant" (admin-permission-gate.ts).
+  reserved: ["super_admin", "admin"],
+  // Marketplace command boundaries with no approved key (Docs/rbac.md, marketplace section): opportunity
+  // review, approval and rejection, competition monitoring and offer invalidation. Listed so that a stored
+  // row with any of these identifiers is recognised and refused, never approved by accident.
+  unresolved: [
+    "opportunity:review",
+    "opportunity:approve",
+    "opportunity:reject",
+    "competition:monitor",
+    "competition:view",
+    "offer:invalidate",
+  ],
+};
+
+const KEY_SHAPE = /^[a-z][a-z_]*(?::[a-z][a-z_]*)+$/;
+
+export function classifyPermission(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): PermissionCategory {
+  if (typeof key !== "string") return "unknown";
+  if (key.includes("*") || catalog.reserved.includes(key)) return "reserved";
+  if (!KEY_SHAPE.test(key)) return "unknown";
+  if (catalog.unresolved.includes(key)) return "unresolved";
+  if (catalog.proposed.includes(key)) return "proposed";
+  if (catalog.grantable.includes(key)) return "grantable";
+  if (catalog.restricted.includes(key)) return "restricted";
+  return "unknown";
+}
+
+/** Approved keys: grantable or restricted. Nothing else can be held. */
 export const APPROVED_PERMISSION_KEYS: readonly string[] = [
-  ...new Set([...SUPER_ADMIN_DAY_ONE_PERMISSIONS, ...GRANTABLE_PERMISSION_KEYS]),
+  ...new Set([...PERMISSION_CATALOG.grantable, ...PERMISSION_CATALOG.restricted]),
 ];
 
 export function isGrantablePermission(key: unknown): key is string {
-  return typeof key === "string" && GRANTABLE_PERMISSION_KEYS.includes(key);
+  return classifyPermission(key) === "grantable";
 }
 
 export function isApprovedPermission(key: unknown): key is string {
-  return typeof key === "string" && APPROVED_PERMISSION_KEYS.includes(key);
+  const category = classifyPermission(key);
+  return category === "grantable" || category === "restricted";
 }
 
 /** A persisted grant row, as far as permission resolution needs it. */
 export type PersistedGrant = { grantId: string; permissionKey: unknown };
 
+export type IneffectiveGrant = { grantId: string; category: Exclude<PermissionCategory, "grantable"> };
+
 /**
  * Pure effective-permission rule (fail closed):
- * - the singleton Super Admin receives the day-one defaults;
- * - an active explicit grant counts only when its key is a grantable catalog key, which is the only kind
- *   `grantPermission` writes. Unknown, unapproved (including uncatalogued marketplace command keys) or
- *   malformed keys, and catalog keys reserved to the Super Admin defaults, never become effective.
- * Ignored rows are returned by grant id so they can be audited and revoked; nothing is deleted.
+ * - the singleton Super Admin receives the day-one defaults, which are all approved catalog keys;
+ * - an active explicit grant counts only when its key is `grantable`, the only kind `grantPermission`
+ *   writes. Restricted, proposed, reserved, unresolved and unknown keys never become effective.
+ * Ignored rows are returned with their category so they can be audited and revoked; nothing is deleted.
  */
 export function effectivePermissions(input: {
   isSuperAdminSingleton: boolean;
   grants: readonly PersistedGrant[];
-}): { permissions: string[]; ineffectiveGrantIds: string[] } {
+  catalog?: PermissionCatalog;
+}): { permissions: string[]; ineffective: IneffectiveGrant[] } {
+  const catalog = input.catalog ?? PERMISSION_CATALOG;
   const granted = new Set<string>();
   if (input.isSuperAdminSingleton) {
-    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) granted.add(p);
+    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) {
+      const category = classifyPermission(p, catalog);
+      if (category === "grantable" || category === "restricted") granted.add(p);
+    }
   }
-  const ineffectiveGrantIds: string[] = [];
+  const ineffective: IneffectiveGrant[] = [];
   for (const g of input.grants) {
-    if (isGrantablePermission(g.permissionKey)) granted.add(g.permissionKey);
-    else ineffectiveGrantIds.push(g.grantId);
+    const category = classifyPermission(g.permissionKey, catalog);
+    if (category === "grantable") granted.add(g.permissionKey as string);
+    else ineffective.push({ grantId: g.grantId, category });
   }
-  return { permissions: [...granted], ineffectiveGrantIds };
+  return { permissions: [...granted], ineffective };
 }
 
 /** Grant ids already audited by this process, so a stale row is recorded once, not on every request. */
 const auditedIneffectiveGrants = new Set<string>();
 
 /**
- * Records that persisted grants were ignored. Only the grant id is written: the stored key is free text
+ * Records that persisted grants were ignored. Only the grant id and its category are written: the stored key is free text
  * of unknown origin and is not copied into the audit trail or logs. An audit failure never widens access;
  * the row is retried on a later request.
  */
-async function auditIneffectiveGrants(session: AdminSession, grantIds: readonly string[]): Promise<void> {
-  for (const grantId of grantIds) {
+async function auditIneffectiveGrants(session: AdminSession, grants: readonly IneffectiveGrant[]): Promise<void> {
+  for (const { grantId, category } of grants) {
     if (auditedIneffectiveGrants.has(grantId)) continue;
     try {
       await writeAdminAudit({
@@ -117,7 +182,7 @@ async function auditIneffectiveGrants(session: AdminSession, grantIds: readonly 
         action: "admin.permission.grant_ineffective",
         status: "denied",
         targetResourceId: grantId,
-        detail: { grantId, reason: "permission_key_not_in_approved_catalog" },
+        detail: { grantId, category, reason: "permission_key_not_effective" },
       });
       auditedIneffectiveGrants.add(grantId);
     } catch {
@@ -150,8 +215,8 @@ export async function resolveAdminPermissions(
     isSuperAdminSingleton: Boolean(singleton.rows[0]),
     grants: rows.map((r) => ({ grantId: r.grant_id, permissionKey: r.permission_key })),
   });
-  if (result.ineffectiveGrantIds.length > 0) {
-    await auditIneffectiveGrants(session, result.ineffectiveGrantIds);
+  if (result.ineffective.length > 0) {
+    await auditIneffectiveGrants(session, result.ineffective);
   }
   return result.permissions;
 }
