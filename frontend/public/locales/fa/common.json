@@ -16,5 +16,15 @@
   "hidePassword": "پنهان کردن رمز عبور",
   "serviceUnavailable": "سرویس احراز هویت نتوانست این درخواست را کامل کند. اتصال را بررسی کنید و دوباره تلاش کنید.",
   "integrationGapTitle": "درخواست کامل نشد",
-  "tryAgain": "تلاش دوباره"
+  "tryAgain": "تلاش دوباره",
+  "date": {
+    "openCalendar": "باز کردن تقویم",
+    "previousMonth": "ماه قبل",
+    "nextMonth": "ماه بعد",
+    "month": "ماه",
+    "year": "سال",
+    "close": "بستن",
+    "format": "سال/ماه/روز به تقویم شمسی",
+    "placeholder": "۱۴۰۳/۰۵/۲۰"
+  }
 }

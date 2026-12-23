@@ -16,5 +16,15 @@
   "hidePassword": "Hide password",
   "serviceUnavailable": "The authentication service could not complete this request. Check your connection and try again.",
   "integrationGapTitle": "Request could not be completed",
-  "tryAgain": "Try again"
+  "tryAgain": "Try again",
+  "date": {
+    "openCalendar": "Open calendar",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "month": "Month",
+    "year": "Year",
+    "close": "Close",
+    "format": "Year/month/day",
+    "placeholder": "2024/05/20"
+  }
 }

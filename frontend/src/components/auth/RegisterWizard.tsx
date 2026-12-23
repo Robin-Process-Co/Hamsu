@@ -29,6 +29,9 @@ import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { CheckboxField, SelectField, TextField } from "@/components/ui/TextField";
+import { DateField } from "@/components/ui/DateField";
+import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
+import { todayIso } from "@/lib/date/calendar";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
 import { legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
@@ -677,17 +680,17 @@ export function RegisterWizard() {
                     maxLength={50}
                     autoComplete="off"
                   />
-                  <TextField
+                  <DateField
                     id="reg-registration-date"
                     label={t("auth:registrationDate")}
-                    type="date"
                     value={registrationDate}
-                    onChange={(e) => setRegistrationDate(e.target.value)}
-                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={setRegistrationDate}
+                    locale={router.locale ?? "fa"}
+                    labels={dateFieldLabels(t)}
+                    max={todayIso()}
                     optionalLabel={t("common:optional")}
                     helpText={t("auth:registrationDateHelp")}
                     error={fieldErrors.registrationDate}
-                    isolateLtr
                   />
                 </fieldset>
                 <fieldset className={fieldStyles.group}>
