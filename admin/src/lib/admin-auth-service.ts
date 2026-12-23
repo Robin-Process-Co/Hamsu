@@ -500,7 +500,7 @@ export async function loginAdmin(input: {
     return {
       ok: false,
       code: "VALIDATION",
-      message: "نام کاربری و کلمه عبور الزامی است.",
+      message: "نام کاربری و رمز عبور الزامی است.",
     };
   }
 
@@ -532,7 +532,7 @@ export async function loginAdmin(input: {
     return {
       ok: false,
       code: "INVALID_CREDENTIALS",
-      message: "نام کاربری یا کلمه عبور نادرست است.",
+      message: "نام کاربری یا رمز عبور نادرست است.",
     };
   }
 
@@ -595,7 +595,7 @@ export async function loginAdmin(input: {
         grant.code === "SETUP_REQUIRED"
           ? "راه‌اندازی حساب در سامانه هویت ادمین ناقص است."
           : grant.code === "INVALID_CREDENTIALS"
-            ? "نام کاربری یا کلمه عبور نادرست است."
+            ? "نام کاربری یا رمز عبور نادرست است."
             : grant.code === "TOTP_REQUIRED"
               ? "کد تایید دو مرحله‌ای لازم است."
               : grant.code === "IDP_OTP_RESIDUAL"

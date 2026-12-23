@@ -34,7 +34,7 @@ export default function SetupPasswordPage() {
     event.preventDefault();
     setMessage(null);
     if (newPassword !== confirm) {
-      setMessage("رمز جدید و تکرار آن یکسان نیستند.");
+      setMessage("رمز عبور جدید و تکرار آن یکسان نیستند.");
       return;
     }
     setBusy(true);
@@ -47,7 +47,7 @@ export default function SetupPasswordPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage(body.message || "تغییر رمز انجام نشد.");
+        setMessage(body.message || "تغییر رمز عبور انجام نشد.");
         return;
       }
       await router.replace("/setup/totp");
@@ -62,12 +62,12 @@ export default function SetupPasswordPage() {
     <AuthLayout
       documentTitle="راه‌اندازی اولیه · همسو ادمین"
       title="راه‌اندازی اولیه و ارتقای امنیت حساب مدیر سیستم"
-      support="برای ادامه، ابتدا کلمه عبور موقت را تغییر دهید. پس از موفقیت، کلمه عبور قبلی دیگر معتبر نخواهد بود."
+      support="برای ادامه، ابتدا رمز عبور موقت را تغییر دهید. پس از موفقیت، رمز عبور قبلی دیگر معتبر نخواهد بود."
       setupStep="password"
     >
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
         <TextInput
-          label="کلمه عبور فعلی"
+          label="رمز عبور فعلی"
           type="password"
           ltr
           value={currentPassword}
@@ -76,7 +76,7 @@ export default function SetupPasswordPage() {
           autoComplete="current-password"
         />
         <TextInput
-          label="کلمه عبور جدید"
+          label="رمز عبور جدید"
           type="password"
           ltr
           value={newPassword}
@@ -86,7 +86,7 @@ export default function SetupPasswordPage() {
           autoComplete="new-password"
         />
         <TextInput
-          label="تکرار کلمه عبور جدید"
+          label="تکرار رمز عبور جدید"
           type="password"
           ltr
           value={confirm}

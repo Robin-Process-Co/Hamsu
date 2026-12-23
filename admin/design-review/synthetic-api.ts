@@ -26,14 +26,14 @@ const USERS = [
   { userAccountId: "00000000-0000-4000-8000-000000000101", accountCategory: "iranian_individual", displayName: "کاربر نمونه یک", emailMasked: "u***1@example.test", registrationLifecycle: "active", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "approved", createdAt: at(-900) },
   { userAccountId: "00000000-0000-4000-8000-000000000102", accountCategory: "iranian_individual", displayName: null, emailMasked: "u***2@example.test", registrationLifecycle: "active_restricted", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "under_review", createdAt: at(-300) },
   { userAccountId: "00000000-0000-4000-8000-000000000103", accountCategory: "legal_entity_operator", displayName: "نماینده نمونه", emailMasked: "o***3@example.test", registrationLifecycle: "active_restricted", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "correction_required", createdAt: at(-200) },
-  { userAccountId: "00000000-0000-4000-8000-000000000104", accountCategory: "non_iranian_individual", displayName: null, emailMasked: "f***4@example.test", registrationLifecycle: "pending_password", status: "active", emailVerified: true, passwordConfigured: false, kycCaseStatus: "none", createdAt: at(-30) },
-  { userAccountId: "00000000-0000-4000-8000-000000000105", accountCategory: "iranian_individual", displayName: null, emailMasked: "u***5@example.test", registrationLifecycle: "deactivated_incomplete", status: "deactivated", emailVerified: false, passwordConfigured: false, kycCaseStatus: "none", createdAt: at(-2000) },
+  { userAccountId: "00000000-0000-4000-8000-000000000104", accountCategory: "non_iranian_individual", displayName: null, emailMasked: "f***4@example.test", registrationLifecycle: "pending_password", status: "active", emailVerified: true, passwordConfigured: false, kycCaseStatus: "no_case", createdAt: at(-30) },
+  { userAccountId: "00000000-0000-4000-8000-000000000105", accountCategory: "iranian_individual", displayName: null, emailMasked: "u***5@example.test", registrationLifecycle: "deactivated_incomplete", status: "disabled", emailVerified: false, passwordConfigured: false, kycCaseStatus: "no_case", createdAt: at(-2000) },
 ];
 
 const ORGS = [
   { organizationId: "00000000-0000-4000-8000-000000000201", legalName: "شرکت نمونه پالایش آرین (مصنوعی)", countryOfIncorporation: "IR", registrationNumber: "000001", status: "active", isForeign: false, kybStatus: "approved", registeringOperatorId: USERS[2].userAccountId, registeringOperatorEmailMasked: "o***3@example.test", createdAt: at(-200) },
   { organizationId: "00000000-0000-4000-8000-000000000202", legalName: "شرکت نمونه بازرگانی کاسپین (مصنوعی)", countryOfIncorporation: "IR", registrationNumber: "000002", status: "active", isForeign: false, kybStatus: "under_review", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-120) },
-  { organizationId: "00000000-0000-4000-8000-000000000203", legalName: "Sample Gulf Trading FZE (synthetic)", countryOfIncorporation: "AE", registrationNumber: null, status: "active", isForeign: true, kybStatus: "none", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-60) },
+  { organizationId: "00000000-0000-4000-8000-000000000203", legalName: "Sample Gulf Trading FZE (synthetic)", countryOfIncorporation: "AE", registrationNumber: null, status: "active", isForeign: true, kybStatus: "not_started", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-60) },
 ];
 
 const QUEUE = [
@@ -42,6 +42,13 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000303", caseKind: "ceo_kyc", status: "correction_required", applicantName: "مدیرعامل نمونه", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-4) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000304", caseKind: "authority", status: "under_review", applicantName: "نماینده نمونه", emailMasked: "o***3@example.test", createdAt: at(-48), updatedAt: at(-10) },
 ];
+
+/** Same rule as the real party routes: audit history needs `audit:view`, and only its source is returned. */
+function auditHistory() {
+  return PERMISSIONS.includes("audit:view")
+    ? { available: true, source: "admin_panel_audit" }
+    : { available: false, reason: "audit:view required" };
+}
 
 function caseDetail(id: string) {
   const item = QUEUE.find((q) => q.verificationCaseId === id) ?? QUEUE[0];
@@ -64,11 +71,14 @@ function caseDetail(id: string) {
         : [
             { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
-            { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "passed", liveness: "passed", speechSimilarity: "0.91", printLiveness: "passed", replayLiveness: "passed" }, kyb: null },
+            { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
-      history: [
-        { action: "status_change", outcome: null, reason: "ارسال برای بررسی", actorId: "system", previousStatus: "in_progress", newStatus: "under_review", decidedAt: item.updatedAt },
-      ],
+      // Decision history holds reviewer decisions only (verification_decision_audit); a case that
+      // is still under review has none.
+      history:
+        item.status === "correction_required"
+          ? [{ action: "request_missing_info", outcome: null, reason: "تصویر پشت کارت ملی خوانا نیست (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "correction_required", decidedAt: item.updatedAt }]
+          : [],
     },
     capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
   };
@@ -135,12 +145,13 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
         termsAcceptance: { termsVersion: "1.0", privacyVersion: "1.0" },
         mobile: { e164Masked: "+98912***0000", ownershipMatchStatus: "matched", accessVerified: true },
         organizationOperator: u.accountCategory === "legal_entity_operator" ? { recorded: true, organizationId: ORGS[0].organizationId } : { recorded: false },
-        verificationCases: [{ verificationCaseId: QUEUE[0].verificationCaseId, caseKind: "iranian_individual_kyc", status: u.kycCaseStatus, updatedAt: at(-6) }],
-        verificationChecks: [{ checkPurpose: "national_id_mobile_ownership", result: "passed", recordedAt: at(-26) }],
+        verificationCases: u.kycCaseStatus === "no_case" ? [] : [{ verificationCaseId: QUEUE[0].verificationCaseId, caseKind: "iranian_individual_kyc", status: u.kycCaseStatus, updatedAt: at(-6) }],
+        verificationChecks: u.kycCaseStatus === "no_case" ? [] : [{ verificationCaseId: QUEUE[0].verificationCaseId, checkPurpose: "national_id_mobile_ownership", result: "passed", recordedAt: at(-26) }],
         memberships: [],
         ceoRelationships: [],
         deactivatedAt: null,
         deactivationReason: null,
+        auditHistory: auditHistory(),
       }];
     },
   ],
@@ -152,12 +163,16 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return [200, {
         ...o,
         registeringOperator: { userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
-        memberships: { available: true, items: [{ membershipId: "m1", userAccountId: USERS[2].userAccountId, status: "active" }] },
-        ceoRelationships: { available: true, items: [{ organizationCeoLinkId: "c1", relationshipStatus: "verified" }] },
-        representativeAuthorities: { available: true, items: [{ representativeAuthorityId: "r1", status: "under_review", signingAuthorityStatus: "pending" }] },
-        verificationCases: { available: true, items: [{ verificationCaseId: QUEUE[1].verificationCaseId, caseKind: "company_kyb", status: "under_review" }] },
-        verificationChecks: { available: true, items: [{ checkPurpose: "company_registration", result: "passed" }] },
-        auditHistory: { available: true, items: [{ action: "registered", status: "recorded" }] },
+        // Same shape as parties-directory.ts getOrganizationDetail.
+        memberships: [{ membershipId: "00000000-0000-4000-8000-000000000501", userAccountId: USERS[2].userAccountId, status: "active" }],
+        ceoRelationships: [{ organizationCeoLinkId: "00000000-0000-4000-8000-000000000601", ceoUserAccountId: null, relationshipStatus: "pending" }],
+        representativeAuthorities: [{ representativeAuthorityId: "00000000-0000-4000-8000-000000000701", userAccountId: USERS[2].userAccountId, status: "pending", isActiveV1: false, signingAuthorityStatus: "pending" }],
+        boardMembers: { available: false, reason: "No approved durable board-member source exists" },
+        authorizedSignatories: { available: false, reason: "No approved durable signatory source exists" },
+        verificationCases: [{ verificationCaseId: QUEUE[1].verificationCaseId, caseKind: "company_kyb", status: "under_review", partyType: "organization", updatedAt: at(-20) }],
+        verificationChecks: [{ verificationCaseId: QUEUE[1].verificationCaseId, checkPurpose: "company_registration", result: "passed", recordedAt: at(-49) }],
+        verificationDecisionHistory: { available: false, reason: "Verification-decision history visibility is unresolved" },
+        auditHistory: auditHistory(),
       }];
     },
   ],

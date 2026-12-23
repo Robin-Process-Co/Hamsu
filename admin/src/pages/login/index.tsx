@@ -34,7 +34,7 @@ function loginErrorMessage(
     case "INVALID_TOTP":
       return "کد تایید دو مرحله‌ای نادرست است.";
     case "INVALID_CREDENTIALS":
-      return "نام کاربری یا کلمه عبور نادرست است.";
+      return "نام کاربری یا رمز عبور نادرست است.";
     case "SETUP_REQUIRED":
       return "راه‌اندازی حساب در سامانه هویت ادمین ناقص است.";
     case "IDP_UNAVAILABLE":
@@ -42,7 +42,7 @@ function loginErrorMessage(
     case "VALIDATION":
       return step === "totp"
         ? "کد تایید دو مرحله‌ای الزامی است."
-        : "نام کاربری و کلمه عبور الزامی است.";
+        : "نام کاربری و رمز عبور الزامی است.";
     default:
       return step === "totp"
         ? "کد تایید دو مرحله‌ای پذیرفته نشد."
@@ -177,7 +177,7 @@ export default function AdminLoginPage() {
     } else {
       if (!username.trim() || !password) {
         setMessageTone("error");
-        setMessage("نام کاربری و کلمه عبور الزامی است.");
+        setMessage("نام کاربری و رمز عبور الزامی است.");
         return;
       }
     }
@@ -326,7 +326,7 @@ export default function AdminLoginPage() {
               disabled={busy}
             />
             <TextInput
-              label="کلمه عبور"
+              label="رمز عبور"
               name="password"
               type="password"
               value={password}

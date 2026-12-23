@@ -73,8 +73,163 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   KYC_PRELIMINARY_REVIEW,
 ];
 
-export function isGrantablePermission(key: string): boolean {
-  return GRANTABLE_PERMISSION_KEYS.includes(key);
+
+/**
+ * Permission lifecycle (`Docs/rbac.md` §15). Five facts are kept apart:
+ * 1. Approved permission: the key is `delegable` or `restricted` below.
+ * 2. Default role assignment: `SUPER_ADMIN_DAY_ONE_PERMISSIONS`, held by the singleton Super Admin.
+ * 3. Eligibility for explicit delegation: `delegable` keys, under their decisions. `restricted` keys are
+ *    approved but may not be delegated (D-078).
+ * 4. Operational grant/revoke interface: `GRANTABLE_PERMISSION_KEYS`, the keys the permissions page can
+ *    grant today. A delegable key outside that list is not non-grantable: its grant workflow is not built
+ *    yet. A database row written by other means is not an authorized grant mechanism.
+ * 5. Effective active grant: an unrevoked grant row for a delegable key.
+ * Runtime authorization comes only from this code allowlist. Text in a document, or a key's presence in
+ * the database, never authorizes anything. Categories:
+ * - `delegable`: approved and eligible for explicit delegation.
+ * - `restricted`: approved, with a special grant restriction set by an owner decision.
+ * - `proposed`: named in a proposal, not approved. Never effective.
+ * - `reserved`: role titles and wildcard forms. Never a permission.
+ * - `unresolved`: capability boundaries whose key the owner has not approved. Never effective.
+ * - `unknown`: anything else, including malformed or misspelled stored values.
+ */
+export type PermissionCategory = "delegable" | "restricted" | "proposed" | "reserved" | "unresolved" | "unknown";
+
+/**
+ * Approved keys that their decisions allow to be delegated by explicit grant, but that have no grant/revoke
+ * interface yet (`Docs/rbac.md` §15). Their grant workflow is an open item, not a restriction.
+ */
+export const DELEGABLE_WITHOUT_GRANT_INTERFACE: readonly string[] = [
+  "kyc:decide", // D-076
+  "audit:view", // D-071
+  "audit:export", // D-071
+  "opportunity:cancel", // D-075
+  "organizer:clear_under_review", // §15
+  "organizer:reset_self_cancel_count", // D-081
+  "payment:confirm", // D-005
+];
+
+export type PermissionCatalog = {
+  readonly delegable: readonly string[];
+  readonly restricted: readonly string[];
+  /** Delegable keys that the permissions page can grant and revoke. */
+  readonly grantInterface: readonly string[];
+  readonly proposed: readonly string[];
+  readonly reserved: readonly string[];
+  readonly unresolved: readonly string[];
+};
+
+/** The Admin runtime catalog (`Docs/rbac.md` §15; TASK 13F effective-permission validation). */
+export const PERMISSION_CATALOG: PermissionCatalog = {
+  delegable: [...new Set([...GRANTABLE_PERMISSION_KEYS, ...DELEGABLE_WITHOUT_GRANT_INTERFACE])],
+  // D-078: FX hold resolution requires the singleton `super_admin` holding fx:resolve_hold; never delegated.
+  restricted: ["fx:resolve_hold"],
+  grantInterface: GRANTABLE_PERMISSION_KEYS,
+  // No proposed key exists on this revision. Marketplace keys enter the catalog only with their decision.
+  proposed: [],
+  // "Role title alone is never treated as a grant" (admin-permission-gate.ts).
+  reserved: ["super_admin", "admin"],
+  // Marketplace command boundaries with no approved key (Docs/rbac.md, marketplace section): opportunity
+  // review, approval and rejection, competition monitoring and offer invalidation. Listed so that a stored
+  // row with any of these identifiers is recognised and refused, never approved by accident.
+  unresolved: [
+    "opportunity:review",
+    "opportunity:approve",
+    "opportunity:reject",
+    "competition:monitor",
+    "competition:view",
+    "offer:invalidate",
+  ],
+};
+
+const KEY_SHAPE = /^[a-z][a-z_]*(?::[a-z][a-z_]*)+$/;
+
+export function classifyPermission(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): PermissionCategory {
+  if (typeof key !== "string") return "unknown";
+  if (key.includes("*") || catalog.reserved.includes(key)) return "reserved";
+  if (!KEY_SHAPE.test(key)) return "unknown";
+  if (catalog.unresolved.includes(key)) return "unresolved";
+  if (catalog.proposed.includes(key)) return "proposed";
+  if (catalog.restricted.includes(key)) return "restricted";
+  if (catalog.delegable.includes(key)) return "delegable";
+  return "unknown";
+}
+
+/** Approved keys: delegable or restricted. Nothing else can be held. */
+export const APPROVED_PERMISSION_KEYS: readonly string[] = [
+  ...new Set([...PERMISSION_CATALOG.delegable, ...PERMISSION_CATALOG.restricted]),
+];
+
+export function isApprovedPermission(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
+  const category = classifyPermission(key, catalog);
+  return category === "delegable" || category === "restricted";
+}
+
+/** Whether the permissions page can grant this key: delegable and with a grant interface. */
+export function hasGrantInterface(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
+  return classifyPermission(key, catalog) === "delegable" && catalog.grantInterface.includes(key as string);
+}
+
+export type PersistedGrant = { grantId: string; permissionKey: unknown };
+
+export type IneffectiveGrant = { grantId: string; category: PermissionCategory };
+
+/** Whether an active explicit grant row for this key is effective: only delegable keys. */
+export function explicitGrantAllowed(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
+  return classifyPermission(key, catalog) === "delegable";
+}
+
+/**
+ * Pure effective-permission rule (fail closed):
+ * - the singleton Super Admin receives the day-one defaults, which are all approved catalog keys;
+ * - an active explicit grant counts only when its key is `delegable`. Restricted keys (D-078) never count
+ *   through a row; proposed, reserved, unresolved and unknown keys never count at all.
+ * Ignored rows are returned with their category so they can be audited and revoked; nothing is deleted.
+ */
+export function effectivePermissions(input: {
+  isSuperAdminSingleton: boolean;
+  grants: readonly PersistedGrant[];
+  catalog?: PermissionCatalog;
+}): { permissions: string[]; ineffective: IneffectiveGrant[] } {
+  const catalog = input.catalog ?? PERMISSION_CATALOG;
+  const granted = new Set<string>();
+  if (input.isSuperAdminSingleton) {
+    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) {
+      if (isApprovedPermission(p, catalog)) granted.add(p);
+    }
+  }
+  const ineffective: IneffectiveGrant[] = [];
+  for (const g of input.grants) {
+    if (explicitGrantAllowed(g.permissionKey, catalog)) granted.add(g.permissionKey);
+    else ineffective.push({ grantId: g.grantId, category: classifyPermission(g.permissionKey, catalog) });
+  }
+  return { permissions: [...granted], ineffective };
+}
+
+/** Grant ids already audited by this process, so a stale row is recorded once, not on every request. */
+const auditedIneffectiveGrants = new Set<string>();
+
+/**
+ * Records that persisted grants were ignored. Only the grant id and its category are written: the stored key is free text
+ * of unknown origin and is not copied into the audit trail or logs. An audit failure never widens access;
+ * the row is retried on a later request.
+ */
+async function auditIneffectiveGrants(session: AdminSession, grants: readonly IneffectiveGrant[]): Promise<void> {
+  for (const { grantId, category } of grants) {
+    if (auditedIneffectiveGrants.has(grantId)) continue;
+    try {
+      await writeAdminAudit({
+        adminActorId: session.keycloakUserId,
+        action: "admin.permission.grant_ineffective",
+        status: "denied",
+        targetResourceId: grantId,
+        detail: { grantId, category, reason: "permission_key_not_effective" },
+      });
+      auditedIneffectiveGrants.add(grantId);
+    } catch {
+      // Access is already denied for this row; the audit is retried on a later request.
+    }
+  }
 }
 
 /**
@@ -85,34 +240,33 @@ export function isGrantablePermission(key: string): boolean {
 export async function resolveAdminPermissions(
   session: AdminSession,
 ): Promise<string[]> {
-  const granted = new Set<string>();
-
   const singleton = await query<{ keycloak_user_id: string }>(
     `SELECT keycloak_user_id FROM admin_super_admin_singleton
      WHERE singleton_key = 'super_admin' AND keycloak_user_id = $1`,
     [session.keycloakUserId],
   );
-  if (singleton.rows[0]) {
-    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) granted.add(p);
-  }
 
-  const { rows } = await query<{ permission_key: string }>(
-    `SELECT permission_key FROM admin_permission_grant
+  const { rows } = await query<{ grant_id: string; permission_key: unknown }>(
+    `SELECT grant_id, permission_key FROM admin_permission_grant
      WHERE grantee_keycloak_user_id = $1
        AND revoked_at IS NULL`,
     [session.keycloakUserId],
   );
-  for (const row of rows) {
-    if (row.permission_key) granted.add(row.permission_key);
+  const result = effectivePermissions({
+    isSuperAdminSingleton: Boolean(singleton.rows[0]),
+    grants: rows.map((r) => ({ grantId: r.grant_id, permissionKey: r.permission_key })),
+  });
+  if (result.ineffective.length > 0) {
+    await auditIneffectiveGrants(session, result.ineffective);
   }
-
-  return [...granted];
+  return result.permissions;
 }
 
 export async function sessionHasPermission(
   session: AdminSession,
   permission: string,
 ): Promise<boolean> {
+  if (!isApprovedPermission(permission)) return false;
   const perms = await resolveAdminPermissions(session);
   return perms.includes(permission);
 }
@@ -135,6 +289,8 @@ export type PermissionGrantRow = {
   permissionKey: string;
   grantedByKeycloakUserId: string;
   grantedAt: string;
+  /** False when the stored key may not be held through a grant row: the row grants nothing and can be revoked. */
+  effective: boolean;
 };
 
 export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]> {
@@ -158,6 +314,7 @@ export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]
     permissionKey: r.permission_key,
     grantedByKeycloakUserId: r.granted_by_keycloak_user_id,
     grantedAt: new Date(r.granted_at).toISOString(),
+    effective: explicitGrantAllowed(r.permission_key),
   }));
 }
 
@@ -170,7 +327,7 @@ export async function grantPermission(input: {
   if (!(await sessionIsSuperAdminSingleton(input.actor))) {
     throw new Error("FORBIDDEN_GRANT_ADMIN");
   }
-  if (!isGrantablePermission(input.permissionKey)) {
+  if (!hasGrantInterface(input.permissionKey)) {
     throw new Error("PERMISSION_NOT_GRANTABLE");
   }
   const grantee = input.granteeKeycloakUserId.trim();
@@ -218,6 +375,7 @@ export async function grantPermission(input: {
     permissionKey: input.permissionKey,
     grantedByKeycloakUserId: input.actor.keycloakUserId,
     grantedAt: new Date().toISOString(),
+    effective: true,
   };
 }
 

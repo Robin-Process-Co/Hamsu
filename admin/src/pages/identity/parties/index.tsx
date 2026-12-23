@@ -237,7 +237,7 @@ export default function PartiesDirectoryPage() {
                         <select value={lifecycle} onChange={(e) => setLifecycle(e.target.value)}>
                           <option value="">همه</option>
                           <option value="pending_email">در انتظار ایمیل</option>
-                          <option value="pending_password">در انتظار رمز</option>
+                          <option value="pending_password">در انتظار رمز عبور</option>
                           <option value="active_restricted">فعال محدود</option>
                           <option value="active">فعال</option>
                           <option value="deactivated_incomplete">غیرفعال ناقص</option>
@@ -349,7 +349,7 @@ export default function PartiesDirectoryPage() {
                           <th>چرخه</th>
                           <th>وضعیت</th>
                           <th>ایمیل تأییدشده</th>
-                          <th>رمز</th>
+                          <th>رمز عبور</th>
                           <th>احراز</th>
                           <th>ایجاد</th>
                         </tr>

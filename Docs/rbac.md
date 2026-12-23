@@ -844,6 +844,38 @@ The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring for
 
 Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
 
+**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog (`admin/src/lib/admin-rbac.ts`, `PERMISSION_CATALOG`). A document never authorizes anything at runtime, and neither does a key's presence in the database. This correction implements the existing decisions and amends none of them.
+
+Five facts are kept apart for every key:
+
+1. **Approved permission:** the key is in this catalog.
+2. **Default role assignment:** the day-one defaults of the singleton `super_admin`.
+3. **Eligibility for explicit delegation:** whether the key's decision allows an explicit, authorized and audited grant to other Admin roles.
+4. **Operational grant/revoke interface:** whether the Admin permissions page can grant the key today. A delegable key without an interface is not non-grantable; its grant workflow has simply not been built.
+5. **Effective active grant:** an unrevoked grant row for a delegable key.
+
+Every identifier falls into exactly one category:
+
+| Category | Keys | Effective |
+|---|---|---|
+| Delegable | `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | As a `super_admin` day-one default, or through an active explicit grant |
+| Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | As the singleton's day-one default only; never through a grant |
+| Proposed | None on this revision | Never |
+| Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
+| Unresolved | Capability boundaries without an approved key, such as marketplace opportunity review, approval and rejection, competition monitoring and offer invalidation | Never |
+| Unknown | Anything else, including misspelled or malformed stored values | Never |
+
+- A permission check for a key that is not approved is refused before any lookup.
+- Organizer self-cancellation (D-024) is not an Admin permission and needs no Admin key. `opportunity:cancel`, `organizer:clear_under_review` and `organizer:reset_self_cancel_count` do not imply one another.
+- The only authorized operational grant and revoke path is the audited Admin grant service. Writing grant rows directly into the database is not an authorized grant mechanism.
+- Stored rows that grant nothing are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id and category only; the stored text is not copied into the audit trail.
+- The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
+- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. No marketplace key becomes effective implicitly.
+- **Open grant workflows (owner input needed, not settled here):**
+  - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.
+  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
+- A test checks that every approved code key is named in this section. This is supplementary consistency evidence, not the authorization source.
+
 ### `audit:view`
 
 - **Description:** Read and search the administrative Audit Log.
