@@ -271,12 +271,14 @@ jobs:
         with:
           node-version: "26.15.1"
           cache: npm
-      - name: Create the competition database
-        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
+      - name: Create the competition and config databases
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE config"
       - name: Flyway — V1 baseline, upgrade, repeat and validate
         run: |
           set -euo pipefail
-          for service in opportunity competition; do
+          for service in opportunity competition config; do
             fly() {
               docker run --rm --network host \
                 -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
@@ -308,8 +310,12 @@ jobs:
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/upgrade-verify.sql | grep -q "upgrade verified"
       - run: npm install
       - run: npm run build:shared
-      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service
-      - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
+      - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
+      - name: Config service integration tests
+        run: npm run test:integration -w @hamsu/config-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/config
       - name: Opportunity service integration tests
         run: npm run test:integration -w @hamsu/opportunity-service
         env:
@@ -329,3 +335,4 @@ jobs:
         run: |
           npm ci
           node src/lib/market-admin-policy.test.cjs
+          node src/lib/config-admin-policy.test.cjs
