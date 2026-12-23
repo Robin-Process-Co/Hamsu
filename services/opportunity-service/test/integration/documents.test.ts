@@ -71,6 +71,36 @@ test("upload: type, signature, size and total limits; random private storage key
   assert.equal(await code(up(pdf(), actor(), "offer")), "NOT_FOUND");
 });
 
+test("limits hold under concurrent uploads and after a removal; the participant total is its own setting", async () => {
+  const storage = await fresh({ "documents.max_file_bytes": 200, "documents.max_total_bytes": PDF.length * 3, "documents.max_participant_total_bytes": PDF.length });
+  const organizer = actor();
+  const category = await testCategory({ documentRequirements: [{ key: "licence", labelFa: "مجوز", labelEn: "Licence", party: "participant", required: true }] });
+  const draft = await createDraft(organizer, draftInput({ categoryId: category.categoryId }));
+  const up = (who = organizer, kind: "opportunity" | "offer" = "opportunity", extra: Record<string, unknown> = {}) =>
+    code(uploadDocument(who, draft.opportunityId, kind, { ...pdf(`${randomUUID()}.pdf`), ...extra } as never));
+
+  // Six uploads race for room for three: exactly three are stored, in the table and in storage.
+  const raced = await Promise.all([1, 2, 3, 4, 5, 6].map(() => up()));
+  assert.deepEqual(raced.sort(), ["DOCUMENT_TOTAL_TOO_LARGE", "DOCUMENT_TOTAL_TOO_LARGE", "DOCUMENT_TOTAL_TOO_LARGE", "ok", "ok", "ok"]);
+  assert.deepEqual([await count("opportunity_document WHERE removed_at IS NULL"), storage.objects.size], [3, 3]);
+
+  // Replacing a file: the old one is removed first, and only then is there room for the new one.
+  assert.equal(await up(), "DOCUMENT_TOTAL_TOO_LARGE");
+  const first = (await listDocuments(draft.opportunityId, organizer.partyId)).items[0];
+  await removeDocument(organizer, first.documentId);
+  assert.equal(await up(), "ok");
+  assert.equal(await up(), "DOCUMENT_TOTAL_TOO_LARGE");
+
+  // Each participant has its own total, separate from the organizer's and from other participants'.
+  for (const d of (await listDocuments(draft.opportunityId, organizer.partyId)).items) await scanDocument(d.documentId);
+  await submitDraft(organizer, draft.opportunityId, (await query<{ v: string }>("SELECT row_version::text AS v FROM opportunity"))[0].v);
+  for (const d of (await adminListDocuments(draft.opportunityId)).items) await reviewDocument("reviewer-1", d.documentId, "approved", null);
+  await approveOpportunity(draft.opportunityId, "approver-1", null);
+  const [buyer, rival] = [actor(), actor()];
+  const evidence = (who: typeof buyer) => up(who, "offer", { requirementKey: "licence" });
+  assert.deepEqual(await Promise.all([evidence(buyer), evidence(buyer), evidence(rival)]).then((r) => r.sort()), ["DOCUMENT_TOTAL_TOO_LARGE", "ok", "ok"]);
+});
+
 test("fail closed: no storage, no signing key and missing limits all refuse; nothing is stored", async () => {
   await fresh();
   const organizer = actor();

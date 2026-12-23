@@ -110,7 +110,15 @@ export async function getOpportunity(id: string, viewerPartyId: string) {
   if (!row) throw notFound("Opportunity not found");
   const owner = row.organizer_party_id === viewerPartyId;
   if (!owner && !PUBLIC_STATES.includes(row.state)) throw notFound("Opportunity not found");
-  if (!owner) return opportunityView(row, viewerPartyId);
+  if (!owner) {
+    const view = opportunityView(row, viewerPartyId);
+    // Decision D-151: the holder of a finalized allocation sees what delivery needs; nobody else does.
+    const counterparty = await query(
+      "SELECT 1 FROM opportunity_counterparty WHERE opportunity_id = $1 AND party_id = $2 LIMIT 1", [id, viewerPartyId]);
+    return counterparty.length > 0
+      ? { ...view, producer: row.producer, deliveryLocation: row.delivery_location, deliveryDetailsDisclosed: true }
+      : view;
+  }
   return { ...ownerView(row), lastRejection: await latestRejection(id), history: await history(id) };
 }
 

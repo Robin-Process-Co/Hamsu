@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
-import { badRequest, conflict, notFound } from "../infra/errors";
+import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { parseDefinition, type AttributeDefinition } from "./attributes";
 
 /**
@@ -507,6 +507,18 @@ export async function publishTemplate(operator: Operator, categoryId: string, in
     ))[0];
     if (!draft) throw conflict("NO_DRAFT_TEMPLATE", "This category has no draft template to publish");
     if (draft.row_version !== expected) throw stale();
+    // Decision D-150: whoever created or edited this draft version cannot publish it. The
+    // audit trail is the record of authorship, so it decides.
+    const authored = await query(
+      `SELECT 1 FROM catalog_audit
+        WHERE entity_type = 'template_version' AND entity_id = $1 AND operator_id = $2
+          AND action IN ('draft_created', 'draft_updated') LIMIT 1`,
+      [draft.template_version_id, operator.id],
+      db,
+    );
+    if (authored.length > 0) {
+      throw forbidden("TEMPLATE_AUTHOR_CANNOT_PUBLISH", "A template version is published by someone other than its authors");
+    }
     await query("UPDATE catalog_template_version SET status = 'retired' WHERE category_id = $1 AND status = 'published'", [categoryId], db);
     await query(
       `UPDATE catalog_template_version SET status = 'published', published_by = $2, published_at = clock_timestamp(),

@@ -59,8 +59,10 @@ export const CONFIG_KEYS = {
   remainderStartDelayMinutes: "remainder.start_delay_minutes",
   /** Decision D-148: largest single attachment, in bytes (approved value 10 MB). */
   documentMaxFileBytes: "documents.max_file_bytes",
-  /** Decision D-148: largest total of one party's attachments on one opportunity (approved value 50 MB). */
+  /** Decision D-148: largest total of the organizer's attachments on one opportunity (approved value 50 MB). */
   documentMaxTotalBytes: "documents.max_total_bytes",
+  /** Decision D-148 amendment: largest total of one participant's evidence on one opportunity (approved value 50 MB). */
+  documentMaxParticipantTotalBytes: "documents.max_participant_total_bytes",
   /** Decision D-148: lifetime of a signed download URL, in seconds (approved value 300). */
   documentUrlTtlSeconds: "documents.download_url_ttl_seconds",
 } as const;

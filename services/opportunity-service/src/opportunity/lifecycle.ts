@@ -299,7 +299,26 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
   });
 };
 
+/**
+ * Decision D-151: records who holds a finalized allocation, so that party alone is shown the
+ * producer and the exact delivery location. Repeated delivery of the event changes nothing.
+ */
+export const onAllocationFinalized: EventHandler = async (envelope) => {
+  const p = envelope.payload;
+  const finalizedAt = new Date(String(p.finalized_at));
+  if (typeof p.participant_party_id !== "string" || typeof p.allocation_id !== "string" || Number.isNaN(finalizedAt.getTime())) {
+    throw new Error("allocation.finalized has no counterparty");
+  }
+  await query(
+    `INSERT INTO opportunity_counterparty (opportunity_id, party_id, allocation_id, finalized_at, source_event_id)
+     SELECT o.opportunity_id, $2, $3, $4, $5 FROM opportunity o WHERE o.opportunity_id = $1
+     ON CONFLICT DO NOTHING`,
+    [idOf(p), p.participant_party_id, p.allocation_id, finalizedAt, envelope.event_id],
+  );
+};
+
 export const EVENT_HANDLERS: Record<string, EventHandler> = {
+  "allocation.finalized": onAllocationFinalized,
   "competition.allocation_started": onAllocationStarted,
   "competition.closed_no_winner": onClosedNoWinner,
   "competition.closed_allocated": onClosedAllocated,

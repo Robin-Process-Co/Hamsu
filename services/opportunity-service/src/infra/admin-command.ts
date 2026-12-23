@@ -94,6 +94,11 @@ export async function requireMarketCommandCaller(authorization: string | undefin
  */
 const APPROVED_KEYS: Record<string, string> = {
   "opportunity.cancel": "opportunity:cancel",
+  // Decision D-149: four independent keys, held by no role by default.
+  "catalog.read": "catalog:view",
+  "catalog.manage": "catalog:manage",
+  "catalog.publish_template": "catalog:publish",
+  "document.review": "opportunity_document:review",
 };
 
 /**

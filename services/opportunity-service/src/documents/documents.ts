@@ -132,7 +132,9 @@ export async function uploadDocument(actor: Actor, opportunityId: string, kind: 
     }
 
     const maxFile = await requireNumber(CONFIG_KEYS.documentMaxFileBytes, db, 1);
-    const maxTotal = await requireNumber(CONFIG_KEYS.documentMaxTotalBytes, db, 1);
+    const maxTotal = await requireNumber(
+      kind === "opportunity" ? CONFIG_KEYS.documentMaxTotalBytes : CONFIG_KEYS.documentMaxParticipantTotalBytes, db, 1,
+    );
     if (upload.bytes.length > maxFile.value) {
       throw unprocessable("DOCUMENT_TOO_LARGE", "The file is larger than the permitted size", { field: "file", maxBytes: maxFile.value });
     }

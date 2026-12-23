@@ -7,12 +7,12 @@ import {
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
-import { onRemainderRequested } from "../../src/opportunity/lifecycle";
-import { adminDetail, getOpportunity } from "../../src/opportunity/queries";
+import { onAllocationFinalized, onRemainderRequested } from "../../src/opportunity/lifecycle";
+import { adminDetail, getOpportunity, listMarketplace } from "../../src/opportunity/queries";
 import { approveOpportunity, rejectOpportunity } from "../../src/opportunity/review";
 import { test } from "../harness";
 import {
-  actor, DEFAULT_CONFIG, draftInput, envelope, events, OPERATOR, republish, resetDb, setConfig, testCategory,
+  actor, count, DEFAULT_CONFIG, draftInput, envelope, events, OPERATOR, PUBLISHER, republish, resetDb, setConfig, testCategory,
 } from "./helpers";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => (e instanceof DomainError ? e.code : e.message));
@@ -101,11 +101,19 @@ test("template versions: a published version is immutable; the next edit is a ne
   assert.deepEqual([draft.versionNo, draft.status, draft.attributes.length], [2, "draft", 2]);
   // The published version stays in force while the next one is drafted.
   assert.equal((await publicCatalog()).categories.find((c) => c.categoryId === category.categoryId)!.template!.versionNo, 1);
-  const published = await publishTemplate(OPERATOR, category.categoryId, { rowVersion: draft.rowVersion });
+  // Decision D-150: the author cannot publish its own version, and neither can a later editor.
+  assert.equal(await code(publishTemplate(OPERATOR, category.categoryId, { rowVersion: draft.rowVersion })), "TEMPLATE_AUTHOR_CANNOT_PUBLISH");
+  const coEdited = await saveTemplateDraft(PUBLISHER, category.categoryId, { rowVersion: draft.rowVersion, attributes: [attribute("viscosity"), attribute("sulfur")] });
+  assert.equal(await code(publishTemplate(PUBLISHER, category.categoryId, { rowVersion: coEdited.rowVersion })), "TEMPLATE_AUTHOR_CANNOT_PUBLISH");
+  assert.equal(await count("catalog_template_version WHERE category_id = $1 AND status = 'draft'", [category.categoryId]), 1);
+  const published = await publishTemplate({ id: "operator-3", correlationId: null }, category.categoryId, { rowVersion: coEdited.rowVersion });
+  const trail = await query<{ action: string; operator_id: string }>(
+    "SELECT action, operator_id FROM catalog_audit WHERE entity_id = $1 ORDER BY occurred_at, audit_id", [published.templateVersionId]);
+  assert.deepEqual(trail.map((t) => `${t.action}:${t.operator_id}`).sort(), ["draft_created:operator-1", "draft_updated:operator-2", "published:operator-3"]);
   assert.deepEqual([published.versionNo, published.status], [2, "published"]);
   const history = (await adminCategory(category.categoryId)).templates.map((t) => `${t.versionNo}:${t.status}:${t.attributes.length}`);
   assert.deepEqual(history, ["2:published:2", "1:retired:1"]);
-  assert.equal(await code(publishTemplate(OPERATOR, category.categoryId, { rowVersion: "1" })), "NO_DRAFT_TEMPLATE");
+  assert.equal(await code(publishTemplate(PUBLISHER, category.categoryId, { rowVersion: "1" })), "NO_DRAFT_TEMPLATE");
 });
 
 test("concurrent catalog updates: one writer wins, the other is told to reload; one version is published", async () => {
@@ -122,7 +130,7 @@ test("concurrent catalog updates: one writer wins, the other is told to reload; 
   assert.deepEqual(saves.sort(), ["VERSION_CONFLICT", "VERSION_CONFLICT", "ok"]);
 
   const current = (await adminCategory(category.categoryId)).templates.find((t) => t.status === "draft")!;
-  const publishes = await Promise.all([1, 2, 3].map(() => code(publishTemplate(OPERATOR, category.categoryId, { rowVersion: current.rowVersion }))));
+  const publishes = await Promise.all([1, 2, 3].map(() => code(publishTemplate(PUBLISHER, category.categoryId, { rowVersion: current.rowVersion }))));
   assert.deepEqual(publishes.sort(), ["NO_DRAFT_TEMPLATE", "NO_DRAFT_TEMPLATE", "ok"]);
   const rows = await query<{ status: string; n: string }>(
     "SELECT status, count(*)::text AS n FROM catalog_template_version WHERE category_id = $1 GROUP BY status ORDER BY status", [category.categoryId],
@@ -180,6 +188,34 @@ test("submission binds the template version; later catalog changes never reach t
   assert.ok(!JSON.stringify((await events("opportunity.published", draft.opportunityId))[0]).includes("Refinery X"));
   const admin = await adminDetail(draft.opportunityId) as Record<string, any>;
   assert.deepEqual([admin.producer, admin.specification.attributes.length], ["Refinery X", 3]);
+});
+
+test("delivery details: hidden during the competition, shown only to the holder of a finalized allocation (D-151)", async () => {
+  await fresh();
+  const organizer = actor();
+  const [winner, loser] = [actor(), actor()];
+  const draft = await createDraft(organizer, draftInput({ producer: "Refinery X", deliveryScope: "domestic", deliveryCity: "Tehran", deliveryLocation: "Plant 7, Gate 2" }));
+  await submitDraft(organizer, draft.opportunityId, draft.rowVersion);
+  await approveOpportunity(draft.opportunityId, "approver-1", null);
+  const sees = async (who: { partyId: string }) => {
+    const v = await view(draft.opportunityId, who.partyId);
+    return [v.producer ?? null, v.deliveryLocation ?? null, v.deliveryCity];
+  };
+  assert.deepEqual(await sees(winner), [null, null, "Tehran"]);
+
+  const finalized = envelope("allocation.finalized", {
+    opportunity_id: draft.opportunityId, allocation_id: randomUUID(), finalized_at: new Date().toISOString(),
+    participant_party_id: winner.partyId, organizer_party_id: organizer.partyId,
+  });
+  await onAllocationFinalized(finalized);
+  await onAllocationFinalized(finalized); // delivered twice: one record
+  assert.equal(await count("opportunity_counterparty"), 1);
+  assert.deepEqual(await sees(winner), ["Refinery X", "Plant 7, Gate 2", "Tehran"]);
+  assert.deepEqual(await sees(loser), [null, null, "Tehran"]);
+  // The marketplace list never carries them, for anyone.
+  assert.ok(!JSON.stringify(await listMarketplace(winner.partyId, {})).includes("Plant 7"));
+  // An event without a counterparty is refused instead of disclosing to nobody in particular.
+  await assert.rejects(onAllocationFinalized(envelope("allocation.finalized", { opportunity_id: draft.opportunityId, allocation_id: randomUUID(), finalized_at: new Date().toISOString() })));
 });
 
 test("published opportunity: product, specification and commercial terms cannot change (D-146, D-147)", async () => {

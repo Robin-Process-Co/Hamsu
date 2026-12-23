@@ -223,6 +223,29 @@ test("http internal: administrative cancellation works with the approved key and
   assert.equal(await count("opportunity_cancellation WHERE cancelled_by_actor_id = 'admin:operator-7'"), 1);
 });
 
+test("http internal: the four catalog and document keys are independent and no wildcard stands for them (D-149)", async () => {
+  await fresh();
+  const routes: Array<[string, string]> = [
+    ["/internal/marketplace/catalog", "catalog:view"],
+    ["/internal/marketplace/documents?opportunityId=" + randomUUID(), "opportunity_document:review"],
+  ];
+  const keys = ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review", "opportunity:cancel", "*", "super_admin"];
+  for (const [path, own] of routes) {
+    for (const key of keys) {
+      const res = await call(path, { method: "GET", headers: admin(key) });
+      if (key === own) assert.equal(res.status, 200, `${path} ${key}`);
+      else assert.deepEqual([res.status, res.body.code], [403, "COMMAND_PERMISSION_REJECTED"], `${path} ${key}`);
+    }
+    // Configuration cannot move an approved command to another key.
+    process.env.MARKET_COMMAND_KEY_CATALOG_READ = "opportunity:cancel";
+    process.env.MARKET_COMMAND_KEY_DOCUMENT_REVIEW = "opportunity:cancel";
+    const moved = await call(path, { method: "GET", headers: admin("opportunity:cancel") });
+    delete process.env.MARKET_COMMAND_KEY_CATALOG_READ;
+    delete process.env.MARKET_COMMAND_KEY_DOCUMENT_REVIEW;
+    assert.equal(moved.status, 403, `${path} configured override`);
+  }
+});
+
 test("http: shutdown", async () => {
   await app?.close();
   await new Promise<void>((resolve) => jwks?.close(() => resolve()) ?? resolve());

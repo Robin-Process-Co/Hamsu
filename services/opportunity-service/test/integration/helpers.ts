@@ -10,7 +10,7 @@ export const actor = (partyId: string = randomUUID()): Actor => ({ accountId: ra
 export async function resetDb(): Promise<void> {
   // TRUNCATE is not a row delete, so the retention triggers do not block test cleanup.
   await query(
-    `TRUNCATE opportunity_state_history, opportunity_cancellation, opportunity_approval, organizer_publication_day,
+    `TRUNCATE opportunity_counterparty, opportunity_state_history, opportunity_cancellation, opportunity_approval, organizer_publication_day,
               document_access_log, participant_compliance, opportunity_document, document,
               opportunity, outbox_message, scheduled_job, config_local_read_model RESTART IDENTITY CASCADE`,
   );
@@ -46,6 +46,7 @@ export const DEFAULT_CONFIG = {
   "cancellation.self_cancel_penalty_points": -1,
   "documents.max_file_bytes": 10 * 1024 * 1024,
   "documents.max_total_bytes": 50 * 1024 * 1024,
+  "documents.max_participant_total_bytes": 50 * 1024 * 1024,
   "documents.download_url_ttl_seconds": 300,
 };
 
@@ -124,20 +125,22 @@ export async function forceEndNow(id: string): Promise<void> {
 }
 
 export const OPERATOR = { id: "operator-1", correlationId: null };
+/** Decision D-150: a template version is published by someone other than its authors. */
+export const PUBLISHER = { id: "operator-2", correlationId: null };
 
 /** A category of its own with a published template, so a test never edits the seeded examples. */
 export async function testCategory(template: Record<string, unknown> = {}) {
   const { createCategory, publishTemplate, saveTemplateDraft } = await import("../../src/catalog/catalog");
   const category = await createCategory(OPERATOR, { code: `t_${randomUUID().slice(0, 12).replace(/-/g, "")}`, labelFa: "دستهٔ آزمون", labelEn: "Test category" });
   const draft = await saveTemplateDraft(OPERATOR, category.categoryId, template);
-  return { ...category, template: await publishTemplate(OPERATOR, category.categoryId, { rowVersion: draft.rowVersion }) };
+  return { ...category, template: await publishTemplate(PUBLISHER, category.categoryId, { rowVersion: draft.rowVersion }) };
 }
 
 /** Replaces the category's template with a new published version. */
 export async function republish(categoryId: string, template: Record<string, unknown>) {
   const { publishTemplate, saveTemplateDraft } = await import("../../src/catalog/catalog");
   const draft = await saveTemplateDraft(OPERATOR, categoryId, template);
-  return publishTemplate(OPERATOR, categoryId, { rowVersion: draft.rowVersion });
+  return publishTemplate(PUBLISHER, categoryId, { rowVersion: draft.rowVersion });
 }
 
 export const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", "latin1");

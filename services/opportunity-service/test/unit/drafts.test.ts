@@ -56,8 +56,19 @@ test("public view never carries the organizer's identity", () => {
   assert.equal(opportunityView(row(), "00000000-0000-4000-8000-0000000000aa").viewerIsOrganizer, true);
 });
 
-test("admin commands: only opportunity.cancel has an approved key; the rest fail closed", () => {
+test("admin commands: approved keys are exact; opportunity review commands stay fail closed (D-149)", () => {
   assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
+  const approved: Record<string, string> = {
+    "catalog.read": "catalog:view", "catalog.manage": "catalog:manage",
+    "catalog.publish_template": "catalog:publish", "document.review": "opportunity_document:review",
+  };
+  for (const [command, key] of Object.entries(approved)) {
+    assert.equal(requireCommandPermission(command, key), key);
+    // One key never stands in for another, and no role name or wildcard is a key.
+    for (const stated of [undefined, "*", "super_admin", "opportunity:cancel", ...Object.values(approved).filter((k) => k !== key)]) {
+      assert.throws(() => requireCommandPermission(command, stated), (e: DomainError) => e.getStatus() === 403, `${command} ${stated}`);
+    }
+  }
   for (const command of ["opportunity.approve", "opportunity.reject", "opportunity.review"]) {
     assert.throws(() => requireCommandPermission(command, "opportunity:cancel"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
   }
