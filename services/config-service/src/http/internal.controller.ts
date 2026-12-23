@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { CONFIG_PERMISSIONS, requireAdminCaller, requireReader, type ConfigPermission } from "../infra/auth";
+import { requireAdminCaller, requireReader, type ConfigPermission } from "../infra/auth";
 import { badRequest } from "../infra/errors";
 import { CONSUMER_SERVICES, SETTINGS } from "../config/registry";
 import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publish, validateChanges } from "../config/store";
@@ -10,6 +10,7 @@ const one = (headers: HeaderBag, name: string) => {
   const value = headers[name];
   return Array.isArray(value) ? value[0] : value;
 };
+const VIEW = ["config:view"] as const;
 const admin = (headers: HeaderBag, accepted: readonly ConfigPermission[]) =>
   requireAdminCaller(
     { authorization: one(headers, "authorization"), operatorId: one(headers, "x-admin-operator-id"), permission: one(headers, "x-admin-permission") },
@@ -25,7 +26,8 @@ function object(body: unknown): Record<string, unknown> {
  * Admin commands of config-service (Decision D-153). Internal network only: Kong routes
  * nothing under `/internal`. The Admin backend authenticates the operator, checks the
  * `config:*` permission and states both; this service checks the dedicated client token
- * and that the stated permission is the one the route needs.
+ * and that the stated permission is the one the route needs. No key implies another: a read
+ * needs `config:view`, validation a working key, publication `config:publish` (Decision D-154).
  */
 @ApiTags("internal-config-admin")
 @ApiBearerAuth("bearer")
@@ -36,21 +38,22 @@ export class AdminConfigController {
   @Get("registry")
   @ApiOperation({ summary: "Typed registry of settings: type, unit, limits, dependencies, consumers, decisions" })
   async registry(@Headers() headers: HeaderBag) {
-    await admin(headers, CONFIG_PERMISSIONS);
+    await admin(headers, VIEW);
     return { settings: SETTINGS, consumers: CONSUMER_SERVICES };
   }
 
   @Get("current")
   @ApiOperation({ summary: "Current published snapshot" })
   async current(@Headers() headers: HeaderBag) {
-    await admin(headers, CONFIG_PERMISSIONS);
+    // A publisher reads the version the publication is built on.
+    await admin(headers, ["config:view", "config:publish"]);
     return currentSnapshot();
   }
 
   @Get("versions")
   @ApiOperation({ summary: "Published versions, newest first" })
   async versions(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("before") before?: string) {
-    await admin(headers, CONFIG_PERMISSIONS);
+    await admin(headers, VIEW);
     const b = before === undefined ? undefined : Number(before);
     if (b !== undefined && !Number.isSafeInteger(b)) throw badRequest("VALIDATION_FAILED", "before must be a version number");
     return { items: await listVersions(Number(limit) || 20, b) };
@@ -59,7 +62,7 @@ export class AdminConfigController {
   @Get("versions/:versionNo")
   @ApiOperation({ summary: "One published version with its entries, changes and approval evidence" })
   async version(@Headers() headers: HeaderBag, @Param("versionNo") versionNo: string) {
-    await admin(headers, CONFIG_PERMISSIONS);
+    await admin(headers, VIEW);
     const n = Number(versionNo);
     if (!Number.isSafeInteger(n) || n < 1) throw badRequest("VALIDATION_FAILED", "versionNo must be a version number");
     return getVersion(n);
@@ -68,7 +71,7 @@ export class AdminConfigController {
   @Get("consumers")
   @ApiOperation({ summary: "Version each consumer service last reported as applied" })
   async consumers(@Headers() headers: HeaderBag) {
-    await admin(headers, CONFIG_PERMISSIONS);
+    await admin(headers, VIEW);
     return { currentVersionNo: (await currentSnapshot()).versionNo, consumers: await consumerStatus() };
   }
 

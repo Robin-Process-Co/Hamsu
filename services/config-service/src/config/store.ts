@@ -184,7 +184,7 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
 }
 
 /** Checks proposed values against the registry and the current snapshot. Writes nothing. */
-export async function validateChanges(changes: unknown): Promise<{ results: Array<{ settingKey: string; ok: boolean; code?: string; message?: string; value?: unknown }>; missingDependencies: Array<{ key: string; requires: string }>; currentVersionNo: number }> {
+export async function validateChanges(changes: unknown): Promise<{ results: Array<{ settingKey: string; ok: boolean; code?: string; message?: string; value?: unknown; published?: unknown }>; missingDependencies: Array<{ key: string; requires: string }>; currentVersionNo: number }> {
   if (!Array.isArray(changes) || changes.length === 0 || changes.length > SETTINGS.length) {
     throw badRequest("VALIDATION_FAILED", "changes must hold at least one change");
   }
@@ -197,8 +197,9 @@ export async function validateChanges(changes: unknown): Promise<{ results: Arra
     if (setting.status !== "approved") return { settingKey, ok: false, code: "CONFIG_KEY_NOT_APPROVED", message: "No approved decision allows publishing this setting" };
     const checked = checkValue(setting, c.value);
     if (!checked.ok) return { settingKey, ok: false, code: checked.problem.code, message: checked.problem.message };
+    const published = snapshot.has(setting.key) ? snapshot.get(setting.key) : null;
     snapshot.set(setting.key, checked.value);
-    return { settingKey, ok: true, value: checked.value };
+    return { settingKey, ok: true, value: checked.value, published };
   });
   return { results, missingDependencies: missingDependencies(snapshot), currentVersionNo: current.versionNo };
 }

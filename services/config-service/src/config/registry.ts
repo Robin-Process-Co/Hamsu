@@ -40,7 +40,7 @@ export const SETTINGS: readonly Setting[] = [
     key: "publishing.min_start_lead_hours", category: "publishing", type: "decimal", unit: "hours", min: 0,
     labelEn: "Minimum lead time before start", labelFa: "حداقل فاصله تا شروع رقابت",
     consumers: ["opportunity-service"], decisions: ["D-022", "D-052"], status: "approved",
-    documented: { value: 4, source: "D-052" },
+    documented: { value: "4", source: "D-052" },
   },
   {
     key: "publishing.daily_limit", category: "publishing", type: "integer", unit: "count", min: 0,
@@ -106,13 +106,13 @@ export const SETTINGS: readonly Setting[] = [
     key: "allocation.response_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
     labelEn: "Deadline to answer a selection", labelFa: "مهلت پاسخ به انتخاب",
     consumers: ["competition-service"], decisions: ["D-038"], status: "approved",
-    documented: { value: 24, source: "D-038" },
+    documented: { value: "24", source: "D-038" },
   },
   {
     key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
     labelEn: "Deadline to complete the signature", labelFa: "مهلت تکمیل امضا",
     consumers: ["competition-service"], decisions: ["D-038"], status: "approved",
-    documented: { value: 24, source: "D-038" },
+    documented: { value: "24", source: "D-038" },
   },
   {
     key: "fees.tariff_model", category: "fees", type: "enum", unit: null, allowed: ["fixed", "tiered"],
@@ -185,7 +185,8 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
       if (setting.type === "integer" && !Number.isSafeInteger(n)) return bad("NOT_AN_INTEGER", "A whole number is required");
       if (setting.type === "integer" && text.includes(".")) return bad("NOT_AN_INTEGER", "A whole number is required");
       if (setting.min !== undefined && n < setting.min) return bad("BELOW_MINIMUM", `The value must be at least ${setting.min}`);
-      return { ok: true, value: setting.type === "integer" ? n : typeof value === "string" ? text : n };
+      // A decimal is always stored as text, so a value has one stored form however it was sent.
+      return { ok: true, value: setting.type === "integer" ? n : text };
     }
     case "enum":
       if (typeof value !== "string" || !setting.allowed?.includes(value)) return bad("NOT_AN_ALLOWED_VALUE", "The value is not one of the allowed values");

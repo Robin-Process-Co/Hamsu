@@ -21,7 +21,7 @@ test("publish: the first version is a complete snapshot, becomes current and wri
   const current = await currentSnapshot();
   assert.equal(current.configVersionId, v.configVersionId);
   assert.deepEqual(current.entries, [
-    { settingKey: "fees.fixed_percent", value: "1.0" }, { settingKey: "fees.tariff_model", value: "fixed" }, { settingKey: "publishing.min_start_lead_hours", value: 4 },
+    { settingKey: "fees.fixed_percent", value: "1.0" }, { settingKey: "fees.tariff_model", value: "fixed" }, { settingKey: "publishing.min_start_lead_hours", value: "4" },
   ]);
   const events = await query<{ event_type: string; aggregate_id: string; payload: Record<string, unknown>; headers: { actor_id: string } }>("SELECT event_type, aggregate_id, payload, headers FROM outbox_message");
   assert.equal(events.length, 1);
@@ -36,11 +36,11 @@ test("publish: a later version carries unchanged settings forward and records pr
   await first();
   const v2 = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", 6)] }, "publisher-2");
   assert.equal(v2.versionNo, 2);
-  assert.deepEqual(v2.changedKeys, [{ settingKey: "publishing.min_start_lead_hours", previous: 4, value: 6 }]);
+  assert.deepEqual(v2.changedKeys, [{ settingKey: "publishing.min_start_lead_hours", previous: "4", value: "6" }]);
   assert.equal((await currentSnapshot()).entries.length, 3);
   const old = await getVersion(1);
   assert.equal(old.isCurrent, false);
-  assert.equal(old.entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, 4);
+  assert.equal(old.entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, "4");
   assert.deepEqual((await listVersions(10)).map((x) => [x.versionNo, x.isCurrent]), [[2, true], [1, false]]);
   assert.equal((await query("SELECT 1 FROM published_config_version WHERE is_current")).length, 1);
 });
@@ -51,7 +51,7 @@ test("publish: restoring an earlier value is a new version, never an edit", asyn
   await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", 6)] }, "p");
   const v3 = await publish({ publicationId: randomUUID(), expectedVersionNo: 2, changes: [change("publishing.min_start_lead_hours", 4)] }, "p");
   assert.equal(v3.versionNo, 3);
-  assert.equal((await getVersion(2)).entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, 6);
+  assert.equal((await getVersion(2)).entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, "6");
 });
 
 test("publish: repeating a publication id returns the same version; reusing it for other changes is refused", async () => {
@@ -144,6 +144,10 @@ test("validate: reports each value and the dependencies of the resulting snapsho
     ["fees.fixed_percent", true, null], ["fees.tariff_model", false, "NOT_AN_ALLOWED_VALUE"], ["competition.rule_version", false, "CONFIG_KEY_NOT_APPROVED"], ["nope", false, "CONFIG_KEY_UNKNOWN"],
   ]);
   assert.deepEqual(r.missingDependencies, [{ key: "fees.fixed_percent", requires: "fees.tariff_model" }]);
+  assert.equal(r.results[0].published, null);
+  await first();
+  assert.equal((await validateChanges([{ settingKey: "fees.fixed_percent", value: "2" }])).results[0].published, "1.0");
+  await reset();
   assert.equal(r.currentVersionNo, 0);
   assert.equal((await query("SELECT 1 FROM published_config_version")).length, 0);
 });
