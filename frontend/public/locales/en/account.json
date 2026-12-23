@@ -1,0 +1,27 @@
+{
+  "security": {
+    "title": "Account security"
+  },
+  "sessions": {
+    "title": "Active sessions",
+    "lead": "These are the sessions currently signed in to your account. If you do not recognize one, end it and change your password.",
+    "current": "This session",
+    "other": "Other session {{n}}",
+    "thisDevice": "This device",
+    "started": "Started:",
+    "lastActivity": "Last activity:",
+    "endsBy": "Ends by:",
+    "currentHint": "Use Sign out to end this session.",
+    "revoke": "End session",
+    "revokeOthers": "End all other sessions",
+    "revoking": "Ending…",
+    "noOthers": "There are no other active sessions.",
+    "revoked": "The session has ended.",
+    "revokedOthers_one": "{{count}} other session has ended.",
+    "revokedOthers_other": "{{count}} other sessions have ended.",
+    "failed": "That change did not go through. The list has been reloaded; please try again.",
+    "loadFailed": "The session list is unavailable.",
+    "retry": "Try again",
+    "loading": "Loading sessions…"
+  }
+}
