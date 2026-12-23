@@ -1,6 +1,7 @@
-# Admin operator account lifecycle — consolidated decision package (DRAFT, revision 3)
+# Admin operator account lifecycle — consolidated decision package (DRAFT, revision 4)
 
 - **Status:** DRAFT for owner approval. Nothing here is approved, activated, implemented or deployed. No account was provisioned and the deployed Keycloak was not changed.
+- **Revision 4 (2026-12-24):** the owner's instruction "Admin security architecture finalization" approved O-15a/b/c, O-17a, O-19, O-20, O-3b/c/d, O-7, O-8 (interim rule only), O-10, O-12 (investigation), O-14 and O-18 as directions. They are recorded in the Decision Log as amendments to **D-161** and **D-162** and as **D-163** (issuers and one-way key delivery), **D-164** (Admin identity clients) and **D-165** (D-056 enforcement architecture). §15 holds the laboratory evidence on the pinned versions, the final token and issuer contracts, the D-161 compliance inventory, the cutover plan and the remaining open items. Approval of the specification as a whole (§2) and the O-8 predicate are still open. Nothing is implemented or deployed.
 - **Revision 3 (2026-12-24):** the owner approved O-15 and O-17, recorded as **D-161** and **D-162** in the Decision Log. §6.7 now holds the exact token contract, agreed with the configuration platform (PR #40), and §14 the issuer architecture and the remaining open decisions. Everything else in this file is still a proposal.
 - **Revision 2 (2026-12-24):** applies the owner's review corrections of 2026-12-23 (§0) and the results of a disposable Keycloak lab (§6.2).
 - **Base:** `main` at `ac5bf20`. Configuration platform: PR #40 (D-153, D-154, not merged).
@@ -525,22 +526,22 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 | O-1 | Operator management only by the Super Admin | Settled by the review. |
 | O-2 | Temporary credential shown once, valid 24 h | Settled by the review. |
 | O-3 | Provisioner isolation with FGAP v2, no unrestricted `manage-users` | Settled by the review. Lab-verified for writes (§6.2). |
-| O-3b | Super Admin own-setup client restricted to the singleton | **Open.** Recommended. It replaces today's master credential for this purpose. |
-| O-3c | Read-only path that proves exactly one `super_admin` holder | **Open.** To be lab-verified before implementation step 1. |
-| O-3d | Residual: the provisioner can delete operator users | **Open.** Accept with reconciliation and audit, or require Keycloak admin events to alert. |
+| O-3b | Super Admin own-setup client restricted to the singleton | **Approved — D-164.** Lab: §15.1 (SS01, SS02). |
+| O-3c | Read-only path that proves exactly one `super_admin` holder | **Approved — D-164.** Lab-verified: §15.1 (RC01–RC04). |
+| O-3d | Residual: the provisioner can delete operator users | **Approved — D-164:** no deletion in the Admin application; residual covered by admin events, reconciliation and an alert marker (§15.1 PV01, PV02). |
 | O-4, O-5, O-6 | Password, TOTP, brute-force policies | Settled by the review. |
-| O-7 | Terminal offboarding; claims kept | Settled by the review. A retention and release policy is **open**. |
-| O-8 | Exact predicate "active trading identity (organizer or participant)", the gate where it is acquired, and the temporary `D056_UNDETERMINED` rule | **Open**, required before activation. |
+| O-7 | Terminal offboarding; claims kept | **Approved — D-165:** records and claims are kept until a retention and release policy is approved. That policy is **open**. |
+| O-8 | Exact predicate "active trading identity (organizer or participant)", the gate where it is acquired, and the temporary `D056_UNDETERMINED` rule | **Interim rule approved — D-165.** The predicate and gates are proposed in §15.6 and need separate approval. |
 | O-9 | Super Admin verifies identity | Settled by the review. |
-| O-10 | Claim mechanism of §5.5–§5.7 | Specified. **Open** for approval. |
+| O-10 | Claim mechanism of §5.5–§5.7 | **Approved direction — D-165.** Lab-verified: §15.3 (PG01–PG10). |
 | O-11 | Data minimisation; mobile and email not used for D-056 | Settled by the review. |
-| O-12 | No bypass for test identities; existing conflict (§1.2) | Settled by the review. Resolving the existing conflict is **open**. |
+| O-12 | No bypass for test identities; existing conflict (§1.2) | Investigated read-only (§15.7). The proposed resolution is **open** for owner decision. |
 | O-13 | Two acceptance tiers (§13) | Settled by the review. |
-| O-14 | Vault transit key for the HMAC, with chained rotation | **Open.** Recommended. |
-| O-15 | Verifiable operator identity in command APIs | **Approved — D-161.** Open details: O-15a (token exchange as the delegated mechanism), O-15b (token lifetime), O-15c (list of sensitive commands), §14. |
+| O-14 | Vault transit key for the HMAC, with chained rotation | **Approved — D-165.** Lab-verified on Vault 2.2.2: §15.3 (VT01–VT13). |
+| O-15 | Verifiable operator identity in command APIs | **Approved — D-161**, amended 2026-12-24: token exchange (O-15a, lab-verified §15.1), at most 60 s (O-15b), checks on every command and fresh tokens for sensitive commands (O-15c, inventory §15.5). |
 | O-16 | Panel-wide language | Approved for PR #40 as "Admin Panel Persian only" (D-160, not yet merged). Operator screens are Persian only. |
-| O-17 | Effect of suspension on recorded approvals | **Approved — D-162.** Offboarding is open (O-17a). |
-| O-18 | Recording the singleton's own person identifier for D-056 | **Open.** Recommended, through D-131-style server-side tooling. |
+| O-17 | Effect of suspension on recorded approvals | **Approved — D-162**, amended 2026-12-24: offboarding follows the same rule (O-17a). |
+| O-18 | Recording the singleton's own person identifier for D-056 | **Approved — D-165:** secure, audited server-side tooling only (§15.6). |
 
 ## 11. Threat assessment
 
@@ -640,7 +641,7 @@ This tier is required before operators are used for real work, and before produc
 - With token exchange, `hamsu-admin-panel` can obtain operator tokens for every command audience it is allowed to target. The allowed audiences must be limited to the command APIs, and every exchange is audited by Keycloak and the Admin backend.
 - A second realm on the main Keycloak adds a realm to operate and harden. It keeps user tokens and service tokens apart and needs no Admin plane access.
 
-### 14.2 Decisions still open in this package
+### 14.2 Decisions still open in this package (status of revision 3; see §15.10 for revision 4)
 
 | # | Open decision | Blocks |
 |---|---|---|
@@ -657,7 +658,347 @@ This tier is required before operators are used for real work, and before produc
 | O-15c | List of sensitive commands | Step 2 |
 | O-17a | Whether offboarding is treated like suspension under D-162 | — |
 | O-18 | Recording the singleton's own person identifier | D-056 coverage of the Super Admin |
-| O-19 | One-way delivery of Admin signing keys vs. an explicit exception for the JWKS path | Step 2 |
-| O-20 | Issuer for main-plane service credentials (`hamsu-services` proposed), with Agent2 | Configuration consumer reads |
+| O-19 | One-way delivery of Admin signing keys | **Approved — D-163** (no exception). Design §15.4. |
+| O-20 | Issuer for main-plane service credentials | **Approved direction — D-163:** `hamsu-services` realm (§15.4); consumer contract agreed with Agent2. |
 | — | Approval of the specification as a whole: the operator decision, §2 | Everything |
 
+
+## 15. Security architecture finalization (revision 4)
+
+### 15.1 Keycloak laboratory evidence (pinned version)
+
+**Run:** 2026-12-24 on the development VPS.
+- Image: the deployed `hamsu-keycloak@sha256:80d25132…` (Keycloak 26.8.4), with `--features=admin-fine-grained-authz:v2`.
+- Network: a disposable container on an internal Docker network with no route to the deployed stack.
+- Data: synthetic realms, users and secrets, generated inside the run and never printed.
+- Cleanup: removed afterwards, verified (0 containers, 0 networks).
+- Token checks: run by a Node client implementing the service validator of §15.2.
+
+| ID | Check | Result |
+|---|---|---|
+| TE01–TE02 | An operator signs in through the panel client. The session token carries no command audience. | PASS |
+| TE03–TE05 | Standard token exchange (`standard.token.exchange.enabled`, requester `panel`, `audience=cmd-a`, `scope=cmd-a-aud`) gives:<br>• `sub` = the operator<br>• `aud` = `cmd-a` only<br>• `azp` = `panel`<br>• `sid` present<br>• lifetime 60 s<br>• no refresh token | PASS |
+| TE03b | Exchange without the audience scope: `invalid_request`. The backend must send `audience` and `scope` together. | INFO |
+| TE06 | Audience not offered to the panel (`cmd-c`) → `invalid_scope` | PASS |
+| TE07 | A client without exchange enabled cannot exchange. | PASS |
+| TE08 | Tampered subject token refused. | PASS |
+| TE09 | Subject token issued to another client → `access_denied` (confused deputy) | PASS |
+| TE10 | The panel can exchange an already-exchanged `cmd-a` token for `cmd-b` again. Another client cannot (TE10b). | INFO, residual §15.8 |
+| TE11 | A service-account token cannot be exchanged into an operator token. | PASS |
+| TE12 | Impersonation (`requested_subject`) refused. | PASS |
+| TE13 | A refresh token cannot be requested. | PASS |
+| TE14 | Exchange refused after the operator's sessions are revoked, although the subject token had not expired. | PASS |
+| TE15 | Exchange refused after the operator is disabled. | PASS |
+| SV01 | Valid service token + operator token accepted. | PASS |
+| SV02 | Operator token for `cmd-a` presented to `cmd-b` (audience substitution) refused. | PASS |
+| SV03 | Service token of another API refused. | PASS |
+| SV04–SV05 | Service token in the operator slot, and operator token in the service slot, refused. | PASS |
+| SV06 | Raw session token without the command audience refused. | PASS |
+| SV07 | Stated operator id ≠ token `sub` → `OPERATOR_MISMATCH` | PASS |
+| SV08 | Tampered operator token refused. | PASS |
+| SV09 | Same client name from another realm refused (issuer check). | PASS |
+| RC00 | Reader with `view-users` + `view-events` only cannot list role holders (403). | INFO |
+| RC01–RC03 | Reader with `view-users`, `view-realm`, `view-events` and matching scope mappings, `fullScopeAllowed=false`:<br>• lists exactly one `super_admin` holder<br>• detects a second holder | PASS |
+| RC02 | The reader cannot update, reset passwords, map roles, delete, log out or create (all 403). | PASS |
+| RC04 | The reader sees the role-mapping admin event. | PASS |
+| PV01 | Provisioner (FGAP v2, operators group) can delete an operator user (204). | INFO, residual (O-3d) |
+| PV02 | The deletion is an admin event naming the provisioner client. | PASS |
+| PV03 | Provisioner cannot:<br>• create outside the group<br>• map `super_admin`<br>• set the singleton's password<br>• delete the singleton<br>• list role holders | PASS |
+| SS01 | Singleton-setup client (FGAP `Users[singleton]`: view, manage, reset-password) can:<br>• set the singleton's password (204)<br>• set its TOTP (204, minimal `PUT` with the credential)<br>• end its sessions (204) | PASS |
+| SS02 | The setup client cannot:<br>• touch an operator<br>• map roles to the singleton or an operator<br>• create users<br>• list role holders | PASS |
+| SS03 | In this run, reading the singleton's full representation through the setup client failed. The cause was not established, and setup does not need it. `manage` also allows disabling or deleting the singleton (not exercised). | INFO, retest in step 1 |
+| BF01 | A TOTP code is accepted once and refused on reuse (`otpPolicyCodeReusable=false`). | PASS |
+| BF02 | Five failures lock the account temporarily. The correct password is then refused with the generic `invalid_grant`. | PASS |
+| KR01 | A new signing key signs new tokens, and both keys are published. | PASS |
+| KR02 | An inactive (passive) key stays published. | PASS |
+| KR03 | A disabled key is withdrawn. | PASS |
+| KR04 | The published JWKS holds no private key material. | PASS |
+
+Not run in the lab: adding a new key directly as passive before it signs. KR02 shows passive keys are published. Step 1 must verify the exact pre-publication order of §15.4.
+
+### 15.2 Final token contract (D-161, amended)
+
+This replaces the proposal text of §6.7 where they differ.
+
+**Issuer:** `hamsu-admin` only. Algorithm RS256. Exact `iss`. `exp` ≤ `iat` + 60 s. Clock skew at most 30 s.
+
+| | Service token | Operator token |
+|---|---|---|
+| Header | `Authorization: Bearer` | `X-Admin-Operator-Token` |
+| Grant | `client_credentials` of the per-API command client (Vault secret) | Standard token exchange by `hamsu-admin-panel` from the operator's server-side session token. The request carries `audience=<api>` and `scope=<api>-aud`. |
+| `aud` | the API audience | the same API audience, and nothing else |
+| `azp` | in the API's command-client allowlist | exactly `hamsu-admin-panel` |
+| `sub` | service account of that client (`preferred_username` starts with `service-account-`) | the operator. A service account is refused. |
+| Other | — | `sid` present. Single use for sensitive commands (`jti` cached until `exp`). |
+
+**Command API (every service)**
+1. Both tokens are required. Signature is checked against the Admin realm keys delivered under D-163; `kid` must match exactly, with no fallback to another key.
+2. The operator is the operator token's `sub`. A header or body operator id that differs is refused (`403 OPERATOR_MISMATCH`). Those fields are removed at cutover (§15.9).
+3. Permission: only the exact key of the command in `X-Admin-Permission`, bound to the service token (D-149, D-154).
+4. Sensitive commands (§15.5): the operator token's `jti` is refused when seen before.
+5. Audit: `azp` of the service token, operator `sub` and `sid`, permission key, correlation id.
+6. Error codes:
+   - `401 COMMAND_AUTH_REQUIRED`
+   - `401 OPERATOR_TOKEN_INVALID`
+   - `403 OPERATOR_MISMATCH`
+   - `403 PERMISSION_KEY_NOT_APPROVED`
+   - `409 OPERATOR_TOKEN_REPLAYED`
+
+   No fallback to a stated identity exists.
+
+**Admin backend (every administrative command, O-15c)**
+- Checked immediately before each exchange and each Admin-local command: registry row `active` (or the singleton), Admin session valid, effective grant held.
+- Sensitive commands: a fresh exchange per call, and the token is never reused.
+- Other commands: an operator token may be reused for its lifetime, for the same audience only.
+- Tokens stay server-side. They are never sent to the browser, never logged, never stored in audit rows, and never written to caches.
+- Keycloak refusing the exchange (TE14, TE15) ends the command with `401` and signs the operator out of the panel.
+
+**Why the lifetime is not the revocation control.** Suspension and revocation take effect at the next command:
+- the Admin backend checks status and grants before every exchange
+- Keycloak refuses exchange for a revoked session or a disabled user
+- sensitive commands never reuse a token
+
+The 60 s lifetime only bounds a token already issued for a non-sensitive command.
+
+### 15.3 Vault Transit and claim laboratory evidence (pinned versions)
+
+**Run:** 2026-12-24.
+- Images:
+  - `hashicorp/vault:2.2.2@sha256:18c03dcc…` (dev mode, disposable)
+  - `hamsu-postgres@sha256:c45ea5c0…`
+  - Node 26 for normalisation
+- Network: internal network only. Synthetic values. Cleaned up and verified.
+
+| ID | Check | Result |
+|---|---|---|
+| VT01–VT02 | HMAC key `type=hmac`, `exportable=false`. Export refused, even for root. | PASS |
+| VT03–VT04 | The service policy (`update` on `transit/hmac/d056-identity` only) computes a deterministic HMAC with prefix `vault:v1`. | PASS |
+| VT05–VT08 | The service token cannot:<br>• rotate<br>• make the key exportable<br>• export<br>• create keys | PASS |
+| VT09 | The key cannot be deleted (`deletion_allowed=false`, service refused). | PASS |
+| VT10–VT11 | After rotation the v1 HMAC still verifies stored digests. Re-wrapping a stored digest with v2 equals the fresh chain v1→v2, so exclusions survive rotation. | PASS |
+| VT12 | Different identifiers give different digests. | PASS |
+| VT13 | `min_decryption_version=2` refuses v1 HMACs. It must only be raised after every stored digest is re-wrapped. | INFO |
+| PG01–PG02 | First claim created. Replay of the same claim is idempotent (`same`). | PASS |
+| PG03–PG05 | Trading claim on an admin-held identifier, a second admin owner, and a reused claim id with another identifier all → `conflict`. | PASS |
+| PG06 | Claim and trading activation in one transaction: a conflict rolls back the activation. | PASS |
+| PG07 | A concurrent claim waits for the in-flight one, then conflicts. | PASS |
+| PG08 | After the competing transaction rolls back, the claim succeeds. | PASS |
+| PG09 | 40 concurrent claims on one identifier: exactly one created, 39 conflicts, 1 row. | PASS |
+| PG10 | After an in-place re-wrap to the new chain version the exclusion still holds. | PASS |
+| NZ01–NZ11 | Normalisation:<br>• Persian and Arabic-Indic digits fold<br>• separators and zero-width characters removed<br>• wrong check digit and repeated digits refused, never repaired<br>• no zero padding<br>• passport upper-cased with ISO country<br>• kinds cannot collide | PASS |
+
+### 15.4 Issuers and one-way key delivery (D-163)
+
+**Issuers**
+
+| Relationship | Issuer |
+|---|---|
+| Operator sign-in, Admin → main-plane command APIs (both tokens) | `hamsu-admin` (Admin Keycloak) |
+| Main-plane service → main-plane service (configuration reads first) | `hamsu-services` realm on the main Keycloak |
+| Main application users | `hamsu-main` |
+
+**`hamsu-services` realm contract** (agreed with Agent2 for `config-service` reads)
+- Clients:
+  - One confidential client per consuming service, `svc-<service>`, with its own Vault-held secret.
+  - `client_credentials` only.
+  - `fullScopeAllowed=false`.
+  - No user login, no token exchange, no realm-management roles.
+- Audiences: one optional client scope per API, `<api>-read`, which adds only that audience. A client gets only the scopes it needs.
+- Token: lifetime at most 300 s, RS256, exact issuer `…/realms/hamsu-services`.
+- The API maps `azp` to its consumer identity: config-service maps it to the consumer id it records in sync acknowledgements.
+- The realm holds no humans. `hamsu-main` user tokens are refused (SV09 shows issuer isolation).
+- Main-plane services fetch this realm's JWKS on the main network. No Admin plane access is involved.
+
+**One-way delivery of Admin realm public keys (no Main → Admin Keycloak path)**
+1. **Publisher.** A job in the Admin plane reads the Admin realm JWKS on the Admin network.
+   - It keeps only public members: `kty`, `kid`, `use`, `alg`, `n`, `e`.
+   - It refuses a set that contains `d`, `p`, `q`, `dp`, `dq`, `qi`, `k`, or any symmetric key (KR04).
+   - It writes the set to Vault KV v2 at `hamsu/admin-idp/signing-keys`, with a monotonically increasing `serial` and `published_at`.
+2. **Trust.**
+   - Write: only the publisher's Vault identity. Read: only the consuming services' Vault identities.
+   - Services already reach Vault for their secrets, so no new network path is opened.
+   - Private keys never leave Keycloak, and no Keycloak credential is distributed.
+3. **Consumers.**
+   - Read the set at start and every 5 minutes.
+   - Accept only a higher `serial`, keep the last good set in memory, and reject an empty or malformed set.
+   - An unknown `kid` causes one immediate re-read, then refusal.
+4. **Rotation (overlap).**
+   - (a) Add the new key as passive, so it is published but does not sign.
+   - (b) The publisher distributes it. Wait until every consumer reports the new `serial` (log marker) or 15 minutes.
+   - (c) Make the new key active with a higher priority.
+   - (d) Keep the old key passive for at least the longest token lifetime plus skew (Admin session tokens included).
+   - (e) Disable the old key and publish again.
+5. **Stale keys.** A set older than 24 h, by `published_at`, is stale.
+   - Commands are refused (`503 SIGNING_KEYS_STALE`), and the alert marker `admin_signing_keys_stale` is logged.
+   - Failing closed is chosen over accepting tokens that cannot be checked against current keys.
+6. **Failure.**
+   - Vault unavailable at start: the service starts with command routes refused (`503`).
+   - Vault unavailable while running: the last good set stays usable until it is stale.
+   - Publisher failure: alert marker `admin_signing_keys_publish_failed`; the existing set stays.
+7. The existing `ADMIN_OIDC_JWKS_URL` path from identity-service, and from any other service into `keycloak-admin`, is removed at cutover (§15.9).
+
+### 15.5 D-161 compliance inventory and sensitive commands
+
+`main` at `ac5bf20`. The configuration routes are from PR #40 (not merged).
+
+Legend:
+- **S** = sensitive (fresh token per call, single-use `jti`)
+- **R** = other (token reusable up to 60 s, same audience)
+
+| Service | Endpoint | Permission (rbac.md §15) | Today | Class |
+|---|---|---|---|---|
+| identity | `POST internal/identity/kyc/final-decision` | `kyc:decide` (Admin-checked, D-141) | Service token. Operator id in body (F6). | S |
+| identity | `POST internal/identity/kyc/request-missing-information` | `kyc:preliminary:review` | as above | S |
+| identity | `GET/POST api/v1/identity/support/tickets` | none catalogued | `AdminBearerGuard`: the operator's raw session token, on a **public Kong route**. No service identity. No audience or `azp` check. Permissions derived inside identity-service from the `super_admin` role. JWKS fetched from `keycloak-admin`, with fallback to the first key when `kid` does not match. | R (GET) / S (POST) |
+| identity | `GET api/v1/identity/support/verification/non-iranian-identity`, `POST …/ensure` | none catalogued | as above. The Admin BFF does not forward them, but they are reachable through Kong with an Admin token. | R / S |
+| identity | `POST api/v1/identity/support/registration/deactivate-incomplete` | none catalogued | as above | S |
+| opportunity | `GET internal/marketplace/opportunities`, `GET :id` | unresolved (refused) | Service token. Operator id in header (F6). | R |
+| opportunity | `POST :id/approve`, `:id/reject` | unresolved (refused) | as above | S |
+| opportunity | `POST :id/cancel` | `opportunity:cancel` | as above | S |
+| opportunity | `GET internal/marketplace/catalog`, `audit`, `categories/:id` | `catalog:view` | as above | R |
+| opportunity | `POST categories`, `PATCH categories/:id`, `PUT categories/:id/template`, `POST products`, `PATCH products/:id`, `POST/PATCH lists/:list` | `catalog:manage` | as above | S |
+| opportunity | `POST categories/:id/template/publish` | `catalog:publish` | as above | S |
+| opportunity | `GET internal/marketplace/documents`, `GET :id/content` | `opportunity_document:review` | as above | R (list) / S (content: personal documents) |
+| opportunity | `POST internal/marketplace/documents/:id/review` | `opportunity_document:review` | as above | S |
+| competition | `GET internal/marketplace/competitions`, `GET :id` | unresolved (refused) | as above | R |
+| competition | `POST :id/offers/:offerId/invalidate` | unresolved (refused) | as above | S |
+| config (PR #40) | `GET internal/config/registry`, `current`, `versions`, `versions/:n`, `consumers`; `POST validate` | `config:*` keys of PR #40 | Service token. Operator id stated (`requireAdminCaller`). | R |
+| config (PR #40) | `POST internal/config/publications` (and the approval step) | `config:*` | as above | S |
+| config (PR #40) | `GET internal/config/sync/current`, `POST sync/ack` | consumer route, not an Admin command | Service caller | D-163 (`hamsu-services`) |
+| identity | `internal/v1/login-transactions` | not an Admin command (Keycloak authenticator) | Not published through Kong | out of scope |
+| Admin-local | grants, SMTP settings and credential replacement, Finnotech credentials, registration email delivery report, operator lifecycle (§8) | `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, Super Admin | Admin session + permission gate. Registry status not yet checked. | S (writes) / R (reads), Admin-backend checks only |
+| notification, audit | no administrative endpoint exists (services are stubs) | — | — | Must use this contract when one is added. |
+
+**Unresolved catalogue gaps (not settled here).** The support and identity-support operations have no catalogued permission key; identity-service hard-codes a `super_admin` list. They need keys approved by the owner before the cutover can bind them to `X-Admin-Permission`. Until then they stay Super-Admin-only.
+
+### 15.6 D-056 enforcement (D-165)
+
+**Approved directions:**
+- O-7: terminal records and claims are kept.
+- O-8: interim `D056_UNDETERMINED`.
+- O-10: claim architecture.
+- O-14: Transit HMAC, lab §15.3.
+- O-18: server-side recording.
+
+**Proposed predicate, for separate approval (O-8).** A Main account is an *active trading identity* when it has crossed an acquisition gate and not a release gate.
+
+- **Acquisition gates.** The gate first takes the claim through the idempotent identity-service claim command (§5.6). The gate's own transaction commits only after a `created` or `same` result. Across services this is not one database transaction: a claim taken for a submission that then fails stays held, which is the fail-closed direction. PG06 shows the single-database case.
+  1. Organizer: the first opportunity of an organizer party is submitted for approval.
+  2. Participant: a participant party's first offer is submitted to a competition.
+  3. Any later participation-eligibility activation under D-138 (inactive). Not wired until D-138 is approved.
+- **Release gates:** none until the retention and release policy exists (O-7). Account deactivation does not release the claim.
+- **Not trading identities:** an ordinary Main account, a completed KYC alone, or an organizer or participant party without a submission.
+
+The identifiers come from the account's verified KYC record (national ID, or passport with country), normalised per §5.3.
+
+**Interim rule.** Until the predicate is approved, operator creation is refused with `D056_UNDETERMINED` whenever any Main account holds the same normalised person identifier.
+
+**O-18 tooling.**
+- A server-side command in the Admin backend records the singleton's identifiers. It is not a web form that sends identifiers through a browser page or chat.
+- It is run on the server by the owner, typed into a terminal prompt with no echo.
+- It computes the claim through Transit, stores no clear value, and writes `admin.operator.identity.recorded` (no value, a two-digit hint at most).
+- It refuses a second recording, unless a re-recording procedure is approved.
+
+### 15.7 Existing development conflict (O-12), read-only investigation
+
+**Checked 2026-12-24.** Equality only; no identifier was printed or copied.
+- The Admin realm holds one human user, `hamsuadmin`, with no person attributes.
+- No Main account shares its email.
+- Main holds 13 accounts, 3 with a national ID.
+
+So D-056 cannot be evaluated today. The singleton has no recorded identifier, and no organizer or participant predicate exists.
+
+**Proposed resolution (owner decision):**
+1. Record the singleton's identifiers with the O-18 tool.
+2. If a Main account of the same person exists, it stays an ordinary account. The acquisition gates of §15.6 then refuse it as a trading identity while the Admin claim is held.
+3. If the owner needs a trading account for testing, a different natural person holds it.
+
+No existing account is disabled or changed.
+
+### 15.8 Threat model additions
+
+| Threat | Control | Residual |
+|---|---|---|
+| Token substitution between APIs | Audience per API, checked by the service (SV02, SV03) | None known |
+| Confused deputy at the IdP | Subject token must be issued to the requester (TE09). Service tokens cannot become operator tokens (TE11). | None known |
+| Operator token stolen in a command service | 60 s; single-use for sensitive commands; audience-bound | Re-exchange needs the panel secret (TE10): a compromised panel can already mint every allowed audience. |
+| Suspension or revocation lag | Admin checks before each exchange. Keycloak refuses revoked or disabled (TE14, TE15). Per-call tokens for sensitive commands. | A non-sensitive read up to 60 s |
+| Forged or stale signing keys | Vault ACL, serial ordering, private-key filter, 24 h stale rule | Vault compromise affects both planes' secrets anyway |
+| Identity-support routes on the public gateway | Moved to internal routes with D-161 tokens (§15.9) | Present until cutover |
+| Provisioner deletes operators | No deletion in the Admin application. Admin events plus reconciliation plus an alert marker. | No external alert channel exists yet. |
+| Setup client misuse | FGAP limited to the singleton. Used only during setup and recovery. Secret in Vault. | Can disable or delete the singleton (`manage`). |
+| Reconciliation reader leakage | Read-only (RC02) | `view-realm` exposes realm configuration (no client secrets) |
+| HMAC dictionary attack | Only the identity service and Admin backend can call `hmac` | A holder of that Vault token can test candidates |
+
+### 15.9 Implementation phases, cutover, deployment and rollback
+
+Each phase is one PR with tests, CI and D-132 scans. Deployment to development needs separate owner authorisation for each phase.
+
+| Phase | Content | Depends on |
+|---|---|---|
+| P1 Admin IdP hardening | Provisioner, setup and reader clients. Brute force, OTP. Remove master credential from `admin-panel`. Automated lab matrix §15.1. | — |
+| P2 Key delivery and `hamsu-services` | Publisher job, Vault paths and policies, consumer library (shared), `hamsu-services` realm and first clients (config read, with Agent2) | P1 |
+| P3 D-161 cutover | Token exchange in the Admin backend; strict validator in identity, opportunity, competition and config. Support routes moved to `internal/identity/support/*` and removed from Kong. Operator id fields and `ADMIN_OIDC_JWKS_URL` removed. | P2; catalogue keys for support |
+| P4 Registry, sign-in, setup | §6.3–§6.6 | P1 |
+| P5 D-056 claims | Transit key, normalisation in `@hamsu/shared`, claim table and command, outbox, O-18 tool | P4; O-8 for trading gates |
+| P6 Operator management API and Persian UI | §7, §8, §15.11 | P4, P5 |
+| P7 Reconciliation and alert markers | Daily and on demand | P1, P4 |
+| P8 Acceptance | §13 and §15.12 | all |
+
+**Cutover without a legacy path (P3).** One release changes all callers and services together:
+- The services accept only the new contract. There is no "optional" or "log only" mode.
+- The Admin backend sends both tokens.
+- The Kong support route and the JWKS URL to `keycloak-admin` are deleted in the same release.
+- Order on the host:
+  1. Keycloak client configuration (additive)
+  2. Vault keys and policies
+  3. services
+  4. Admin panel
+
+  Between steps 3 and 4 Admin commands are refused (fail closed), for minutes at most.
+
+**Rollback.**
+- Before step 3: revert the additive Keycloak and Vault changes.
+- After step 3: redeploy the previous SHAs of services and panel together. This reopens F6 and is treated as an incident, with a forward fix preferred.
+- Keycloak keys are never deleted during rollback, only deactivated.
+- Database migrations of P4 and P5 are additive. Rollback keeps the tables.
+
+### 15.10 Open decisions and residual risks after revision 4
+
+| # | Open item | Blocks |
+|---|---|---|
+| §2 | Approval of the operator decision as a whole | Everything |
+| O-8 | Trading-identity predicate and gates (§15.6) | P5 trading side, operator creation beyond `D056_UNDETERMINED` |
+| O-7 | Claim retention and release policy | Any release |
+| O-12 | Choice of the resolution in §15.7 | Operational acceptance |
+| new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
+| new | An external alert channel (none exists on the VPS) | Real alerting for O-3d and key staleness |
+| new | Marketplace keys still unresolved (approve, reject, competition, invalidate) | Those commands stay refused |
+| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | Accepted in D-163/D-164/D-165, with the controls above |
+
+Agent3's areas (support and notification) were not reachable from this session for coordination. §15.5 is based on the code on `main`.
+
+### 15.11 Admin UI requirements (Persian only)
+
+- Every operator, security and command screen is Persian, RTL, with Persian digits in display. Technical identifiers stay LTR inside `<bdi>`.
+- One message per error code, with no English fallback text. Required additions:
+  - `OPERATOR_TOKEN_INVALID`: «نشست شما معتبر نیست. دوباره وارد شوید.»
+  - `OPERATOR_MISMATCH`: «درخواست با هویت حساب شما مطابقت ندارد و انجام نشد.»
+  - `OPERATOR_TOKEN_REPLAYED`: «این درخواست قبلاً ارسال شده است. صفحه را تازه کنید.»
+  - `SIGNING_KEYS_STALE`: «انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.»
+  - `D056_UNDETERMINED`, `D056_CONFLICT`: the texts of §7.
+- A refused exchange (suspended operator) signs out with «حساب شما غیرفعال شده است.»
+- No token, identifier or secret is rendered, stored in browser storage, or put in a URL.
+- The labels of PR #38 and PR #40 are merged into `admin-labels.ts`. The test of PR #38 covers every new code.
+
+### 15.12 Real operator acceptance (additions to §13)
+
+1. A forged `x-admin-operator-id` and a body `operatorId` are refused on every service of §15.5.
+2. An operator token for one API is refused by another.
+3. Suspending an operator refuses its next sensitive command with no wait.
+4. A replayed sensitive token is refused.
+5. The support routes are not reachable through Kong.
+6. Key rotation with overlap completes without a refused valid command. A stale set fails closed.
+7. Reconciliation reports exactly one `super_admin` and flags an operator deleted directly in Keycloak.
+8. D-056 in both directions with the O-8 gates, and the race test on the deployed system.
+9. All of it is run by distinct persons for operational acceptance (§13.2).

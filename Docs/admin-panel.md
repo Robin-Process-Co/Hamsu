@@ -141,6 +141,21 @@ The administrative interface supports:
 **Decision D-161 (2026-12-24):** Admin command calls carry the calling service's own client token and a verifiable token of the acting operator. A service takes the operator from that token, never from a stated id, and audits both. Until implemented, the D-141 statement "the operator id comes from the Admin session" describes a stated id that does not yet meet D-161.
 
 **Decision D-162 (2026-12-24):** Suspending an operator stops its new actions and revokes its sessions. An approval it gave while valid stays valid. Publication needs an active, authenticated operator with the effective publication permission. Any edit voids an approval for the modified revision. No automatic or ad-hoc invalidation of approvals exists.
+Amended 2026-12-24: offboarding follows the same rule.
+
+**Decision D-164 (2026-12-24):** These clients replace the master-realm credential, which is removed from the Admin application:
+- a singleton-only setup client
+- a read-only reconciliation client that proves exactly one `super_admin`
+- an FGAP-limited provisioner
+
+The Admin application offers no operator deletion. The provisioner's residual deletion capability is covered by admin events, reconciliation and an alert marker.
+
+**Decision D-165 (2026-12-24):** D-056 is enforced with:
+- single-key claims
+- a non-exportable Vault Transit HMAC
+- server-side recording of the singleton's identifiers
+
+Claims are kept after offboarding. An ordinary Main account is not a trading identity. Until the organizer and participant predicate is approved, operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
 
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 

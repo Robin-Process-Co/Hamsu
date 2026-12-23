@@ -526,7 +526,18 @@ Rules:
 - For sensitive commands, the operator's current eligibility, session and effective permission are verified at command time.
 - Audit records hold both the service and the operator.
 
-The delegated-token mechanism, the token lifetime and the signing-key path are open (`proposals/admin-operator-lifecycle.md` §6.7). Until a service implements this decision, it does not conform.
+Amended 2026-12-24:
+- The delegated mechanism is Keycloak standard token exchange by `hamsu-admin-panel`, giving one audience per API.
+- Operator tokens live at most 60 s. Sensitive commands get a fresh, single-use token per call.
+- The contract is in `proposals/admin-operator-lifecycle.md` §15.2.
+
+Until a service implements this decision, it does not conform.
+
+**Decision D-163 — Admin token issuers and key delivery:**
+- Admin command tokens come only from `hamsu-admin`.
+- Main-plane services never connect to the Admin Keycloak. They receive its public signing keys one way through Vault, written by an Admin-plane publisher, with rotation overlap and fail-closed staleness. Private keys are never distributed.
+- Main-plane service-to-service tokens come from a separate `hamsu-services` realm on the main Keycloak, with one client per service and audience-restricted scopes (`proposals/admin-operator-lifecycle.md` §15.4).
+- The current `ADMIN_OIDC_JWKS_URL` path into `keycloak-admin` does not conform and is removed at cutover.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 

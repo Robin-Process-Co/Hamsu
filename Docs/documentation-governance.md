@@ -2232,6 +2232,20 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the delegated-token mechanism itself (Keycloak standard token exchange is proposed in `proposals/admin-operator-lifecycle.md` §6.7 and needs explicit approval and lab verification); the exact list of sensitive commands; the operator-token lifetime; the network path by which main-plane services obtain Admin IdP signing keys.
 - **Affected documents:** `architecture.md` §8.5 (D-060, D-141); `admin-panel.md`; `audit-log.md`; `proposals/admin-operator-lifecycle.md`; this Decision Log.
 - **Effect:** Tightens D-060. D-141's caller credential stays, and the operator now has to be proven rather than stated. The current implementation is nonconforming until changed: opportunity, competition and identity (KYC) accept a client-stated operator id today.
+- **Amendment 2026-12-24** (owner instruction "Admin security architecture finalization", O-15a/b/c):
+  - Keycloak standard token exchange is the preferred delegated mechanism. It passed laboratory verification on the pinned Keycloak 26.8.4 (`proposals/admin-operator-lifecycle.md` §15.1).
+  - An operator command token lives at most 60 seconds.
+  - For every administrative command, the Admin backend verifies the operator's current status, session validity and effective permission.
+  - Sensitive commands use a fresh, audience-restricted token per call. The inventory is in §15.5. The token is single use.
+  - A short lifetime is not the revocation control.
+  - Both identities and their relationship are validated:
+    - requester `hamsu-admin-panel`
+    - exact audience
+    - no service-account subject
+    - no re-use across audiences
+  - Administrative tokens never reach the browser, logs or audit rows. There is no fallback to a client-stated operator identity.
+  - Final contract: §15.2. Migration: §15.9.
+  - Still unresolved: permission keys for the identity-support operations.
 
 ### D-162 — Validity of an approval after its approver is suspended
 
@@ -2245,6 +2259,61 @@ This section records explicit product-owner decisions that amend documentation a
   4. An approval binds to the exact draft revision it was given on. Any later modification of the draft voids it for the modified revision.
   5. Maker-checker restrictions (D-150, D-153) and the historical audit evidence are preserved.
   6. An exceptional invalidation of an approval may only follow an explicitly authorized and audited procedure. No such procedure and no additional permission exist; none may be introduced without owner approval.
-- **Explicitly unresolved (not settled here):** whether offboarding (terminal) is treated like suspension for this rule; any exceptional invalidation procedure.
+- **Explicitly unresolved (not settled here):** any exceptional invalidation procedure.
+- **Amendment 2026-12-24** (O-17a): permanent offboarding follows the same rule as suspension. Approvals given before offboarding stay historical and valid for the exact approved revision. An offboarded operator cannot perform new actions.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §8.3; this Decision Log. The configuration approval workflow (D-153, PR #40) applies the same rule.
 - **Effect:** Settles the effect of suspension on approvals. Adds no permission and no workflow.
+
+### D-163 — Admin token issuers and one-way delivery of Admin signing keys
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (architecture direction)
+- **Approver:** Product owner (explicit instruction "Admin security architecture finalization")
+  - O-19: "No exception allowing direct Main-to-Admin Keycloak connectivity. Design controlled one-way distribution of public signing keys… Never distribute private signing keys."
+  - O-20: "Approve the proposed dedicated `hamsu-services` realm on Main Keycloak as the service-identity architecture direction."
+- **Decision:**
+  1. Admin command tokens (service and operator, D-161) are issued only by `hamsu-admin`.
+  2. Main-plane services never connect to the Admin Keycloak. They receive the Admin realm's public signing keys one way:
+     - through a Vault path written only by an Admin-plane publisher
+     - with serial ordering, rotation overlap, stale-key refusal and fail-closed behaviour (`proposals/admin-operator-lifecycle.md` §15.4)
+     - Private keys are never distributed.
+  3. Main-plane service-to-service credentials are issued by a dedicated `hamsu-services` realm on the main Keycloak. It is separate from `hamsu-main` and holds no humans. Every service has:
+     - its own client and Vault-held secret
+     - audience-restricted scopes
+     - least privilege
+     - no user or exchange grants
+  4. The `config-service` read contract follows §15.4 and is agreed with the configuration platform (D-153).
+- **Explicitly unresolved (not settled here):** the external alert channel for key-staleness and publisher-failure markers.
+- **Affected documents:** `architecture.md` §8.5; `proposals/admin-operator-lifecycle.md` §14, §15.4; this Decision Log.
+- **Effect:** The existing `ADMIN_OIDC_JWKS_URL` path into `keycloak-admin` is nonconforming and is removed at the D-161 cutover. No exception is granted.
+
+### D-164 — Administrative identity clients of the Admin realm
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (architecture direction)
+- **Approver:** Product owner (explicit instruction "Admin security architecture finalization", O-3b, O-3c, O-3d)
+- **Decision:**
+  1. A dedicated singleton-setup client, restricted by FGAP v2 to the singleton account, replaces the master-realm credential for the Super Admin's own setup and recovery.
+  2. A read-only reconciliation client proves that exactly one `super_admin` holder exists, and reads admin events. It was laboratory-verified (§15.1 RC01–RC04).
+  3. The Admin application has no operator deletion function.
+  4. The provisioner's residual Keycloak deletion capability is covered by admin events, reconciliation and an alert marker.
+  5. There is no silent fallback to unrestricted realm administration. The master-realm credentials are removed from the Admin application in the approved implementation plan (§15.9 P1).
+- **Explicitly unresolved (not settled here):** the external alert channel. SS03: the setup client's `manage` scope also allows disabling the singleton; this is accepted as residual and retested in P1.
+- **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §6.1, §15.1; this Decision Log.
+- **Effect:** Specification only until P1 is implemented. Today's master credential (finding F1) stays nonconforming until then.
+
+### D-165 — D-056 enforcement architecture
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (architecture direction; the trading-identity predicate is not decided)
+- **Approver:** Product owner (explicit instruction "Admin security architecture finalization", O-7, O-8, O-10, O-14, O-18)
+- **Decision:**
+  1. Terminal offboarding records and D-056 claims are kept until a retention and release policy is approved.
+  2. An ordinary Main account is not by itself an active trading identity. The restriction applies to active organizer or participant identities.
+  3. Until the exact predicate and its acquisition and release gates are approved, operator creation follows the temporary fail-closed `D056_UNDETERMINED` rule.
+  4. Claims use the concurrency-safe single-key architecture of `proposals/admin-operator-lifecycle.md` §5.5–§5.7. Atomicity, idempotency, recovery and the race were laboratory-verified (§15.3).
+  5. Person identifiers are pseudonymised with a non-exportable Vault Transit HMAC key, usable only by the minimum required services. Chained rotation keeps existing exclusions (§15.3).
+  6. The singleton's verified person identifiers are recorded only through secure, audited server-side tooling, never through chat.
+- **Explicitly unresolved (not settled here):** the predicate and gates (proposed in §15.6); the retention and release policy; the resolution of the existing development conflict (§15.7).
+- **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
+- **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
