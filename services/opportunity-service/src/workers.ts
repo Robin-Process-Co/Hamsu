@@ -1,9 +1,12 @@
 import { randomUUID } from "crypto";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
-import { CONFIG_PUBLISHED, onConfigPublished, reconcileSeconds, synchronizeConfig } from "./infra/config-sync";
-import { publishPending, type Publisher } from "./infra/outbox";
-import { EVENT_HANDLERS, runActivation, runEnd } from "./opportunity/lifecycle";
+import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, synchronizeConfig } from "./infra/config-sync";
+import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
+
+/** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
+const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
+import { EVENT_HANDLERS, REMAINDER_JOB, runActivation, runEnd, runRemainder } from "./opportunity/lifecycle";
 import { ACTIVATE_JOB, END_JOB } from "./opportunity/store";
 import { runDocumentScan, SCAN_JOB } from "./documents/documents";
 
@@ -12,6 +15,7 @@ const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
 export const JOB_HANDLERS: Record<string, JobHandler> = {
   [ACTIVATE_JOB]: (job, worker) => runActivation(job, worker),
   [END_JOB]: (job, worker) => runEnd(job, worker),
+  [REMAINDER_JOB]: (job, worker) => runRemainder(job, worker),
   [SCAN_JOB]: (job, worker) => runDocumentScan(job, worker),
 };
 
@@ -88,23 +92,30 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
 
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
-  // configured interval so a missed `config.published` event is recovered. Without an
-  // interval the service still retries until its first successful synchronization.
+  // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
   const everySeconds = reconcileSeconds();
   let synchronized = false;
   const syncTick = async () => {
-    if (everySeconds === null && synchronized) return;
     const outcome = await synchronizeConfig();
     if (outcome.ok) {
       if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
       synchronized = true;
     } else {
+      synchronized = false;
       log("config_sync_failed", { code: outcome.code });
     }
+    // Decision D-157: alert at 300 s, block at 900 s, announce recovery. The event is the alert;
+    // the log line is for operators reading the service output.
+    const alerts = await evaluateStaleness((db, alert) => enqueueEvent(db, {
+      eventType: alert.event,
+      aggregateId: SYNC_ALERT_AGGREGATE,
+      actorId: "system",
+      payload: { service: CONSUMER_SERVICE, age_seconds: alert.ageSeconds, applied_version_no: alert.appliedVersionNo },
+    }).then(() => undefined));
+    for (const alert of alerts) log("config_sync_alert", { alert: alert.event, ageSeconds: alert.ageSeconds, appliedVersionNo: alert.appliedVersionNo });
   };
-  if (everySeconds === null) log("config_reconcile_interval_not_set");
   await syncTick().catch((err) => log("worker_error", { worker: "config-sync", error: String(err.message).slice(0, 300) }));
-  stops.push(loop("config-sync", (everySeconds ?? 5) * 1000, syncTick));
+  stops.push(loop("config-sync", everySeconds * 1000, syncTick));
 
   log("workers_started", { workerId });
   return async () => {

@@ -1,3 +1,4 @@
+import { CONFIG_KEYS, readConfig } from "../infra/config";
 import { mustNumeric } from "../domain/decimal";
 import { getPool, query } from "../infra/db";
 import { badRequest, notFound } from "../infra/errors";
@@ -86,7 +87,17 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
     complianceRequired: competition.participantComplianceRequired,
     viewerComplianceComplete: await complianceSatisfied(getPool(), competition, viewerPartyId),
     serverTime: clock.iso,
+    // Decision D-158: published limits for the automatic-bid form. The command checks them again.
+    automaticBidPolicy: {
+      defaultIntervalSeconds: await publishedSeconds(CONFIG_KEYS.autobidDefaultIntervalSeconds),
+      minIntervalSeconds: await publishedSeconds(CONFIG_KEYS.autobidMinIntervalSeconds),
+    },
   };
+}
+
+async function publishedSeconds(key: string): Promise<number | null> {
+  const n = Number((await readConfig<unknown>(key))?.value);
+  return Number.isInteger(n) && n > 0 ? n : null;
 }
 
 /**

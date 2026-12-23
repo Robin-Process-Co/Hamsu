@@ -52,10 +52,10 @@ export const CONFIG_KEYS = {
   ruleVersion: "competition.rule_version",
   /** Decision D-050: penalty points per organizer post-publication self-cancel. */
   selfCancelPenaltyPoints: "cancellation.self_cancel_penalty_points",
-  /** Optional policy range for competition duration, in minutes. Enforced only when published. */
+  /** Decision D-158: allowed competition duration (end − start), in minutes. Both are required. */
   minDurationMinutes: "policy.min_duration_minutes",
   maxDurationMinutes: "policy.max_duration_minutes",
-  /** Minutes between remainder creation and its scheduled start (OPEN: no documented value). */
+  /** Decision D-158: minutes between remainder creation and its scheduled start. */
   remainderStartDelayMinutes: "remainder.start_delay_minutes",
   /** Decision D-148: largest single attachment, in bytes (approved value 10 MB). */
   documentMaxFileBytes: "documents.max_file_bytes",
@@ -65,4 +65,11 @@ export const CONFIG_KEYS = {
   documentMaxParticipantTotalBytes: "documents.max_participant_total_bytes",
   /** Decision D-148: lifetime of a signed download URL, in seconds (approved value 300). */
   documentUrlTtlSeconds: "documents.download_url_ttl_seconds",
+  /** Decision D-155: fee conditions bound to an opportunity when it is published. */
+  tariffModel: "fees.tariff_model",
+  fixedFeePercent: "fees.fixed_percent",
+  tieredWindowDays: "fees.tiered_window_days",
+  tieredSchedule: "fees.tiered_schedule",
+  responseDeadlineHours: "allocation.response_deadline_hours",
+  signatureDeadlineHours: "allocation.signature_deadline_hours",
 } as const;

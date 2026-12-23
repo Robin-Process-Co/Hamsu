@@ -10,8 +10,7 @@ import { syncState } from "../infra/config-sync";
  * by its command, not listed here.
  */
 export const REQUIRED_SETTINGS = [
-  "allocation.response_deadline_hours", "allocation.signature_deadline_hours", "fees.tariff_model",
-  "autobid.default_interval_seconds",
+  "autobid.default_interval_seconds", "autobid.min_interval_seconds",
 ] as const;
 
 /**

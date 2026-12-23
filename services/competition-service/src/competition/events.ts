@@ -30,6 +30,12 @@ function decimal(payload: Record<string, unknown>, key: string, optional = false
   return parsed.toDecimal();
 }
 
+function boundFeeConditions(value: unknown): [string | null, string | null] {
+  const conditions = value as { configVersionId?: unknown } | null;
+  if (!conditions || typeof conditions !== "object" || typeof conditions.configVersionId !== "string") return [null, null];
+  return [JSON.stringify(conditions), conditions.configVersionId];
+}
+
 /**
  * Builds the competition-local copy of a published opportunity (architecture.md §2.8).
  * competition-service never reads PG-opportunity (Decision D-061); everything it enforces
@@ -51,9 +57,9 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
           max_price_step, qcap, qmin, quantity_step, price_weight, quantity_weight, min_allocation_quantity,
           min_total_allocation, max_winner_count, full_completion_required, automatic_extension_enabled, is_remainder,
           start_time, end_time, withdrawal_deadline, rule_version, phase, source_event_id, created_at, updated_at,
-          title, price_unit, quantity_unit, participant_compliance_required)
+          title, price_unit, quantity_unit, participant_compliance_required, fee_conditions, fee_config_version_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27, $28)
+               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27, $28, $29::jsonb, $30::uuid)
        ON CONFLICT (opportunity_id) DO NOTHING
        RETURNING opportunity_id`,
       [
@@ -86,6 +92,8 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
         label(p, "quantity_unit"),
         // Absent on events published before Decision D-148: nothing is asked of participants.
         p.participant_compliance_required === true,
+        // Decision D-155: bound at publication. An event without them leaves the allocation held.
+        ...boundFeeConditions(p.fee_conditions),
       ],
       db,
     );

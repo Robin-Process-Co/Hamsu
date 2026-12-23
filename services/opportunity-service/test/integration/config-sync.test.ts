@@ -4,7 +4,8 @@ import { test } from "../harness";
 import { query } from "../../src/infra/db";
 import { readConfig, requireConfig } from "../../src/infra/config";
 import {
-  applySnapshot, ConfigSyncUnavailable, onConfigPublished, parseSnapshot, setConfigSource, synchronizeConfig, syncState,
+  applySnapshot, ConfigSyncUnavailable, evaluateStaleness, onConfigPublished, parseSnapshot, reconcileSeconds, requireSynchronizedConfig,
+  setConfigSource, stalenessOf, synchronizeConfig, SYNC_POLICY, syncAgeSeconds, syncState,
   type ConfigSnapshot,
 } from "../../src/infra/config-sync";
 import { resetConfigSync } from "./helpers";
@@ -243,4 +244,92 @@ test("config sync: an opportunity that is already Active keeps the version and v
   assert.deepEqual(await synchronizeConfig(), { ok: true, result: "applied", versionNo: 2 });
   assert.equal((await requireConfig<string>("competition.rule_version")).value, "rules-2");
   assert.deepEqual(await bound(), before);
+});
+
+// ---------------------------------------------------------------- Decision D-157: outage policy
+
+const backdate = (seconds: number) =>
+  query("UPDATE config_sync_state SET last_synced_at = clock_timestamp() - make_interval(secs => $1)", [seconds]);
+const collect = async () => {
+  const seen: string[] = [];
+  await evaluateStaleness(async (_db, alert) => { seen.push(alert.event); });
+  return seen;
+};
+
+test("sync policy: 60 s reconciliation, alert at exactly 300 s, block at exactly 900 s", async () => {
+  assert.deepEqual(SYNC_POLICY, { reconcileSeconds: 60, alertSeconds: 300, blockSeconds: 900 });
+  delete process.env.CONFIG_RECONCILE_SECONDS;
+  assert.equal(reconcileSeconds(), 60);
+  assert.deepEqual([0, 299.999, 300, 300.001, 899.999, 900, 900.001, 86_400].map(stalenessOf),
+    ["fresh", "fresh", "alert", "alert", "alert", "blocked", "blocked", "blocked"]);
+  assert.equal(stalenessOf(null), "blocked"); // never synchronized: fail closed
+});
+
+test("sync policy: the age runs from the last successful synchronization and a verification of the current version resets it", async () => {
+  await resetConfigSync();
+  const v1 = snapshot(1, { [A]: 4 });
+  const source = fakeSource(v1);
+  assert.equal(await syncAgeSeconds(), null);
+  await synchronizeConfig();
+  await backdate(800);
+  assert.ok((await syncAgeSeconds())! >= 800);
+  // Nothing new was published: the comparison alone is a successful validated synchronization.
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "unchanged", versionNo: 1 });
+  assert.ok((await syncAgeSeconds())! < 30);
+  // A failed attempt does not reset it.
+  await backdate(400);
+  source.down = true;
+  await synchronizeConfig();
+  assert.ok((await syncAgeSeconds())! >= 400);
+});
+
+test("sync policy: one alert at 300 s, one at 900 s, none repeated, recovery announced after the latest version is applied", async () => {
+  await resetConfigSync();
+  const source = fakeSource(snapshot(1, { [A]: 4 }));
+  await synchronizeConfig();
+  source.down = true;
+  await backdate(290);
+  assert.deepEqual(await collect(), []);
+  await backdate(301);
+  assert.deepEqual(await collect(), ["config.sync_stale"]);
+  assert.deepEqual(await collect(), []);
+  await backdate(890);
+  assert.deepEqual(await collect(), []);
+  await backdate(901);
+  assert.deepEqual(await collect(), ["config.sync_blocked"]);
+  // A restarted process has only the database: the alerts are not sent again.
+  fakeSource(null).down = true;
+  assert.deepEqual(await collect(), []);
+  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string }) => e.code === "CONFIGURATION_STALE");
+
+  // Recovery: versions published during the outage were missed; the latest one is applied first.
+  const v3 = snapshot(3, { [A]: 9 });
+  fakeSource(v3);
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "applied", versionNo: 3 });
+  assert.deepEqual(await model(), { [A]: [9, v3.configVersionId] });
+  assert.deepEqual(await collect(), ["config.sync_recovered"]);
+  assert.deepEqual(await collect(), []);
+  await requireSynchronizedConfig();
+});
+
+test("sync policy: a prolonged outage that starts past both thresholds raises both alerts once", async () => {
+  await resetConfigSync();
+  fakeSource(snapshot(1, { [A]: 4 }));
+  await synchronizeConfig();
+  await backdate(7200);
+  assert.deepEqual(await collect(), ["config.sync_stale", "config.sync_blocked"]);
+  assert.deepEqual(await collect(), []);
+});
+
+test("sync policy: operations are allowed just under 900 s and refused from 900 s; never synchronized is refused", async () => {
+  await resetConfigSync();
+  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string }) => e.code === "CONFIGURATION_STALE");
+  fakeSource(snapshot(1, { [A]: 4 }));
+  await synchronizeConfig();
+  await backdate(895);
+  await requireSynchronizedConfig();
+  await backdate(900);
+  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string; getStatus?: () => number }) => e.code === "CONFIGURATION_STALE" && e.getStatus?.() === 503);
+  // The applied values stay readable: bound rules and existing obligations keep working.
+  assert.equal((await requireConfig<number>(A)).value, 4);
 });

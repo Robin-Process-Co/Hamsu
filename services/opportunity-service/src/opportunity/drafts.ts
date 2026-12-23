@@ -302,13 +302,15 @@ export async function submitDraft(actor: Actor, id: string, expectedVersion: str
       });
     }
     const duration = (row.end_time!.getTime() - row.start_time!.getTime()) / 60000;
-    const minDuration = await readConfig<unknown>(CONFIG_KEYS.minDurationMinutes, db);
-    const maxDuration = await readConfig<unknown>(CONFIG_KEYS.maxDurationMinutes, db);
-    if ((minDuration && duration < Number(minDuration.value)) || (maxDuration && duration > Number(maxDuration.value))) {
+    // Decision D-158: the duration (end − start, not the lead time) must lie inside the published
+    // range, both ends included. Without the range the submission is refused, not waved through.
+    const minDuration = await requireNumber(CONFIG_KEYS.minDurationMinutes, db, 1);
+    const maxDuration = await requireNumber(CONFIG_KEYS.maxDurationMinutes, db, minDuration.value);
+    if (duration < minDuration.value || duration > maxDuration.value) {
       throw unprocessable("DURATION_OUT_OF_RANGE", "The competition duration is outside the permitted range", {
         field: "endTime",
-        minMinutes: minDuration ? Number(minDuration.value) : null,
-        maxMinutes: maxDuration ? Number(maxDuration.value) : null,
+        minMinutes: minDuration.value,
+        maxMinutes: maxDuration.value,
       });
     }
     const next = await transition(

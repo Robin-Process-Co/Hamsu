@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 import type { EventHandler } from "./amqp";
+import { unavailable } from "./errors";
 
 /**
  * Keeps `config_local_read_model` equal to the current published version in config-service
@@ -12,6 +13,8 @@ import type { EventHandler } from "./amqp";
  * - A newer snapshot replaces the whole local model in one transaction, so readers never
  *   see values from two versions.
  * - Applied versions only move forward: a duplicate, late or older answer changes nothing.
+ * - Reconciliation runs every 60 s; 300 s without a successful synchronization alerts the
+ *   operators and 900 s stops new publications and activations (Decision D-157).
  * - When config-service cannot be reached the local model is left as it is. Nothing is
  *   filled in, and a setting that was never published stays absent, so the commands that
  *   need it keep failing closed.
@@ -228,8 +231,74 @@ export const onConfigPublished: EventHandler = async (envelope) => {
   if ((await syncState()).appliedVersionNo < announced) throw new Error("config-service does not serve the announced version yet");
 };
 
-/** Seconds between reconciliations, or null when the interval is not set. */
-export function reconcileSeconds(): number | null {
+/**
+ * Synchronization and outage policy (Decision D-157). The age is measured from the last
+ * successful validated synchronization — a comparison that found the applied version still
+ * current counts — and never from a publication time. The state is in the database, so it
+ * survives a restart.
+ */
+export const SYNC_POLICY = { reconcileSeconds: 60, alertSeconds: 300, blockSeconds: 900 } as const;
+export type Staleness = "fresh" | "alert" | "blocked";
+
+/** `null` age means no synchronization ever succeeded. */
+export function stalenessOf(ageSeconds: number | null): Staleness {
+  if (ageSeconds === null || ageSeconds >= SYNC_POLICY.blockSeconds) return "blocked";
+  return ageSeconds >= SYNC_POLICY.alertSeconds ? "alert" : "fresh";
+}
+
+export async function syncAgeSeconds(db?: PoolClient): Promise<number | null> {
+  const row = (await query<{ age: string | null }>(
+    "SELECT EXTRACT(EPOCH FROM clock_timestamp() - last_synced_at)::text AS age FROM config_sync_state", [], db,
+  ))[0];
+  return row.age === null ? null : Number(row.age);
+}
+
+/**
+ * Guards the operations D-157 stops during a long outage: publishing a new opportunity and
+ * activating a competition. Everything already bound keeps running on its bound rules.
+ */
+export async function requireSynchronizedConfig(db?: PoolClient): Promise<void> {
+  if (stalenessOf(await syncAgeSeconds(db)) === "blocked") {
+    throw unavailable("CONFIGURATION_STALE", "Configuration has not been synchronized recently enough for this operation");
+  }
+}
+
+export type StalenessAlert = { event: "config.sync_stale" | "config.sync_blocked" | "config.sync_recovered"; ageSeconds: number | null; appliedVersionNo: number };
+
+/**
+ * Decides, once per outage and per level, that operators must be told. Each alert is written
+ * to the outbox in the same transaction as its marker, so it is neither lost nor repeated.
+ * Delivery to people is done by the notification integration that consumes these events.
+ */
+export async function evaluateStaleness(enqueue: (db: PoolClient, alert: StalenessAlert) => Promise<void>): Promise<StalenessAlert[]> {
+  return withTransaction(async (db: PoolClient) => {
+    const row = (await query<{ age: string | null; applied_version_no: string; stale_alerted_at: Date | null; blocked_alerted_at: Date | null }>(
+      `SELECT EXTRACT(EPOCH FROM clock_timestamp() - last_synced_at)::text AS age, applied_version_no, stale_alerted_at, blocked_alerted_at
+         FROM config_sync_state FOR UPDATE`, [], db,
+    ))[0];
+    const ageSeconds = row.age === null ? null : Number(row.age);
+    const level = stalenessOf(ageSeconds);
+    const appliedVersionNo = Number(row.applied_version_no);
+    const alerts: StalenessAlert[] = [];
+    if (level !== "fresh" && !row.stale_alerted_at) {
+      alerts.push({ event: "config.sync_stale", ageSeconds, appliedVersionNo });
+      await db.query("UPDATE config_sync_state SET stale_alerted_at = clock_timestamp()");
+    }
+    if (level === "blocked" && !row.blocked_alerted_at) {
+      alerts.push({ event: "config.sync_blocked", ageSeconds, appliedVersionNo });
+      await db.query("UPDATE config_sync_state SET blocked_alerted_at = clock_timestamp()");
+    }
+    if (level === "fresh" && (row.stale_alerted_at || row.blocked_alerted_at)) {
+      alerts.push({ event: "config.sync_recovered", ageSeconds, appliedVersionNo });
+      await db.query("UPDATE config_sync_state SET stale_alerted_at = NULL, blocked_alerted_at = NULL");
+    }
+    for (const alert of alerts) await enqueue(db, alert);
+    return alerts;
+  });
+}
+
+/** Seconds between reconciliations: 60 (Decision D-157) unless the deployment sets another whole number. */
+export function reconcileSeconds(): number {
   const n = Number(process.env.CONFIG_RECONCILE_SECONDS);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return Number.isInteger(n) && n > 0 ? n : SYNC_POLICY.reconcileSeconds;
 }
