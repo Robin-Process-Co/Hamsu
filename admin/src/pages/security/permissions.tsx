@@ -8,6 +8,7 @@ import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import collection from "../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../lib/admin-date";
+import { PERMISSION_LABELS, grantErrorMessage } from "../../lib/admin-labels";
 
 type Grant = {
   grantId: string;
@@ -17,17 +18,6 @@ type Grant = {
   grantedAt: string;
   /** False when the stored key may not be held through a grant; such a row grants nothing. */
   effective?: boolean;
-};
-
-/** Persian names for the grantable catalog keys; the key itself stays visible as secondary text. */
-const PERMISSION_LABELS: Record<string, string> = {
-  "smtp:manage": "مدیریت تنظیمات ایمیل",
-  "registration_email_delivery:view": "مشاهدهٔ گزارش ارسال ایمیل",
-  "finnotech:manage": "مدیریت تنظیمات فین‌تک",
-  "identity:users:view": "مشاهدهٔ کاربران",
-  "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
-  "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
-  "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
 };
 
 function permissionLabel(key: string): string {
@@ -55,9 +45,7 @@ export default function PermissionsPage() {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       setError(
-        typeof body.message === "string"
-          ? body.message
-          : `بارگذاری مجوزها ممکن نشد (${res.status})`,
+        grantErrorMessage(body.code, `بارگذاری مجوزها ممکن نشد (${res.status})`),
       );
       setIsSuperAdmin(false);
       return;
@@ -102,9 +90,7 @@ export default function PermissionsPage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(
-          typeof body.message === "string"
-            ? body.message
-            : `اعطا ناموفق بود (${res.status})`,
+          grantErrorMessage(body.code, `اعطا ناموفق بود (${res.status})`),
         );
         return;
       }
@@ -130,9 +116,7 @@ export default function PermissionsPage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(
-          typeof body.message === "string"
-            ? body.message
-            : `لغو ناموفق بود (${res.status})`,
+          grantErrorMessage(body.code, `لغو ناموفق بود (${res.status})`),
         );
         return;
       }
