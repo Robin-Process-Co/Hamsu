@@ -11,7 +11,9 @@
   <#if section = "header">
     <h1>${msg("otpTitle")}</h1>
     <#if state == "sent" && maskedDestination?? && maskedDestination?has_content>
-      <p class="subtitle">${msg("otpSent", "\x2066" + maskedDestination + "\x2069")}</p>
+      <#-- The address is its own left-to-right unit: it keeps its order in Persian text and moves to the next line whole. -->
+      <#assign otpSentText = msg("otpSent", "HAMSU_DESTINATION")>
+      <p class="subtitle">${otpSentText?keep_before("HAMSU_DESTINATION")}<bdi class="destination" dir="ltr">${maskedDestination}</bdi>${otpSentText?keep_after("HAMSU_DESTINATION")}</p>
     <#elseif state == "sent">
       <p class="subtitle">${msg("otpSentGeneric")}</p>
     <#else>

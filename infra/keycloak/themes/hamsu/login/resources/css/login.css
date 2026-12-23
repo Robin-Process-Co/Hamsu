@@ -294,6 +294,16 @@ input[type="password"]::-ms-clear {
   height: 0;
 }
 
+/* A masked address inside a sentence stays one left-to-right unit and wraps whole; only an
+   address longer than the line breaks inside. */
+.destination {
+  display: inline-block;
+  max-width: 100%;
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
 /* TASK 13E: email, password and code values are left-to-right in every locale and start at the
    physical left edge; labels, help and errors keep the page direction. */
 input[type="email"],
