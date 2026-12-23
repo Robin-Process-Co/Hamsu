@@ -4,9 +4,13 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addDecimal, compareDecimal, formatDecimal, isOnGrid, multiplyDecimal, normalizeDigits, parseDecimal, subtractDecimal,
+  addDecimal, compareDecimal, formatDecimal, formatScore, isOnGrid, multiplyDecimal, normalizeDigits, parseDecimal, roundDecimal, subtractDecimal,
 } from "./decimal.ts";
+import { daysInMonth, instantToParts, partsToInstant, toGregorian, toJalali } from "./calendar.ts";
+import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS } from "./draft.ts";
+import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
+import type { MyOfferRow } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -132,4 +136,94 @@ test("market pages are gated by the preview flag and never added to the shell na
   }
   const props = readFileSync(join(root, "src/lib/market/pageProps.ts"), "utf8");
   assert.equal((props.match(/MARKET_PREVIEW_ENABLED/g) ?? []).length >= 3, true);
+});
+
+test("score: shown to two places, rounded half up from the exact string, never by floating point", () => {
+  assert.equal(roundDecimal("94.166666666666", 2), "94.17");
+  assert.equal(roundDecimal("94.164999", 2), "94.16");
+  assert.equal(roundDecimal("0.005", 2), "0.01");
+  assert.equal(roundDecimal("99.995", 2), "100");
+  assert.equal(roundDecimal("1.005", 2), "1.01");
+  assert.equal(roundDecimal("100", 2), "100");
+  assert.equal(roundDecimal("70.5", 2), "70.5");
+  assert.equal(roundDecimal("12345678901234567890.125", 2), "12345678901234567890.13");
+  assert.equal(formatScore("94.166666666666", "en"), "94.17");
+  assert.equal(formatScore(null, "en"), "—");
+});
+
+test("calendar: Jalali and Gregorian dates convert both ways, including leap years", () => {
+  assert.deepEqual(toJalali(2026, 3, 21), [1405, 1, 1]);
+  assert.deepEqual(toJalali(2025, 3, 20), [1403, 12, 30]);
+  assert.deepEqual(toJalali(2026, 12, 23), [1405, 10, 2]);
+  assert.deepEqual(toGregorian(1405, 1, 1), [2026, 3, 21]);
+  assert.deepEqual(toGregorian(1403, 12, 30), [2025, 3, 20]);
+  assert.equal(daysInMonth("jalali", 1403, 12), 30);
+  assert.equal(daysInMonth("jalali", 1404, 12), 29);
+  assert.equal(daysInMonth("jalali", 1405, 6), 31);
+  assert.equal(daysInMonth("jalali", 1405, 7), 30);
+  assert.equal(daysInMonth("gregorian", 2028, 2), 29);
+  for (let day = 0; day < 1500; day += 1) {
+    const date = new Date(Date.UTC(2024, 0, 1 + day));
+    const g: [number, number, number] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+    assert.deepEqual(toGregorian(...toJalali(...g)), g);
+  }
+});
+
+test("calendar: the same instant is stored whichever calendar it was chosen in", () => {
+  const iso = "2026-12-23T10:00:00.000Z";
+  assert.deepEqual(instantToParts(iso, "jalali"), { year: 1405, month: 10, day: 2, hour: 13, minute: 30 });
+  assert.deepEqual(instantToParts(iso, "gregorian"), { year: 2026, month: 12, day: 23, hour: 13, minute: 30 });
+  assert.equal(partsToInstant({ year: 1405, month: 10, day: 2, hour: 13, minute: 30 }, "jalali"), iso);
+  assert.equal(partsToInstant({ year: 2026, month: 12, day: 23, hour: 13, minute: 30 }, "gregorian"), iso);
+  // Just after midnight in Tehran is still the previous day in UTC.
+  assert.equal(partsToInstant({ year: 1405, month: 1, day: 1, hour: 0, minute: 15 }, "jalali"), "2026-03-20T20:45:00.000Z");
+  assert.equal(partsToInstant({ year: 1404, month: 12, day: 30, hour: 10, minute: 0 }, "jalali"), null);
+  assert.equal(partsToInstant({ year: 2027, month: 2, day: 30, hour: 10, minute: 0 }, "gregorian"), null);
+  assert.equal(instantToParts("not a date", "jalali"), null);
+});
+
+test("draft stages: problems use the server's codes, belong to one stage, and decide where a draft reopens", () => {
+  const empty = initialValues(null);
+  assert.equal(canStore(empty), false);
+  assert.equal(canStore({ ...empty, quantityCap: "۱۰۰" }), true);
+  assert.equal(resumeStep(empty), 0);
+  const complete = {
+    ...empty, title: "SN-150", mode: "auction" as const, quantityCap: "100", quantityUnit: "kg", minimumQuantity: "10", quantityStep: "5",
+    priceUnit: "IRR/kg", basePrice: "1000", priceStep: "50", priceWeight: "70", quantityWeight: "30",
+    startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z",
+  };
+  assert.deepEqual(draftProblems(complete), {});
+  assert.equal(resumeStep(complete), STEPS.length - 1);
+  const flawed = draftProblems({ ...complete, quantityWeight: "40", endTime: "2027-01-01T09:00:00.000Z", basePrice: "abc", maxPriceStep: "75" });
+  assert.deepEqual(flawed, {
+    basePrice: "INVALID", maxPriceStep: "NOT_A_MULTIPLE_OF_PRICE_STEP", priceWeight: "WEIGHTS_MUST_TOTAL_100", endTime: "END_NOT_AFTER_START",
+  });
+  assert.deepEqual(Object.keys(stepProblems(flawed, 2)).sort(), ["basePrice", "maxPriceStep"]);
+  assert.equal(resumeStep({ ...complete, quantityWeight: "40" }), 3);
+  // A field that does not apply to the chosen type is neither required nor sent.
+  assert.deepEqual(draftProblems({ ...complete, mode: "tender", maxPriceStep: "75" }), {});
+  assert.deepEqual(draftProblems({ ...complete, divisible: false, minimumQuantity: "30", quantityStep: "40" }), { quantityCap: "CAP_OFF_QUANTITY_GRID" });
+  assert.deepEqual(draftProblems({ ...complete, mode: "tender", basePrice: "50" }), { priceStep: "NO_VALID_PRICE_BELOW_BASE" });
+});
+
+test("my offers: each offer falls in exactly one documented group", () => {
+  const base: MyOfferRow = {
+    offerId: "o", opportunityId: "p", title: "T", priceUnit: null, quantityUnit: null, withdrawalDeadline: null, status: "active", mode: "auction",
+    transactionCurrency: "IRR", unitPrice: "1", quantity: "1", versionNo: 1, rank: 1, startTime: "2027-01-01T10:00:00.000Z",
+    endTime: "2027-01-01T11:00:00.000Z", competitionPhase: "open", competitionOutcome: null, allocation: null, updatedAt: "2027-01-01T10:00:00.000Z",
+  };
+  const during = Date.parse("2027-01-01T10:30:00.000Z");
+  const after = Date.parse("2027-01-01T11:30:00.000Z");
+  const allocation = { allocationId: "a", quantity: "1", reserveInvitation: false, reservationExpiresAt: null, confirmedAt: null };
+  assert.equal(offerGroup(base, during), "active");
+  assert.equal(offerGroup(base, after), "pending");
+  assert.equal(offerGroup({ ...base, competitionPhase: "closed", competitionOutcome: "allocating" }, after), "pending");
+  assert.equal(offerGroup({ ...base, competitionPhase: "closed", competitionOutcome: "closed_no_winner" }, after), "unsuccessful");
+  assert.equal(offerGroup({ ...base, competitionPhase: "cancelled" }, during), "unsuccessful");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "provisional" } }, after), "provisional");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "provisional", reserveInvitation: true } }, after), "reserve");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "finalized" } }, after), "confirmed");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "released" } }, after), "unsuccessful");
+  assert.equal(offerGroup({ ...base, status: "withdrawn" }, during), "withdrawn");
+  assert.equal(offerGroup({ ...base, status: "invalidated", allocation: { ...allocation, status: "finalized" } }, after), "invalidated");
 });

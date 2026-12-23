@@ -101,6 +101,30 @@ export function formatDecimal(value: string | null | undefined, locale: string):
   return fa ? text.replace(/\d/g, (d) => String.fromCodePoint(PERSIAN_ZERO + Number(d))) : text;
 }
 
+/**
+ * A score for reading: at most two decimal places, rounded half up from the exact decimal
+ * string. Presentation only (owner decision, TASK 14J): ranking and tie-breaking always use
+ * the exact value on the server, and the exact value stays available to the viewer.
+ */
+export function roundDecimal(value: string, places: number): string {
+  const negative = value.startsWith("-");
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  if (fraction.length <= places) return value;
+  const kept = BigInt(whole + fraction.slice(0, places)) + (fraction.charCodeAt(places) >= 53 ? BigInt(1) : BigInt(0));
+  const text = unscale(kept, places);
+  return negative && /[1-9]/.test(text) ? `-${text}` : text;
+}
+
+export function formatScore(value: string | null | undefined, locale: string): string {
+  return value ? formatDecimal(roundDecimal(value, 2), locale) : "—";
+}
+
+/** Digits of a whole number in the page language, without grouping (years, days, clock fields). */
+export function localDigits(value: number, locale: string, minLength = 1): string {
+  const text = String(Math.trunc(value)).padStart(minLength, "0");
+  return locale === "fa" ? text.replace(/\d/g, (d) => String.fromCodePoint(PERSIAN_ZERO + Number(d))) : text;
+}
+
 export function formatInteger(value: number, locale: string): string {
   return formatDecimal(String(Math.trunc(value)), locale);
 }

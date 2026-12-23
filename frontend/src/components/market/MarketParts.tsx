@@ -65,10 +65,40 @@ export function StateBadge({ state }: { state: OpportunityState }) {
   return <span className={`${styles.badge} ${styles[`tone_${STATE_TONE[state]}`]}`}>{t(`market:state.${state}`)}</span>;
 }
 
+/** Auctions and tenders differ in colour and in words: the badge is never the only cue. */
 export function ModeBadge({ mode }: { mode: CompetitionMode | null }) {
   const { t } = useTranslation("market");
   if (!mode) return null;
-  return <span className={`${styles.badge} ${styles.tone_brand}`}>{t(`market:mode.${mode}`)}</span>;
+  return <span className={`${styles.badge} ${styles[`mode_${mode}`]}`}>{t(`market:mode.${mode}`)}</span>;
+}
+
+/**
+ * Coarse time left until an instant, for lists and summaries. It uses the device clock and is
+ * guidance only; the competition workspace counts down on server time.
+ */
+export function TimeLeft({ targetIso, label, doneLabel }: { targetIso: string | null | undefined; label: string; doneLabel?: string }) {
+  const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  if (!targetIso || now === null) return null;
+  const left = remaining(targetIso, now);
+  if (left.totalMs <= 0) return doneLabel ? <span className={styles.timeLeft}>{doneLabel}</span> : null;
+  const n = (value: number) => formatInteger(value, locale);
+  const text =
+    left.days > 0 ? t("market:timeLeft.days", { d: n(left.days), h: n(left.hours) })
+    : left.hours > 0 ? t("market:timeLeft.hours", { h: n(left.hours), m: n(left.minutes) })
+    : left.minutes > 0 ? t("market:timeLeft.minutes", { m: n(left.minutes) })
+    : t("market:timeLeft.underMinute");
+  return (
+    <span className={`${styles.timeLeft} ${left.totalMs <= 3_600_000 ? styles.timeLeftSoon : ""}`}>
+      {label} <strong>{text}</strong>
+    </span>
+  );
 }
 
 export function Amount({ value, unit }: { value: string | null | undefined; unit?: string | null }) {
@@ -150,7 +180,7 @@ export function Term({ label, children }: { label: string; children: ReactNode }
 
 export function Panel({ title, action, children, id }: { title: string; action?: ReactNode; children: ReactNode; id: string }) {
   return (
-    <section className={styles.panel} aria-labelledby={`${id}-title`}>
+    <section id={id} className={styles.panel} aria-labelledby={`${id}-title`}>
       <header className={styles.panelHeader}>
         <h2 id={`${id}-title`} className={styles.panelTitle}>{title}</h2>
         {action}

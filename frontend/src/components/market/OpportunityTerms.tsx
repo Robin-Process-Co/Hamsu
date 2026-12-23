@@ -19,6 +19,7 @@ export function OpportunityTerms({ item }: { item: Opportunity }) {
       <Term label={t("market:fields.quantityCap")}><Amount value={item.quantityCap} unit={item.quantityUnit} /></Term>
       <Term label={t("market:fields.minimumQuantity")}><Amount value={item.minimumQuantity} unit={item.quantityUnit} /></Term>
       <Term label={t("market:fields.quantityStep")}><Amount value={item.quantityStep} unit={item.quantityUnit} /></Term>
+      {item.priceUnit ? <Term label={t("market:fields.priceUnit")}><bdi>{item.priceUnit}</bdi></Term> : null}
       <Term label={t("market:fields.basePrice")}><Amount value={item.basePrice} unit={item.priceUnit ?? item.transactionCurrency} /></Term>
       <Term label={t("market:fields.priceStep")}><Amount value={item.priceStep} unit={item.transactionCurrency} /></Term>
       {item.maxPriceStep ? (
@@ -44,9 +45,6 @@ export function OpportunityTerms({ item }: { item: Opportunity }) {
       <Term label={t("market:fields.endTime")}><Instant iso={item.endTime} /></Term>
       {item.withdrawalDeadline ? (
         <Term label={t("market:fields.withdrawalDeadline")}><Instant iso={item.withdrawalDeadline} /></Term>
-      ) : null}
-      {item.ruleVersion ? (
-        <Term label={t("market:fields.ruleVersion")}><span className="ltr-isolate">{item.ruleVersion}</span></Term>
       ) : null}
     </dl>
   );

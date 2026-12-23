@@ -1,25 +1,34 @@
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { CheckboxField, TextField } from "@/components/ui/TextField";
+import { TextField } from "@/components/ui/TextField";
 import { marketApi, newIdempotencyKey } from "@/lib/market/api";
-import { compareDecimal, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
+import { compareDecimal, formatDecimal, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { nextPrice, offerHints } from "@/lib/market/rules";
-import { serverOffsetMs } from "@/lib/market/time";
+import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
-import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, Panel, Term } from "./MarketParts";
+import { Check } from "./MarketFields";
+import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
 import styles from "./market.module.css";
 
 const STATE_REFRESH_MS = 30_000;
 
+/**
+ * Anonymous ranking. Scores are shown to two decimal places for reading; the order comes from
+ * the server, which ranks on the exact values, and the exact values can be switched on.
+ */
 export function RankingTable({ entries, currency }: { entries: RankingEntry[]; currency: string }) {
   const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
+  const [exact, setExact] = useState(false);
   if (entries.length === 0) return <EmptyBlock title={t("market:ranking.empty")} />;
   return (
+    <div className={styles.stack}>
     <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={t("market:ranking.title")}>
       <table className={styles.table}>
         <thead>
@@ -44,12 +53,56 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
               {/* The currency is stated once in the column header instead of on every row. */}
               <td className={styles.numeric}><Amount value={entry.unitPrice} /></td>
               <td className={styles.numeric}><Amount value={entry.quantity} /></td>
-              <td className={`${styles.numeric} ${styles.score}`} title={entry.score}><Amount value={entry.score} /></td>
+              <td className={`${styles.numeric} ${exact ? styles.scoreExact : ""}`} title={formatDecimal(entry.score, locale)}>
+                <span className="ltr-isolate">{exact ? formatDecimal(entry.score, locale) : formatScore(entry.score, locale)}</span>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+      <div className={styles.tableTools}>
+        <button type="button" className={styles.textButton} aria-pressed={exact} onClick={() => setExact((on) => !on)}>
+          {t("market:ranking.exactScores")}
+        </button>
+        <span className={styles.note}>{t("market:ranking.scoreNote")}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The rules that apply to this competition, in words, built from its published parameters. */
+function CompetitionRules({ state }: { state: CompetitionState }) {
+  const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
+  const n = (value: string | number | null) => formatDecimal(value === null ? null : String(value), locale);
+  const priceUnit = state.priceUnit ?? state.transactionCurrency;
+  const quantityUnit = state.quantityUnit ?? "";
+  const values = {
+    base: n(state.basePrice), step: n(state.priceStep), maxStep: n(state.maxPriceStep), priceUnit,
+    min: n(state.minimumQuantity), cap: n(state.quantityCap), quantityStep: n(state.quantityStep), quantityUnit,
+    priceWeight: n(state.priceWeight), quantityWeight: n(state.quantityWeight),
+    start: formatInstant(state.startTime, locale), end: formatInstant(state.endTime, locale),
+    deadline: formatInstant(state.withdrawalDeadline, locale),
+    minAllocation: n(state.minAllocationQuantity), minTotal: n(state.minTotalAllocation), winners: n(state.maxWinnerCount),
+  };
+  const lines = [
+    `price_${state.mode}`,
+    ...(state.maxPriceStep ? ["maxStep"] : []),
+    state.divisible ? "quantityDivisible" : "quantityWhole",
+    "revision",
+    "scoring", "tie", "window",
+    state.withdrawalDeadline ? "withdrawal" : "noWithdrawal",
+    ...(state.divisible && state.minAllocationQuantity ? ["minAllocation"] : []),
+    ...(state.divisible && state.minTotalAllocation ? ["minTotal"] : []),
+    ...(state.divisible && state.maxWinnerCount ? ["winners"] : []),
+    ...(state.divisible && state.fullCompletionRequired ? ["fullCompletion"] : []),
+    "provisional", "anonymous",
+  ];
+  return (
+    <ul className={styles.rules}>
+      {lines.map((line) => <li key={line}>{t(`market:rules.${line}`, values)}</li>)}
+    </ul>
   );
 }
 
@@ -57,9 +110,12 @@ type OfferFormProps = {
   competition: CompetitionState;
   mine: MyOffer;
   onChanged: () => Promise<void>;
+  /** The last answer, held by the workspace: an accepted revision remounts this form with the new version's values. */
+  ack: OfferAck | null;
+  onAck: (ack: OfferAck | null) => void;
 };
 
-function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
+function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFormProps) {
   const { t } = useTranslation("market");
   const current = mine.versions.find((v) => v.effective) ?? null;
   const [price, setPrice] = useState("");
@@ -68,7 +124,6 @@ function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
   const [minAcceptable, setMinAcceptable] = useState(current?.minAcceptableQuantity ?? "");
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [ack, setAck] = useState<OfferAck | null>(null);
   const [error, setError] = useState<unknown>(null);
   // One key per distinct submission: an identical retry after a lost answer is replayed, not doubled.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -147,7 +202,7 @@ function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
         />
         <TextField
           id="offer-quantity"
-          label={t("market:fields.quantity")}
+          label={competition.quantityUnit ? `${t("market:fields.quantity")} (${competition.quantityUnit})` : t("market:fields.quantity")}
           required
           requiredLabel={t("market:required")}
           inputMode="decimal"
@@ -171,7 +226,7 @@ function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
 
       {competition.divisible ? (
         <div className={styles.stack}>
-          <CheckboxField id="offer-aon" label={t("market:offer.allOrNothing")} checked={allOrNothing} onChange={setAllOrNothing} />
+          <Check id="offer-aon" label={t("market:offer.allOrNothing")} checked={allOrNothing} onChange={setAllOrNothing} />
           {!allOrNothing ? (
             <TextField
               id="offer-min"
@@ -205,14 +260,10 @@ function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
         </p>
       ) : null}
 
-      <CheckboxField
-        id="offer-rules"
-        label={`${t("market:offer.acceptRules")} (${competition.ruleVersion})`}
-        checked={accepted}
-        required
-        onChange={setAccepted}
-      />
-      <p className={styles.note}>{t("market:offer.serverDecides")}</p>
+      <Check id="offer-rules" label={t("market:offer.acceptRules")} checked={accepted} required onChange={setAccepted} />
+      <p className={styles.note}>
+        <a href="#conditions">{t("market:offer.readRules")}</a> {t("market:offer.serverDecides")}
+      </p>
       <div className={styles.actions}>
         <Button type="submit" loading={busy} disabled={formInvalid || !accepted}>
           {t(current ? "market:actions.reviseOffer" : "market:actions.submitOffer")}
@@ -222,7 +273,7 @@ function OfferForm({ competition, mine, onChanged }: OfferFormProps) {
   );
 }
 
-function AutoBidPanel({ competition, mine, onChanged }: OfferFormProps) {
+function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ack" | "onAck">) {
   const { t } = useTranslation("market");
   const instruction = mine.automaticBidding;
   const [limit, setLimit] = useState(instruction?.limitPrice ?? "");
@@ -414,6 +465,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
     if (state) setStateOffset(serverOffsetMs(state.serverTime, Date.now()));
   }, [state]);
   const offsetMs = stream.offsetMs ?? stateOffset;
+  const [offerAck, setOfferAck] = useState<OfferAck | null>(null);
 
   // Re-read the state at the announced boundaries and periodically; the server decides the phase.
   const reloadState = competition.reload;
@@ -436,6 +488,16 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   useEffect(() => {
     if (version !== undefined && participant) void reloadMine();
   }, [version, participant, reloadMine]);
+
+  // A link such as …/compete#my-offer arrives before the panels exist: go there once they do.
+  const jumped = useRef(false);
+  const ready = Boolean(state) && (!participant || Boolean(mine.data));
+  useEffect(() => {
+    if (!ready || jumped.current) return;
+    jumped.current = true;
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [ready]);
 
   if (competition.loading && !state) return <LoadingBlock label={t("market:loading")} />;
   if (competition.error || !state) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
@@ -463,11 +525,31 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
     }
   }
 
+  // Opportunity-specific eligibility: the organizer never competes, and identity may hold the account back.
+  const blocked = participant && !state.viewerCanParticipate && (state.status === "open" || state.status === "scheduled");
+  const autobid = mine.data?.automaticBidding ?? null;
+  const suggestion = mine.data && state.status === "open" && !exited ? nextPrice(state, current) : null;
+  const priceUnit = state.priceUnit ?? state.transactionCurrency;
+  const showAutobid = Boolean(mine.data && state.status === "open" && offerActive);
+  const showHistory = Boolean(mine.data && (mine.data.versions.length > 0 || mine.data.rejections.length > 0));
+  const sections = [
+    "ranking",
+    ...(participant ? ["my-offer"] : []),
+    ...(showAutobid ? ["autobid"] : []),
+    ...(showHistory ? ["history"] : []),
+    ...(afterEnd ? ["allocation"] : []),
+    "conditions",
+  ];
+
   return (
-    <div className={styles.stack}>
+    <div className={`${styles.stack} ${participant && state.status === "open" && !exited && !blocked ? styles.withMobileBar : ""}`}>
       <header className={styles.workspaceHeader}>
+        <div className={styles.workspaceIntro}>
+          <h2 className={styles.pageTitle}><bdi>{state.title || t("market:untitled")}</bdi></h2>
+          <p className={styles.note}>{t(`market:modeHint.${state.mode}`)}</p>
+        </div>
         <div className={styles.badges}>
-          <span className={`${styles.badge} ${styles.tone_brand}`}>{t(`market:mode.${state.mode}`)}</span>
+          <ModeBadge mode={state.mode} />
           <span className={`${styles.badge} ${styles[`tone_${state.status === "open" ? "success" : state.status === "cancelled" ? "error" : "neutral"}`]}`}>
             {t(`market:competitionStatus.${state.status}`)}
           </span>
@@ -483,8 +565,54 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         {state.status === "open" ? (
           <Countdown targetIso={state.endTime} offsetMs={offsetMs} label={t("market:countdown.toEnd")} doneLabel={t("market:countdown.awaitingServer")} />
         ) : null}
-        <Link className={styles.linkButtonSecondary} href={`/market/${opportunityId}`}>{t("market:actions.viewTerms")}</Link>
+        <dl className={styles.figures}>
+          <div>
+            <dt>{t("market:fields.quantityCap")}</dt>
+            <dd><Amount value={state.quantityCap} unit={state.quantityUnit} /></dd>
+          </div>
+          <div>
+            <dt>{t("market:fields.basePrice")}</dt>
+            <dd><Amount value={state.basePrice} unit={priceUnit} /></dd>
+          </div>
+          <div>
+            <dt>{t("market:fields.transactionCurrency")}</dt>
+            <dd><span className="ltr-isolate">{state.transactionCurrency}</span></dd>
+          </div>
+          <div>
+            <dt>{t(state.status === "scheduled" ? "market:fields.startTime" : "market:fields.endTime")}</dt>
+            <dd><Instant iso={state.status === "scheduled" ? state.startTime : state.endTime} /></dd>
+          </div>
+        </dl>
       </header>
+
+      {participant && mine.data ? (
+        <section className={styles.position} aria-labelledby="position-title">
+          <h2 id="position-title" className={styles.positionTitle}>{t("market:position.title")}</h2>
+          <dl className={styles.terms}>
+            <Term label={t("market:position.offer")}>
+              {current ? <><Amount value={current.unitPrice} unit={priceUnit} /> × <Amount value={current.quantity} unit={state.quantityUnit} /></> : t("market:position.noOffer")}
+            </Term>
+            <Term label={t("market:fields.rank")}>
+              {offerActive && mine.data.offer?.rank ? <Amount value={String(mine.data.offer.rank)} /> : "—"}
+            </Term>
+            <Term label={t("market:position.next")}>
+              {suggestion ? <Amount value={suggestion} unit={priceUnit} />
+                : t(state.status === "open" && !exited ? "market:offer.noLowerPrice" : "market:position.closed")}
+            </Term>
+            <Term label={t("market:autobid.title")}>
+              {autobid ? t(`market:autobid.state.${autobid.status}`) : t("market:autobid.state.stopped")}
+            </Term>
+            <Term label={t("market:withdraw.title")}>
+              {state.withdrawalDeadline ? <>{t("market:position.withdrawUntil")} <Instant iso={state.withdrawalDeadline} /></> : t("market:position.noWithdrawal")}
+            </Term>
+          </dl>
+        </section>
+      ) : null}
+
+      <nav className={styles.jumpNav} aria-label={t("market:workspace.sections")}>
+        {sections.map((section) => <a key={section} href={`#${section}`}>{t(`market:workspace.section.${section}`)}</a>)}
+        <Link href={`/market/${opportunityId}`}>{t("market:actions.viewTerms")}</Link>
+      </nav>
 
       {state.status === "cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
       {state.status === "closed_no_winner" ? (
@@ -494,6 +622,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         </Alert>
       ) : null}
       {state.viewerIsOrganizer ? <Alert tone="info">{t("market:workspace.organizerView")}</Alert> : null}
+      {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{t("market:errors.PARTICIPATION_NOT_ALLOWED")}</Alert> : null}
 
       <div className={styles.workspaceGrid}>
         <div className={styles.stack}>
@@ -519,6 +648,10 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
               {allocations.data ? <AllocationPanel competition={state} list={allocations.data} onChanged={refreshAll} /> : null}
             </Panel>
           ) : null}
+
+          <Panel id="conditions" title={t("market:rules.title")}>
+            <CompetitionRules state={state} />
+          </Panel>
         </div>
 
         {participant ? (
@@ -530,9 +663,6 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                 <div className={styles.stack}>
                   {current ? (
                     <dl className={styles.terms}>
-                      <Term label={t("market:offer.currentPrice")}><Amount value={current.unitPrice} unit={state.transactionCurrency} /></Term>
-                      <Term label={t("market:fields.quantity")}><Amount value={current.quantity} /></Term>
-                      <Term label={t("market:fields.rank")}>{mine.data.offer?.rank ? <Amount value={String(mine.data.offer.rank)} /> : "—"}</Term>
                       <Term label={t("market:fields.alias")}><span className="ltr-isolate">{mine.data.offer?.alias ?? "—"}</span></Term>
                     </dl>
                   ) : state.status === "open" ? (
@@ -540,15 +670,15 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                   ) : null}
                   {exited ? <Alert tone="warning">{t(`market:offer.exited.${mine.data.offer!.status}`)}</Alert> : null}
                   {state.status === "scheduled" ? <Alert tone="info">{t("market:offer.notOpenYet")}</Alert> : null}
-                  {state.status === "open" && !exited ? (
-                    <OfferForm key={current?.versionId ?? "first"} competition={state} mine={mine.data} onChanged={refreshAll} />
+                  {state.status === "open" && !exited && !blocked ? (
+                    <OfferForm key={current?.versionId ?? "first"} competition={state} mine={mine.data} onChanged={refreshAll} ack={offerAck} onAck={setOfferAck} />
                   ) : null}
                   {state.status !== "open" && state.status !== "scheduled" && !current ? <p className={styles.note}>{t("market:offer.noneAfterEnd")}</p> : null}
                 </div>
               ) : null}
             </Panel>
 
-            {mine.data && state.status === "open" && offerActive ? (
+            {showAutobid && mine.data ? (
               <Panel id="autobid" title={t("market:autobid.title")}>
                 <AutoBidPanel key={mine.data.automaticBidding?.status ?? "none"} competition={state} mine={mine.data} onChanged={refreshAll} />
               </Panel>
@@ -564,7 +694,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
               </Panel>
             ) : null}
 
-            {mine.data && (mine.data.versions.length > 0 || mine.data.rejections.length > 0) ? (
+            {showHistory && mine.data ? (
               <Panel id="history" title={t("market:history.title")}>
                 <ol className={styles.timeline}>
                   {mine.data.versions.map((v) => (
@@ -590,6 +720,17 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
           </div>
         ) : null}
       </div>
+
+      {participant && state.status === "open" && !exited && !blocked ? (
+        <div className={styles.mobileBar}>
+          <span>
+            {current && mine.data?.offer?.rank
+              ? <>{t("market:fields.rank")}: <Amount value={String(mine.data.offer.rank)} /></>
+              : t("market:position.noOffer")}
+          </span>
+          <a className={styles.linkButton} href="#my-offer">{t(current ? "market:actions.reviseOffer" : "market:actions.submitOffer")}</a>
+        </div>
+      ) : null}
     </div>
   );
 }

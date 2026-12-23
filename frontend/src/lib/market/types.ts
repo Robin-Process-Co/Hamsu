@@ -76,6 +76,10 @@ export type CompetitionStatus =
 
 export type CompetitionState = {
   opportunityId: string;
+  /** Display labels copied at publication; null for competitions published before they were kept. */
+  title: string | null;
+  priceUnit: string | null;
+  quantityUnit: string | null;
   mode: CompetitionMode;
   divisible: boolean;
   transactionCurrency: string;
@@ -99,6 +103,8 @@ export type CompetitionState = {
   outcomeReason: string | null;
   activeOfferCount: number;
   viewerIsOrganizer: boolean;
+  /** Whether this account may submit offers here now. Guidance only; the server decides per offer. */
+  viewerCanParticipate: boolean;
   /** The only clock the countdown may use (competition-rules.md §4.5). */
   serverTime: string;
 };
@@ -189,6 +195,10 @@ export type AllocationList = {
 export type MyOfferRow = {
   offerId: string;
   opportunityId: string;
+  title: string | null;
+  priceUnit: string | null;
+  quantityUnit: string | null;
+  withdrawalDeadline: string | null;
   status: "active" | "withdrawn" | "invalidated";
   mode: CompetitionMode;
   transactionCurrency: string;
@@ -200,7 +210,14 @@ export type MyOfferRow = {
   endTime: string;
   competitionPhase: string;
   competitionOutcome: string | null;
-  allocation: { allocationId: string; status: AllocationStatus; quantity: string; reservationExpiresAt: string | null } | null;
+  allocation: {
+    allocationId: string;
+    status: AllocationStatus;
+    quantity: string;
+    reserveInvitation: boolean;
+    reservationExpiresAt: string | null;
+    confirmedAt: string | null;
+  } | null;
   updatedAt: string;
 };
 

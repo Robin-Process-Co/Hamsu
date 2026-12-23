@@ -145,8 +145,18 @@ export const marketApi = {
   listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
     request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),
   /** A rule rejection (422) is a normal answer: the server recorded it and says why. */
-  submitOffer: (input: OfferInput, idempotencyKey: string) =>
-    request<OfferAck>("/api/v1/offers", { method: "POST", body: input, idempotencyKey, accept: [422] }),
+  /**
+   * A refused offer is an answer, not a failure: the server replies 422 with `code: "OFFER_REJECTED"`
+   * and the reason, which is mapped here to the `rejected` acknowledgement the form shows.
+   */
+  submitOffer: async (input: OfferInput, idempotencyKey: string): Promise<OfferAck> => {
+    const answer = await request<OfferAck | { code: string; reason: string; serverTime: string }>(
+      "/api/v1/offers",
+      { method: "POST", body: input, idempotencyKey, accept: [422] },
+    );
+    if ("status" in answer) return answer;
+    return { status: "rejected", reason: answer.reason, submissionTime: answer.serverTime };
+  },
   withdrawOffer: (opportunityId: string, idempotencyKey: string) =>
     request<{ status: string }>("/api/v1/offers/withdraw", { method: "POST", body: { opportunityId }, idempotencyKey }),
   configureAutoBid: (input: { opportunityId: string; limitPrice: string; intervalSeconds?: number }) =>

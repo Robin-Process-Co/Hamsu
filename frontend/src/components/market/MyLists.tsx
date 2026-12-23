@@ -4,8 +4,9 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi } from "@/lib/market/api";
+import { needsAnswer, OFFER_GROUPS, offerGroup, type OfferGroup } from "@/lib/market/offers";
 import type { MyOfferRow, Opportunity, OpportunityState, Page } from "@/lib/market/types";
-import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, ModeBadge, Term } from "./MarketParts";
+import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, ModeBadge, Term, TimeLeft } from "./MarketParts";
 import { OpportunityCard } from "./MarketplaceList";
 import styles from "./market.module.css";
 
@@ -57,10 +58,24 @@ const OPPORTUNITY_STATES: OpportunityState[] = [
   "Draft", "Pending approval", "Published", "Active", "Ended", "Allocating", "Closed, allocated", "Closed, no winner", "Cancelled",
 ];
 
+/** One list filter kept in the address, so a reload or the back button keeps the choice. */
+function useQueryChoice(key: string, allowed: readonly string[]): [string, (value: string) => void] {
+  const router = useRouter();
+  const raw = router.query[key];
+  const value = typeof raw === "string" && allowed.includes(raw) ? raw : "";
+  const set = (next: string) => {
+    const query = { ...router.query };
+    if (next) query[key] = next;
+    else delete query[key];
+    void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+  };
+  return [value, set];
+}
+
 /** M03 My Opportunities: everything the organizer created, in every state. */
 export function MyOpportunities() {
   const { t } = useTranslation("market");
-  const [state, setState] = useState("");
+  const [state, setState] = useQueryChoice("state", OPPORTUNITY_STATES);
   const list = usePaged<Opportunity>((cursor) => marketApi.listMyOpportunities({ state, cursor, limit: 12 }), state);
   return (
     <div className={styles.stack}>
@@ -85,7 +100,14 @@ export function MyOpportunities() {
       {!list.loading && !list.error && list.items.length > 0 ? (
         <>
           <div className={styles.grid}>
-            {list.items.map((item) => <OpportunityCard key={item.opportunityId} item={item} href={`/opportunities/${item.opportunityId}`} />)}
+            {list.items.map((item) => (
+              <OpportunityCard
+                key={item.opportunityId}
+                item={item}
+                manage
+                href={item.state === "Draft" && !item.isRemainder ? `/opportunities/${item.opportunityId}?edit=1` : `/opportunities/${item.opportunityId}`}
+              />
+            ))}
           </div>
           {list.cursor ? (
             <div className={styles.center}>
@@ -98,13 +120,90 @@ export function MyOpportunities() {
   );
 }
 
-const OFFER_TONE: Record<MyOfferRow["status"], string> = { active: "success", withdrawn: "neutral", invalidated: "error" };
+const GROUP_TONE: Record<OfferGroup, string> = {
+  reserve: "warning", provisional: "warning", active: "success", pending: "info", confirmed: "success",
+  unsuccessful: "neutral", withdrawn: "neutral", invalidated: "error",
+};
 
-/** M04 My Offers: the participant's own offers, their rank and any allocation outcome. */
+export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }) {
+  const { t } = useTranslation("market");
+  const answer = needsAnswer(row);
+  const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
+  const action =
+    group === "active" ? "market:actions.reviseOrWithdraw"
+    : answer ? "market:actions.answerAllocation"
+    : "market:actions.viewResult";
+  return (
+    <article className={styles.card} data-mode={row.mode}>
+      <header className={styles.cardHeader}>
+        <div className={styles.badges}>
+          <ModeBadge mode={row.mode} />
+          <span className={`${styles.badge} ${styles[`tone_${GROUP_TONE[group]}`]}`}>{t(`market:offerGroup.${group}.badge`)}</span>
+          {group === "unsuccessful" && row.competitionPhase === "cancelled" ? (
+            <span className={`${styles.badge} ${styles.tone_error}`}>{t("market:competitionStatus.cancelled")}</span>
+          ) : null}
+        </div>
+        <h3 className={styles.cardTitle}>
+          <Link href={`/market/${row.opportunityId}/compete#${target}`}><bdi>{row.title || t("market:untitled")}</bdi></Link>
+        </h3>
+      </header>
+      <dl className={styles.figures}>
+        <div>
+          <dt>{t("market:offer.myPrice")}</dt>
+          <dd><Amount value={row.unitPrice} unit={row.priceUnit ?? row.transactionCurrency} /></dd>
+        </div>
+        <div>
+          <dt>{t(row.allocation && group !== "unsuccessful" ? "market:fields.allocatedQuantity" : "market:fields.quantity")}</dt>
+          <dd><Amount value={row.allocation && group !== "unsuccessful" ? row.allocation.quantity : row.quantity} unit={row.quantityUnit} /></dd>
+        </div>
+      </dl>
+      <dl className={styles.terms}>
+        {group === "active" && row.rank ? <Term label={t("market:fields.rank")}><Amount value={String(row.rank)} /></Term> : null}
+        {group === "active" || group === "pending" ? <Term label={t("market:fields.endTime")}><Instant iso={row.endTime} /></Term> : null}
+        {group === "active" && row.withdrawalDeadline ? (
+          <Term label={t("market:fields.withdrawalDeadline")}><Instant iso={row.withdrawalDeadline} /></Term>
+        ) : null}
+        {row.allocation?.status === "provisional" && row.allocation.reservationExpiresAt ? (
+          <Term label={t(row.allocation.confirmedAt ? "market:fields.signatureDeadline" : "market:fields.responseDeadline")}>
+            <Instant iso={row.allocation.reservationExpiresAt} />
+          </Term>
+        ) : null}
+      </dl>
+      <div className={styles.schedule}>
+        {group === "active" ? <TimeLeft targetIso={row.endTime} label={t("market:timeLeft.toEnd")} /> : null}
+        {row.allocation?.status === "provisional" ? (
+          <TimeLeft
+            targetIso={row.allocation.reservationExpiresAt}
+            label={t(row.allocation.confirmedAt ? "market:timeLeft.toSign" : "market:timeLeft.toAnswer")}
+          />
+        ) : null}
+        <span>{t(answer ? "market:offerGroup.answerNote" : `market:offerGroup.${group}.note`)}</span>
+      </div>
+      <Link className={styles.cardAction} href={`/market/${row.opportunityId}/compete#${target}`} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>
+    </article>
+  );
+}
+
+/**
+ * M04 My Offers: the participant's own offers grouped by where they stand, with what needs
+ * an answer first. Each card names the opportunity and the next permitted step.
+ */
 export function MyOffers() {
   const { t } = useTranslation("market");
-  const [status, setStatus] = useState("");
-  const list = usePaged<MyOfferRow>((cursor) => marketApi.listMyOffers({ status, cursor, limit: 12 }), status);
+  const [status, setStatus] = useQueryChoice("status", ["active", "withdrawn", "invalidated"]);
+  const list = usePaged<MyOfferRow>((cursor) => marketApi.listMyOffers({ status, cursor, limit: 24 }), status);
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => setNow(Date.now()), [list.items]);
+
+  const groups = new Map<OfferGroup, MyOfferRow[]>();
+  if (now !== null) {
+    for (const row of list.items) {
+      const group = offerGroup(row, now);
+      groups.set(group, [...(groups.get(group) ?? []), row]);
+    }
+  }
+  const present = OFFER_GROUPS.filter((group) => groups.has(group));
+
   return (
     <div className={styles.stack}>
       <div className={styles.toolbar}>
@@ -115,6 +214,15 @@ export function MyOffers() {
             {(["active", "withdrawn", "invalidated"] as const).map((s) => <option key={s} value={s}>{t(`market:offerStatus.${s}`)}</option>)}
           </select>
         </label>
+        {present.length > 1 ? (
+          <nav className={styles.jumpNav} aria-label={t("market:myOffers.groups")}>
+            {present.map((group) => (
+              <a key={group} href={`#group-${group}`}>
+                {t(`market:offerGroup.${group}.title`)} <span className={styles.count}><Amount value={String(groups.get(group)!.length)} /></span>
+              </a>
+            ))}
+          </nav>
+        ) : null}
       </div>
       {list.loading ? <LoadingBlock label={t("market:loading")} /> : null}
       {!list.loading && list.error ? <ErrorBlock error={list.error} onRetry={() => void list.load(null)} /> : null}
@@ -127,38 +235,16 @@ export function MyOffers() {
       ) : null}
       {!list.loading && !list.error && list.items.length > 0 ? (
         <>
-          <div className={styles.grid}>
-            {list.items.map((row) => (
-              <article key={row.offerId} className={styles.card}>
-                <header className={styles.cardHeader}>
-                  <h3 className={styles.cardTitle}>
-                    <Link href={`/market/${row.opportunityId}/compete`}>{t("market:myOffers.openWorkspace")}</Link>
-                  </h3>
-                  <div className={styles.badges}>
-                    <ModeBadge mode={row.mode} />
-                    <span className={`${styles.badge} ${styles[`tone_${OFFER_TONE[row.status]}`]}`}>{t(`market:offerStatus.${row.status}`)}</span>
-                    {row.allocation ? (
-                      <span className={`${styles.badge} ${styles[`tone_${row.allocation.status === "released" ? "neutral" : row.allocation.status === "finalized" ? "success" : "warning"}`]}`}>
-                        {t(`market:allocationStatus.${row.allocation.status}`)}
-                      </span>
-                    ) : null}
-                  </div>
-                </header>
-                <dl className={styles.terms}>
-                  <Term label={t("market:fields.unitPrice")}><Amount value={row.unitPrice} unit={row.transactionCurrency} /></Term>
-                  <Term label={t("market:fields.quantity")}><Amount value={row.quantity} /></Term>
-                  <Term label={t("market:fields.rank")}>{row.rank ? <Amount value={String(row.rank)} /> : "—"}</Term>
-                  <Term label={t("market:fields.endTime")}><Instant iso={row.endTime} /></Term>
-                  {row.allocation ? (
-                    <Term label={t("market:fields.allocatedQuantity")}><Amount value={row.allocation.quantity} /></Term>
-                  ) : null}
-                  {row.allocation?.status === "provisional" && row.allocation.reservationExpiresAt ? (
-                    <Term label={t("market:fields.responseDeadline")}><Instant iso={row.allocation.reservationExpiresAt} /></Term>
-                  ) : null}
-                </dl>
-              </article>
-            ))}
-          </div>
+          {present.map((group) => (
+            <section key={group} id={`group-${group}`} className={styles.group} aria-labelledby={`group-${group}-title`}>
+              <h2 id={`group-${group}-title`} className={styles.groupTitle}>
+                {t(`market:offerGroup.${group}.title`)} <span className={styles.count}><Amount value={String(groups.get(group)!.length)} /></span>
+              </h2>
+              <div className={styles.grid}>
+                {groups.get(group)!.map((row) => <OfferCard key={row.offerId} row={row} group={group} />)}
+              </div>
+            </section>
+          ))}
           {list.cursor ? (
             <div className={styles.center}>
               <Button variant="secondary" loading={list.loadingMore} onClick={() => void list.load(list.cursor)}>{t("market:actions.loadMore")}</Button>

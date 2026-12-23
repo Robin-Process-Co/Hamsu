@@ -526,9 +526,593 @@
   color: var(--color-text-secondary);
 }
 
+/* Type cue: auctions and tenders never share a colour, and each also carries its name. */
+
+.mode_auction { background: var(--color-surface-selected); color: var(--color-action-primary-pressed); }
+.mode_tender { background: var(--color-info-bg); color: var(--color-info-fg); }
+
+.card[data-mode] {
+  border-inline-start: 4px solid var(--color-action-primary);
+}
+
+.card[data-mode="tender"] {
+  border-inline-start-color: var(--color-info-fg);
+}
+
+/* The two figures a visitor compares first: how much, and at what price. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.figures > div {
+  min-width: 0;
+}
+
+.figures dt {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.figures dd {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--color-brand-navy);
+  overflow-wrap: anywhere;
+}
+
+.schedule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.timeLeft strong {
+  color: var(--color-text-primary);
+}
+
+.timeLeftSoon strong {
+  color: var(--color-warning-fg);
+}
+
+.cardAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  margin-block-start: auto;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-action-primary);
+  border-radius: var(--radius-control);
+  color: var(--color-action-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cardAction:hover {
+  background: var(--color-surface-selected);
+}
+
+/* Marketplace filters */
+
+.filterBar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-default);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.segment {
+  position: relative;
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
+.segment input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segment span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.segment input:checked + span {
+  border-color: var(--color-action-primary);
+  background: var(--color-surface-selected);
+  color: var(--color-action-primary-pressed);
+}
+
+.segment input:focus-visible + span {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+.searchRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.searchRow .control {
+  flex: 1 1 auto;
+}
+
+.filterToggle {
+  display: none;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filterToggle[aria-expanded="true"] {
+  background: var(--color-surface-selected);
+}
+
+.filterToggle:focus-visible,
+.cardAction:focus-visible,
+.jumpNav a:focus-visible,
+.step button:focus-visible,
+.check input:focus-visible,
+.dateField select:focus-visible,
+.stepTitle:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+.filterPanel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-3);
+}
+
+/* In-page section links */
+
+.jumpNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.jumpNav a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: 999px;
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.jumpNav a:hover {
+  background: var(--color-surface-selected);
+}
+
+.count {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  scroll-margin-block-start: 84px;
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+/* Workspace summary */
+
+.workspaceIntro {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.workspaceHeader .figures {
+  flex: 1 1 100%;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.position {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-selected);
+}
+
+.positionTitle {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.panel {
+  scroll-margin-block-start: 84px;
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  font-size: 0.9375rem;
+  line-height: 1.8;
+}
+
+.tableTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.textButton[aria-pressed="true"] {
+  background: var(--color-action-primary);
+  color: var(--color-text-inverse);
+}
+
+.table td.scoreExact {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 12ch;
+}
+
+.mobileBar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  padding-block-end: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  background: var(--color-surface-default);
+  border-block-start: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-card);
+  font-weight: 600;
+}
+
+/* Staged form */
+
+.steps {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.step button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--space-2);
+  border: 0;
+  border-block-end: 3px solid var(--color-border-subtle);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.step button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.stepNumber {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color-neutral-bg);
+  color: var(--color-neutral-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepName {
+  min-width: 0;
+}
+
+.step[data-state="current"] button {
+  border-block-end-color: var(--color-action-primary);
+  color: var(--color-text-primary);
+}
+
+.step[data-state="current"] .stepNumber {
+  background: var(--color-action-primary);
+  color: var(--color-text-inverse);
+}
+
+.step[data-state="done"] button {
+  border-block-end-color: var(--color-success-fg);
+}
+
+.step[data-state="done"] .stepNumber {
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+}
+
+.step[data-state="attention"] button {
+  border-block-end-color: var(--color-warning-fg);
+}
+
+.step[data-state="attention"] .stepNumber {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-fg);
+}
+
+.stepCount {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.stepTitle {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+}
+
+.wizardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.saveState {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.fieldTag {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--color-error-fg);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+/* The box keeps its size beside a long label. */
+.check input {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--color-action-primary);
+}
+
+.check span {
+  min-width: 0;
+  line-height: 1.6;
+}
+
+.dateGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.dateField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dateField legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 0;
+  margin-block-end: var(--space-1);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.dateField small {
+  color: var(--color-text-secondary);
+}
+
+.dateField .textButton {
+  align-self: flex-start;
+}
+
+.dateRow {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: var(--space-2);
+}
+
+.dateTime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1);
+  /* A clock reads hours then minutes in both languages. */
+  direction: ltr;
+}
+
+.dateField select {
+  min-height: var(--touch-min);
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.dateField select[aria-invalid="true"],
+.control select[aria-invalid="true"] {
+  border-color: var(--color-error-fg);
+}
+
+.reviewGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-end: var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.reviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.reviewHeader h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.reviewMissing {
+  color: var(--color-error-fg);
+}
+
+.reviewEmpty {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.eligibility {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 @media (max-width: 1180px) {
   .workspaceGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* On one column the offer controls stay one tap away, however long the ranking is. */
+  .mobileBar {
+    display: flex;
+  }
+
+  .withMobileBar {
+    padding-block-end: 88px;
+  }
+
+  .tableWrap {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .filterToggle {
+    display: inline-flex;
+  }
+
+  .filterPanel[data-open="false"] {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  /* Six named stages do not fit beside the sidebar: only the current one is named, the others stay reachable as numbered dots. */
+  .step:not([data-state="current"]) .stepName {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .step[data-state="current"] {
+    flex: 1 1 auto;
   }
 }
 
@@ -554,22 +1138,25 @@
     padding-inline: var(--space-1);
   }
 
-  /*
-   * A score can carry many decimals. On a phone the cell shows its leading digits and an
-   * ellipsis; the full value stays in the markup and in the cell's title. Nothing is rounded.
-   */
-  .table td.score {
-    max-width: 7.5ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    direction: ltr;
-    text-align: start;
+  /* Column headings may wrap so five columns fit a 320px screen. */
+  .table th {
+    white-space: normal;
   }
 
-  /* The cell is already left-to-right; plain inline content lets the ellipsis be drawn. */
-  .table td.score span {
-    display: inline;
-    unicode-bidi: normal;
+  .figures dd {
+    font-size: 1.0625rem;
+  }
+
+  .wizardActions > * {
+    flex: 1 1 auto;
+  }
+
+  .dateRow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dateTime {
+    grid-column: 1 / -1;
   }
 
   .actions > *,

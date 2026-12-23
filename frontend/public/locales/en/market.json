@@ -6,7 +6,12 @@
   "no": "No",
   "required": "Required",
   "optional": "Optional",
-  "nav": { "label": "Marketplace sections", "marketplace": "Marketplace", "myOpportunities": "My opportunities", "myOffers": "My offers" },
+  "nav": {
+    "label": "Marketplace sections",
+    "marketplace": "Marketplace",
+    "myOpportunities": "My opportunities",
+    "myOffers": "My offers"
+  },
   "state": {
     "Draft": "Draft",
     "Pending approval": "Waiting for approval",
@@ -18,8 +23,14 @@
     "Closed, no winner": "Closed, no winner",
     "Cancelled": "Cancelled"
   },
-  "mode": { "auction": "Auction", "tender": "Tender" },
-  "divisible": { "yes": "Can be split between winners", "no": "One winner takes the whole quantity" },
+  "mode": {
+    "auction": "Auction",
+    "tender": "Tender"
+  },
+  "divisible": {
+    "yes": "Can be split between winners",
+    "no": "One winner takes the whole quantity"
+  },
   "fields": {
     "title": "Title",
     "mode": "Type",
@@ -44,7 +55,6 @@
     "startTime": "Start",
     "endTime": "End",
     "withdrawalDeadline": "Offers can be withdrawn until",
-    "ruleVersion": "Competition rules version",
     "unitPrice": "Unit price",
     "quantity": "Quantity",
     "rank": "Rank",
@@ -67,7 +77,12 @@
     "minTotalAllocation": "If less than this can be allocated, there is no winner.",
     "mode_auction": "You sell. Participants compete by offering higher prices.",
     "mode_tender": "You buy. Participants compete by offering lower prices.",
-    "transactionCurrency": "Three-letter code from the allowed list. It cannot be changed after publication."
+    "transactionCurrency": "Three-letter code from the allowed list. It cannot be changed after publication.",
+    "divisible_yes": "The quantity can be split between several top offers.",
+    "divisible_no": "Each offer must cover the whole quantity.",
+    "title": "The name participants see in the marketplace.",
+    "quantityUnit": "The unit quantities are stated in.",
+    "priceUnit": "The unit the unit price is stated in."
   },
   "filters": {
     "label": "Filter opportunities",
@@ -80,9 +95,16 @@
     "openStates": "Published and open",
     "apply": "Apply",
     "clear": "Clear filters",
-    "offerStatus": "Offer status"
+    "offerStatus": "Offer status",
+    "more": "More filters",
+    "allTypes": "All",
+    "activeFilters": "Active filters: {{n}}"
   },
-  "sort": { "newest": "Newest first", "ending_soon": "Ending soonest", "starting_soon": "Starting soonest" },
+  "sort": {
+    "newest": "Newest first",
+    "ending_soon": "Ending soonest",
+    "starting_soon": "Starting soonest"
+  },
   "actions": {
     "retry": "Try again",
     "loadMore": "Show more",
@@ -108,7 +130,11 @@
     "stopAutoBid": "Stop automatic bidding",
     "confirmAllocation": "Confirm",
     "declineAllocation": "Decline",
-    "confirmDecline": "Decline the allocation"
+    "confirmDecline": "Decline the allocation",
+    "continueDraft": "Continue draft",
+    "viewAndCompete": "View terms and compete",
+    "reviseOrWithdraw": "Revise or withdraw offer",
+    "answerAllocation": "Answer allocation"
   },
   "marketplace": {
     "title": "Marketplace",
@@ -156,7 +182,7 @@
     "newTitle": "New opportunity",
     "editTitle": "Edit draft",
     "invalidValue": "Enter a valid value.",
-    "saved": "Draft saved. It has not been sent for approval.",
+    "saved": "The draft is saved. It has not been submitted for approval yet.",
     "basics": "Basics",
     "choose": "Choose",
     "quantity": "Quantity",
@@ -166,7 +192,40 @@
     "extensionLabel": "After allocation, publish the remaining quantity once as a new opportunity (Automatic Extension)",
     "schedule": "Schedule",
     "scheduleNote": "The competition ends exactly at the end time. The end time is never extended.",
-    "platformTime": "Tehran time"
+    "platformTime": "Tehran time",
+    "progress": "Opportunity creation stages",
+    "stepOf": "Stage {{current}} of {{total}}",
+    "steps": {
+      "opportunity": "Opportunity",
+      "quantity": "Quantity",
+      "pricing": "Price and currency",
+      "rules": "Competition and allocation rules",
+      "schedule": "Schedule",
+      "review": "Review and submit"
+    },
+    "intro": {
+      "opportunity": "Name the opportunity and choose its type. The type sets the direction of price competition.",
+      "quantity": "Set the total quantity and the range each offer may request.",
+      "pricing": "Set the transaction currency, base price and price step.",
+      "rules": "Set the scoring weights and allocation conditions.",
+      "schedule": "Set when the competition starts and ends, in Tehran time.",
+      "review": "Check every value. After you submit, a Hamsu reviewer examines the opportunity."
+    },
+    "back": "Previous stage",
+    "next": "Save and continue",
+    "edit": "Edit",
+    "notSet": "Not set",
+    "needsAttention": "needs attention",
+    "reviewIncomplete": "To submit, complete the marked items in their stage.",
+    "lockTitle": "What is locked after you submit?",
+    "lockPending": "You cannot edit the opportunity until the reviewer decides. If it is returned, it becomes a draft again.",
+    "lockCurrency": "The transaction currency is locked at publication.",
+    "lockStart": "When the competition starts, all terms are locked and the end time is never extended.",
+    "leaveConfirm": "Unsaved changes will be lost. Leave this page?",
+    "unsaved": "You have unsaved changes",
+    "saveNeeds": "A draft can be saved once it has a total quantity and a transaction currency. Until then your values stay on this page.",
+    "earliestStart": "Earliest permitted start:",
+    "indivisibleRules": "This opportunity is not divided, so multi-winner allocation conditions do not apply."
   },
   "myOpportunities": {
     "title": "My opportunities",
@@ -179,10 +238,18 @@
     "emptyTitle": "You have not submitted an offer",
     "emptyBody": "Your offers and their results appear here.",
     "noMatchTitle": "No offer has this status",
-    "openWorkspace": "Open the competition"
+    "groups": "Offer groups"
   },
-  "offerStatus": { "active": "Active", "withdrawn": "Withdrawn", "invalidated": "Invalidated" },
-  "allocationStatus": { "provisional": "Provisional", "finalized": "Final", "released": "Released" },
+  "offerStatus": {
+    "active": "Active",
+    "withdrawn": "Withdrawn",
+    "invalidated": "Invalidated"
+  },
+  "allocationStatus": {
+    "provisional": "Provisional",
+    "finalized": "Final",
+    "released": "Released"
+  },
   "competitionStatus": {
     "scheduled": "Not started",
     "open": "Open for offers",
@@ -207,11 +274,22 @@
     "delayed": "May be delayed",
     "offers": "Active offers",
     "unavailable": "The ranking could not be loaded. It will be retried.",
-    "anonymous": "Participants are shown by a code. Names are not shown."
+    "anonymous": "Participants are shown by a code. Names are not shown.",
+    "exactScores": "Show exact scores",
+    "scoreNote": "Scores are shown to two decimal places. Ranking uses the exact score."
   },
   "workspace": {
     "title": "Competition",
-    "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers."
+    "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
+    "sections": "Sections of this competition",
+    "section": {
+      "ranking": "Ranking",
+      "my-offer": "My offer",
+      "autobid": "Automatic bidding",
+      "history": "My submissions",
+      "allocation": "Allocation",
+      "conditions": "Competition rules"
+    }
   },
   "offer": {
     "title": "My offer",
@@ -229,7 +307,7 @@
     "minAboveQuantity": "Cannot be more than the offer quantity.",
     "hintsTitle": "This offer would probably be rejected",
     "total": "Total value",
-    "acceptRules": "I accept the competition rules",
+    "acceptRules": "I have read and accept the rules of this competition",
     "serverDecides": "The server's clock decides whether an offer arrived in time. The time shown here is a guide.",
     "acceptedTitle": "Offer recorded",
     "acceptedBody": "Registration number",
@@ -239,7 +317,9 @@
     "exited": {
       "withdrawn": "You withdrew your offer. You cannot submit another offer in this competition.",
       "invalidated": "Your offer was invalidated by Hamsu and is no longer in the ranking."
-    }
+    },
+    "myPrice": "My price",
+    "readRules": "Read the rules of this competition."
   },
   "rejections": {
     "UNKNOWN": "The offer does not meet the competition rules.",
@@ -267,7 +347,11 @@
     "introAuction": "Hamsu raises your price by the smallest amount needed to rank first, never above your limit. Only the price changes.",
     "introTender": "Hamsu lowers your price by the smallest amount needed to rank first, never below your limit. Only the price changes.",
     "status": "Status",
-    "state": { "active": "On", "stopped": "Off", "exhausted": "Stopped: limit reached" },
+    "state": {
+      "active": "On",
+      "stopped": "Off",
+      "exhausted": "Stopped: limit reached"
+    },
     "limit": "Limit",
     "limitAuction": "Highest price I will pay",
     "limitTender": "Lowest price I will accept",
@@ -331,5 +415,143 @@
     "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
     "ALLOCATION_ALREADY_CONFIRMED": "You already confirmed this allocation.",
     "STATE_CHANGED": "The status changed in the meantime. Reload the page."
+  },
+  "yours": "Your opportunity",
+  "modeHint": {
+    "auction": "Sale: a higher price scores higher",
+    "tender": "Purchase: a lower price scores higher"
+  },
+  "modePlural": {
+    "auction": "Auctions",
+    "tender": "Tenders"
+  },
+  "timeLeft": {
+    "days": "{{d}} d {{h}} h",
+    "hours": "{{h}} h {{m}} min",
+    "minutes": "{{m}} min",
+    "underMinute": "under a minute",
+    "toEnd": "Ends in",
+    "toStart": "Starts in",
+    "toAnswer": "Answer within",
+    "toSign": "Sign within"
+  },
+  "schedule": {
+    "notSet": "No schedule yet"
+  },
+  "date": {
+    "day": "Day",
+    "month": "Month",
+    "year": "Year",
+    "hour": "Hour",
+    "minute": "Minute",
+    "incomplete": "Choose the day, month, year, hour and minute.",
+    "clear": "Clear date",
+    "months": {
+      "jalali": {
+        "1": "Farvardin",
+        "2": "Ordibehesht",
+        "3": "Khordad",
+        "4": "Tir",
+        "5": "Mordad",
+        "6": "Shahrivar",
+        "7": "Mehr",
+        "8": "Aban",
+        "9": "Azar",
+        "10": "Dey",
+        "11": "Bahman",
+        "12": "Esfand"
+      },
+      "gregorian": {
+        "1": "January",
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
+      }
+    }
+  },
+  "offerGroup": {
+    "answerNote": "Confirm or decline the allocation before the deadline.",
+    "reserve": {
+      "title": "Reserve invitations",
+      "badge": "Reserve invitation",
+      "note": "You confirmed. The allocation becomes final when the commitment is signed before the deadline."
+    },
+    "provisional": {
+      "title": "Provisional allocations",
+      "badge": "Provisional allocation",
+      "note": "You confirmed. The allocation becomes final when the commitment is signed before the deadline."
+    },
+    "active": {
+      "title": "Active offers",
+      "badge": "Active",
+      "note": "You can revise the offer until the competition ends."
+    },
+    "pending": {
+      "title": "Pending results",
+      "badge": "Pending result",
+      "note": "The competition has ended and the result is not announced yet."
+    },
+    "confirmed": {
+      "title": "Confirmed allocations",
+      "badge": "Confirmed allocation",
+      "note": "This allocation is final."
+    },
+    "unsuccessful": {
+      "title": "No allocation",
+      "badge": "No allocation",
+      "note": "No quantity was allocated to you in this competition."
+    },
+    "withdrawn": {
+      "title": "Withdrawn",
+      "badge": "Withdrawn",
+      "note": "You withdrew this offer."
+    },
+    "invalidated": {
+      "title": "Invalidated",
+      "badge": "Invalidated",
+      "note": "Hamsu invalidated this offer."
+    }
+  },
+  "position": {
+    "title": "My position in this competition",
+    "offer": "Current offer",
+    "noOffer": "No offer yet",
+    "next": "Next valid price",
+    "closed": "No new offer is accepted",
+    "withdrawUntil": "Without penalty until",
+    "noWithdrawal": "No window announced"
+  },
+  "eligibility": {
+    "title": "Taking part in this opportunity",
+    "open": "The competition is open. Your account's standing is checked when you submit an offer.",
+    "blockedTitle": "You cannot submit an offer now"
+  },
+  "rules": {
+    "title": "Rules of this competition",
+    "price_auction": "An offered price must be above the base price ({{base}} {{priceUnit}}), and its distance from the base price must be a whole multiple of the price step ({{step}}).",
+    "price_tender": "An offered price must be below the base price ({{base}} {{priceUnit}}), and its distance from the base price must be a whole multiple of the price step ({{step}}).",
+    "maxStep": "One revision may change the price by at most {{maxStep}}.",
+    "quantityDivisible": "Each offer may request {{min}} to {{cap}} {{quantityUnit}}, in steps of {{quantityStep}}.",
+    "quantityWhole": "This opportunity is not divided; each offer is for the whole quantity ({{cap}} {{quantityUnit}}).",
+    "revision": "A revision cannot make your price worse or reduce your quantity. Each revision must improve the price or increase the quantity.",
+    "scoring": "Each offer's score comes from price (weight {{priceWeight}}) and quantity (weight {{quantityWeight}}).",
+    "tie": "If two scores are exactly equal, the offer submitted earlier ranks first; if the times are also equal, the smaller registration number does.",
+    "window": "Offers are accepted from {{start}} to {{end}}, on the server clock. The end time is never extended.",
+    "withdrawal": "You may withdraw your offer without penalty until {{deadline}}. After withdrawing you cannot submit another offer in this competition.",
+    "noWithdrawal": "No withdrawal window was announced for this competition.",
+    "minAllocation": "No winner receives less than {{minAllocation}} {{quantityUnit}}.",
+    "minTotal": "If less than {{minTotal}} {{quantityUnit}} can be allocated, no winner is announced.",
+    "winners": "At most {{winners}} winners are selected.",
+    "fullCompletion": "A winner is announced only if the whole quantity is allocated.",
+    "provisional": "Selection after the end is provisional and becomes final after confirmation and signature within the announced deadline.",
+    "anonymous": "Participants are shown by code only."
   }
 }

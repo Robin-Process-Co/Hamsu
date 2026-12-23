@@ -7,7 +7,7 @@ import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import type { Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
-import { ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, StateBadge } from "./MarketParts";
+import { ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
 import { OpportunityTerms } from "./OpportunityTerms";
 import styles from "./market.module.css";
 
@@ -74,6 +74,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       <header className={styles.pageHeader}>
         <div>
           <h2 className={styles.pageTitle}><bdi>{item.title || t("market:untitled")}</bdi></h2>
+          {item.mode ? <p className={styles.note}>{t(`market:modeHint.${item.mode}`)}</p> : null}
           <div className={styles.badges}>
             <ModeBadge mode={item.mode} />
             <StateBadge state={item.state} />
@@ -92,7 +93,19 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         </div>
       </header>
 
-      {item.state === "Published" && !item.viewerIsOrganizer ? <Alert tone="info">{t("market:detail.notStarted")}</Alert> : null}
+      {!manage && (item.state === "Published" || item.state === "Active") ? (
+        <Alert tone="info" title={t("market:eligibility.title")}>
+          <span className={styles.eligibility}>
+            <span>
+              {t(item.viewerIsOrganizer ? "market:errors.ORGANIZER_CANNOT_PARTICIPATE"
+                : item.state === "Published" ? "market:detail.notStarted" : "market:eligibility.open")}
+            </span>
+            {item.state === "Published"
+              ? <TimeLeft targetIso={item.startTime} label={t("market:timeLeft.toStart")} />
+              : <TimeLeft targetIso={item.endTime} label={t("market:timeLeft.toEnd")} />}
+          </span>
+        </Alert>
+      ) : null}
       {item.state === "Cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
       {item.state === "Closed, no winner" ? (
         <Alert tone="info">

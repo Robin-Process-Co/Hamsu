@@ -1,0 +1,178 @@
+import { addDecimal, compareDecimal, isOnGrid, parseDecimal } from "./decimal";
+import type { DraftInput, Opportunity } from "./types";
+
+/**
+ * Staged entry of an opportunity draft. The stages contain only fields the documents define
+ * (competition-rules.md §3; opportunity-publishing.md §2). Product specification, delivery
+ * and attachment fields are not defined yet, so they have no stage.
+ */
+
+export const DECIMAL_FIELDS = [
+  "quantityCap", "minimumQuantity", "quantityStep", "basePrice", "priceStep", "maxPriceStep",
+  "priceWeight", "quantityWeight", "minAllocationQuantity", "minTotalAllocation",
+] as const;
+export const TIME_FIELDS = ["startTime", "endTime", "withdrawalDeadline"] as const;
+export type DecimalField = (typeof DECIMAL_FIELDS)[number];
+export type TimeField = (typeof TIME_FIELDS)[number];
+
+/** Text as typed; time fields hold a UTC instant or an empty string. */
+export type FormValues = Record<DecimalField | TimeField, string> & {
+  title: string;
+  mode: "" | "auction" | "tender";
+  divisible: boolean;
+  transactionCurrency: string;
+  priceUnit: string;
+  quantityUnit: string;
+  maxWinnerCount: string;
+  fullCompletionRequired: boolean;
+  automaticExtensionEnabled: boolean;
+};
+export type FieldName = keyof FormValues;
+
+export const STEPS = [
+  { key: "opportunity", fields: ["title", "mode", "divisible"] },
+  { key: "quantity", fields: ["quantityCap", "quantityUnit", "minimumQuantity", "quantityStep"] },
+  { key: "pricing", fields: ["transactionCurrency", "priceUnit", "basePrice", "priceStep", "maxPriceStep"] },
+  { key: "rules", fields: ["priceWeight", "quantityWeight", "minAllocationQuantity", "minTotalAllocation", "maxWinnerCount", "fullCompletionRequired", "automaticExtensionEnabled"] },
+  { key: "schedule", fields: ["startTime", "endTime", "withdrawalDeadline"] },
+  { key: "review", fields: [] },
+] as const satisfies ReadonlyArray<{ key: string; fields: readonly FieldName[] }>;
+export type StepKey = (typeof STEPS)[number]["key"];
+
+/** Fields the server requires before a draft can be submitted for approval. */
+const REQUIRED: readonly FieldName[] = [
+  "title", "mode", "quantityCap", "quantityUnit", "minimumQuantity", "quantityStep", "transactionCurrency", "priceUnit",
+  "basePrice", "priceStep", "priceWeight", "quantityWeight", "startTime", "endTime",
+];
+export const isRequired = (field: FieldName) => REQUIRED.includes(field);
+
+/** A field that does not apply to the chosen type is hidden and sent as empty. */
+export function applies(field: FieldName, values: Pick<FormValues, "mode" | "divisible">): boolean {
+  if (field === "maxPriceStep") return values.mode === "auction";
+  if (field === "minAllocationQuantity" || field === "minTotalAllocation" || field === "maxWinnerCount" || field === "fullCompletionRequired") {
+    return values.divisible;
+  }
+  return true;
+}
+
+export function initialValues(item: Opportunity | null): FormValues {
+  const text = (value: string | null | undefined) => value ?? "";
+  return {
+    title: text(item?.title),
+    mode: item?.mode ?? "",
+    divisible: item?.divisible ?? true,
+    transactionCurrency: item?.transactionCurrency ?? "IRR",
+    priceUnit: text(item?.priceUnit),
+    quantityUnit: text(item?.quantityUnit),
+    quantityCap: text(item?.quantityCap),
+    minimumQuantity: text(item?.minimumQuantity),
+    quantityStep: text(item?.quantityStep),
+    basePrice: text(item?.basePrice),
+    priceStep: text(item?.priceStep),
+    maxPriceStep: text(item?.maxPriceStep),
+    priceWeight: text(item?.priceWeight),
+    quantityWeight: text(item?.quantityWeight),
+    minAllocationQuantity: text(item?.minAllocationQuantity),
+    minTotalAllocation: text(item?.minTotalAllocation),
+    maxWinnerCount: item?.maxWinnerCount ? String(item.maxWinnerCount) : "",
+    fullCompletionRequired: item?.fullCompletionRequired ?? false,
+    automaticExtensionEnabled: item?.automaticExtensionEnabled ?? false,
+    startTime: text(item?.startTime),
+    endTime: text(item?.endTime),
+    withdrawalDeadline: text(item?.withdrawalDeadline),
+  };
+}
+
+/** Turns the form into the API payload, or returns the fields whose text is not a valid value. */
+export function toDraftInput(values: FormValues): { input: DraftInput; invalid: string[] } {
+  const invalid: string[] = [];
+  const input: DraftInput = {
+    title: values.title.trim() || null,
+    mode: values.mode || null,
+    divisible: values.divisible,
+    transactionCurrency: values.transactionCurrency.trim().toUpperCase(),
+    priceUnit: values.priceUnit.trim() || null,
+    quantityUnit: values.quantityUnit.trim() || null,
+    fullCompletionRequired: applies("fullCompletionRequired", values) && values.fullCompletionRequired,
+    automaticExtensionEnabled: values.automaticExtensionEnabled,
+  };
+  if (!/^[A-Z]{3}$/.test(input.transactionCurrency ?? "")) invalid.push("transactionCurrency");
+  for (const field of DECIMAL_FIELDS) {
+    const raw = applies(field, values) ? values[field].trim() : "";
+    if (!raw) {
+      if (field === "quantityCap") invalid.push(field);
+      else input[field] = null;
+      continue;
+    }
+    const parsed = parseDecimal(raw);
+    if (parsed === null || compareDecimal(parsed, "0") <= 0) invalid.push(field);
+    else (input as Record<string, unknown>)[field] = parsed;
+  }
+  for (const field of TIME_FIELDS) {
+    const raw = values[field];
+    if (!raw) input[field] = null;
+    else if (Number.isNaN(Date.parse(raw))) invalid.push(field);
+    else input[field] = new Date(raw).toISOString();
+  }
+  const winners = applies("maxWinnerCount", values) ? values.maxWinnerCount.trim() : "";
+  if (!winners) input.maxWinnerCount = null;
+  else if (/^[1-9]\d{0,5}$/.test(parseDecimal(winners) ?? "")) input.maxWinnerCount = Number(parseDecimal(winners));
+  else invalid.push("maxWinnerCount");
+  return { input, invalid };
+}
+
+export type Problems = Partial<Record<FieldName, string>>;
+
+/**
+ * Problems of the whole draft, keyed by field, using the server's own submission codes
+ * (opportunity-service `submissionProblems`) plus INVALID for text that is not a value.
+ * It lets each stage explain itself before a round trip; the server still decides.
+ */
+export function draftProblems(values: FormValues): Problems {
+  const problems: Problems = {};
+  const { input, invalid } = toDraftInput(values);
+  for (const field of invalid) problems[field as FieldName] = "INVALID";
+  for (const field of REQUIRED) {
+    const value = values[field];
+    if (!problems[field] && applies(field, values) && (typeof value === "string" ? value.trim() === "" : false)) problems[field] = "REQUIRED";
+  }
+  const set = (field: FieldName, code: string) => {
+    if (!problems[field]) problems[field] = code;
+  };
+  const { quantityCap: cap, minimumQuantity: min, quantityStep: step, basePrice: base, priceStep, maxPriceStep, priceWeight, quantityWeight } = input;
+  if (priceWeight && quantityWeight && compareDecimal(addDecimal(priceWeight, quantityWeight), "100") !== 0) set("priceWeight", "WEIGHTS_MUST_TOTAL_100");
+  if (cap && min && compareDecimal(min, cap) > 0) set("minimumQuantity", "ABOVE_QUANTITY_CAP");
+  else if (!values.divisible && cap && min && step && !isOnGrid(cap, min, step)) set("quantityCap", "CAP_OFF_QUANTITY_GRID");
+  if (maxPriceStep && priceStep && !isOnGrid(maxPriceStep, "0", priceStep)) set("maxPriceStep", "NOT_A_MULTIPLE_OF_PRICE_STEP");
+  if (values.mode === "tender" && base && priceStep && compareDecimal(base, priceStep) <= 0) set("priceStep", "NO_VALID_PRICE_BELOW_BASE");
+  if (cap && input.minAllocationQuantity && compareDecimal(input.minAllocationQuantity, cap) > 0) set("minAllocationQuantity", "ABOVE_QUANTITY_CAP");
+  if (cap && input.minTotalAllocation && compareDecimal(input.minTotalAllocation, cap) > 0) set("minTotalAllocation", "ABOVE_QUANTITY_CAP");
+  if (input.startTime && input.endTime && Date.parse(input.endTime) <= Date.parse(input.startTime)) set("endTime", "END_NOT_AFTER_START");
+  if (input.withdrawalDeadline && input.endTime && Date.parse(input.withdrawalDeadline) > Date.parse(input.endTime)) set("withdrawalDeadline", "AFTER_END");
+  return problems;
+}
+
+export function stepOf(field: string): number {
+  const index = STEPS.findIndex((step) => (step.fields as readonly string[]).includes(field));
+  return index === -1 ? STEPS.length - 1 : index;
+}
+
+/** Problems that belong to one stage. */
+export function stepProblems(problems: Problems, step: number): Problems {
+  const out: Problems = {};
+  for (const field of STEPS[step].fields) if (problems[field]) out[field] = problems[field];
+  return out;
+}
+
+/** Where to reopen a saved draft: its first stage that still has a problem, else the review. */
+export function resumeStep(values: FormValues): number {
+  const problems = draftProblems(values);
+  const index = STEPS.findIndex((_, i) => Object.keys(stepProblems(problems, i)).length > 0);
+  return index === -1 ? STEPS.length - 1 : index;
+}
+
+/** A draft can be stored once the two values the server always needs are present and valid. */
+export function canStore(values: FormValues): boolean {
+  const cap = parseDecimal(values.quantityCap.trim());
+  return cap !== null && compareDecimal(cap, "0") > 0 && /^[A-Za-z]{3}$/.test(values.transactionCurrency.trim());
+}
