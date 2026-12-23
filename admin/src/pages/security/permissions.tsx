@@ -15,7 +15,7 @@ type Grant = {
   permissionKey: string;
   grantedByKeycloakUserId: string;
   grantedAt: string;
-  /** False when the stored key is not an approved grantable key; such a row grants nothing. */
+  /** False when the stored key may not be held through a grant; such a row grants nothing. */
   effective?: boolean;
 };
 

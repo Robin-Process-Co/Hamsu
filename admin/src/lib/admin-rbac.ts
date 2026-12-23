@@ -58,26 +58,45 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
 
 
 /**
- * Category of a permission identifier in the Admin runtime catalog. Runtime authorization comes only from
- * this code allowlist; `Docs/rbac.md` §15 is the authority it follows, but text in a document never
- * authorizes anything at runtime, and neither does a key's presence in the database.
- * - `grantable`: approved and operationally grantable through the audited Admin grant path.
- * - `restricted`: approved, but under special grant restrictions: no operational Admin grant path, so they
- *   are held as `super_admin` day-one defaults or through an explicit audited grant made outside the
- *   permissions page (`Docs/rbac.md` §15: "Grantable" by explicit grant). Keys in `superAdminOnly` are held
- *   only by the singleton Super Admin (D-078); a stored grant row never makes them effective.
+ * Permission lifecycle (`Docs/rbac.md` §15). Five facts are kept apart:
+ * 1. Approved permission: the key is `delegable` or `restricted` below.
+ * 2. Default role assignment: `SUPER_ADMIN_DAY_ONE_PERMISSIONS`, held by the singleton Super Admin.
+ * 3. Eligibility for explicit delegation: `delegable` keys, under their decisions. `restricted` keys are
+ *    approved but may not be delegated (D-078).
+ * 4. Operational grant/revoke interface: `GRANTABLE_PERMISSION_KEYS`, the keys the permissions page can
+ *    grant today. A delegable key outside that list is not non-grantable: its grant workflow is not built
+ *    yet. A database row written by other means is not an authorized grant mechanism.
+ * 5. Effective active grant: an unrevoked grant row for a delegable key.
+ * Runtime authorization comes only from this code allowlist. Text in a document, or a key's presence in
+ * the database, never authorizes anything. Categories:
+ * - `delegable`: approved and eligible for explicit delegation.
+ * - `restricted`: approved, with a special grant restriction set by an owner decision.
  * - `proposed`: named in a proposal, not approved. Never effective.
  * - `reserved`: role titles and wildcard forms. Never a permission.
  * - `unresolved`: capability boundaries whose key the owner has not approved. Never effective.
  * - `unknown`: anything else, including malformed or misspelled stored values.
  */
-export type PermissionCategory = "grantable" | "restricted" | "proposed" | "reserved" | "unresolved" | "unknown";
+export type PermissionCategory = "delegable" | "restricted" | "proposed" | "reserved" | "unresolved" | "unknown";
+
+/**
+ * Approved keys that their decisions allow to be delegated by explicit grant, but that have no grant/revoke
+ * interface yet (`Docs/rbac.md` §15). Their grant workflow is an open item, not a restriction.
+ */
+export const DELEGABLE_WITHOUT_GRANT_INTERFACE: readonly string[] = [
+  "kyc:decide", // D-076
+  "audit:view", // D-071
+  "audit:export", // D-071
+  "opportunity:cancel", // D-075
+  "organizer:clear_under_review", // §15
+  "organizer:reset_self_cancel_count", // D-081
+  "payment:confirm", // D-005
+];
 
 export type PermissionCatalog = {
-  readonly grantable: readonly string[];
+  readonly delegable: readonly string[];
   readonly restricted: readonly string[];
-  /** Restricted keys that only the singleton Super Admin may hold. */
-  readonly superAdminOnly: readonly string[];
+  /** Delegable keys that the permissions page can grant and revoke. */
+  readonly grantInterface: readonly string[];
   readonly proposed: readonly string[];
   readonly reserved: readonly string[];
   readonly unresolved: readonly string[];
@@ -85,14 +104,11 @@ export type PermissionCatalog = {
 
 /** The Admin runtime catalog (`Docs/rbac.md` §15; TASK 13F effective-permission validation). */
 export const PERMISSION_CATALOG: PermissionCatalog = {
-  grantable: GRANTABLE_PERMISSION_KEYS,
-  restricted: [
-    ...SUPER_ADMIN_DAY_ONE_PERMISSIONS.filter((k) => !GRANTABLE_PERMISSION_KEYS.includes(k)),
-    "payment:confirm",
-  ],
-  // D-078: FX hold resolution requires `super_admin` holding fx:resolve_hold.
-  superAdminOnly: ["fx:resolve_hold"],
-  // No proposed key exists on this revision. Marketplace keys enter `grantable` only with their decision.
+  delegable: [...new Set([...GRANTABLE_PERMISSION_KEYS, ...DELEGABLE_WITHOUT_GRANT_INTERFACE])],
+  // D-078: FX hold resolution requires the singleton `super_admin` holding fx:resolve_hold; never delegated.
+  restricted: ["fx:resolve_hold"],
+  grantInterface: GRANTABLE_PERMISSION_KEYS,
+  // No proposed key exists on this revision. Marketplace keys enter the catalog only with their decision.
   proposed: [],
   // "Role title alone is never treated as a grant" (admin-permission-gate.ts).
   reserved: ["super_admin", "admin"],
@@ -117,43 +133,38 @@ export function classifyPermission(key: unknown, catalog: PermissionCatalog = PE
   if (!KEY_SHAPE.test(key)) return "unknown";
   if (catalog.unresolved.includes(key)) return "unresolved";
   if (catalog.proposed.includes(key)) return "proposed";
-  if (catalog.grantable.includes(key)) return "grantable";
   if (catalog.restricted.includes(key)) return "restricted";
+  if (catalog.delegable.includes(key)) return "delegable";
   return "unknown";
 }
 
-/** Approved keys: grantable or restricted. Nothing else can be held. */
+/** Approved keys: delegable or restricted. Nothing else can be held. */
 export const APPROVED_PERMISSION_KEYS: readonly string[] = [
-  ...new Set([...PERMISSION_CATALOG.grantable, ...PERMISSION_CATALOG.restricted]),
+  ...new Set([...PERMISSION_CATALOG.delegable, ...PERMISSION_CATALOG.restricted]),
 ];
 
-export function isGrantablePermission(key: unknown): key is string {
-  return classifyPermission(key) === "grantable";
+export function isApprovedPermission(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
+  const category = classifyPermission(key, catalog);
+  return category === "delegable" || category === "restricted";
 }
 
-export function isApprovedPermission(key: unknown): key is string {
-  const category = classifyPermission(key);
-  return category === "grantable" || category === "restricted";
+/** Whether the permissions page can grant this key: delegable and with a grant interface. */
+export function hasGrantInterface(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
+  return classifyPermission(key, catalog) === "delegable" && catalog.grantInterface.includes(key as string);
 }
-
-/** A persisted grant row, as far as permission resolution needs it. */
-export type PersistedGrant = { grantId: string; permissionKey: unknown };
 
 export type IneffectiveGrant = { grantId: string; category: PermissionCategory };
 
-/** Whether an active explicit grant row for this key may be effective. */
+/** Whether an active explicit grant row for this key is effective: only delegable keys. */
 export function explicitGrantAllowed(key: unknown, catalog: PermissionCatalog = PERMISSION_CATALOG): key is string {
-  const category = classifyPermission(key, catalog);
-  if (category === "grantable") return true;
-  return category === "restricted" && !catalog.superAdminOnly.includes(key as string);
+  return classifyPermission(key, catalog) === "delegable";
 }
 
 /**
  * Pure effective-permission rule (fail closed):
  * - the singleton Super Admin receives the day-one defaults, which are all approved catalog keys;
- * - an active explicit grant counts when its key is `grantable`, or `restricted` and not Super-Admin-only.
- *   Proposed, reserved, unresolved and unknown keys never become effective, and neither do
- *   Super-Admin-only keys through a row.
+ * - an active explicit grant counts only when its key is `delegable`. Restricted keys (D-078) never count
+ *   through a row; proposed, reserved, unresolved and unknown keys never count at all.
  * Ignored rows are returned with their category so they can be audited and revoked; nothing is deleted.
  */
 export function effectivePermissions(input: {
@@ -165,8 +176,7 @@ export function effectivePermissions(input: {
   const granted = new Set<string>();
   if (input.isSuperAdminSingleton) {
     for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) {
-      const category = classifyPermission(p, catalog);
-      if (category === "grantable" || category === "restricted") granted.add(p);
+      if (isApprovedPermission(p, catalog)) granted.add(p);
     }
   }
   const ineffective: IneffectiveGrant[] = [];
@@ -298,7 +308,7 @@ export async function grantPermission(input: {
   if (!(await sessionIsSuperAdminSingleton(input.actor))) {
     throw new Error("FORBIDDEN_GRANT_ADMIN");
   }
-  if (!isGrantablePermission(input.permissionKey)) {
+  if (!hasGrantInterface(input.permissionKey)) {
     throw new Error("PERMISSION_NOT_GRANTABLE");
   }
   const grantee = input.granteeKeycloakUserId.trim();
