@@ -172,7 +172,11 @@ Proposed for Agent1 and the owner:
 | Network | Backend network only; no Kong route to `/internal`; no published host port |
 | Failure | Missing, expired, wrong-issuer, wrong-audience or unlisted-client tokens are refused with 401 |
 
-**Open:** which issuer signs these tokens. No main-plane service-to-service issuer is approved. This is an owner decision with Agent1.
+Agent1's review of this design (2026-12-24, coordination only, nothing created):
+
+- **Issuer.** Agreed that it cannot be the Admin realm: D-054 gives main-plane services no path into the Admin plane. No main-plane service-to-service issuer is approved. Agent1 proposes a dedicated service realm on the main Keycloak, apart from the user realm, so user and service tokens cannot be confused. **Owner decision; not chosen here.**
+- **Vault.** Not available today: only the identity and Admin Vault agents exist; `opportunity-service` and `competition-service` have none. Agent1 recommends one agent per consumer, each with its own AppRole and a policy that reads only its own path. A shared agent would let one policy see both secrets. Either is new infrastructure that needs owner authorization.
+- **Rotation.** Works as described, because the consumer reads the secret file at each token request.
 
 ## 10. Deployment and rollback plan (not authorized, not executed)
 
@@ -205,5 +209,6 @@ Merging does not deploy. Each step below needs its own authorization and is Agen
 | F3 | A consumer accepted a snapshot with the applied version number and another version id as "unchanged" | **Fixed** in the follow-up commit: refused, recorded as `version_identity_conflict`, readiness 503; test added in both services |
 | F4 | `config-service` receives only the first author of a draft. A later editor is kept as an author in the Admin database, where the author-approver rule is enforced, but is absent from the evidence stored with the version | Open, low risk: recommended to send all authors |
 | F5 | The Admin marks drafts published and writes the audit entry after `config-service` answers; these are two statements. A crash between them leaves the drafts claimed; repeating the publication replays the same version and completes both | Covered by the idempotent retry; documented |
+| F7 | `config-service` takes the acting operator from `x-admin-operator-id`, sent by the Admin backend with the command-client token (the D-141 pattern, also used by the marketplace and KYC command APIs). A holder of the command-client secret could therefore state any operator id. Agent1's operator proposal (PR #39, finding F6 and decision O-15) would have the service take the operator from the token subject instead. `config-service` reads the operator in one function (`requireAdminCaller`), so the change is local | Open; follows the owner's decision on O-15. Not implemented before approval |
 | F6 | The service images install dependencies without the lockfile (`npm install` in each Dockerfile; existing pattern, not introduced here) | For Agent1 and D-132 review |
 
