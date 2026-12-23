@@ -73,6 +73,10 @@ Under Decision D-016:
 
 **Decision D-048 — Documented go-live default model:** The active global model defaults to **`Fixed`** (Decision D-046 default **1.0%**). An authorized administrator may switch the platform to **`Tiered`** (using Decisions D-046 / D-047 window, brackets, and rates) at any time.
 
+**Decision D-155 — conditions bound at publication:** the tariff model, its rate or schedule and the D-038 deadlines that apply to an opportunity are those bound to it when it was published. Allocation, reserve replacement and later fee steps use that bound copy. A later configuration version changes no bound conditions and no issued invoice. This is tariff-policy binding only; FX fixing is unchanged.
+
+**Decision D-159 — Tiered configuration:** the window `X` (`fees.tiered_window_days`) and the tier schedule (`fees.tiered_schedule`: ordered upper volume bounds in whole IRR with one percentage each, last tier unbounded) are configurable through the Admin Panel with the same draft, approval and publication workflow as every setting. No Tiered value is seeded or active. `Tiered` cannot be published without both, publication of an opportunity is refused while the selected model is incomplete, and `Fixed` is never substituted. Until a settled-volume source exists (D-028, D-029), an allocation whose bound model is `Tiered` is held.
+
 **Admin-configurable parameters (Decision D-027):**
 
 1. **Active global model:** `Fixed` or `Tiered`.

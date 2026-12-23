@@ -2235,6 +2235,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the source of the main-plane service credential for retrieval (until it is configured every consumer read is refused); the reconciliation interval, the stale-configuration policy and failure-recovery limits (`proposals/CFG-operational-configuration.md` §4, proposed for owner approval); every value in that document's decision register (§5); per-category overrides of D-022 and D-038.
 - **Affected documents:** `data-models.md` §0.4, §1.1, §1.2, §6; `architecture.md`; `admin-panel.md`; `rbac.md` §15; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Implements D-057, D-103, D-104 and D-116. Adds no configuration value and no business rule.
+- **Amendment (2026-12-24):** the items left unresolved above are settled by later decisions: the reconciliation interval and the stale-configuration policy by D-157; the decision register by D-158 and D-159. Item 7 still holds, and no setting is open any more. Item 8 is extended by D-160; item 9 by D-155.
 
 ### D-154 — Configuration permission keys
 
@@ -2249,3 +2250,95 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; whether the publisher of a version must differ from the authors and approvers of its drafts (not required by this decision).
 - **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
 - **Effect:** Makes the configuration workflow usable only through explicit grants. Changes no other permission.
+
+### D-155 — Fee conditions are bound when an opportunity is published
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §1: "Changes to platform fees and announced commercial conditions apply to subsequent eligible new opportunities. Previously announced opportunity conditions must not be silently changed by a later configuration publication… Bind applicable announced fee conditions at opportunity publication. Preserve the existing D-069 Active-start lock for other applicable competition parameters")
+- **Decision:**
+  1. **What is bound.** When an opportunity enters `Published`, `opportunity-service` copies the fee conditions then in force onto the opportunity, with the configuration version they came from: the tariff model (D-027), the Fixed percentage (D-042) or the Tiered window and schedule (D-159), the allocation response deadline and the signature deadline (D-038). The copy is immutable; the database refuses a change.
+  2. **Two lock points.** Fee conditions lock at `Published` (this decision). Every other mutable published parameter, and the rule version, still lock at `Active` with their configuration version (D-069). The transaction currency still locks at publication (D-016). D-069 is not changed for the parameters it covers.
+  3. **Use.** The conditions travel in `opportunity.published`. Allocation, reserve replacement (D-039), the signature deadline and every later fee step use the bound copy. `competition-service` no longer reads these settings from configuration. An opportunity without bound conditions is held, never calculated from current configuration.
+  4. **Later publications.** A new configuration version applies to opportunities published after it. It changes no bound conditions and no issued invoice; invoices are not recalculated.
+  5. **Remainder.** A remainder opportunity (D-009, D-010) is a new publication and binds the conditions in force when it is created.
+  6. **Not an FX rule.** This binds tariff policy and deadlines. The fee FX rate is still fixed at competition end, and its fallback, hold, pinning and correction rules are unchanged (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`).
+- **Explicitly unresolved (not settled here):** per-category overrides of D-038 deadlines; the exceptional post-lock amendment procedure (IR-02).
+- **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §3.4; `fees-invoices-payment.md` §3; `data-models.md` §3, §4; `architecture.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Closes finding F1 of the configuration release-gate review. Reconciles with D-069 by naming two lock points.
+
+### D-156 — Document size limits are 1024-based byte counts
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §2: "Use the binary 1024-based interpretation consistently throughout the platform. Per-file limit: 10,485,760 bytes. Organizer aggregate limit: 52,428,800 bytes. Participant aggregate limit: 52,428,800 bytes. Download URL validity: 300 seconds")
+- **Decision:**
+  1. The D-148 limits are exact byte counts with 1 MB = 1,048,576 bytes: 10,485,760 bytes per file; 52,428,800 bytes of organizer attachments per opportunity; 52,428,800 bytes of evidence per participant per opportunity. A signed download address is valid for 300 seconds.
+  2. They stay published configuration values. The upload form reads the published limits from the service and checks a file against the same numbers; the service decides.
+  3. A transport limit (gateway, body parser) may be larger than the file limit to carry request overhead. It never raises the file limit, which is enforced on the received bytes.
+- **Explicitly unresolved (not settled here):** the edge gateway body limit for the upload route, which is a gateway change owned by the infrastructure coordinator (`proposals/CFG-operational-configuration.md` §6).
+- **Affected documents:** `architecture.md`; `data-models.md` §6.5; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Closes finding F2. Changes no limit: it fixes the unit of D-148.
+
+### D-157 — Configuration synchronization and outage policy
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §4: "Reconciliation interval: 60 seconds. Operational alert: after 300 seconds without successful synchronization. Block new opportunity publication and new competition activation after 900 seconds without successful synchronization. Active competitions continue using their previously bound rules… Measure staleness from the last successful validated synchronization, not the publication timestamp")
+- **Decision:**
+  1. Each consumer reconciles with `config-service` every 60 seconds, besides synchronizing on start and on `config.published`.
+  2. The synchronization age is the time since the last successful validated synchronization. A comparison that finds the applied version still current is such a synchronization and resets the age. The publication time of a version plays no part. The state is stored in the consumer's database and survives a restart.
+  3. At 300 seconds without a successful synchronization the consumer raises one operational alert; at 900 seconds one more. Neither is repeated during the same outage. Recovery is announced once.
+  4. From 900 seconds, publishing a new opportunity (including a remainder) and activating a competition are refused with `CONFIGURATION_STALE`. A consumer that never synchronized is treated the same way.
+  5. Active competitions keep their bound rules, and existing obligations keep their bound conditions (D-069, D-155). No security control is relaxed during an outage.
+  6. The block ends only with a successful synchronization, which applies the latest published version first. A blocked activation or remainder stays pending and runs then.
+  7. Starting without a required setting stays fail closed (D-153 item 6).
+- **Explicitly unresolved (not settled here):** delivery of the alert to people: the consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` events and a log line; no approved alert channel exists yet (`proposals/CFG-operational-configuration.md` §6).
+- **Affected documents:** `architecture.md`; `data-models.md` §0.4; `proposals/CFG-operational-configuration.md` §4, §7; this Decision Log.
+- **Effect:** Settles the reconciliation interval and the stale-configuration policy that D-153 left open.
+
+### D-158 — Initial configuration values
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §7 R1–R7)
+- **Decision:** The following values are approved as the documented values of their settings. They take effect only through Draft → Review → Approve → Publish → Synchronize; none is a code constant and none is inserted into a database directly.
+  1. **Transaction currencies (R1).** `publishing.currency_allowlist` = `IRR` only. Another currency may be enabled later through authorized configuration once the FX and financial infrastructure is operational; until then the registry refuses any other entry. D-016 and D-036 are unchanged.
+  2. **Business time zone (R2).** `publishing.platform_timezone` = `Asia/Tehran`, used for calendar-day rules such as the daily publication limit (D-020). Timestamps are stored in UTC; the server's local zone is never used.
+  3. **Rules identifier (R3).** `competition.rule_version` = `competition-v1`. It names the competition rules and is distinct from the configuration version number; historical values stay in the immutable versions.
+  4. **Automatic bidding (R4).** `autobid.default_interval_seconds` = 120; `autobid.min_interval_seconds` = 60, enforced by the command and shown by the form. There is no maximum interval. D-004 and D-152 controls are unchanged.
+  5. **Competition duration (R5).** `policy.min_duration_minutes` = 240 and `policy.max_duration_minutes` = 1,440, both ends included, minimum ≤ maximum. This is the length of the competition (end − start), not the publication-to-start lead time (D-022). Submission is refused outside the range or when the range is not published. D-025 is unchanged: no competition-time extension.
+  6. **Remainder start delay (R6).** `remainder.start_delay_minutes` = 60. A remainder (D-009, D-010) starts that long after it is created and runs for the parent's duration; it is a new opportunity, not an extension. When the configuration it needs is unavailable the request is kept as a pending operation and retried; one parent never gets two remainders.
+  7. **Quantity tolerance (R7).** None. There is no automatic positive or negative quantity adjustment, settlement difference or allocation rounding tolerance, and no setting for one.
+- **Explicitly unresolved (not settled here):** FX provider identities, credentials and quotation units for any non-IRR pair (the FX rules themselves are already decided: D-016, D-034–D-037, D-078, D-093, D-099).
+- **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §6; `data-models.md` §6.5; `proposals/CFG-operational-configuration.md` §5; this Decision Log.
+- **Effect:** Closes register items R1–R7. With D-159 no registry setting remains open.
+
+### D-159 — Tiered tariff is configurable through the Admin Panel
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §7 R8: "Tiered tariffs must be configurable through the Admin Panel. Support both the approved Fixed and Tiered tariff models… The illustrative rates and brackets discussed with the owner are NOT approved commercial values. Do not seed or activate illustrative rates")
+- **Decision:**
+  1. Two settings carry the Tiered model of D-027 and D-041: `fees.tiered_window_days` (the rolling window `X`) and `fees.tiered_schedule` (ordered tiers, each with an upper volume bound in whole IRR and a percentage; a tier covers volumes above the previous bound up to and including its own, as in D-046; the last tier has no bound). One schedule serves both sides (D-041).
+  2. They follow the same typed validation, versioning, maker-checker approval, immutable publication and audit as every setting.
+  3. No tier bound, rate or window is seeded, documented in the registry or activated by this decision. The Fixed 1.0% model (D-046, D-048) stays available and stays the documented model.
+  4. `fees.tariff_model` = `tiered` cannot be published without both settings, and `fixed` cannot be published without `fees.fixed_percent`. An incomplete model refuses opportunity publication; Fixed is never used in place of Tiered.
+  5. The volume calculation is unchanged (D-028, D-029). Until an authoritative settled-volume source exists, an allocation whose bound model is Tiered is held (`tiered_tariff_inputs_unavailable`).
+- **Explicitly unresolved (not settled here):** the commercial Tiered values to publish; the service that provides each party's settled volume.
+- **Affected documents:** `fees-invoices-payment.md` §3; `admin-panel.md`; `data-models.md` §6.5; `proposals/CFG-operational-configuration.md` §5; this Decision Log.
+- **Effect:** Closes register item R8. Publishes no tariff.
+
+### D-160 — Persian-only Admin Panel and complete configuration change evidence
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Configuration Platform Owner Decisions and Implementation", 2026-12-24, §3: "Record every contributor and action involved in configuration changes… Approval must bind the exact approved revision. An author or editor must not approve their own draft"; §6: "The entire Admin Panel must have a consistent Persian interface. Remove the isolated English-language switch from the configuration page. Preserve reusable translation resources")
+- **Decision:**
+  1. **Language.** The Admin Panel is Persian only, right to left. The configuration page has no language choice. Technical identifiers and Latin values are shown in left-to-right runs. The English texts of the configuration screens are kept as a resource for a possible Admin-wide localization. The Main application's bilingual behaviour is unchanged.
+  2. **Draft history.** Every action on a configuration draft (create, edit, submit, withdraw, approve, reject, publish) is recorded in an append-only history in the Admin database, in the transaction that performs it: operator (Admin IdP subject), time, draft revision, the value and the value before it.
+  3. **Version evidence.** A published version stores, for each change: the original author, every later editor, the approver, the publisher, the approved draft revision and its time, the previous and the new value, and the draft's action history. It is part of the immutable version.
+  4. **Approval.** An approval is given on one revision and is valid only for it. Nobody who created or edited a draft may decide on it; `config-service` also refuses a publication whose approver is among the stated contributors.
+- **Explicitly unresolved (not settled here):** whether the publisher must differ from the authors and approver (not required, as in D-154).
+- **Affected documents:** `admin-panel.md`; `data-models.md` §1.1, §1.2, §6.1; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Closes finding F4. Extends D-153 item 8; changes no permission.

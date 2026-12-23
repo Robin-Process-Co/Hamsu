@@ -79,7 +79,7 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
 **Synchronization (D-153).** The table is written only by the service's synchronization with `config-service`: the whole table is replaced in one transaction by a newer published snapshot. Nothing else populates it; operational SQL into this table is not a supported mechanism. Each consumer also keeps one row of state:
 
-`config_sync_state`: `singleton` BOOLEAN PK; `applied_version_no` BIGINT NOT NULL DEFAULT 0; `applied_config_version_id` UUID NULL; `last_synced_at` TIMESTAMPTZ NULL; `last_attempt_at` TIMESTAMPTZ NULL; `last_error` TEXT NULL. `applied_version_no` never decreases.
+`config_sync_state`: `singleton` BOOLEAN PK; `applied_version_no` BIGINT NOT NULL DEFAULT 0; `applied_config_version_id` UUID NULL; `last_synced_at` TIMESTAMPTZ NULL; `last_attempt_at` TIMESTAMPTZ NULL; `last_error` TEXT NULL. `applied_version_no` never decreases. D-157 adds `stale_alerted_at` and `blocked_alerted_at` TIMESTAMPTZ NULL: when the 300-second and 900-second alerts of the current outage were raised; both are cleared on recovery. The synchronization age is measured from `last_synced_at`.
 
 ---
 
@@ -119,6 +119,21 @@ Indexes: unique `(setting_key)` where `status` is `draft`, `pending_approval`, `
 - `draft_revision` INTEGER NOT NULL — the draft revision the decision was given on; a decision on an older revision is not valid (D-153)
 
 Indexes: `(draft_id, decided_at)`.
+
+### 1.2a `admin_config_draft_event` (D-160)
+
+Append-only history of a draft; a trigger refuses UPDATE and DELETE. One row per action, written in the transaction that performs the action.
+
+- `event_id` UUID PK
+- `draft_id` UUID NOT NULL FK → `admin_config_draft`
+- `draft_revision` INT NOT NULL
+- `action` TEXT NOT NULL (`create` | `edit` | `submit` | `withdraw` | `approve` | `reject` | `publish`)
+- `admin_actor_id` TEXT NOT NULL (Admin IdP subject)
+- `occurred_at` TIMESTAMPTZ NOT NULL
+- `value` JSONB NULL, `previous_value` JSONB NULL
+- `note` TEXT NULL
+
+Indexes: `(draft_id, occurred_at)`.
 
 ### 1.3 `admin_panel_audit`
 
@@ -605,6 +620,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 - `end_time` TIMESTAMPTZ NULL
 - `rule_version` TEXT NULL
 - `bound_config_version_id` UUID NULL (opaque `PG-config` version bound at `Active` under D-069; null until Active)
+- `fee_conditions` JSONB NULL, `fee_config_version_id` UUID NULL (D-155: the fee conditions bound at `Published` and the `PG-config` version they came from; set together, once; a trigger refuses any later change)
 - `parameters_locked_at` TIMESTAMPTZ NULL (set at `Active` for D-069-scoped parameters)
 - `created_at` TIMESTAMPTZ NOT NULL
 - `updated_at` TIMESTAMPTZ NOT NULL
@@ -763,6 +779,8 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 ---
 
 ## 4. `PG-competition` (`competition-service`, including billing)
+
+**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms, reserve replacement and the signature deadline are taken from them; `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
 
 ### 4.1 `competition_lock`
 
@@ -1084,7 +1102,7 @@ Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `c
 - `source_draft_ids` JSONB NULL
 - `is_current` BOOLEAN NOT NULL DEFAULT FALSE
 - `publication_id` UUID NOT NULL UNIQUE — the Admin backend's publication request; a repeated request returns this version (D-153)
-- `approval_evidence` JSONB NOT NULL — per change: setting, draft, author and approver as stated by the Admin backend (D-153)
+- `approval_evidence` JSONB NOT NULL — per change, as stated by the Admin backend (D-153, D-160): setting, draft, original author, every contributor, approver, publisher, approved draft revision and time, previous and new value, and the draft's action history
 - `changed_keys` JSONB NOT NULL — per change: setting, previous value, new value
 
 Partial UNIQUE: at most one row with `is_current` = TRUE.
@@ -1124,7 +1142,7 @@ What each consumer last reported as applied. Operational status for the Admin Pa
 
 ### 6.5 Setting registry (D-153)
 
-The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value.
+The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
 
 ---
 

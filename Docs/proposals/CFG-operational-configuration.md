@@ -1,8 +1,8 @@
 # Operational configuration platform — plan, bootstrap, proposals and decision register
 
-- **Status:** Sections 1–3 describe what Decisions D-153 and D-154 approved and how it is built. Sections 4–6 are **proposals and open items**: nothing in them is active until the owner approves it.
+- **Status:** Sections 1–3 describe what Decisions D-153 and D-154 approved and how it is built. Sections 4–11 are kept as the record of what was proposed and reviewed. **Section 12 states the owner decisions of 2026-12-24 (D-155 to D-160) and wins where an earlier section differs.**
 - **Owners:** `config-service`, Admin configuration management and the marketplace consumers — Agent2. Keycloak, service authentication, Vault and deployment — Agent1.
-- **Governing decisions:** D-057, D-103, D-104, D-116, D-069, D-153, D-154.
+- **Governing decisions:** D-057, D-103, D-104, D-116, D-069, D-153, D-154, D-155, D-156, D-157, D-158, D-159, D-160.
 
 ## 1. Implementation plan
 
@@ -49,7 +49,7 @@ The first publication uses the same workflow as every later one. Nothing is writ
 
 Until step 6, every command that needs a setting is refused. Until the open settings of §5.2 are decided, the commands that need them stay refused: publishing an opportunity needs the platform time zone, the currency allowlist and the rules version.
 
-## 4. Proposals for owner approval (not active)
+## 4. Proposals for owner approval (decided on 2026-12-24 — see §12)
 
 | # | Topic | Proposal | Reason |
 |---|---|---|---|
@@ -83,7 +83,7 @@ These are proposed for version 1. They are **not active**: they become values on
 
 `publishing.daily_limit` cannot be published before the platform time zone is decided, because the registry requires both in one snapshot: the limit is counted per platform calendar day.
 
-### 5.2 Decision register — OPEN
+### 5.2 Decision register — closed by D-158 and D-159 (see §12)
 
 No value below is proposed as a fact. Each stays unpublished, and the registry refuses a draft for it, until the owner records a decision.
 
@@ -107,7 +107,7 @@ The exact runtime behaviour while each item is undecided, and a proposed safe po
 2. **Per-category overrides** of D-022 and D-038 are documented as possible and are not implemented: settings are global.
 3. **Cache TTL (D-116).** Consumers read their local table on every use and hold no in-process cache, so no TTL setting exists.
 
-## 7. Stale configuration — decision matrix (proposal, not active)
+## 7. Stale configuration — decision matrix (superseded by D-157 — see §12)
 
 "Stale" means: time since the last successful comparison with `config-service` (`config_sync_state.last_synced_at`). It only has a meaning once a reconciliation interval is set (P1).
 
@@ -135,7 +135,7 @@ The 5 and 15 minute figures are recommendations for the owner. They are not in t
 - `competition-service` works from its own copy of the locked parameters (`competition_opportunity`), written once from the activation event.
 - **Not bound at Active (finding F1, §11):** tariff model, fixed percentage and the two deadlines are read when the allocation is made and stored there with their configuration version. A publication between Active and allocation therefore changes the fee percentage and deadlines of that competition's allocations.
 
-## 8. Undecided values — exact behaviour and proposed safe policy
+## 8. Undecided values — exact behaviour and proposed safe policy (historical: no value is undecided since D-158 and D-159)
 
 Nothing below is changed by this document. "Proposed" needs owner approval.
 
@@ -212,3 +212,39 @@ Merging does not deploy. Each step below needs its own authorization and is Agen
 | F7 | `config-service` takes the acting operator from `x-admin-operator-id`, sent by the Admin backend with the command-client token (the D-141 pattern, also used by the marketplace and KYC command APIs). A holder of the command-client secret could therefore state any operator id. Agent1's operator proposal (PR #39, finding F6 and decision O-15) would have the service take the operator from the token subject instead. `config-service` reads the operator in one function (`requireAdminCaller`), so the change is local | Open; follows the owner's decision on O-15. Not implemented before approval |
 | F6 | The service images install dependencies without the lockfile (`npm install` in each Dockerfile; existing pattern, not introduced here) | For Agent1 and D-132 review |
 
+## 12. Owner decisions of 2026-12-24 and what they changed
+
+The owner decided the items this document had proposed or left open. The decisions are recorded as D-155 to D-160 in `documentation-governance.md`; where a section above says otherwise, this section and those decisions win.
+
+| Item | Decision | What is built |
+|---|---|---|
+| F1 — fee conditions | D-155 | Tariff model, rate or schedule, response and signature deadlines are bound to the opportunity at `Published`, carried in `opportunity.published`, and used by allocation, reserve replacement and the signature deadline. D-069 still locks the other parameters at `Active`. |
+| F2 — document sizes | D-156 | 10,485,760 / 52,428,800 / 52,428,800 bytes and 300 s. The document list returns the published limits and the upload form checks them. |
+| F4 — audit evidence | D-160 | Append-only draft history in the Admin database; a version stores author, editors, approver, publisher, approved revision, previous and new value and the history. An editor cannot approve. |
+| Synchronization and outage (§4 P1, §7) | D-157 | 60 s reconciliation; alert events at 300 s and 900 s; publication and activation refused from 900 s; recovery applies the latest version first. |
+| R1–R7 | D-158 | IRR only; `Asia/Tehran`; `competition-v1`; automatic bidding 120 s default and 60 s minimum, no maximum; duration 240–1,440 min; remainder delay 60 min with a durable retried request; no quantity tolerance. |
+| R8 | D-159 | `fees.tiered_window_days` and `fees.tiered_schedule` are configurable; nothing is seeded; an incomplete model refuses publication. |
+| R9 | none needed | FX governance was already decided (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`). Nothing here changes it. No non-IRR currency can be enabled, so no FX rate is used in this phase. The documented baseline fallback is not treated as a rate for every pair: its quotation units and applicability are not verified, and provider identities and credentials are missing. |
+| Admin language | D-160 | The configuration page is Persian only; the English texts remain as a resource. |
+
+### 12.1 First publication
+
+Every setting with a documented value in the registry can now be drafted. The first version is produced through the workflow of §3 by real operators; nothing is inserted into a database. The registry test publishes exactly these documented values as one version to prove that they are consistent together. The Tiered settings have no documented value and are not part of the first version.
+
+### 12.2 Dependencies that remain
+
+| Dependency | Owner | State |
+|---|---|---|
+| Edge gateway body limit for `POST /api/v1/opportunities/{id}/documents` | Agent1 (gateway), owner authorization | The live edge has no `client_max_body_size`, so the nginx default of 1 MiB applies and a file over 1 MiB is refused with 413 before it reaches the service. Needed: an exact-path location a little above 10,485,760 bytes (for example 11m), as for the visual-KYC route. The upload is a raw body, not multipart, so the overhead is headers only. Kong has no body limit on the proxy. The service body parser allows 26 MiB and the service enforces the file limit itself. Not changed on this branch. |
+| Delivery of synchronization alerts | Agent1 (infrastructure), Agent3 (notifications, not started) | The consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` to the outbox and write a `config_sync_alert` log line. No approved alert channel exists on the VPS: no monitoring or alerting component and no log shipping. Until one consumes these events or log lines, nobody is paged. |
+| Service authentication for consumers (§9) | Agent1 | The owner approved independent identities, least privilege and Vault-backed secrets. The issuer is not named yet: the dedicated service realm `hamsu-services` stays a proposal awaiting the owner's choice (Agent1's item O-20). Per-consumer confidential clients, an explicit audience and client allowlist, read-only scope, Vault agent delivery and rotation, network isolation and failure handling are specified in §9. The code already separates the read credential from the Admin command credential, so a consumer cannot publish. No credential was created. |
+| Operator identity in commands | Agent1 (PR #39, D-161) | Agent1 reports that the owner approved deriving the operator from an operator token. `config-service` reads the operator in one place (`requireAdminCaller`) and will follow that contract after it is approved in detail and verified; not implemented on this branch. |
+| Approval of a later-suspended approver | Agent1 (PR #39, D-162) | Agent1 reports the owner's decision that a valid historical approval stays valid. This branch already behaves so: an approval is bound to its revision and is not re-evaluated against the approver's later state; publication needs an active operator holding `config:publish`. |
+| Permission labels | Agent1 (PR #38) | PR #38 is not merged. The four `config:*` labels stay in `permissions.tsx` on this branch; whichever of the two merges second moves them to `admin-labels.ts`. |
+| Settled-volume source for Tiered | fee and payment work (not started) | Without it an allocation whose bound model is Tiered is held. |
+| Attachment storage and malware scanning at deployment; notification delivery | Agent3 (not started) | Unchanged from §6. Recorded for later coordination; nothing here waits on it. |
+| Real operator acceptance | Agent1 (operator lifecycle) | Blocked until real operators exist. |
+
+### 12.3 Late activation
+
+A competition whose activation was refused during an outage is activated by the same job after synchronization recovers, with its published window unchanged (D-025: no extension). If the outage outlasts the window, the existing lifecycle rules for a late activation apply; this document adds none.

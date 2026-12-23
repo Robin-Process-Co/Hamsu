@@ -141,6 +141,8 @@ Current lock boundaries that must not be collapsed into one undifferentiated eve
 
 **Historical (superseded as the general mutable-parameter trigger):** “first valid offer” locking for those general parameters. Do not treat a first-valid-offer trigger as current requirements for D-069-scoped parameters.
 
+**Decision D-155 — fee conditions:** the announced fee conditions (tariff model and rate or schedule, response and signature deadlines) lock earlier, at `Published`, and are used unchanged by allocation and reserve replacement (`opportunity-publishing.md`). D-069 above is unchanged for the parameters it names.
+
 Changing a locked condition is not ordinary opportunity editing. Any exceptional action must follow its authorized process, preserve history, and record its calculation impact. Rollback of global configuration, concurrent publish races, and post-lock exceptional amendment catalogs are **not** settled solely by D-069 and remain with their governing owners where still open.
 
 Administrative access does not itself authorize changing weights, selecting a preferred winner, or bypassing a lock.
@@ -327,7 +329,7 @@ Automatic bidding changes price only. It must not change the participant's offer
 The participant specifies:
 
 - A maximum purchase price (buy ceiling) for an auction, or a minimum sale price (sell floor) for a tender.
-- A periodic checking interval. The default interval is 2 minutes; the participant may select a different interval, such as 5 minutes.
+- A periodic checking interval. The default interval is 2 minutes; the participant may select a different interval, such as 5 minutes. **Decision D-158:** the default (120 seconds) and the minimum selectable interval (60 seconds) are published configuration values; a shorter interval is refused by the command and by the form, and there is no maximum interval.
 
 Every automatically submitted offer or revision must comply with the opportunity's currency, price-direction rules, the absolute price-grid and step-range rules in Section 5.5, and all other admission and amendment requirements.
 
