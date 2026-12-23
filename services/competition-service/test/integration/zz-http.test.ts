@@ -223,6 +223,43 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
   }
 });
 
+test("http: viewerCanParticipate follows the identity decision, and offer commands enforce it again", async () => {
+  await start();
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  accounts.clear();
+  const now = Date.now();
+  const { opportunityId, organizerPartyId } = await publish({
+    start_time: new Date(now - 60_000).toISOString(), end_time: new Date(now + 3_600_000).toISOString(),
+  });
+  account("alice");
+  account("debtor", false);
+  accounts.set("org", {
+    accountId: randomUUID(),
+    context: {
+      partyId: organizerPartyId, partyType: "legal_entity",
+      organizer: { allowed: true, reasons: [] }, participant: { allowed: true, reasons: [] },
+    },
+  });
+  const view = async (session: string) => (await call(`/api/v1/competitions/${opportunityId}`, { session })).body;
+
+  const [alice, debtor, organizer] = [await view("alice"), await view("debtor"), await view("org")];
+  assert.deepEqual([alice.viewerCanParticipate, alice.viewerIsOrganizer], [true, false]);
+  assert.deepEqual([debtor.viewerCanParticipate, debtor.viewerIsOrganizer], [false, false]);
+  // Allowed as a participant elsewhere, never on its own opportunity (competition-rules.md §2.5).
+  assert.deepEqual([organizer.viewerCanParticipate, organizer.viewerIsOrganizer], [false, true]);
+  for (const body of [alice, debtor, organizer]) assert.ok(!JSON.stringify(body).includes(organizerPartyId));
+
+  // The flag is feedback only: the server decides again on every command.
+  const refused = await call("/api/v1/offers", { method: "POST", session: "debtor", body: offer(opportunityId) });
+  assert.equal(refused.status, 403);
+  const own = await call("/api/v1/offers", { method: "POST", session: "org", body: offer(opportunityId) });
+  assert.deepEqual([own.status, own.body.code], [403, "ORGANIZER_CANNOT_PARTICIPATE"]);
+  assert.equal((await query("SELECT 1 FROM offer")).length, 0);
+  const accepted = await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(opportunityId) });
+  assert.equal(accepted.body.status, "accepted");
+});
+
 test("http: shutdown", async () => {
   await rankingHub.stop();
   await app?.close();

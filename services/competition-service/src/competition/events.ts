@@ -51,9 +51,9 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
           max_price_step, qcap, qmin, quantity_step, price_weight, quantity_weight, min_allocation_quantity,
           min_total_allocation, max_winner_count, full_completion_required, automatic_extension_enabled, is_remainder,
           start_time, end_time, withdrawal_deadline, rule_version, phase, source_event_id, created_at, updated_at,
-          title, price_unit, quantity_unit)
+          title, price_unit, quantity_unit, participant_compliance_required)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27)
+               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27, $28)
        ON CONFLICT (opportunity_id) DO NOTHING
        RETURNING opportunity_id`,
       [
@@ -84,6 +84,8 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
         label(p, "title"),
         label(p, "price_unit"),
         label(p, "quantity_unit"),
+        // Absent on events published before Decision D-148: nothing is asked of participants.
+        p.participant_compliance_required === true,
       ],
       db,
     );
@@ -142,7 +144,26 @@ export const onCommitmentSigned: EventHandler = async (envelope) => {
   await finalizeAllocation(text(p, "opportunity_id"), text(p, "allocation_id"));
 };
 
+/**
+ * Keeps the latest compliance answer of one participant (Decision D-148). Events may arrive
+ * out of order or twice; only a newer event changes the row.
+ */
+export const onParticipantComplianceChanged: EventHandler = async (envelope) => {
+  const p = envelope.payload;
+  if (typeof p.complete !== "boolean") throw new Error("Event payload field complete is missing");
+  await query(
+    `INSERT INTO participant_compliance (opportunity_id, party_id, complete, event_time, source_event_id)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (opportunity_id, party_id) DO UPDATE
+       SET complete = EXCLUDED.complete, event_time = EXCLUDED.event_time, source_event_id = EXCLUDED.source_event_id,
+           updated_at = clock_timestamp()
+     WHERE participant_compliance.event_time < EXCLUDED.event_time`,
+    [text(p, "opportunity_id"), text(p, "party_id"), p.complete, envelope.timestamp, envelope.event_id],
+  );
+};
+
 export const EVENT_HANDLERS: Record<string, EventHandler> = {
+  "opportunity.participant_compliance_changed": onParticipantComplianceChanged,
   "opportunity.published": onOpportunityPublished,
   "opportunity.activated": onOpportunityActivated,
   "opportunity.cancelled": onOpportunityCancelled,

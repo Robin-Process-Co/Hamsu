@@ -1,7 +1,7 @@
 import { mustNumeric } from "../domain/decimal";
 import { getPool, query } from "../infra/db";
 import { badRequest, notFound } from "../infra/errors";
-import { dbClock, loadCompetition, type Competition } from "./store";
+import { complianceSatisfied, dbClock, loadCompetition, type Competition } from "./store";
 
 const dec = (value: string | null) => (value === null ? null : mustNumeric(value).toDecimal());
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -83,6 +83,8 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
     viewerIsOrganizer: competition.organizerPartyId === viewerPartyId,
     // Feedback only: every offer command checks the identity decision again (state-machines.md §12.1).
     viewerCanParticipate: participantAllowed && competition.organizerPartyId !== viewerPartyId,
+    complianceRequired: competition.participantComplianceRequired,
+    viewerComplianceComplete: await complianceSatisfied(getPool(), competition, viewerPartyId),
     serverTime: clock.iso,
   };
 }

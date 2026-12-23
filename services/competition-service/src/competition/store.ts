@@ -17,6 +17,8 @@ export type Competition = {
   conditions: AllocationConditions;
   automaticExtensionEnabled: boolean;
   isRemainder: boolean;
+  /** Decision D-148: offers need the participant's compliance to be complete. */
+  participantComplianceRequired: boolean;
   startMs: bigint;
   endMs: bigint;
   startTime: Date;
@@ -63,6 +65,20 @@ export async function lockCompetition(db: Db, opportunityId: string): Promise<bo
     db,
   );
   return rows.length === 1;
+}
+
+/**
+ * Whether the participant may offer as far as compliance goes. An opportunity that asks for
+ * nothing always passes; otherwise only a recorded `complete` does (fail closed).
+ */
+export async function complianceSatisfied(db: Db, competition: Competition, partyId: string): Promise<boolean> {
+  if (!competition.participantComplianceRequired) return true;
+  const rows = await query<{ complete: boolean }>(
+    "SELECT complete FROM participant_compliance WHERE opportunity_id = $1 AND party_id = $2",
+    [competition.opportunityId, partyId],
+    db,
+  );
+  return rows[0]?.complete === true;
 }
 
 export async function bumpLock(db: Db, opportunityId: string): Promise<void> {
@@ -121,6 +137,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     },
     automaticExtensionEnabled: r.automatic_extension_enabled as boolean,
     isRemainder: r.is_remainder as boolean,
+    participantComplianceRequired: r.participant_compliance_required === true,
     startMs: BigInt(r.start_ms as string),
     endMs: BigInt(r.end_ms as string),
     startTime: r.start_time as Date,

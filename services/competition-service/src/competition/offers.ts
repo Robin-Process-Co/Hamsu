@@ -12,6 +12,7 @@ import {
   bumpLock,
   dbClock,
   isWithinWindow,
+  complianceSatisfied,
   loadCompetition,
   lockCompetition,
   recomputeRanking,
@@ -273,6 +274,8 @@ export async function submitOffer(
       return rejectWith(clock.ms < competition.startMs ? "WINDOW_NOT_OPEN" : "WINDOW_CLOSED");
     }
     if (head && head.status !== "active") return rejectWith("OFFER_NOT_ACTIVE");
+    // Decision D-148: required participant declarations and clean documents come first.
+    if (!(await complianceSatisfied(db, competition, actor.partyId))) return rejectWith("COMPLIANCE_INCOMPLETE");
 
     const price = parseDecimal(input.unitPrice);
     const quantity = parseDecimal(input.quantity);
