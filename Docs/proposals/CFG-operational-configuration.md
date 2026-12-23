@@ -20,8 +20,8 @@
 
 | Process | Variables |
 |---|---|
-| `config-service` | `DATABASE_URL`, `RABBITMQ_URL`, `ADMIN_OIDC_ISSUER`, `ADMIN_OIDC_JWKS_URL`, `CONFIG_COMMAND_CLIENT_ID`, `CONFIG_COMMAND_AUDIENCE`, `CONFIG_READ_OIDC_ISSUER`, `CONFIG_READ_JWKS_URL`, `CONFIG_READ_AUDIENCE`, `CONFIG_READ_CLIENTS` (`client=service` pairs) |
-| Admin Panel | `CONFIG_COMMAND_BASE_URL`, `CONFIG_COMMAND_CLIENT_ID`, `CONFIG_COMMAND_CLIENT_SECRET_FILE`, optional `CONFIG_COMMAND_TOKEN_URL` |
+| `config-service` | `DATABASE_URL`, `RABBITMQ_URL`, `ADMIN_OIDC_ISSUER`, `ADMIN_SIGNING_KEYS_FILE`, `ADMIN_PANEL_CLIENT_ID`, `CONFIG_COMMAND_CLIENT_ID` (allowlist), `CONFIG_COMMAND_AUDIENCE`, `CONFIG_READ_OIDC_ISSUER`, `CONFIG_READ_JWKS_URL`, `CONFIG_READ_AUDIENCE`, `CONFIG_READ_CLIENTS` (`client=service` pairs) |
+| Admin Panel | `CONFIG_COMMAND_BASE_URL`, `CONFIG_COMMAND_CLIENT_ID`, `CONFIG_COMMAND_CLIENT_SECRET_FILE`, `CONFIG_COMMAND_AUDIENCE`, optional `CONFIG_COMMAND_TOKEN_URL`; the operator-token exchange uses the existing `ADMIN_OIDC_CLIENT_ID` and `ADMIN_OIDC_CLIENT_SECRET` |
 | `opportunity-service`, `competition-service` | `CONFIG_SERVICE_URL`, `CONFIG_READ_TOKEN_URL`, `CONFIG_READ_CLIENT_ID`, `CONFIG_READ_CLIENT_SECRET_FILE`, `CONFIG_RECONCILE_SECONDS` |
 
 With any of these missing the affected path refuses to work; there is no fallback credential and no default value.
@@ -209,7 +209,7 @@ Merging does not deploy. Each step below needs its own authorization and is Agen
 | F3 | A consumer accepted a snapshot with the applied version number and another version id as "unchanged" | **Fixed** in the follow-up commit: refused, recorded as `version_identity_conflict`, readiness 503; test added in both services |
 | F4 | `config-service` receives only the first author of a draft. A later editor is kept as an author in the Admin database, where the author-approver rule is enforced, but is absent from the evidence stored with the version | Open, low risk: recommended to send all authors |
 | F5 | The Admin marks drafts published and writes the audit entry after `config-service` answers; these are two statements. A crash between them leaves the drafts claimed; repeating the publication replays the same version and completes both | Covered by the idempotent retry; documented |
-| F7 | `config-service` takes the acting operator from `x-admin-operator-id`, sent by the Admin backend with the command-client token (the D-141 pattern, also used by the marketplace and KYC command APIs). A holder of the command-client secret could therefore state any operator id. Agent1's operator proposal (PR #39, finding F6 and decision O-15) would have the service take the operator from the token subject instead. `config-service` reads the operator in one function (`requireAdminCaller`), so the change is local | Open; follows the owner's decision on O-15. Not implemented before approval |
+| F7 | `config-service` takes the acting operator from `x-admin-operator-id`, sent by the Admin backend with the command-client token (the D-141 pattern, also used by the marketplace and KYC command APIs). A holder of the command-client secret could therefore state any operator id. Agent1's operator proposal (PR #39, finding F6 and decision O-15) would have the service take the operator from the token subject instead. `config-service` reads the operator in one function (`requireAdminCaller`), so the change is local | Closed by §13: the operator is the subject of the operator token; a stated id is never used |
 | F6 | The service images install dependencies without the lockfile (`npm install` in each Dockerfile; existing pattern, not introduced here) | For Agent1 and D-132 review |
 
 ## 12. Owner decisions of 2026-12-24 and what they changed
@@ -236,15 +236,64 @@ Every setting with a documented value in the registry can now be drafted. The fi
 | Dependency | Owner | State |
 |---|---|---|
 | Edge gateway body limit for `POST /api/v1/opportunities/{id}/documents` | Agent1 (gateway), owner authorization | The live edge has no `client_max_body_size`, so the nginx default of 1 MiB applies and a file over 1 MiB is refused with 413 before it reaches the service. Needed: an exact-path location a little above 10,485,760 bytes (for example 11m), as for the visual-KYC route. The upload is a raw body, not multipart, so the overhead is headers only. Kong has no body limit on the proxy. The service body parser allows 26 MiB and the service enforces the file limit itself. Not changed on this branch. |
-| Delivery of synchronization alerts | Agent1 (infrastructure), Agent3 (notifications, not started) | The consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` to the outbox and write a `config_sync_alert` log line. No approved alert channel exists on the VPS: no monitoring or alerting component and no log shipping. Until one consumes these events or log lines, nobody is paged. |
-| Service authentication for consumers (§9) | Agent1 | The owner approved independent identities, least privilege and Vault-backed secrets. The issuer is not named yet: the dedicated service realm `hamsu-services` stays a proposal awaiting the owner's choice (Agent1's item O-20). Per-consumer confidential clients, an explicit audience and client allowlist, read-only scope, Vault agent delivery and rotation, network isolation and failure handling are specified in §9. The code already separates the read credential from the Admin command credential, so a consumer cannot publish. No credential was created. |
-| Operator identity in commands | Agent1 (PR #39, D-161) | Agent1 reports that the owner approved deriving the operator from an operator token. `config-service` reads the operator in one place (`requireAdminCaller`) and will follow that contract after it is approved in detail and verified; not implemented on this branch. |
+| Delivery of synchronization alerts | Agent1 (infrastructure), Agent3 (notifications, not started) | The consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` to the outbox and write a `config_sync_alert` log line. No approved alert channel exists on the VPS: no monitoring or alerting component and no log shipping. Until one consumes these events or log lines, nobody is paged. An **emitted** alert (outbox row and log line, proven by tests) is therefore not a **delivered** alert (received by an authorized recipient): delivery is NOT TESTED and has no owner-approved channel or recipient list. Agent3 was not reachable on 2026-12-24, so the delivery contract is not agreed. |
+| Service authentication for consumers (§9) | Agent1 | The owner approved independent identities, least privilege and Vault-backed secrets. Agent1 reports the issuer as the dedicated service realm `hamsu-services` of the main identity provider (PR #39, D-163), with the clients `svc-opportunity-service` and `svc-competition-service`, the audience `hamsu-config-read` and a token life of at most 300 s; the reader check of this branch matches it (exact issuer, strict key id, audience, service account, client allowlist). Per-consumer confidential clients, an explicit audience and client allowlist, read-only scope, Vault agent delivery and rotation, network isolation and failure handling are specified in §9. The code already separates the read credential from the Admin command credential, so a consumer cannot publish. No credential was created. |
+| Operator identity in commands | Agent1 (PR #39, D-161) | Agent1 reports that the owner approved deriving the operator from an operator token. Implemented on this branch to the contract Agent1 confirmed as final — see §13. Live clients, scopes, key delivery and credentials are Agent1's and were not created. |
 | Approval of a later-suspended approver | Agent1 (PR #39, D-162) | Agent1 reports the owner's decision that a valid historical approval stays valid. This branch already behaves so: an approval is bound to its revision and is not re-evaluated against the approver's later state; publication needs an active operator holding `config:publish`. |
 | Permission labels | Agent1 (PR #38) | PR #38 is not merged. The four `config:*` labels stay in `permissions.tsx` on this branch; whichever of the two merges second moves them to `admin-labels.ts`. |
-| Settled-volume source for Tiered | fee and payment work (not started) | Without it an allocation whose bound model is Tiered is held. |
+| Settled-volume source for Tiered | fee and payment work (not started) | Without it an allocation whose bound model is Tiered is held. The integration proposal is `FEE-tiered-settled-volume.md`; its §7 lists the owner decisions it needs. Nothing of it is built and no rate exists. |
 | Attachment storage and malware scanning at deployment; notification delivery | Agent3 (not started) | Unchanged from §6. Recorded for later coordination; nothing here waits on it. |
 | Real operator acceptance | Agent1 (operator lifecycle) | Blocked until real operators exist. |
 
 ### 12.3 Late activation
 
 A competition whose activation was refused during an outage is activated by the same job after synchronization recovers, with its published window unchanged (D-025: no extension). If the outage outlasts the window, the existing lifecycle rules for a late activation apply; this document adds none.
+
+## 13. Operator and service authentication of Admin commands (implemented 2026-12-24)
+
+The contract is Agent1's (PR #39, `admin-operator-lifecycle.md` §15, decisions D-161 and D-163 recorded there, not in this branch). This section states what `config-service` and the Admin configuration client do. Where the two documents differ, Agent1's contract is the authority and this branch is corrected.
+
+| Rule | Behaviour |
+|---|---|
+| Two tokens on every command | `Authorization: Bearer` carries the service token of the configuration command client. `X-Admin-Operator-Token` carries the operator token. Both are Admin realm tokens, RS256, exact issuer, 30 s clock tolerance. There is no optional or log-only mode. |
+| Service token | Audience contains the command audience; `azp` is in the command-client allowlist; the subject is a service account. |
+| Operator token | Issued to the Admin Panel client by token exchange from the operator's server-side session; audience exactly the command audience and nothing else; `sid`, `sub` and `jti` present; not a service account; life at most 60 s. |
+| Operator identity | The operator is the operator token's subject. No header or body field names the operator. The Admin client sends none. If `x-admin-operator-id` arrives and differs from the subject, the command is refused. |
+| Signing keys | Read from the file named by `ADMIN_SIGNING_KEYS_FILE` (`serial`, `published_at`, public RS256 keys). Re-read every 5 minutes and once on an unknown key id; only a higher serial replaces the set; an unreadable or private-bearing file changes nothing; a set older than 24 hours refuses every command. The key is the one the token names; a token without a key id is refused. `config-service` never calls the Admin identity provider. |
+| Single use | Publication is the sensitive command. Its operator token id is inserted into `operator_token_use` in the publication transaction; a token seen before publishes nothing. Reads and validation may reuse a token within its life. |
+| Evidence | A version stores, next to the publisher, how the publisher was authenticated: command client, operator subject, identity-provider session, permission and correlation id (`publication_auth`). No token or token id is stored with the version. |
+| Admin side | `admin/src/lib/operator-token.ts` exchanges the session token for any command audience (audience and scope sent together), renews an expired session token from the stored refresh token, reuses a read token for at most 60 s in memory and takes a new token for every publication. A refused exchange answers 401 and ends the Admin session. Tokens are never logged, stored or sent to the browser. |
+
+| Refusal | Answer |
+|---|---|
+| Service token missing, malformed, wrong signature, key, issuer, audience or expired | `401 COMMAND_AUTH_REQUIRED` |
+| Valid service token of a client that is not allowed, or not a service account | `403 COMMAND_CLIENT_REJECTED` |
+| Any fault of the operator token | `401 OPERATOR_TOKEN_INVALID` |
+| Stated operator differs from the token subject | `403 OPERATOR_MISMATCH` |
+| Permission is not the one the route needs | `403 PERMISSION_KEY_NOT_APPROVED` |
+| Operator token already used for a publication | `409 OPERATOR_TOKEN_REPLAYED` |
+| No usable signing-key set | `503 SIGNING_KEYS_STALE` |
+
+**Attribution.** Publisher: the operator token's subject, verified by `config-service`. Author, contributors and approver of each change: taken by the Admin backend from the append-only draft history (D-160), where each was recorded from that operator's own session at the time; `config-service` stores them as historical evidence and does not treat them as the caller. Maker-checker is enforced in the Admin backend (D-154) and is unchanged.
+
+**Not done here.** No Keycloak client, scope, mapper, token-exchange permission, Vault path, key file or credential was created; these are Agent1's. Until they exist on a deployment, every configuration command is refused there (`503 CONFIG_COMMAND_UNCONFIGURED` or `503 SIGNING_KEYS_STALE`), which is the intended fail-closed state.
+
+### 13.1 Acceptance with real operators (prepared, blocked until Agent1 completes the operator lifecycle)
+
+To be run on a deployment with real Admin operators, each a distinct person, after separate owner authorization. Nothing below was run against a live system.
+
+| # | Check | Expected |
+|---|---|---|
+| 1 | Operator A (holding `config:manage`) drafts and submits a documented value; operator B (`config:approve`) approves; operator C or B (`config:publish`) publishes | A new version; its evidence names A as author, B as approver, the publisher from the token; `publication_auth` holds the client, subject, session and permission |
+| 2 | A tries to approve A's own draft; an editor tries to approve | Refused (D-154, D-160) |
+| 3 | A request to `config-service` with the service token and a forged `x-admin-operator-id` and no operator token | `401 OPERATOR_TOKEN_INVALID` |
+| 4 | A request with a valid operator token and an `x-admin-operator-id` naming another operator | `403 OPERATOR_MISMATCH` |
+| 5 | An operator token exchanged for another command API (for example the marketplace audience) | `401 OPERATOR_TOKEN_INVALID` |
+| 6 | The publication request repeated with the same operator token | `409 OPERATOR_TOKEN_REPLAYED`; no second version |
+| 7 | An operator suspended by Agent1's lifecycle, with the Admin session still open, publishes | Refused at once; the Admin session ends; the drafts stay approved and another operator can publish them |
+| 8 | Key rotation with overlap, then withdrawal of the old key | Commands continue during overlap; tokens of the withdrawn key are refused |
+| 9 | Key delivery stopped for more than 24 hours | `503 SIGNING_KEYS_STALE`; consumer synchronization continues |
+| 10 | A fee condition changed after an opportunity is `Published` | The opportunity keeps its bound conditions (D-155) |
+| 11 | `config-service` unreachable for a consumer beyond 300 s and 900 s | Alert events emitted; publication and activation refused from 900 s (D-157); whether an authorized recipient receives the alert is recorded separately |
+| 12 | A version's rows updated or deleted directly | Refused by the database triggers |
+

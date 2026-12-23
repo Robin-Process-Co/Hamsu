@@ -1098,15 +1098,18 @@ Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `c
 - `config_version_id` UUID PK
 - `version_no` BIGINT NOT NULL UNIQUE
 - `published_at` TIMESTAMPTZ NOT NULL
-- `published_by_admin_actor_id` TEXT NOT NULL
+- `published_by_admin_actor_id` TEXT NOT NULL — the subject of the publisher's verified operator token
 - `source_draft_ids` JSONB NULL
 - `is_current` BOOLEAN NOT NULL DEFAULT FALSE
 - `publication_id` UUID NOT NULL UNIQUE — the Admin backend's publication request; a repeated request returns this version (D-153)
 - `approval_evidence` JSONB NOT NULL — per change, as stated by the Admin backend (D-153, D-160): setting, draft, original author, every contributor, approver, publisher, approved draft revision and time, previous and new value, and the draft's action history
 - `changed_keys` JSONB NOT NULL — per change: setting, previous value, new value
+- `publication_auth` JSONB NULL — how the publisher was authenticated: command client, operator subject, identity-provider session, permission, correlation id. Never a token. NULL only for a version published before the operator-token contract
 
 Partial UNIQUE: at most one row with `is_current` = TRUE.
 Indexes: `(published_at DESC)`.
+
+`operator_token_use` (`token_id` TEXT PK, `expires_at` TIMESTAMPTZ NOT NULL, `used_at` TIMESTAMPTZ NOT NULL) records the operator token of each publication in the publication's transaction, so a token is accepted once; rows are removed after expiry. It holds token ids only.
 
 A version is a complete snapshot: it has one entry for every published setting, not only the changed ones. Rows are immutable (D-153): a trigger refuses every DELETE and every UPDATE except moving `is_current` from TRUE to FALSE.
 
