@@ -670,5 +670,62 @@ else
 fi
 unset TLS_PROFILE
 
+refresh_tree() {
+  setup_tree all_ok
+  mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+  printf 'cert\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem"
+  printf 'key\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/privkey.pem"
+  printf 'server { server_name app-hamsu.com; ssl_certificate old; } # OLD-RENDER\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+  printf 'server { server_name app.149-33-57-212.sslip.io; ssl_certificate live; } # TRANSITION\n' > "$WORK/var/nginx/hamsu/main-https-sslip.conf"
+}
+
+refresh_tree
+refresh_out="$(refresh_https 2>&1)"
+conf="$WORK/var/nginx/hamsu/main-https.conf"
+if [[ "$refresh_out" == *"main_tls_refresh: PASS app-hamsu.com"* && "$RELOADS" -eq 1 ]] \
+  && ! grep -q 'OLD-RENDER' "$conf" && grep -q 'TRANSITION' "$conf" \
+  && grep -q 'server_name app-hamsu.com;' "$conf" \
+  && grep -qF 'location ~ "^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$" {' "$conf" \
+  && grep -q 'client_max_body_size 6m;' "$conf"; then
+  pass "refresh re-renders the active HTTPS server from the template and keeps the transition server"
+else
+  fail "refresh re-renders the active HTTPS server from the template and keeps the transition server"
+  printf '%s\n' "$refresh_out"
+fi
+
+refresh_tree
+nginx_test() { return 1; }
+set +e
+refresh_https >/dev/null 2>&1; refresh_rc=$?
+set -e
+if [[ "$refresh_rc" -ne 0 && "$RELOADS" -eq 0 ]] && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.conf"; then
+  pass "refresh rejected by nginx -t restores the previous server and does not reload"
+else
+  fail "refresh rejected by nginx -t restores the previous server and does not reload"
+fi
+
+setup_tree all_ok
+printf 'UNTOUCHED\n' > "$WORK/var/nginx/hamsu/main-https.conf"
+set +e
+refresh_out="$(refresh_https 2>&1)"; refresh_rc=$?
+set -e
+if [[ "$refresh_rc" -ne 0 && "$refresh_out" == *"BLOCKER"* && "$(cat "$WORK/var/nginx/hamsu/main-https.conf")" == "UNTOUCHED" ]]; then
+  pass "refresh without active HTTPS changes nothing"
+else
+  fail "refresh without active HTTPS changes nothing"
+fi
+
+# D-156: only the document upload route is raised; nothing raises the limit globally.
+tmpl="$ROOT_DIR/infra/nginx/main-https.conf.template"
+if [[ "$(grep -c 'client_max_body_size' "$tmpl")" -eq 2 ]] \
+  && [[ "$(grep -c 'client_max_body_size 12m;' "$tmpl")" -eq 1 ]] \
+  && awk 'index($0, "location ~ \"^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$\" {"){f=1} f&&/client_max_body_size 12m;/{ok=1} f&&/^    }/{f=0} END{exit !ok}' "$tmpl" \
+  && awk '/location \/api\/ \{/{f=1} f&&/client_max_body_size/{bad=1} f&&/^    }/{f=0} END{exit bad}' "$tmpl" \
+  && ! grep -rq 'client_max_body_size' "$ROOT_DIR/infra/nginx/edge.conf" "$ROOT_DIR/infra/nginx/main-http.conf.template"; then
+  pass "only the document upload route carries 12m; /api/ and the HTTP server keep the default"
+else
+  fail "only the document upload route carries 12m; /api/ and the HTTP server keep the default"
+fi
+
 printf 'results pass=%s fail=%s\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

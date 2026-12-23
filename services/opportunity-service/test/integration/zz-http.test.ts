@@ -5,13 +5,17 @@ import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "../../src/app.module";
+import { setDocumentScanner } from "../../src/documents/scanner";
+import { setDocumentStorage } from "../../src/documents/storage";
+import { TRANSPORT_LIMIT_BYTES, useUploadParser } from "../../src/http/documents.controller";
 import { resetJwksCache } from "../../src/infra/admin-command";
 import { approveOpportunity } from "../../src/opportunity/review";
 import { DomainError } from "../../src/infra/errors";
 import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
-import { count, DEFAULT_CONFIG, draftInput, events, resetDb, setConfig, state } from "./helpers";
+import { count, DEFAULT_CONFIG, draftInput, events, memoryStorage, PDF, resetDb, setConfig, state } from "./helpers";
 
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
 const sessionName = (cookie?: string) => /(?:^|;\s*)s=([a-z0-9]+)/.exec(cookie ?? "")?.[1];
@@ -69,7 +73,8 @@ async function start(): Promise<void> {
   process.env.MARKET_COMMAND_AUDIENCE = "hamsu-market-command";
   process.env.IDEMPOTENCY_TTL_OPPORTUNITY_CREATE_SECONDS = "600";
   resetJwksCache();
-  app = await NestFactory.create(AppModule, { logger: false });
+  app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false });
+  useUploadParser(app as NestExpressApplication);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
   await app.listen(0, "127.0.0.1");
   base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
@@ -252,6 +257,42 @@ test("http internal: the four catalog and document keys are independent and no w
     delete process.env.MARKET_COMMAND_KEY_DOCUMENT_REVIEW;
     assert.equal(moved.status, 403, `${path} configured override`);
   }
+});
+
+test("http upload: D-156 file limit and 12 MiB transport ceiling; session, CSRF and signature still apply", async () => {
+  await fresh();
+  account("org");
+  process.env.DOCUMENT_URL_SIGNING_KEY = "test-signing-key-0123456789abcdef0123456789";
+  const storage = memoryStorage();
+  setDocumentStorage(storage);
+  setDocumentScanner({ scan: async () => ({ clean: true as const }) });
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  assert.equal(created.status, 201);
+  const path = `/api/v1/opportunities/${created.body.opportunityId}/documents?kind=opportunity`;
+  const sized = (bytes: number) => Buffer.concat([PDF, Buffer.alloc(bytes - PDF.length, 0x20)]);
+  const upload = async (body: Buffer, o: { session?: string | null; type?: string; csrf?: boolean } = {}) => {
+    const headers: Record<string, string> = { "content-type": o.type ?? "application/pdf", "x-filename": encodeURIComponent("گواهی.pdf") };
+    const session = o.session === undefined ? "org" : o.session;
+    if (session) headers.cookie = `s=${session}`;
+    if (session && o.csrf !== false) headers["x-hamsu-csrf"] = `csrf-${session}`;
+    const res = await fetch(base + path, { method: "POST", headers, body });
+    const text = await res.text();
+    let json: Record<string, any> = {};
+    try { json = JSON.parse(text); } catch { json = {}; }
+    return { status: res.status, code: json.code as string | undefined };
+  };
+  assert.equal(TRANSPORT_LIMIT_BYTES, 12_582_912);
+  const exact = await upload(sized(10_485_760));
+  assert.equal(exact.status, 201, `exact 10 MiB: ${exact.code}`);
+  assert.deepEqual(await upload(sized(10_485_761)), { status: 422, code: "DOCUMENT_TOO_LARGE" });
+  assert.deepEqual(await upload(sized(12_582_912)), { status: 422, code: "DOCUMENT_TOO_LARGE" });
+  assert.equal((await upload(sized(12_582_913))).status, 413);
+  assert.equal((await upload(sized(1_000), { session: null })).status, 401);
+  assert.equal((await upload(sized(1_000), { csrf: false })).status, 403);
+  assert.deepEqual(await upload(Buffer.from("MZ not a pdf"), {}), { status: 422, code: "DOCUMENT_TYPE_NOT_ALLOWED" });
+  setDocumentStorage(null);
+  assert.deepEqual(await upload(sized(1_000)), { status: 503, code: "DOCUMENT_STORAGE_UNAVAILABLE" });
+  assert.equal(storage.objects.size, 1);
 });
 
 test("http: shutdown", async () => {
