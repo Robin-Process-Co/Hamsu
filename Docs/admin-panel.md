@@ -138,6 +138,10 @@ The administrative interface supports:
 
 **Decision D-141 — final KYC approve/reject only:** The Admin backend checks the operator’s current `kyc:decide` grant (D-076) on every final decision. A visible button, a browser header, or a stale claim is not enough. Denial and an unreachable permission check are different failures. Neither sends a command, and the case stays unchanged. If the permission query fails while the Admin session row itself is valid, the session gate still treats the operator as signed in so the decide route can report unavailability rather than a missing session. An authorized command goes to `POST /internal/identity/kyc/final-decision` with the Vault-backed Admin IdP client `hamsu-admin-kyc-command`. The operator id on that command comes from the Admin session. The panel does not write identity business tables (D-059).
 
+**Decision D-161 (2026-12-24):** Admin command calls carry the calling service's own client token and a verifiable token of the acting operator. A service takes the operator from that token, never from a stated id, and audits both. Until implemented, the D-141 statement "the operator id comes from the Admin session" describes a stated id that does not yet meet D-161.
+
+**Decision D-162 (2026-12-24):** Suspending an operator stops its new actions and revokes its sessions. An approval it gave while valid stays valid. Publication needs an active, authenticated operator with the effective publication permission. Any edit voids an approval for the modified revision. No automatic or ad-hoc invalidation of approvals exists.
+
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 
 The primary source includes special foreign-document pathways for the pilot. The inspected evidence does not establish a complete provider-selection, official-source lookup, manual-review fallback, or escalation protocol for those pathways.

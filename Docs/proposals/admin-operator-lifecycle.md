@@ -1,6 +1,7 @@
-# Admin operator account lifecycle — consolidated decision package (DRAFT, revision 2)
+# Admin operator account lifecycle — consolidated decision package (DRAFT, revision 3)
 
 - **Status:** DRAFT for owner approval. Nothing here is approved, activated, implemented or deployed. No account was provisioned and the deployed Keycloak was not changed.
+- **Revision 3 (2026-12-24):** the owner approved O-15 and O-17, recorded as **D-161** and **D-162** in the Decision Log. §6.7 now holds the exact token contract, agreed with the configuration platform (PR #40), and §14 the issuer architecture and the remaining open decisions. Everything else in this file is still a proposal.
 - **Revision 2 (2026-12-24):** applies the owner's review corrections of 2026-12-23 (§0) and the results of a disposable Keycloak lab (§6.2).
 - **Base:** `main` at `ac5bf20`. Configuration platform: PR #40 (D-153, D-154, not merged).
 - **Decision identifier:** none. The owner assigns one at approval. It is called **"the operator decision"** below. D-153 and D-154 belong to PR #40.
@@ -372,29 +373,38 @@ Every step checks the current state first and does nothing if it is already done
 - **Brute force (O-6):** Keycloak detection on, 5 failures, 60 s wait increment, 15 min maximum, failure reset after 12 h, no permanent lockout. In addition, an Admin-side throttle per username and source IP, kept in Admin DB.
 - **Temporary credential (O-2):** at least 20 CSPRNG characters, shown once with `Cache-Control: no-store`, valid 24 h, never stored by Hamsu.
 
-### 6.7 Operator identity in command APIs (fixes F6)
+### 6.7 Operator identity in command APIs — D-161 token contract
 
-**Proposal.** For each command call, the Admin backend exchanges the acting operator's own Admin IdP access token (from the server-side session) for a short-lived token with the command audience, using Keycloak standard token exchange.
+D-161 (confirmed) requires two authenticated identities on every Admin command call. The contract below is the **proposed implementation**. Its delegated-token step, Keycloak standard token exchange, still needs explicit approval and lab verification (O-15a, §14).
 
-The service:
-- verifies signature, issuer, audience and that `azp` is the Admin Panel client
-- takes the operator from `sub`
-- refuses `x-admin-operator-id` or a body `operatorId` that differs from `sub`
+**Issuer.** Both tokens are issued by the Admin IdP realm `hamsu-admin`. That is the only issuer a command API accepts (D-055, D-060). Main-application tokens are refused.
 
-`x-admin-permission` stays an Admin assertion: grants live in Admin DB, which Main cannot read (D-058).
+| | Service token | Operator token |
+|---|---|---|
+| Carried in | `Authorization: Bearer …` | `X-Admin-Operator-Token: …` |
+| Obtained by | `client_credentials` of the per-API command client, as today (`hamsu-admin-kyc-command`, `hamsu-admin-market-command`, the configuration command client). Secret in Vault. | The Admin backend exchanges the operator's current access token (held server-side in the session) for one with the API's audience. Keycloak standard token exchange; requester client `hamsu-admin-panel`. |
+| `aud` | contains the API audience | contains the same API audience |
+| `azp` | in the API's allowlist of command clients | exactly `hamsu-admin-panel` |
+| `sub` | the command client's service account | the operator: Admin IdP `sub` = `operatorId` |
+| Other | RS256, exact `iss`, `exp`/`nbf` with at most 30 s clock skew | same, plus `sid` present. A service-account subject is refused. |
 
-**Effects:**
-- A command-client secret alone can no longer impersonate an operator.
-- A suspended operator's session is revoked, so no new exchange is possible.
-- Maker-checker in services compares authenticated identities.
+**Service rules.**
+1. Validate both tokens: signature against the Admin realm JWKS, exact issuer, audience, expiry, `azp`.
+2. Take the operator only from the operator token's `sub`. A header `x-admin-operator-id` or a body `operatorId`, if still sent, must equal it; otherwise `403 OPERATOR_MISMATCH`. Both fields are removed once all callers send the token.
+3. Authorization: `X-Admin-Permission` stays an Admin assertion, authenticated by the service token (grants live in Admin DB, which Main cannot read, D-058). The service accepts only the exact key of the command (D-149 item 4, D-154).
+4. Refuse when either token is missing or invalid: `401 COMMAND_AUTH_REQUIRED` or `401 OPERATOR_TOKEN_INVALID`. Never fall back to a stated id.
+5. Audit both the service client (`azp` of the service token) and the operator (`sub`, `sid`), the permission key and the correlation id.
 
-**Verification:** not verified yet (§6.2). If token exchange cannot be configured on 26.8.4 with the required restrictions, O-15 decides between:
-- (a) the client-asserted header with a documented residual risk
-- (b) a signed operator assertion issued by the Admin backend with a dedicated key
+**Admin backend rules** (D-161 item 4: current eligibility, session and permission). Immediately before every exchange, the Admin backend checks:
+- the registry row is `active`, or it is the singleton
+- the Admin session is valid
+- the effective grant of the key is held
 
-**Contract for every consumer (unchanged in meaning):**
-- `operatorId` = Admin IdP `sub`, stable and never reused.
-- Main-plane services store only `operatorId`: no username, name or email.
+Exchange fails closed when Keycloak refuses it. The lab must confirm that this happens for a disabled user or a revoked IdP session.
+
+The operator token's lifetime bounds how long a suspension or revocation may lag in a service. Proposed: at most 60 s (O-15b). For the commands listed as sensitive (O-15c: proposed KYC final decision, catalog and configuration publication, configuration approval, document review decisions), the token is exchanged per call and never reused.
+
+**Compatibility.** `config-service` already derives the operator in one function (`requireAdminCaller`), so the switch there is local. opportunity, competition and identity (KYC) need the same change. The client-stated header stays a nonconformity until it is removed.
 
 ### 6.8 Audit events (`admin_panel_audit`)
 
@@ -485,7 +495,13 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
   - B: `config:view`, `config:approve`, `config:publish`
   - They are created and granted through this lifecycle.
 - **D-153 item 2.** The Admin backend "states the operator" to `config-service`. Under §6.7 the operator is proven by the exchanged token. `config-service` must compare authors and approvers by the token `sub`. Agent2 confirmed that the service stores and compares only `operatorId`.
-- **D-153 item 8 and suspension (O-17).** If the approver of a draft is suspended or offboarded before publication, does the approval still count? Recommendation: it stays valid as a recorded fact, but publication requires the **publisher** to be active. The approval of an offboarded operator is voided only if the owner decides so.
+- **D-153 item 8 and suspension — D-162 (confirmed).**
+  - A valid historical approval stays valid when its approver is suspended.
+  - Publication requires an active, authenticated operator with effective publication permission.
+  - Any edit voids an approval for the modified revision.
+  - No automatic or ad-hoc invalidation; no new permission or workflow.
+  - Agent2 confirmed that D-153 already behaves this way: an approval is bound to the revision and the approver id, and the publisher needs a live session and `config:publish`.
+  - Offboarding is not addressed by D-162 (O-17a).
 - **Decision register order.** D-153 and D-154 are recorded in PR #40. The operator decision takes the next free identifier when it is approved.
 - **Configuration read credential.** Agent2 is designing the main-plane read credential for configuration consumers separately. It is not an Admin operator identity and is outside this package.
 
@@ -521,9 +537,9 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 | O-12 | No bypass for test identities; existing conflict (§1.2) | Settled by the review. Resolving the existing conflict is **open**. |
 | O-13 | Two acceptance tiers (§13) | Settled by the review. |
 | O-14 | Vault transit key for the HMAC, with chained rotation | **Open.** Recommended. |
-| O-15 | Operator authentication in command APIs by token exchange; fallback if it cannot be configured | **Open.** Recommended. Affects D-141 and D-153. |
-| O-16 | Panel-wide language (with Agent2's P5) | **Open.** Operator screens follow it. |
-| O-17 | Effect of suspension or offboarding on recorded approvals | **Open.** Recommendation in §8.3. |
+| O-15 | Verifiable operator identity in command APIs | **Approved — D-161.** Open details: O-15a (token exchange as the delegated mechanism), O-15b (token lifetime), O-15c (list of sensitive commands), §14. |
+| O-16 | Panel-wide language | Approved for PR #40 as "Admin Panel Persian only" (D-160, not yet merged). Operator screens are Persian only. |
+| O-17 | Effect of suspension on recorded approvals | **Approved — D-162.** Offboarding is open (O-17a). |
 | O-18 | Recording the singleton's own person identifier for D-056 | **Open.** Recommended, through D-131-style server-side tooling. |
 
 ## 11. Threat assessment
@@ -603,3 +619,45 @@ This tier is required before operators are used for real work, and before produc
 - Maker-checker (D-150, D-153) is shown with the author and the checker being different persons.
 - The D-056 claim of each person is held, and no conflict exists in either direction. That includes resolving the existing development conflict of §1.2.
 - The report names the persons only by `operatorId` and role in the test, never by personal data.
+
+## 14. Issuer architecture and remaining decisions
+
+### 14.1 Recommended issuer architecture
+
+| Trust relationship | Issuer | Why |
+|---|---|---|
+| Operator sign-in to the Admin Panel | Admin realm `hamsu-admin` | D-055, D-130 (unchanged) |
+| Admin backend → main-plane command APIs: service token and operator token (D-161) | Admin realm `hamsu-admin` | D-060: command APIs validate Admin IdP tokens only. Operator and Admin service identities both live in the Admin plane. |
+| Main-plane service → `config-service` read (Agent2, D-153 item 4) | A dedicated service realm on the **main** Keycloak (proposed name `hamsu-services`), separate from `hamsu-main` | No Main-plane service may authenticate at the Admin IdP (D-054). Keeping it apart from the user realm prevents user and service tokens from being confused. |
+| Main application users | `hamsu-main` | unchanged |
+
+**Security implications.**
+- Main-plane services verify Admin realm signatures. Today they fetch the Admin JWKS from `keycloak-admin` (`ADMIN_OIDC_JWKS_URL`), which is a network path from the Main plane into the Admin plane. It carries only public keys, but D-054 forbids any access path.
+  - Proposed (O-19): deliver the Admin realm's public signing keys one way (Admin → Vault or configuration → services).
+  - Key rotation then needs an overlap procedure: publish the new key, wait, switch signing, retire the old key.
+  - Otherwise, the existing path is accepted explicitly as a public-key-only exception.
+- One Admin realm signs both service and operator tokens. A compromise of that realm compromises both. That is inherent in D-060, and the realm hardening (F1, F2, §6.1) is therefore a precondition.
+- With token exchange, `hamsu-admin-panel` can obtain operator tokens for every command audience it is allowed to target. The allowed audiences must be limited to the command APIs, and every exchange is audited by Keycloak and the Admin backend.
+- A second realm on the main Keycloak adds a realm to operate and harden. It keeps user tokens and service tokens apart and needs no Admin plane access.
+
+### 14.2 Decisions still open in this package
+
+| # | Open decision | Blocks |
+|---|---|---|
+| O-3b | Super Admin own-setup client restricted to the singleton | Implementation step 1 |
+| O-3c | Read-only proof of exactly one `super_admin` holder (lab first) | Step 1 |
+| O-3d | Residual: the provisioner can delete operator users | Step 1 |
+| O-7 | Retention and release policy for D-056 claims | Any claim release |
+| O-8 | Predicate and gate for "active trading identity"; temporary `D056_UNDETERMINED` rule | Step 4 and operator creation |
+| O-10 | Claim mechanism (§5.5–§5.7) | Step 4 |
+| O-12 | Resolution of the existing development conflict (§1.2) | Operational acceptance |
+| O-14 | Vault transit key with chained rotation | Step 4 |
+| O-15a | Keycloak standard token exchange as the D-161 delegated mechanism (lab first) | Step 2 |
+| O-15b | Operator token lifetime (proposed at most 60 s) | Step 2 |
+| O-15c | List of sensitive commands | Step 2 |
+| O-17a | Whether offboarding is treated like suspension under D-162 | — |
+| O-18 | Recording the singleton's own person identifier | D-056 coverage of the Super Admin |
+| O-19 | One-way delivery of Admin signing keys vs. an explicit exception for the JWKS path | Step 2 |
+| O-20 | Issuer for main-plane service credentials (`hamsu-services` proposed), with Agent2 | Configuration consumer reads |
+| — | Approval of the specification as a whole: the operator decision, §2 | Everything |
+
