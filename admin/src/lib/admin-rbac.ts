@@ -153,6 +153,8 @@ export function hasGrantInterface(key: unknown, catalog: PermissionCatalog = PER
   return classifyPermission(key, catalog) === "delegable" && catalog.grantInterface.includes(key as string);
 }
 
+export type PersistedGrant = { grantId: string; permissionKey: unknown };
+
 export type IneffectiveGrant = { grantId: string; category: PermissionCategory };
 
 /** Whether an active explicit grant row for this key is effective: only delegable keys. */
