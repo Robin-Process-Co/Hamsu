@@ -17,6 +17,7 @@ const VALUE_SETS = {
   ACCOUNT_STATUS_LABELS: ["active", "disabled", "pending"],
   MOBILE_OWNERSHIP_LABELS: ["not_checked", "matched", "mismatched", "indeterminate", "technical_failure"],
   MEMBERSHIP_STATUS_LABELS: ["active", "inactive"],
+  ORGANIZATION_STATUS_LABELS: ["active", "disabled", "pending", "not_started", "under_review", "approved", "rejected"],
   CEO_LINK_STATUS_LABELS: ["pending", "established", "rejected", "superseded"],
   AUTHORITY_STATUS_LABELS: ["pending", "active", "rejected", "superseded"],
   SIGNING_AUTHORITY_LABELS: ["not_established", "pending", "established", "rejected"],
@@ -40,7 +41,35 @@ for (const [mapName, values] of Object.entries(VALUE_SETS)) {
 assert.equal(labels.adminLabel(labels.ACCOUNT_STATUS_LABELS, "active"), "فعال");
 assert.equal(labels.adminLabel(labels.ACCOUNT_STATUS_LABELS, null), "ثبت نشده");
 assert.equal(labels.adminLabel(null, true), "بله");
-// Unknown values stay visible as stored rather than being hidden.
-assert.equal(labels.adminLabel(labels.ACCOUNT_STATUS_LABELS, "future_value"), "future_value");
+// Unknown values are marked as unrecognised, never shown as a known or successful state, and
+// keep the machine value visible.
+assert.equal(labels.adminLabel(labels.ACCOUNT_STATUS_LABELS, "future_value"), "مقدار ناشناخته (future_value)");
+assert.equal(labels.adminLabel(labels.ACCOUNT_STATUS_LABELS, "toString"), "مقدار ناشناخته (toString)");
+assert.equal(labels.adminLabel(labels.KYC_CASE_STATUS_FILTER_LABELS, "no_case"), "بدون پرونده");
+// Free text (no map) stays as stored.
+assert.equal(labels.adminLabel(null, "000001"), "000001");
+
+// Audit history: the fixed BFF denial reason is translated; any other reason is never shown raw.
+const denied = labels.auditHistoryNotice({ available: false, reason: "audit:view required" });
+assert.match(denied, /مجوز/);
+assert.doesNotMatch(denied, /audit:view|required/);
+const other = labels.auditHistoryNotice({ available: false, reason: "Internal error: relation does not exist" });
+assert.equal(other, "سابقهٔ ممیزی در دسترس نیست.");
+assert.equal(labels.auditHistoryNotice(undefined), "سابقهٔ ممیزی در دسترس نیست.");
+// Granted access returns only the source; the notice must not claim that no history exists.
+const granted = labels.auditHistoryNotice({ available: true, source: "admin_panel_audit" });
+assert.doesNotMatch(granted, /سابقه‌ای نیست|admin_panel_audit/);
+for (const text of [denied, other, granted]) assert.doesNotMatch(text, /[a-z_]{3,}/);
+
+// Visual KYC evidence: numeric provider scores as returned; anything else is not a score.
+const kyc = require("./kyc-labels.ts");
+assert.equal(kyc.providerScore("0.97"), "0.97");
+assert.equal(kyc.providerScore("87"), "87");
+assert.equal(kyc.providerScore(null), "—");
+assert.equal(kyc.providerScore("passed"), "مقدار ناشناخته (passed)");
+// Undocumented provider strings are labelled as provider-reported, never translated to pass/fail.
+assert.equal(kyc.providerText("LIVE"), "مقدار گزارش‌شدهٔ ارائه‌دهنده: LIVE");
+assert.doesNotMatch(kyc.providerText("passed"), /تأیید/);
+assert.equal(kyc.label(kyc.KYC_RESULT_LABELS, "unexpected"), "مقدار ناشناخته (unexpected)");
 
 console.log("admin-labels tests passed");

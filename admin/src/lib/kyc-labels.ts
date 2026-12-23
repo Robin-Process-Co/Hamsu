@@ -1,6 +1,10 @@
 import { formatAdminDateTime } from "./admin-date";
 
-/** Persian Admin labels for stored KYC values. Unknown values are shown as stored. */
+/**
+ * Persian Admin labels for stored KYC values. A value outside the documented set is never shown
+ * as a translated or successful result: {@link unknownValue} marks it as unrecognised and keeps
+ * the stored machine value visible for investigation.
+ */
 export const KYC_KIND_LABELS: Record<string, string> = {
   iranian_individual_kyc: "احراز هویت فرد ایرانی",
   non_iranian_identity: "هویت فرد غیرایرانی",
@@ -55,9 +59,33 @@ export const KYC_ACTION_LABELS: Record<string, string> = {
   status_change: "تغییر وضعیت",
 };
 
+/** Marks a stored value that has no documented label; the machine value stays visible. */
+export function unknownValue(value: string): string {
+  return `مقدار ناشناخته (${value})`;
+}
+
 export function label(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return "—";
-  return map[value] ?? value;
+  return Object.prototype.hasOwnProperty.call(map, value) ? map[value] : unknownValue(value);
+}
+
+/**
+ * Visual KYC scores are provider numbers (`visual_kyc_result`, NUMERIC). They are shown exactly as
+ * returned, with no threshold or verdict (D-119). Anything that is not a plain decimal is marked
+ * as unrecognised instead of being presented as a score.
+ */
+export function providerScore(value: string | null | undefined): string {
+  if (value == null || value === "") return "—";
+  return /^-?\d+(\.\d+)?$/.test(value) ? value : unknownValue(value);
+}
+
+/**
+ * `printLiveness` / `replayLiveness` are provider strings stored as returned. No value set is
+ * documented, so none is translated; the text says so rather than implying a pass or fail.
+ */
+export function providerText(value: string | null | undefined): string {
+  if (value == null || value === "") return "—";
+  return `مقدار گزارش‌شدهٔ ارائه‌دهنده: ${value}`;
 }
 
 /** Kept for KYC pages; see {@link formatAdminDateTime}. */

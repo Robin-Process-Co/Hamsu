@@ -2,9 +2,10 @@
  * Persian Admin labels for stored account, organization and support values.
  *
  * Value sets follow Docs/data-models.md and the identity-service CHECK constraints. A value
- * without a label is shown as stored, so a new backend value is visible instead of hidden.
+ * without a label is marked as unrecognised (never as a known or successful state) and its
+ * stored machine value stays visible, so a new backend value is not hidden.
  */
-import { KYC_KIND_LABELS, KYC_STATUS_LABELS, KYC_CHECK_LABELS, KYC_RESULT_LABELS, KYC_ACTION_LABELS } from "./kyc-labels";
+import { KYC_KIND_LABELS, KYC_STATUS_LABELS, KYC_CHECK_LABELS, KYC_RESULT_LABELS, KYC_ACTION_LABELS, unknownValue } from "./kyc-labels";
 
 export type LabelMap = Record<string, string>;
 
@@ -37,11 +38,11 @@ export const MOBILE_OWNERSHIP_LABELS: LabelMap = {
   technical_failure: "خطای فنی",
 };
 
-/** Organization status and stored KYB status (pending by default; aligned to verification results). */
+/** Organization status (`active` | `disabled` | `pending`) and stored KYB status (verification results). */
 export const ORGANIZATION_STATUS_LABELS: LabelMap = {
   pending: "در انتظار",
   active: "فعال",
-  inactive: "غیرفعال",
+  disabled: "غیرفعال",
   ...KYC_STATUS_LABELS,
 };
 
@@ -89,12 +90,36 @@ export const SUPPORT_TICKET_STATUS_LABELS: LabelMap = {
 
 export const KYC_CASE_STATUS_FILTER_LABELS: LabelMap = { no_case: "بدون پرونده", ...KYC_STATUS_LABELS };
 
-export { KYC_KIND_LABELS, KYC_STATUS_LABELS, KYC_CHECK_LABELS, KYC_RESULT_LABELS, KYC_ACTION_LABELS };
+export { KYC_KIND_LABELS, KYC_STATUS_LABELS, KYC_CHECK_LABELS, KYC_RESULT_LABELS, KYC_ACTION_LABELS, unknownValue };
 
-/** Label for a stored value: "ثبت نشده" when empty, Yes/No for booleans, the label, or the value as stored. */
+/**
+ * Label for a stored value: "ثبت نشده" when empty, Yes/No for booleans, the label, or — for a value
+ * outside the map — an "unrecognised" marker that keeps the machine value visible. With no map the
+ * value is free text (a name or number) and is shown as stored.
+ */
 export function adminLabel(map: LabelMap | null, value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";
   if (typeof value === "boolean") return value ? "بله" : "خیر";
   const text = String(value);
-  return map?.[text] ?? text;
+  if (!map) return text;
+  return Object.prototype.hasOwnProperty.call(map, text) ? map[text] : unknownValue(text);
+}
+
+/** Audit-history section of the party detail responses (`parties-directory.ts`). */
+export type AuditHistorySection = { available?: boolean; reason?: string; source?: string } | null | undefined;
+
+/**
+ * Persian notice for the audit-history panel. The BFF sends a fixed English reason when the
+ * actor lacks `audit:view`; it is mapped here, and any other reason is replaced by a neutral
+ * notice so backend text never reaches the page. When access is granted the response carries
+ * only the source (no entries are listed on these pages yet), so the notice says exactly that
+ * instead of implying that no history exists.
+ */
+export function auditHistoryNotice(audit: AuditHistorySection): string {
+  if (!audit || audit.available !== true) {
+    return audit?.reason === "audit:view required"
+      ? "برای دیدن سابقهٔ ممیزی، مجوز «مشاهدهٔ سابقهٔ ممیزی» لازم است."
+      : "سابقهٔ ممیزی در دسترس نیست.";
+  }
+  return "دسترسی به سابقهٔ ممیزی تأیید شد، اما فهرست رویدادهای آن هنوز در این صفحه نمایش داده نمی‌شود.";
 }

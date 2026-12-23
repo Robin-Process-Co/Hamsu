@@ -15,6 +15,8 @@ import {
   KYC_STATUS_LABELS,
   formatAdminTs,
   label,
+  providerScore,
+  providerText,
 } from "../../../../lib/kyc-labels";
 import styles from "../../../../components/ui/Collection.module.css";
 
@@ -348,26 +350,26 @@ function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
     <dl className={styles.sectionList}>
       {v ? (
         <>
-          <dt>تطابق چهره</dt>
-          <dd className="ltr-isolate" dir="ltr">{v.faceVerification}</dd>
-          <dt>زنده‌بودن</dt>
-          <dd className="ltr-isolate" dir="ltr">{v.liveness}</dd>
+          <dt>امتیاز تطابق چهره</dt>
+          <dd><bdi dir="ltr">{providerScore(v.faceVerification)}</bdi></dd>
+          <dt>امتیاز زنده‌بودن</dt>
+          <dd><bdi dir="ltr">{providerScore(v.liveness)}</bdi></dd>
           {v.speechSimilarity != null ? (
             <>
-              <dt>شباهت گفتار</dt>
-              <dd className="ltr-isolate" dir="ltr">{v.speechSimilarity}</dd>
+              <dt>امتیاز شباهت گفتار</dt>
+              <dd><bdi dir="ltr">{providerScore(v.speechSimilarity)}</bdi></dd>
             </>
           ) : null}
           {v.printLiveness ? (
             <>
               <dt>تشخیص چاپ</dt>
-              <dd className="ltr-isolate" dir="ltr">{v.printLiveness}</dd>
+              <dd>{providerText(v.printLiveness)}</dd>
             </>
           ) : null}
           {v.replayLiveness ? (
             <>
               <dt>تشخیص بازپخش</dt>
-              <dd className="ltr-isolate" dir="ltr">{v.replayLiveness}</dd>
+              <dd>{providerText(v.replayLiveness)}</dd>
             </>
           ) : null}
         </>

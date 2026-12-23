@@ -7,7 +7,7 @@ import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import styles from "../../../../components/ui/Collection.module.css";
 import { formatAdminDate } from "../../../../lib/admin-date";
-import { ACCOUNT_CATEGORY_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_ACTION_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, ORGANIZATION_STATUS_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel } from "../../../../lib/admin-labels";
+import { ACCOUNT_CATEGORY_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, ORGANIZATION_STATUS_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel, auditHistoryNotice, type AuditHistorySection } from "../../../../lib/admin-labels";
 
 /** Iranian Commercial Code legal forms (identity-service `COMPANY_TYPES`, TASK 13C). */
 const COMPANY_TYPE_LABELS: Record<string, string> = {
@@ -76,7 +76,7 @@ export default function OrganizationPartyDetailPage() {
   const checks = Array.isArray(detail?.verificationChecks)
     ? (detail?.verificationChecks as Array<Record<string, unknown>>)
     : [];
-  const audit = detail?.auditHistory as { available?: boolean; items?: Array<Record<string, unknown>>; reason?: string } | undefined;
+  const audit = detail?.auditHistory as AuditHistorySection;
 
   return (
     <>
@@ -190,19 +190,7 @@ export default function OrganizationPartyDetailPage() {
               )}
             </Panel>
             <Panel title="تاریخچه ممیزی مجاز">
-              {!audit?.available ? (
-                <p className={panelStyles.muted}>{audit?.reason || "audit:view لازم است."}</p>
-              ) : !audit.items || audit.items.length === 0 ? (
-                <p className={styles.unavailable}>سابقه‌ای نیست.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {audit.items.map((item, index) => (
-                    <li key={index}>
-                      {adminLabel(KYC_ACTION_LABELS, item.action)} · {adminLabel(KYC_STATUS_LABELS, item.status)}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <p className={panelStyles.muted}>{auditHistoryNotice(audit)}</p>
             </Panel>
           </>
         ) : null}
