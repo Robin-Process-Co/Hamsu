@@ -77,6 +77,10 @@ Non-authoritative copy under D-104/D-116. Must support full API resync.
 
 In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
+**Synchronization (D-153).** The table is written only by the service's synchronization with `config-service`: the whole table is replaced in one transaction by a newer published snapshot. Nothing else populates it; operational SQL into this table is not a supported mechanism. Each consumer also keeps one row of state:
+
+`config_sync_state`: `singleton` BOOLEAN PK; `applied_version_no` BIGINT NOT NULL DEFAULT 0; `applied_config_version_id` UUID NULL; `last_synced_at` TIMESTAMPTZ NULL; `last_attempt_at` TIMESTAMPTZ NULL; `last_error` TEXT NULL. `applied_version_no` never decreases.
+
 ---
 
 ## 1. Admin DB (`Admin DB`)
@@ -93,8 +97,14 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 - `created_at` TIMESTAMPTZ NOT NULL
 - `updated_at` TIMESTAMPTZ NOT NULL
 - `published_config_version_id` UUID NULL (opaque id assigned after successful publish into `PG-config`)
+- `revision` INTEGER NOT NULL DEFAULT 1 — raised by every edit (D-153)
+- `author_ids` JSONB NOT NULL — every operator who created or edited the draft (D-153)
+- `base_version_no` BIGINT NOT NULL — published version the draft was last compared with
+- `publication_id` UUID NULL — set while the draft is part of a publication request (D-153)
 
-Indexes: `(setting_key, status)`; `(updated_at)`.
+`status` also allows `withdrawn` (D-153): the author gave the draft up before publication. `draft_payload` holds `{ "value": …, "note": … }` for one setting.
+
+Indexes: unique `(setting_key)` where `status` is `draft`, `pending_approval`, `approved` or `rejected` (one open draft per setting); `(updated_at)`.
 
 **SMTP / gateway secrets (D-128 / D-129):** Admin Panel management of outbound SMTP settings (`admin-panel.md` Communications) must not place SMTP passwords or equivalent secret material in `draft_payload`. Non-secret connection metadata and opaque **secret references** (shape TBD) may appear only after an explicit further Decision; plaintext credentials remain in the approved secret store (`architecture.md` §8.4 / D-122), not in Admin DB configuration drafts. D-129 settles access assignment only; D-128 / D-129 do not mark the capability implemented.
 
@@ -106,8 +116,9 @@ Indexes: `(setting_key, status)`; `(updated_at)`.
 - `decision` TEXT NOT NULL CHECK (`approved` | `rejected`)
 - `justification` TEXT NULL
 - `decided_at` TIMESTAMPTZ NOT NULL
+- `draft_revision` INTEGER NOT NULL — the draft revision the decision was given on; a decision on an older revision is not valid (D-153)
 
-Indexes: `(draft_id)`.
+Indexes: `(draft_id, decided_at)`.
 
 ### 1.3 `admin_panel_audit`
 
@@ -1072,9 +1083,14 @@ Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `c
 - `published_by_admin_actor_id` TEXT NOT NULL
 - `source_draft_ids` JSONB NULL
 - `is_current` BOOLEAN NOT NULL DEFAULT FALSE
+- `publication_id` UUID NOT NULL UNIQUE — the Admin backend's publication request; a repeated request returns this version (D-153)
+- `approval_evidence` JSONB NOT NULL — per change: setting, draft, author and approver as stated by the Admin backend (D-153)
+- `changed_keys` JSONB NOT NULL — per change: setting, previous value, new value
 
 Partial UNIQUE: at most one row with `is_current` = TRUE.
 Indexes: `(published_at DESC)`.
+
+A version is a complete snapshot: it has one entry for every published setting, not only the changed ones. Rows are immutable (D-153): a trigger refuses every DELETE and every UPDATE except moving `is_current` from TRUE to FALSE.
 
 ### 6.2 `published_config_entry`
 
@@ -1089,11 +1105,26 @@ Published entries are for non-secret runtime configuration. They must not become
 UNIQUE (`config_version_id`, `setting_key`).
 Indexes: `(setting_key)`.
 
+Entries are immutable (D-153): a trigger refuses every UPDATE and DELETE.
+
 Setting-key catalog and business meaning: `admin-panel.md` and domain Docs—not duplicated as columns here.
 
 ### 6.3 Outbox
 
-`outbox_message` required; emit `config.published` (or equivalent) with `config_version_id` for D-104 consumers.
+`outbox_message` required; emit `config.published` with `config_version_id`, `version_no` and `published_at` for D-104 consumers. The event carries no configuration value (D-153).
+
+### 6.4 `consumer_sync_status` (D-153)
+
+- `consumer_service` TEXT PK
+- `applied_config_version_id` UUID NOT NULL FK → `published_config_version.config_version_id`
+- `applied_version_no` BIGINT NOT NULL
+- `reported_at` TIMESTAMPTZ NOT NULL
+
+What each consumer last reported as applied. Operational status for the Admin Panel; it is not configuration. A report never moves a consumer backwards.
+
+### 6.5 Setting registry (D-153)
+
+The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value.
 
 ---
 

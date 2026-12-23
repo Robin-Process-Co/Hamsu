@@ -2215,3 +2215,37 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the wording and channel of the notification (notifications.md); the identity participation-context contract itself, which is still a DRAFT owned by TASK 13 — until it exists every automatic check is held as "eligibility unverified".
 - **Affected documents:** `data-models.md` §4.8; `competition-rules.md` §6 (reference); `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
 - **Effect:** Removes the difference between the manual and the automatic path. Adds no new eligibility rule.
+
+### D-153 — Configuration publication and synchronization contract
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Operational Configuration Platform": "The owner approves the proposed configuration integration architecture subject to the following requirements… Follow D-057, D-103, D-104 and D-116. PG-config remains the sole authoritative runtime configuration source… The config.published event carries version identification and required event metadata, not configuration values… Mandatory maker-checker… Missing required configuration must fail closed")
+- **Decision:**
+  1. **Store.** `config-service` holds published versions and their entries in `PG-config`. A version is a complete snapshot of every published setting. The database refuses any edit or delete of a version or an entry; only the "current" marker moves, and only forward.
+  2. **Publication.** The Admin backend publishes through an internal `config-service` route with a dedicated Admin IdP client and audience, and states the operator and the permission it verified for that operator. The request names the version it was built on; if another version was published first it is refused and nothing is written. A repeated request with the same publication id returns the version that id created. Version, entries and the `config.published` outbox row are written in one transaction.
+  3. **Event.** `config.published` carries `config_version_id`, `version_no`, `published_at` and the envelope metadata. It carries no configuration value.
+  4. **Retrieval.** Consumers read the current snapshot through an internal `config-service` route with a service credential. A consumer receives only the settings the registry assigns to it. Neither route is a Kong route.
+  5. **Consumers.** Each consumer synchronizes on start, on `config.published` and on a periodic reconciliation. A newer snapshot replaces the whole local read model in one transaction. Applied versions only move forward; a duplicate, late or older answer changes nothing. A consumer reports the version it applied.
+  6. **Fail closed.** No default is compiled into any service. A setting that is not published is absent, and the commands that need it are refused. An unreachable `config-service`, a missing credential or an unreadable snapshot changes nothing locally.
+  7. **Registry.** `config-service` holds a typed registry: type, unit, structural limits, dependencies, consumer services and decision references of every setting. A setting whose value has no approved decision is marked open and cannot be drafted or published.
+  8. **Maker-checker.** Drafts and approvals live in the Admin database. Anyone who created or edited a draft is its author and cannot approve or reject it. An approval counts only for the revision it was given on, so an edit voids it. Publication requires a valid approval of every draft in it. Published versions are not edited or deleted; restoring a value is a new draft, approval and publication. `config-service` also refuses a change whose stated author and approver are the same.
+  9. **Bound versions.** Publishing a new version changes no version already bound to an opportunity, competition, allocation or invoice (D-069 and the lifecycle rules of each).
+  10. **Readiness.** Liveness (`/health`), dependency readiness (`/ready`) and synchronization readiness (`/ready/config`) are separate. Whether a business command can run is decided by that command.
+- **Explicitly unresolved (not settled here):** the source of the main-plane service credential for retrieval (until it is configured every consumer read is refused); the reconciliation interval, the stale-configuration policy and failure-recovery limits (`proposals/CFG-operational-configuration.md` §4, proposed for owner approval); every value in that document's decision register (§5); per-category overrides of D-022 and D-038.
+- **Affected documents:** `data-models.md` §0.4, §1.1, §1.2, §6; `architecture.md`; `admin-panel.md`; `rbac.md` §15; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Implements D-057, D-103, D-104 and D-116. Adds no configuration value and no business rule.
+
+### D-154 — Configuration permission keys
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Operational Configuration Platform", §3: "Introduce four independent permission keys, subject to formal decision registration: config:view, config:manage, config:approve, config:publish. No implicit role grants. All grants must use the approved audited RBAC mechanism"; §8: "Register approved architectural and permission decisions using the next available decision identifiers")
+- **Decision:**
+  1. Four Permission Catalog keys are added: `config:view` (read settings, drafts, versions, audit and synchronization status), `config:manage` (create, edit, submit and withdraw drafts), `config:approve` (approve or reject a draft written by someone else) and `config:publish` (publish approved drafts as a new version).
+  2. The keys are independent. No key implies another.
+  3. No role holds any of them by default, `super_admin` included. Each operator needs an explicit grant through the audited grant interface (D-129, D-133).
+  4. Holding `config:manage` and `config:approve` together does not allow approving one's own draft (D-153 item 8).
+- **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; whether the publisher of a version must differ from the authors and approvers of its drafts (not required by this decision).
+- **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
+- **Effect:** Makes the configuration workflow usable only through explicit grants. Changes no other permission.
