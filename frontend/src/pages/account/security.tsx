@@ -115,6 +115,6 @@ export default function AccountSecurityPage() {
 
 export const getStaticProps: GetStaticProps = async ({ locale }) => ({
   props: {
-    ...(await serverSideTranslations(locale ?? "fa", ["common", "dashboard", "account"])),
+    ...(await serverSideTranslations(locale ?? "fa", ["common", "dashboard", "account", "navigation"])),
   },
 });

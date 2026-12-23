@@ -216,11 +216,11 @@ test("the email is shown as an account detail, not as a greeting name", () => {
   assert.match(html, /<bdi[^>]*dir="ltr"[^>]*>synthetic@example\.test<\/bdi>/);
 });
 
-test("signed-in navigation is limited to dashboard and verification", () => {
+test("signed-in navigation is limited to dashboard, verification and account security", () => {
   const html = renderToStaticMarkup(createElement(AuthenticatedAppShell, { title: "x", children: null }));
   const hrefs = Array.from(new Set(Array.from(html.matchAll(/<a\b[^>]*\shref="([^"]+)"/g), (m) => m[1])));
   // The skip link is an in-page fragment, not a destination.
-  assert.deepEqual(hrefs.filter((h) => !h.startsWith("#")).sort(), ["/dashboard", "/verification"]);
+  assert.deepEqual(hrefs.filter((h) => !h.startsWith("#")).sort(), ["/account/security", "/dashboard", "/verification"]);
   assert.deepEqual(hrefs.filter((h) => h.startsWith("#")), ["#main-content"]);
   for (const absent of ["admin", "role", "/auth/support"]) assert.equal(hrefs.some((h) => h.includes(absent)), false, absent);
 });

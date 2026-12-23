@@ -25,19 +25,19 @@ function snapshot(mode: "H" | "R" | "F", overrides: Partial<Record<CapabilityId,
 
 const hrefs = (groups: ReturnType<typeof filterNavigation>) => flattenNavigation(groups).map((i) => i.href);
 
-test("live navigation is the D-137 baseline tree: Dashboard and Verification status only", () => {
+test("live navigation is the D-137 baseline tree plus account security", () => {
   const groups = filterNavigation({ access: existingPolicySnapshot(), mode: "live", workspace: "personal" });
   assert.deepEqual(groups.map((g) => g.id), ["home", "account"]);
-  assert.deepEqual(hrefs(groups), ["/dashboard", "/verification"]);
-  // The single available M09 child appears directly, with no empty account root.
-  assert.equal(groups[1].items[0].id, "M09.verification");
-  assert.equal(groups[1].items[0].children.length, 0);
+  assert.deepEqual(hrefs(groups).filter(Boolean), ["/dashboard", "/verification", "/account/security"]);
+  // With two implemented children the account root groups them.
+  assert.equal(groups[1].items[0].id, "M09");
+  assert.deepEqual(groups[1].items[0].children.map((c) => c.id), ["M09.verification", "M09.security"]);
 });
 
 test("full access never adds a production link to a deferred destination", () => {
   for (const workspace of ["personal", "organization"] as const) {
     const groups = filterNavigation({ access: snapshot("F"), mode: "live", workspace });
-    assert.deepEqual(hrefs(groups), ["/dashboard", "/verification"]);
+    assert.deepEqual(hrefs(groups).filter(Boolean), ["/dashboard", "/verification", "/account/security"]);
   }
 });
 
@@ -47,7 +47,7 @@ test("review mode shows every M01–M10 place in its documented group without li
   for (const id of ["M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10"]) assert.ok(ids.includes(id), id);
   assert.deepEqual(groups.map((g) => g.id), ["home", "commercial", "commitments", "account"]);
   for (const item of flattenNavigation(groups)) {
-    if (item.href && !item.href.startsWith("#")) assert.ok(["/dashboard", "/verification"].includes(item.href), item.id);
+    if (item.href && !item.href.startsWith("#")) assert.ok(["/dashboard", "/verification", "/account/security"].includes(item.href), item.id);
   }
 });
 
@@ -90,10 +90,11 @@ test("badges show only an authoritative positive count", () => {
 test("breadcrumbs and search use the same filtered tree", () => {
   const groups = filterNavigation({ access: existingPolicySnapshot(), mode: "live", workspace: "personal" });
   assert.deepEqual(breadcrumbsFor(groups, "/dashboard"), [{ labelKey: "item.dashboard", href: null }]);
-  assert.deepEqual(breadcrumbsFor(groups, "/verification"), [
-    { labelKey: "item.dashboard", href: "/dashboard" },
-    { labelKey: "item.verification", href: null },
-  ]);
+  for (const [path, key] of [["/verification", "item.verification"], ["/account/security", "item.security"]] as const) {
+    const crumbs = breadcrumbsFor(groups, path);
+    assert.deepEqual(crumbs[0], { labelKey: "item.dashboard", href: "/dashboard" });
+    assert.deepEqual(crumbs[crumbs.length - 1], { labelKey: key, href: null });
+  }
   const label = (key: string) => ({ "item.dashboard": "Dashboard", "item.verification": "Verification status" })[key] ?? key;
   assert.deepEqual(searchDestinations(groups, "verif", label).map((i) => i.href), ["/verification"]);
   assert.deepEqual(searchDestinations(groups, "market", label), []);
