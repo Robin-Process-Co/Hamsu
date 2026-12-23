@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "crypto";
+import { test } from "../harness";
+import { query } from "../../src/infra/db";
+import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publish, validateChanges } from "../../src/config/store";
+
+async function reset(): Promise<void> {
+  // TRUNCATE is not a row delete, so the immutability triggers do not block test cleanup.
+  await query("TRUNCATE consumer_sync_status, published_config_entry, published_config_version, outbox_message CASCADE");
+}
+const change = (settingKey: string, value: unknown, extra: Record<string, unknown> = {}) => ({ settingKey, value, draftId: randomUUID(), authorId: "author-1", approverId: "approver-1", ...extra });
+const code = async (p: Promise<unknown>) => p.then(() => "ok", (e) => (typeof e.getStatus === "function" ? `${e.getStatus()} ${e.code}` : `ERR ${e.message}`));
+const first = () => publish({ publicationId: randomUUID(), expectedVersionNo: 0, changes: [change("fees.tariff_model", "fixed"), change("fees.fixed_percent", "1.0"), change("publishing.min_start_lead_hours", 4)] }, "publisher-1");
+
+test("publish: the first version is a complete snapshot, becomes current and writes one event without values", async () => {
+  await reset();
+  assert.equal((await currentSnapshot()).versionNo, 0);
+  const v = await first();
+  assert.equal(v.versionNo, 1);
+  assert.equal(v.replayed, false);
+  const current = await currentSnapshot();
+  assert.equal(current.configVersionId, v.configVersionId);
+  assert.deepEqual(current.entries, [
+    { settingKey: "fees.fixed_percent", value: "1.0" }, { settingKey: "fees.tariff_model", value: "fixed" }, { settingKey: "publishing.min_start_lead_hours", value: 4 },
+  ]);
+  const events = await query<{ event_type: string; aggregate_id: string; payload: Record<string, unknown>; headers: { actor_id: string } }>("SELECT event_type, aggregate_id, payload, headers FROM outbox_message");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].event_type, "config.published");
+  assert.equal(events[0].aggregate_id, v.configVersionId);
+  assert.deepEqual(Object.keys(events[0].payload).sort(), ["config_version_id", "published_at", "version_no"]);
+  assert.equal(events[0].headers.actor_id, "publisher-1");
+});
+
+test("publish: a later version carries unchanged settings forward and records previous values", async () => {
+  await reset();
+  await first();
+  const v2 = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", 6)] }, "publisher-2");
+  assert.equal(v2.versionNo, 2);
+  assert.deepEqual(v2.changedKeys, [{ settingKey: "publishing.min_start_lead_hours", previous: 4, value: 6 }]);
+  assert.equal((await currentSnapshot()).entries.length, 3);
+  const old = await getVersion(1);
+  assert.equal(old.isCurrent, false);
+  assert.equal(old.entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, 4);
+  assert.deepEqual((await listVersions(10)).map((x) => [x.versionNo, x.isCurrent]), [[2, true], [1, false]]);
+  assert.equal((await query("SELECT 1 FROM published_config_version WHERE is_current")).length, 1);
+});
+
+test("publish: restoring an earlier value is a new version, never an edit", async () => {
+  await reset();
+  await first();
+  await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", 6)] }, "p");
+  const v3 = await publish({ publicationId: randomUUID(), expectedVersionNo: 2, changes: [change("publishing.min_start_lead_hours", 4)] }, "p");
+  assert.equal(v3.versionNo, 3);
+  assert.equal((await getVersion(2)).entries.find((e) => e.settingKey === "publishing.min_start_lead_hours")!.value, 6);
+});
+
+test("publish: repeating a publication id returns the same version; reusing it for other changes is refused", async () => {
+  await reset();
+  const id = randomUUID();
+  const body = { publicationId: id, expectedVersionNo: 0, changes: [change("fees.tariff_model", "fixed")] };
+  const a = await publish(body, "p");
+  const b = await publish(body, "p");
+  assert.equal(b.replayed, true);
+  assert.equal(b.configVersionId, a.configVersionId);
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
+  assert.equal((await query("SELECT 1 FROM outbox_message")).length, 1);
+  assert.equal(await code(publish({ publicationId: id, expectedVersionNo: 1, changes: [change("fees.tariff_model", "tiered")] }, "p")), "409 PUBLICATION_ID_REUSED");
+});
+
+test("publish: a publication built on a superseded version is refused and writes nothing", async () => {
+  await reset();
+  await first();
+  assert.equal(await code(publish({ publicationId: randomUUID(), expectedVersionNo: 0, changes: [change("publishing.daily_limit", 5)] }, "p")), "409 CONFIG_VERSION_CONFLICT");
+  assert.equal((await currentSnapshot()).versionNo, 1);
+});
+
+test("publish: of concurrent publications on the same base exactly one succeeds", async () => {
+  await reset();
+  await first();
+  const attempts = await Promise.all(
+    [5, 6, 7, 8, 9, 10].map((hours) =>
+      code(publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("allocation.response_deadline_hours", hours)] }, `p-${hours}`))),
+  );
+  assert.equal(attempts.filter((x) => x === "ok").length, 1);
+  assert.equal(attempts.filter((x) => x === "409 CONFIG_VERSION_CONFLICT").length, 5);
+  assert.deepEqual((await query<{ version_no: string }>("SELECT version_no FROM published_config_version ORDER BY version_no")).map((r) => Number(r.version_no)), [1, 2]);
+  assert.equal((await query("SELECT 1 FROM outbox_message")).length, 2);
+});
+
+test("publish: self-approval, an open setting, an unknown setting, an invalid value and a missing dependency are refused", async () => {
+  await reset();
+  const p = (changes: unknown[]) => code(publish({ publicationId: randomUUID(), expectedVersionNo: 0, changes }, "p"));
+  assert.equal(await p([change("fees.tariff_model", "fixed", { approverId: "author-1" })]), "403 SELF_APPROVAL_REJECTED");
+  assert.equal(await p([change("fees.tariff_model", "fixed", { approverId: "" })]), "400 VALIDATION_FAILED");
+  for (const open of ["publishing.currency_allowlist", "publishing.platform_timezone", "competition.rule_version", "autobid.min_interval_seconds", "policy.min_duration_minutes", "policy.max_duration_minutes", "remainder.start_delay_minutes"]) {
+    assert.equal(await p([change(open, open.includes("allowlist") ? ["IRR"] : "1")]), "403 CONFIG_KEY_NOT_APPROVED", open);
+  }
+  assert.equal(await p([change("fees.tiered_volume_window", 30)]), "422 CONFIG_KEY_UNKNOWN");
+  assert.equal(await p([change("fees.tariff_model", "flat")]), "422 CONFIG_VALUE_INVALID");
+  assert.equal(await p([change("fees.fixed_percent", "1.0")]), "422 CONFIG_DEPENDENCY_MISSING");
+  assert.equal(await p([change("fees.tariff_model", "fixed"), change("fees.tariff_model", "tiered")]), "422 DUPLICATE_SETTING");
+  assert.equal(await p([]), "400 VALIDATION_FAILED");
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 0);
+  assert.equal((await query("SELECT 1 FROM outbox_message")).length, 0);
+  await first();
+  assert.equal(await code(publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("fees.tariff_model", "fixed")] }, "p")), "422 NO_CHANGE");
+});
+
+test("immutability: the database refuses edits and deletes of published versions and entries", async () => {
+  await reset();
+  const v = await first();
+  const sql = (text: string) => code(query(text, [v.configVersionId]));
+  assert.match(await sql("UPDATE published_config_entry SET value = '5'::jsonb WHERE config_version_id = $1"), /immutable/);
+  assert.match(await sql("DELETE FROM published_config_entry WHERE config_version_id = $1"), /immutable/);
+  assert.match(await sql("DELETE FROM published_config_version WHERE config_version_id = $1"), /never deleted/);
+  assert.match(await sql("UPDATE published_config_version SET published_by_admin_actor_id = 'x' WHERE config_version_id = $1"), /immutable/);
+  assert.match(await sql("UPDATE published_config_version SET changed_keys = '[]'::jsonb WHERE config_version_id = $1"), /immutable/);
+  await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("allocation.signature_deadline_hours", 24)] }, "p");
+  assert.match(await sql("UPDATE published_config_version SET is_current = TRUE WHERE config_version_id = $1"), /cannot become current again|duplicate key/);
+});
+
+test("sync: a consumer receives only its own settings; acknowledgements never move backwards", async () => {
+  await reset();
+  const v1 = await first();
+  const opp = await currentSnapshot("opportunity-service");
+  const comp = await currentSnapshot("competition-service");
+  assert.deepEqual(opp.entries.map((e) => e.settingKey), ["publishing.min_start_lead_hours"]);
+  assert.deepEqual(comp.entries.map((e) => e.settingKey), ["fees.fixed_percent", "fees.tariff_model"]);
+  assert.equal(opp.versionNo, 1);
+  const v2 = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("allocation.response_deadline_hours", 24)] }, "p");
+  await acknowledge("competition-service", { configVersionId: v2.configVersionId, versionNo: 2 });
+  await acknowledge("competition-service", { configVersionId: v1.configVersionId, versionNo: 1 });
+  const status = await consumerStatus();
+  assert.equal(status.find((s) => s.consumer === "competition-service")!.appliedVersionNo, 2);
+  assert.equal(status.find((s) => s.consumer === "opportunity-service")!.appliedVersionNo, null);
+  assert.equal(await code(acknowledge("opportunity-service", { configVersionId: randomUUID(), versionNo: 9 })), "422 CONFIG_VERSION_UNKNOWN");
+  assert.equal(await code(acknowledge("opportunity-service", { configVersionId: v1.configVersionId, versionNo: 2 })), "422 CONFIG_VERSION_UNKNOWN");
+});
+
+test("validate: reports each value and the dependencies of the resulting snapshot, and writes nothing", async () => {
+  await reset();
+  const r = await validateChanges([{ settingKey: "fees.fixed_percent", value: "1.0" }, { settingKey: "fees.tariff_model", value: "flat" }, { settingKey: "competition.rule_version", value: "r1" }, { settingKey: "nope", value: 1 }]);
+  assert.deepEqual(r.results.map((x) => [x.settingKey, x.ok, x.code ?? null]), [
+    ["fees.fixed_percent", true, null], ["fees.tariff_model", false, "NOT_AN_ALLOWED_VALUE"], ["competition.rule_version", false, "CONFIG_KEY_NOT_APPROVED"], ["nope", false, "CONFIG_KEY_UNKNOWN"],
+  ]);
+  assert.deepEqual(r.missingDependencies, [{ key: "fees.fixed_percent", requires: "fees.tariff_model" }]);
+  assert.equal(r.currentVersionNo, 0);
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 0);
+});
