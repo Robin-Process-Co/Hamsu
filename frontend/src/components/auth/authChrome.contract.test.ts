@@ -56,6 +56,8 @@ test("otp and password styles keep the registration field metrics", () => {
   assert.equal(otp.includes('type="number"'), false);
   assert.match(otp, /autocomplete="one-time-code"/);
   assert.match(otp, /padStart\(2, "0"\)/);
+  // D-134 hold: no "enter the code" lead, because no code was sent.
+  assert.match(otp, /<#elseif state != "hold">\s*<#--[^>]*-->\s*<p class="subtitle">\$\{msg\("otpIntro"\)\}/);
 });
 
 function messageKeys(relativePath: string): Map<string, string> {
