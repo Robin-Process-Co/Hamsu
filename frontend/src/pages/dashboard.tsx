@@ -27,6 +27,6 @@ export default function DashboardPage() {
 
 export const getStaticProps: GetStaticProps = async ({ locale }) => ({
   props: {
-    ...(await serverSideTranslations(locale ?? "fa", ["common", "auth", "dashboard", "verification"])),
+    ...(await serverSideTranslations(locale ?? "fa", ["common", "dashboard", "navigation", "verification"])),
   },
 });

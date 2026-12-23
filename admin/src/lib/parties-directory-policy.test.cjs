@@ -65,7 +65,9 @@ const userDetail = fs.readFileSync(
   path.join(root, "src/pages/identity/parties/users/[userAccountId].tsx"),
   "utf8",
 );
-assert.equal(userDetail.includes("D-138"), true);
+// Operator screens name the pending policy in plain words, not by decision identifier (TASK 13B).
+assert.equal(userDetail.includes("D-138"), false);
+assert.equal(userDetail.includes("سیاست دسترسی برنامه اصلی هنوز فعال نشده است"), true);
 assert.equal(userDetail.includes("صلاحیت مشارکت"), true);
 
 console.log("parties-directory-policy.test.cjs: ok");

@@ -170,6 +170,26 @@ Use CSS logical properties for spacing, alignment, borders, and positioning.
 
 Isolate usernames, email addresses, URLs, technical identifiers, and authentication secrets with the correct local direction. Preserve logical reading and keyboard order.
 
+**Field direction, digit entry and editing (2026-12-22, TASK 13E; owner-authorized permanent standard).** The common rules are in `Docs/design-system.md` §11.3. Admin requirements:
+
+- `TextInput` with `ltr` and `SecretInput` set `dir="ltr"` on the input itself, and the global `.ltr-isolate` rule aligns inputs and placeholders to the physical left.
+  - Use them for usernames, passwords, TOTP codes, SMTP host, port, user and From address, Finnotech client IDs, URLs, case and account IDs, and permission keys.
+  - Example: on the SMTP page, «میزبان (Host)» stays an RTL label while `smtp.example.com` types from the left edge.
+- Mixed search fields, such as the users and companies directory search, which takes a name or an email, use `dir="auto"`.
+- `SecretInput` reserves space on the side where its visibility toggle actually renders: left in the Persian Admin, right in an LTR container. A secret value never runs under the toggle.
+- TOTP fields accept Persian and Arabic-Indic digits. They normalize in the page and again in the API route (`admin/src/lib/otp-digits.ts`).
+- Read-only identifiers in tables and detail lists use `className="ltr-isolate" dir="ltr"`.
+- Operator screens use plain Persian labels, never decision identifiers, raw enum values or endpoint names.
+- Keep the Admin header unchanged. Test sidebar transitions at 1023/1024 px and 1279/1280 px.
+- Acceptance checks for every new or changed Admin form:
+  - computed `direction: ltr` and left alignment on value controls;
+  - an RTL label and container;
+  - keyboard editing and paste;
+  - TOTP digit normalization;
+  - toggle space;
+  - 44 px touch targets for logout, the account menu and drawer close.
+- `/login` is covered by `infra/scripts/ltr-field-regression.e2e.mjs` in CI. Session-gated pages are covered by the isolated VPS acceptance.
+
 Mirror directional navigation icons when appropriate. Do not mirror logos, QR codes, non-directional icons, or text artwork.
 
 Display Persian dates using the Jalali calendar and the Asia/Tehran timezone where the domain requires local timestamps. Preserve canonical backend timestamps; display formatting must not alter stored instants.
@@ -201,9 +221,73 @@ Before declaring this foundation implemented, provide:
 - Screenshots of the authentication layout and authorized shell at desktop and narrow widths.
 - Actual contrast-check results for the rendered token combinations.
 - Keyboard verification of navigation, focus visibility, and responsive drawer behavior.
-- Mixed Persian/Latin content checks.
+- Mixed Persian/Latin content checks, including the §1.8 field-direction acceptance checks for every new or changed form (2026-12-22, TASK 13E).
 - Confirmation that the shell contains no invented metrics, permissions, or workflows.
+- The interaction and visual quality standard in `Docs/design-system.md` §19.1 (2026-12-23, TASK 13E). Admin specifics: operator pages open on the work queue or record being handled; filters, bulk actions and their results stay together; destructive or security-relevant actions name their exact effect before confirmation; wide registers use labelled horizontal scrolling; the Admin header stays unchanged and the sidebar is checked at 1023/1024 px and 1279/1280 px.
 
 Screenshots and component previews must not expose passwords, real TOTP secrets, recovery credentials, or production personal data.
 
+Isolated Admin design review (2026-12-22, TASK 13 owner visual review; not a new decision): authorized-shell screenshots come from `admin/design-review/build.sh`, which builds a throwaway copy of the real Admin pages, deletes every BFF route under `src/pages/api/` and answers from `admin/design-review/synthetic-api.ts` with invented records. Each page carries a fixed synthetic-data label. The copy is served on loopback only, never deployed, and reaches no identity service, Keycloak, Vault, SMTP server or Finnotech. Production sources and routes never import it (`src/lib/admin-design-review-isolation.test.cjs`). It demonstrates layout only and does not verify authorization, integration or deployment.
+
 A future Main-user policy matrix (Decision D-138) is not part of the current shell. If it is designed later, use text and an icon as well as color, keyboard access, sticky headers, filtering, an unsaved-change state, a diff, and validation. Show configured, effective, unavailable, and locked as separate states, with a reason on a restrictive state. Do not use a live route or production identities in that review.
+
+## 2. Page and Component Patterns
+
+Added 2026-12-21 (TASK 12B). These patterns apply the tokens and shell rules in section 1. They add no product behavior, route or permission. The components live in `admin/src/components/ui/`.
+
+### 2.1 Tabs
+
+Use tabs only to switch between peer views of one page or one collection: for example, the Finnotech sections, or users and companies. Do not use tabs for commands (use buttons), navigation to another page (use links), ordered steps (use a step indicator), or narrowing a list by a value that is not a peer view (use a filter control).
+
+- Appearance: a 1px baseline divider under the row, and a 2px `action.primary` underline and text on the selected tab. Unselected tabs use `text.secondary`. Each tab is at least 44px tall.
+- A tab may show a factual count from the data source, never an estimate.
+- Keyboard: arrow keys follow the visual order (in RTL, Left moves to the next tab), Home and End jump to the ends, and selection follows focus. Only the selected tab is in the Tab order.
+- Semantics: `tablist`, `tab` and `tabpanel`, with `aria-controls` and `aria-labelledby` in both directions.
+- Overflow: the row scrolls horizontally on narrow widths; it never wraps into a second row.
+- URL state: the selected tab id may be kept in a validated `?tab=` value so refresh and back/forward keep the view. Unknown values fall back to the default tab. Form values, credentials and identifiers never enter the URL.
+- Unsaved edits: panels stay mounted while hidden, so switching tabs keeps edits. A tab with unsaved edits shows a marker. Leaving the page with unsaved edits asks for confirmation.
+- Validation: a tab that holds a failing field shows an error marker. On submit, the page opens that tab and focuses the first failing field. A required error is never left only in a hidden tab.
+- When only one view is available to the account, show no tab row.
+
+### 2.2 Page composition
+
+Each authorized page follows the same order: breadcrumbs, page title, one short supporting sentence, page-level status banners, a status summary when the page manages a configuration, then the content panels. The supporting sentence says what the page is for in plain Persian. Decision IDs, permission keys, protocol names and implementation notes do not belong in it.
+
+### 2.3 Buttons and actions
+
+- One primary button per task area. Other actions are secondary; low-emphasis row actions are ghost buttons.
+- A page with several tabs that share one form has one save action, placed in a footer that stays visible while scrolling and shown only on tabs that hold editable fields. It is disabled until there is something to save.
+- Every button that starts a request is disabled while the request runs and exposes `aria-busy`. This also prevents duplicate submission.
+- Use an overflow menu only when a row has two or more secondary actions. A single row action is a visible button whose accessible name includes the row subject.
+- Destructive actions use a clear verb («لغو مجوز», «بازگردانی») and confirm when the result discards work or replaces stored configuration.
+
+### 2.4 Forms
+
+- Use `TextInput`, `SecretInput`, `SelectInput` and `TextArea`. Each label states whether the field is required («الزامی»), optional («اختیاری») or conditional («در صورت نیاز»).
+- Hints and errors are tied to the control with `aria-describedby`; a failing control sets `aria-invalid`.
+- Group related fields in `FieldGrid`: two columns on wide panels, one column below about 36rem.
+- Secrets are write-only. A stored secret is shown only as «ذخیره شده»; the field is empty and leaving it empty keeps the stored value.
+- Identifiers, hosts, codes and email addresses are LTR-isolated inside RTL text.
+
+### 2.5 Status presentation
+
+Status uses text, and color only as reinforcement. Keep distinct states distinct. For external connections, these are separate facts and never collapse into one «connected» label: configuration recorded, credentials accepted, service operational, environment, last successful check and last change. A filled form never implies a verified connection.
+
+### 2.6 Tables and collections
+
+- Tables use `Collection.module.css`: `font.table`, 1px row dividers, secondary-color headers, a caption (visually hidden when the title is visible), and a labelled, keyboard-focusable horizontal scroll region on narrow widths. The region is positioned, so visually hidden labels inside scrolled-off cells cannot widen the page. LTR identifiers stay on one line and scroll with the table instead of breaking per character.
+- Offer only the sorting, filtering and pagination that the API supports. Counts and totals come from the API; never compute or invent them.
+- Pagination shows the visible range and total in Persian digits, with «قبلی» and «بعدی».
+- Codes from a backend (event, action, reason) are shown through a Persian label map. An unknown code shows a generic label («رخداد دیگر», «علت دیگر»), not the raw code.
+
+### 2.7 Loading, empty and error states
+
+Loading uses a status region. An empty collection says so in one sentence («موردی برای نمایش نیست.»). An error banner says what failed and, when possible, what to do next. A missing permission says which capability is missing in words, not as a permission key.
+
+### 2.8 Persian UX writing
+
+- Prefer short, familiar words over technical terms: «تنظیمات ایمیل» rather than «پیکربندی SMTP»; «سرویس مورد بررسی» rather than «اسکوپ بررسی اتصال»; «اطلاعات اتصال ثبت شده است» rather than «اطلاعات اتصال کامل است».
+- Use the half-space (ZWNJ) in verb prefixes, plural suffixes and compounds: «می‌شود»، «پرونده‌ها»، «سرویس‌های»، «یک‌بارمصرف».
+- Use the Persian «ی» and «ک», Persian digits in running text, and Jalali dates.
+- Keep Latin terms only where the user must match them elsewhere (a host name, a service scope, an email address), and isolate them as LTR.
+- Exception: the release-gate text "Secure SMTP storage is not ready." stays in English while [admin-panel.md](admin-panel.md) names it verbatim as the acceptance gate.

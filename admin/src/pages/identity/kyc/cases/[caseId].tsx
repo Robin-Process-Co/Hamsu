@@ -16,7 +16,7 @@ import {
   formatAdminTs,
   label,
 } from "../../../../lib/kyc-labels";
-import styles from "../../parties/parties.module.css";
+import styles from "../../../../components/ui/Collection.module.css";
 
 type CaseDetail = {
   verificationCaseId: string;
@@ -200,7 +200,7 @@ export default function KycCasePage() {
               {detail.checks.length === 0 ? (
                 <p className={panelStyles.body}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
               ) : (
-                <div className={styles.tableWrap}>
+                <div className={styles.tableWrap} role="region" aria-label="جدول بررسی‌های پرونده" tabIndex={0}>
                   <table className={styles.table}>
                     <thead>
                       <tr>

@@ -430,6 +430,68 @@ Placeholders are examples, not labels.
 
 Do not clear valid user input after an error. On failed submission, provide an error summary for long forms and move focus appropriately.
 
+**Field direction, digit entry and editing (2026-12-22, TASK 13E; owner-authorized permanent standard).** These rules apply to the PWA, the Keycloak login theme and, through `Docs/admin-design-system.md` §1.8, to the Admin Website.
+
+*1. Direction follows the value, not the locale.*
+
+- Left-to-right values: email addresses, Latin login names, passwords, domestic and international phone numbers, national and corporate IDs, passport numbers, registration numbers containing Latin characters, postal codes, URLs, domains, IP addresses, SMTP hosts and ports, client IDs and secrets, access and refresh tokens, API keys, technical IDs and references.
+- Set `dir="ltr"` and physical `text-align: left` on the editable control itself, in every state: empty, placeholder, focused, filled, invalid, disabled, autofilled and revealed. An email starts typing at the left edge even on a Persian page.
+- The label, description, help text, error and form container keep the page direction. Persian forms stay RTL.
+- OTP and TOTP controls are LTR for digit order, editing and paste. Dedicated code controls keep centered digits (§11.4). Ordinary technical fields are left-aligned.
+- Persian prose is RTL and right-aligned, English prose LTR and left-aligned. Mixed free text, such as a search box that takes a name or an email, uses `dir="auto"` with natural alignment.
+- Keep punctuation, parentheses, a leading `+` and leading zeros intact.
+- Isolate embedded values with `<bdi>` or `dir="ltr"` plus `unicode-bidi: isolate` in text, tables, tooltips, breadcrumbs, messages, notices, confirmations, modals and read-only values. Copy actions copy the value itself.
+
+*2. Digits and identifiers.*
+
+- Where digits are allowed, accept Persian (۰–۹), Arabic-Indic (٠–٩) and Latin digits. Map them to Latin digits on the client as the user types, and again on the server before validation, uniqueness checks and storage. A filter such as `/\D/` alone is not enough, because it deletes Persian digits.
+- Identifiers are strings with `inputMode` and `autocomplete`. Never use `type="number"` for identifiers.
+- Never trim, transliterate or transform passwords, opaque tokens or secrets.
+- Localize ordinary numbers, dates, times and calendar labels. Use Jalali dates and Asia/Tehran time as documented, without changing stored instants.
+
+*3. Editing.* A value field must edit like an ordinary LTR field from the first character:
+
+- initial caret position, and continued typing after the first character;
+- insertion in the middle;
+- selection and replacement;
+- Backspace and Delete;
+- Home and End;
+- copy and paste;
+- autofill and password managers;
+- mobile keyboards;
+- reveal and hide;
+- focus kept across re-renders;
+- placeholders;
+- long values scrolling from the start.
+
+Reserve space for icons, prefixes, suffixes and visibility toggles on the side where they actually render, so the value never runs underneath them.
+
+*4. Field standards.*
+
+- Use one control height, width scale, label association, required/optional marker, focus ring and accessible error pattern.
+- Long forms show an error summary. Focus moves to the first invalid control, revealing its tab first.
+- Enter submits; Escape closes overlays. Tab order follows the visual order.
+- Duplicate submits are blocked while a request is pending. A disabled action explains why.
+- Valid inputs survive recoverable errors and tab changes. Unsaved edits are protected, but sensitive drafts are never persisted, and secure logout is never blocked.
+- A save or check states which settings it affects.
+
+*5. Visual polish.*
+
+- Check one-pixel and baseline alignment, icons, borders, padding, line height, truncation and unnecessary scrolling.
+- Check pointer, hover, active and focus states, empty views and table columns.
+- Check Persian punctuation and half-spaces.
+- Intrinsically wide tables scroll horizontally in a labeled region.
+- Touch targets are at least 44 px where required: logout, account menu, breadcrumbs, drawer close and password toggles.
+
+*6. Evidence.*
+
+- Unit tests cover the digit mapping on the client and server.
+- `infra/scripts/ltr-field-regression.e2e.mjs`, run by the `ltr-field-regressions` CI job on production builds, types into real controls. It asserts computed direction, resolved alignment, the first character's visual position, keyboard editing, paste, digit normalization, password reveal and long-value scrolling.
+- Keycloak pages are covered by the isolated VPS acceptance.
+- Screenshots or DOM attributes alone are not evidence.
+- Use only the synthetic values `user@example.com`, `+989123456789`, `0012345678`, `۰۹۱۲۳۴۵۶۷۸۹`, `٠٩١٢٣٤٥٦٧٨٩`, `https://example.com` and `smtp.example.com`. Traces and screenshots must not contain credentials, QR seeds, OTPs, tokens, personal data or authentication URL parameters.
+- Mobile soft keyboards, password managers and browser autofill cannot run in CI. Report them as untested until checked on a device.
+
 ### 11.4 Password and OTP Inputs
 
 - Support password managers and appropriate autocomplete attributes.
@@ -466,6 +528,7 @@ Badges describe states using explicit labels. Long explanations belong in adjace
 - Expose full truncated values through an accessible mechanism.
 - Mask sensitive values according to permissions.
 - Make sorting and pagination state clear.
+- Offer only the sorting, filtering and pagination the API contract supports. Show counts and totals from the source; never compute or invent them.
 
 Compact admin density must preserve legibility and usable interaction targets.
 
@@ -497,6 +560,22 @@ Support keyboard-accessible file selection; drag and drop is optional.
 Derive limits from the specific workflow. The documented 5 MB video limit applies to the relevant visual-verification integration and must not become a universal upload limit.
 
 Distinguish upload receipt, processing, security checks where applicable, and final acceptance. Do not display acceptance while required checks remain pending.
+
+
+### 11.11 Tabs
+
+Added 2026-12-21 (TASK 12B). The Main component is `frontend/src/components/ui/Tabs.tsx`; the Admin one is described in [admin-design-system.md](admin-design-system.md) §2.1. Both follow these rules.
+
+- Use tabs only for peer views of one page or one collection. Commands are buttons, navigation is links, ordered steps use a step indicator, and narrowing a list is a filter.
+- Appearance: a baseline divider under the row and a primary-color underline on the selected tab. Each tab is at least 44px tall. The row scrolls horizontally when it overflows.
+- Keyboard: arrows follow the visual order in RTL and LTR, Home and End jump to the ends, and only the selected tab is in the Tab order. Tabs and panels reference each other with `aria-controls` and `aria-labelledby`.
+- URL state, when used, holds only a validated tab id. Never place form values, credentials or identifiers in the URL.
+- Keep hidden panels mounted so edits survive switching. Warn before discarding unsaved edits. Mark a tab that holds a failing field, open it on submit and focus the first failing field.
+- Labels come from the locale files in both languages.
+
+### 11.12 Page Composition
+
+An authenticated page shows, in order: its title, one short sentence on what the page is for, page-level status messages, then its content sections. The sentence uses plain language: no decision IDs, permission keys or implementation notes. Each task area has one primary action.
 
 ## 12. Authentication and Verification Patterns
 
@@ -626,6 +705,7 @@ Before accepting the baseline or a component:
 - [ ] Measure permitted color combinations for contrast.
 - [ ] Review Persian shaping, punctuation, and half-space rendering.
 - [ ] Review mixed-direction text and copy/paste behavior.
+- [ ] For every new or changed form (2026-12-22, TASK 13E): classify each field as an LTR value, page-language prose or mixed text (§11.3). Confirm `dir` and alignment on the control in every state, Persian/Arabic-Indic digit normalization on client and server, keyboard editing and paste, reserved icon space, and a regression in `infra/scripts/ltr-field-regression.e2e.mjs` or the VPS acceptance.
 - [ ] Verify Persian and English content without truncation or clipping.
 - [ ] Check keyboard, focus, screen-reader, zoom, and reflow behavior.
 - [ ] Review loading, empty, error, disabled, pending, and offline states.
@@ -635,6 +715,32 @@ Before accepting the baseline or a component:
 - [ ] Record unresolved decisions without presenting them as approved.
 
 These are future acceptance activities. This document does not report that they have been executed.
+
+### 19.1 Interaction and visual quality standard (2026-12-23, TASK 13E; owner-authorized permanent standard)
+
+Applies to every new or materially changed Main, public, authentication and Keycloak-theme page, and through `Docs/admin-design-system.md` §1.10 to the Admin Panel. These rules refine this document and never replace its tokens, components or the Hamsu brand. Agent workflow requirements (the `design-taste-frontend` skill, screenshots outside Git, no external preview without owner authorization) are in the root `CLAUDE.md`.
+
+*Hierarchy and density.*
+- Each page starts inside its task: the first screen shows the user's current state and the next action, not a decorative hero, illustration or marketing copy. On the dashboard the welcome banner carries the functional verification-progress panel (or approved facts, or a server restriction), never an illustration.
+- Group each label, value and unit at reading size. Put evidence next to answers and the effect of an edit next to the edit. Explain every block in one plain sentence when its purpose is not obvious.
+- Avoid wasted whitespace, card trios that repeat one idea, badges or glows as decoration, eyebrow labels, uppercase monospace labels, numbered section ornaments and routine arrows. Use one-color monochrome icons (§8 of `agent.md`).
+- Use the type scale and spacing tokens only. Adjust widths and line breaks before tightening type.
+
+*Interaction.*
+- Keep controls beside the results they change. Preserve the user's choices, focus and scroll position across tab changes, validation and re-renders; return focus to the trigger when a menu, drawer or dialog closes.
+- Every interactive element has visible hover, active, focus-visible and disabled states; disabled controls explain why. Prevent duplicate submits and show progress on the control that started it.
+- Tabs follow the WAI-ARIA tabs pattern (arrow keys, Home/End, `aria-selected`, labelled panels). When a submit fails, reveal the tab holding the first invalid field and focus that field.
+- Motion is short, affects only the changed object and is removed under `prefers-reduced-motion`. Keep native scrolling, keyboard and touch behavior.
+- Tables: labelled horizontal scroll for intrinsically wide data, readable column widths, no truncation of identifiers without a full-value tooltip or detail view.
+
+*Responsive and bidirectional.*
+- Recompose layouts for phones rather than shrinking them: 390 px and 1440 px are the minimum review widths; the drawer and menu must remain reachable and 44 px touch targets hold on phones.
+- Persian RTL and English LTR are reviewed separately. Field direction follows §11.3.
+
+*Acceptance (add to every applicable change).*
+- Rendered screenshots at desktop and phone width, in Persian and, where the page is bilingual, English; reviewed by eye for hierarchy, alignment, cropping, wording and half-spaces. A successful build or a zero-overflow check alone is not acceptance.
+- Representative before/after screenshots for significant changes, kept outside Git and free of secrets, OTPs, tokens and personal data.
+- Keyboard pass of the main action, tab order and focus return.
 
 ## 20. Open Decisions
 

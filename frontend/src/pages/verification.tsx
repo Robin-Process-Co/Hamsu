@@ -28,6 +28,6 @@ export default function VerificationPage() {
 
 export const getStaticProps: GetStaticProps = async ({ locale }) => ({
   props: {
-    ...(await serverSideTranslations(locale ?? "fa", ["common", "dashboard", "verification"])),
+    ...(await serverSideTranslations(locale ?? "fa", ["common", "dashboard", "navigation", "verification"])),
   },
 });

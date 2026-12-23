@@ -177,7 +177,9 @@ assert.equal(shell.includes("access.retrying"), true);
 assert.equal(shell.includes("aria-busy={access.retrying}"), true);
 
 const shellCss = fs.readFileSync(path.join(__dirname, "../components/AdminShell.module.css"), "utf8");
-assert.equal(shellCss.includes("overflow-wrap: anywhere"), true);
+// Long names and labels wrap at word boundaries first (TASK 13: no mid-word splits in prose).
+assert.match(shellCss, /overflow-wrap: (break-word|anywhere)/);
+assert.equal(/\.shell\s*\{[^}]*overflow-x:\s*hidden/.test(shellCss), false, "overflow-x: hidden on .shell breaks the sticky sidebar");
 assert.equal(shellCss.includes(".accountPanel .accountName"), true);
 assert.equal(shellCss.includes("min-width: min(12rem, calc(100vw - var(--space-8)))"), true);
 assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);

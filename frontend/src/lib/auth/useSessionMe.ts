@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchSessionMe, isAuthIntegrationError, type SessionMeResponse } from "./api";
 
 /** Minimum gap between focus-triggered refreshes, so tab switching does not flood identity. */
@@ -29,7 +29,7 @@ export type SessionMeState = {
  * Nothing is written to browser storage: progress lives on the server only. A 401 follows
  * the existing session-expiry redirect; a network failure is never treated as expiry.
  */
-export function useSessionMe(): SessionMeState {
+export function useSessionMeState(enabled = true): SessionMeState {
   const router = useRouter();
   const [me, setMe] = useState<SessionMeResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,10 +82,11 @@ export function useSessionMe(): SessionMeState {
   }, [router]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (enabled) void reload();
+  }, [enabled, reload]);
 
   useEffect(() => {
+    if (!enabled) return;
     function onFocus() {
       if (document.visibilityState !== "visible") return;
       if (Date.now() - lastLoad.current < FOCUS_REFRESH_MS) return;
@@ -102,16 +103,33 @@ export function useSessionMe(): SessionMeState {
       document.removeEventListener("visibilitychange", onFocus);
       window.removeEventListener("online", onOnline);
     };
-  }, [reload]);
+  }, [enabled, reload]);
 
   // Recover without user action when the `online` event never arrives (some networks and
   // browsers do not fire it): retry quietly while the shown facts are missing or out of date.
   const degraded = stale || offline || failed;
   useEffect(() => {
-    if (!degraded) return;
+    if (!enabled || !degraded) return;
     const id = window.setInterval(() => void reload(), DEGRADED_RETRY_MS);
     return () => window.clearInterval(id);
-  }, [degraded, reload]);
+  }, [enabled, degraded, reload]);
 
   return { me, loading, offline, failed, stale, refreshing, reload };
+}
+
+const SessionMeContext = createContext<SessionMeState | null>(null);
+
+/** Shares one `session/me` reader between the authenticated shell and the page inside it. */
+export function SessionMeProvider({ value, children }: { value: SessionMeState; children: ReactNode }) {
+  return createElement(SessionMeContext.Provider, { value }, children);
+}
+
+/**
+ * Reads `session/me` from the surrounding shell when there is one; otherwise loads it itself.
+ * Either way there is exactly one reader per page.
+ */
+export function useSessionMe(): SessionMeState {
+  const shared = useContext(SessionMeContext);
+  const own = useSessionMeState(shared === null);
+  return shared ?? own;
 }

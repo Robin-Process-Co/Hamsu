@@ -1,3 +1,5 @@
+import { formatAdminDateTime } from "./admin-date";
+
 /** Persian Admin labels for stored KYC values. Unknown values are shown as stored. */
 export const KYC_KIND_LABELS: Record<string, string> = {
   iranian_individual_kyc: "احراز هویت فرد ایرانی",
@@ -58,14 +60,8 @@ export function label(map: Record<string, string>, value: string | null | undefi
   return map[value] ?? value;
 }
 
+/** Kept for KYC pages; see {@link formatAdminDateTime}. */
 export function formatAdminTs(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("fa-IR", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Asia/Tehran",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
+  return formatAdminDateTime(iso);
 }
+

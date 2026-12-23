@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { verifyTotpEnrollment } from "../../../../../lib/admin-auth-service";
 import { requireSession } from "../../../../../lib/http";
+import { normalizeOtpInput } from "../../../../../lib/otp-digits";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -19,7 +20,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     return;
   }
-  const code = String(req.body?.code || "").trim();
+  // Persian and Arabic-Indic digits are accepted, as on the sign-in TOTP step.
+  const code = normalizeOtpInput(String(req.body?.code || ""));
   const result = await verifyTotpEnrollment({ session, code });
   if (!result.ok) {
     res.status(400).json(result);

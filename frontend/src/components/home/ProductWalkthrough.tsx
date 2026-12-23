@@ -10,6 +10,7 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import pageStyles from "./HomePage.module.css";
 import styles from "./ProductWalkthrough.module.css";
+import { nextTabIndex } from "../../lib/ui/tabs";
 import {
   WALK_SCENES,
   framesFor,
@@ -213,21 +214,9 @@ export function ProductWalkthrough() {
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const order: WalkTab[] = ["auction", "tender"];
-    const current = order.indexOf(tab);
     const rtl = document.documentElement.dir === "rtl";
-    let nextIndex = current;
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      const forward = event.key === "ArrowRight" ? !rtl : rtl;
-      nextIndex = forward
-        ? (current + 1) % order.length
-        : (current - 1 + order.length) % order.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = order.length - 1;
-    } else {
-      return;
-    }
+    const nextIndex = nextTabIndex(event.key, order.indexOf(tab), order.length, rtl);
+    if (nextIndex === null) return;
     event.preventDefault();
     const next = order[nextIndex];
     selectTab(next);

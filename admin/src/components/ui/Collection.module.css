@@ -1,0 +1,131 @@
+/* Shared collection layout for the directory and review lists (admin-design-system.md §2.6). */
+.tabPanel {
+  display: grid;
+  gap: var(--section-gap);
+  min-width: 0;
+  margin-block-start: var(--space-5);
+}
+
+.toolbar {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.toolbar > button {
+  justify-self: start;
+}
+
+.filters {
+  display: grid;
+  gap: var(--space-3) var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+}
+
+/* Plain label+select filters get the same control as the shared Field components. */
+.filters > label {
+  display: grid;
+  gap: var(--space-2);
+  font: var(--font-support);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.filters select {
+  width: 100%;
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font: var(--font-body);
+  font-weight: 400;
+}
+
+.filters select:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+/* Positioned so visually-hidden labels in scrolled-off cells stay inside the scroll area. */
+.tableWrap {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.tableWrap:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+/* Identifiers and LTR values stay on one line; the region scrolls instead of breaking them per character. */
+.table td bdi {
+  white-space: nowrap;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-table);
+}
+
+.table th,
+.table td {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-block-start: var(--space-4);
+}
+
+.sectionList {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+
+/* Key-value summaries: label column and value column, values start beside their label. */
+dl.sectionList {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  padding-inline-start: 0;
+}
+
+dl.sectionList > dt {
+  color: var(--text-secondary);
+}
+
+dl.sectionList > dd {
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.unavailable {
+  color: var(--text-secondary);
+}
+
+@media (pointer: coarse) {
+  .filters select {
+    min-height: var(--touch-min);
+  }
+}

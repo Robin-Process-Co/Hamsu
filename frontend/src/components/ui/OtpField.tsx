@@ -53,6 +53,7 @@ export function OtpField({
         name={id}
         type="text"
         inputMode="numeric"
+        dir="ltr"
         autoComplete={autoComplete}
         maxLength={OTP_DIGIT_COUNT}
         className={`${styles.input} ${styles.ltr} ${styles.otp} ${error ? styles.invalid : ""}`}
