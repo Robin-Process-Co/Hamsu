@@ -24,3 +24,9 @@ template {
   destination = "/run/secrets/identity_read_url"
   perms       = "0400"
 }
+
+template {
+  source      = "/vault/agent/market-command-client-secret.ctmpl"
+  destination = "/run/secrets/market_command_client_secret"
+  perms       = "0400"
+}

@@ -11,7 +11,12 @@
 #   4. Vault policy admin-runtime-read + AppRole admin-runtime; vault-agent-admin renders both
 #      values (0400) into a volume mounted read-only into admin-panel.
 #
-# Options: --rotate-kyc-secret (regenerate in Keycloak, then Vault), --rotate-read-password.
+#   2b. Keycloak hamsu-admin: confidential client hamsu-admin-market-command (same shape, audience
+#      hamsu-marketplace-command), secret in Vault KV secret/dev/admin/market-command. Admin to
+#      opportunity-service and competition-service only; nothing is shared with the KYC client.
+#
+# Options: --rotate-kyc-secret / --rotate-market-secret (regenerate in Keycloak, then Vault),
+#          --rotate-read-password.
 # Every container entry point is overridable for isolated verification:
 #   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, APPROLE_DIR, READ_DB_HOST.
 set -euo pipefail
@@ -32,13 +37,17 @@ PG_USER="${PG_USER:-hamsu}"
 REALM="hamsu-admin"
 CLIENT_ID="hamsu-admin-kyc-command"
 AUDIENCE="hamsu-identity-kyc-command"
+MARKET_CLIENT_ID="hamsu-admin-market-command"
+MARKET_AUDIENCE="hamsu-marketplace-command"
 
 ROTATE_KYC=0
 ROTATE_READ=0
+ROTATE_MARKET=0
 for arg in "$@"; do
   case "$arg" in
     --rotate-kyc-secret) ROTATE_KYC=1 ;;
     --rotate-read-password) ROTATE_READ=1 ;;
+    --rotate-market-secret) ROTATE_MARKET=1 ;;
     *) echo "admin_runtime_provision: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -55,44 +64,54 @@ fi
 vault_cli() { $VAULT_EXEC env VAULT_TOKEN="$VAULT_TOKEN" vault "$@"; }
 kcadm() { $KC_EXEC /opt/keycloak/bin/kcadm.sh "$@"; }
 
-# ---- 2. Keycloak command client ------------------------------------------------------------
+# ---- 2. Keycloak command clients -----------------------------------------------------------
 $KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
   --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" --password "${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}"' >/dev/null \
   || fail "keycloak admin login"
-KID=$(kcadm get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id --format csv --noquotes | tr -d '\r')
-created=0
-if [[ -z "$KID" ]]; then
-  kcadm create clients -r "$REALM" -s clientId="$CLIENT_ID" -s enabled=true -s publicClient=false \
-    -s clientAuthenticatorType=client-secret -s serviceAccountsEnabled=true -s standardFlowEnabled=false \
-    -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false -s fullScopeAllowed=false \
-    -s 'attributes."access.token.lifespan"=60' >/dev/null
-  KID=$(kcadm get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id --format csv --noquotes | tr -d '\r')
-  created=1
-fi
-[[ -n "$KID" ]] || fail "client $CLIENT_ID not found after create"
-# Enforce the documented shape on an existing client as well.
-kcadm update "clients/$KID" -r "$REALM" -s enabled=true -s publicClient=false -s serviceAccountsEnabled=true \
-  -s standardFlowEnabled=false -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false >/dev/null
-if ! kcadm get "clients/$KID/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -qx kyc-command-audience; then
-  kcadm create "clients/$KID/protocol-mappers/models" -r "$REALM" -s name=kyc-command-audience -s protocol=openid-connect \
-    -s protocolMapper=oidc-audience-mapper -s "config.\"included.custom.audience\"=$AUDIENCE" \
-    -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null
-fi
-log "keycloak_client=$CLIENT_ID created=$created audience=$AUDIENCE"
-
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true
 vault_cli auth enable approle >/dev/null 2>&1 || true
-has_kyc=0
-vault_cli kv get -field=client_secret secret/dev/admin/kyc-command >/dev/null 2>&1 && has_kyc=1
-if [[ "$created" == 1 || "$ROTATE_KYC" == 1 || "$has_kyc" == 0 ]]; then
-  if [[ "$created" == 0 ]]; then kcadm create "clients/$KID/client-secret" -r "$REALM" >/dev/null; fi
-  # Keycloak → Vault through a pipe: the secret never lands in a variable, file or log here.
-  kcadm get "clients/$KID/client-secret" -r "$REALM" --fields value --format csv --noquotes | tr -d '\r\n' \
-    | vault_cli kv put secret/dev/admin/kyc-command client_secret=- >/dev/null
-  log "kyc_command_secret=stored_in_vault rotated=$([[ $created == 1 ]] && echo initial || echo yes)"
-else
-  log "kyc_command_secret=unchanged"
-fi
+
+# One dedicated confidential client per command API (D-141 pattern): client credentials only,
+# its own audience mapper, and a Keycloak-generated secret piped straight into its own Vault path.
+# Arguments: client id, audience, mapper name, Vault KV path, rotate flag, log label.
+provision_command_client() {
+  local client_id="$1" audience="$2" mapper="$3" kv_path="$4" rotate="$5" label="$6"
+  local kid created=0 has_secret=0
+  kid=$(kcadm get clients -r "$REALM" -q clientId="$client_id" --fields id --format csv --noquotes | tr -d '\r')
+  if [[ -z "$kid" ]]; then
+    kcadm create clients -r "$REALM" -s clientId="$client_id" -s enabled=true -s publicClient=false \
+      -s clientAuthenticatorType=client-secret -s serviceAccountsEnabled=true -s standardFlowEnabled=false \
+      -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false -s fullScopeAllowed=false \
+      -s 'attributes."access.token.lifespan"=60' >/dev/null
+    kid=$(kcadm get clients -r "$REALM" -q clientId="$client_id" --fields id --format csv --noquotes | tr -d '\r')
+    created=1
+  fi
+  [[ -n "$kid" ]] || fail "client $client_id not found after create"
+  # Enforce the documented shape on an existing client as well.
+  kcadm update "clients/$kid" -r "$REALM" -s enabled=true -s publicClient=false -s serviceAccountsEnabled=true \
+    -s standardFlowEnabled=false -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false >/dev/null
+  if ! kcadm get "clients/$kid/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -qx "$mapper"; then
+    kcadm create "clients/$kid/protocol-mappers/models" -r "$REALM" -s name="$mapper" -s protocol=openid-connect \
+      -s protocolMapper=oidc-audience-mapper -s "config.\"included.custom.audience\"=$audience" \
+      -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null
+  fi
+  log "keycloak_client=$client_id created=$created audience=$audience"
+
+  vault_cli kv get -field=client_secret "$kv_path" >/dev/null 2>&1 && has_secret=1
+  if [[ "$created" == 1 || "$rotate" == 1 || "$has_secret" == 0 ]]; then
+    if [[ "$created" == 0 ]]; then kcadm create "clients/$kid/client-secret" -r "$REALM" >/dev/null; fi
+    # Keycloak → Vault through a pipe: the secret never lands in a variable, file or log here.
+    kcadm get "clients/$kid/client-secret" -r "$REALM" --fields value --format csv --noquotes | tr -d '\r\n' \
+      | vault_cli kv put "$kv_path" client_secret=- >/dev/null
+    log "${label}_secret=stored_in_vault rotated=$([[ $created == 1 ]] && echo initial || echo yes)"
+  else
+    log "${label}_secret=unchanged"
+  fi
+}
+
+provision_command_client "$CLIENT_ID" "$AUDIENCE" kyc-command-audience secret/dev/admin/kyc-command "$ROTATE_KYC" kyc_command
+provision_command_client "$MARKET_CLIENT_ID" "$MARKET_AUDIENCE" market-command-audience secret/dev/admin/market-command \
+  "$ROTATE_MARKET" market_command
 
 # ---- 3. Identity read role ------------------------------------------------------------------
 has_read=0

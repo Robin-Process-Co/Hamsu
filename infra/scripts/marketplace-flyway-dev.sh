@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Development Flyway migrations for opportunity-service and competition-service (D-084).
+# Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
+# services are recreated. Idempotent: a database already at the latest version is validated only.
+#
+# Safeguards (owner authorization 2026-12-23):
+#   - the hardened Flyway image (D-132): infra/docker/flyway, built here from the digest-pinned
+#     official 13.15.0 that ci.yml uses; the base reference is checked on the built image
+#   - each database must exist and be owned by the migration user
+#   - a database without Flyway history must be empty; anything else is drift and stops here
+#   - validate before (pending migrations allowed) and after (nothing pending) every migrate
+#   - clean is disabled; no baseline, repair or out-of-order run is ever issued
+# The server password comes from the Compose secret file into the container environment only;
+# it is never printed or put on a command line. Outputs are status lines only.
+# COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
+set -euo pipefail
+
+ROOT="${HAMSU_ROOT:-/opt/hamsu}"
+FLYWAY_IMAGE="${FLYWAY_IMAGE:-hamsu/flyway:13.15.0}"
+FLYWAY_CONTEXT="${FLYWAY_CONTEXT:-$ROOT/infra/docker/flyway}"
+FLYWAY_BASE="flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824"
+COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
+PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
+PG_USER="hamsu"
+SERVICES=(opportunity competition)
+
+log() { echo "marketplace_flyway: $*"; }
+fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
+
+[[ -s "$PASSWORD_FILE" ]] || fail "database secret file missing"
+docker network inspect "$NETWORK" >/dev/null 2>&1 || fail "network $NETWORK not found"
+grep -qx "FROM ${FLYWAY_BASE}" "$FLYWAY_CONTEXT/Dockerfile" || fail "Flyway Dockerfile is not on the pinned base"
+docker build -q -t "$FLYWAY_IMAGE" "$FLYWAY_CONTEXT" >/dev/null || fail "cannot build $FLYWAY_IMAGE"
+[[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.base.name"}}' "$FLYWAY_IMAGE")" == "$FLYWAY_BASE" ]] \
+  || fail "built Flyway image does not record the pinned base"
+
+PG_EXEC="${PG_EXEC:-$COMPOSE exec -T postgres}"
+psql_main() { $PG_EXEC psql -U "$PG_USER" -v ON_ERROR_STOP=1 -At "$@"; }
+
+FLYWAY_PASSWORD="$(cat "$PASSWORD_FILE")"
+export FLYWAY_PASSWORD
+fly() {
+  local service="$1"; shift
+  docker run --rm --network "$NETWORK" -e FLYWAY_PASSWORD \
+    -v "$ROOT/services/${service}-service/flyway/sql:/flyway/sql:ro" \
+    "$FLYWAY_IMAGE" \
+    -url="jdbc:postgresql://postgres:5432/${service}" -user="$PG_USER" \
+    -locations=filesystem:/flyway/sql -cleanDisabled=true -baselineOnMigrate=false -outOfOrder=false \
+    "$@"
+}
+# Runs one Flyway command; on failure prints Flyway's own messages (no credentials) and stops.
+step() {
+  local service="$1" what="$2"; shift 2
+  local out
+  if ! out="$(fly "$service" "$@" 2>&1)"; then
+    printf '%s\n' "$out" | grep -E 'ERROR|WARN|Validate|Migration|Detected|checksum' | tail -15 >&2 || true
+    fail "${service}: ${what} failed"
+  fi
+}
+version() {
+  psql_main -d "$1" -c "SELECT COALESCE(MAX(version::int), 0) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
+}
+
+for service in "${SERVICES[@]}"; do
+  owner="$(psql_main -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${service}'")"
+  [[ -n "$owner" ]] || fail "${service}: database does not exist"
+  [[ "$owner" == "$PG_USER" ]] || fail "${service}: database owner is not ${PG_USER}"
+  history="$(psql_main -d "$service" -c "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL")"
+  if [[ "$history" == "t" ]]; then
+    failed="$(psql_main -d "$service" -c "SELECT count(*) FROM flyway_schema_history WHERE NOT success")"
+    [[ "$failed" == "0" ]] || fail "${service}: failed migrations recorded; manual review required"
+    before="$(version "$service")"
+    step "$service" "validate before migrate (checksum or history drift)" validate -ignoreMigrationPatterns='*:pending'
+  else
+    objects="$(psql_main -d "$service" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%'")"
+    [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
+    before=0
+  fi
+  step "$service" migrate migrate
+  step "$service" "validate after migrate" validate
+  after="$(version "$service")"
+  log "service=${service} owner=${owner} version_before=${before} version_after=${after} validate=ok"
+done
+unset FLYWAY_PASSWORD
+log "PASS image=${FLYWAY_IMAGE} id=$(docker image inspect --format '{{.Id}}' "$FLYWAY_IMAGE")"

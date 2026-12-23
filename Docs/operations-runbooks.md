@@ -273,19 +273,21 @@ This plan is the authorized review of the published ports. It does not change th
 
 ---
 
-### 1.10 Admin runtime provisioning — KYC command client, identity read role (D-141 / D-142 / D-144)
+### 1.10 Admin runtime provisioning — KYC and marketplace command clients, identity read role (D-141 / D-142 / D-144)
 
 One-time environment step. Afterwards Finnotech onboarding needs Admin configuration only (`/system/external-services/finnotech`); no code change, file edit or rebuild.
 
+0. Since 2026-12-23 `deploy-vps` runs the script on every deployment (idempotent), after the Finnotech store.
 1. Prerequisites: the Vault overlay is bootstrapped (§1.2.3), `keycloak-admin` and `postgres` are healthy, and identity has applied its schema through `V9__kyc_kyb_provider_evidence.sql`.
 2. Run on the authorized host, from the deployment root:
    `bash infra/scripts/admin-runtime-provision.sh`
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read; `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
+   - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
-4. Rotation: `--rotate-kyc-secret` regenerates the Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately.
+4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately.
 5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save (§1.11).
 
 ### 1.11 Finnotech Vault store (D-139 amendment 2026-12-21)
@@ -303,6 +305,20 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 4. Vault sealed or unreachable: Admin shows a Persian 503 for Finnotech only; identity treats Finnotech as unconfigured and closes the Finnotech-backed steps. Unseal Vault (§1.2.3); no Finnotech re-entry is needed.
 5. Restore: Vault data is covered by the Vault backup (§2). A bad save is undone from the Admin history tab (rollback writes a new version).
 6. Automatic token refresh stays disabled until the refresh wire path is confirmed (D-139 amendment item 6).
+
+### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
+
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity` and `competition` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (V1 to V5).
+
+- Each database must exist and be owned by `hamsu`.
+- A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
+- `validate` runs before `migrate` (pending migrations allowed) and after it (nothing pending). Clean is disabled; the script never issues `baseline`, `repair` or an out-of-order run.
+- The password comes from the Compose secret file into the container environment only. Output is one status line per database with the version before and after.
+- `V4__catalog_initial_data.sql` seeds units, packaging, delivery bases, categories and template versions. It seeds no products.
+
+The other application services (`contract`, `notification`, `audit`, `config`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
+
+Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
 ## 2. Backup and restore
 
