@@ -743,8 +743,23 @@ This replaces the proposal text of §6.7 where they differ.
    - `403 OPERATOR_MISMATCH`
    - `403 PERMISSION_KEY_NOT_APPROVED`
    - `409 OPERATOR_TOKEN_REPLAYED`
+   - `403 COMMAND_CLIENT_REJECTED`: service token valid, but `azp` is not allowlisted or the subject is not a service account
 
    No fallback to a stated identity exists.
+7. Clarifications agreed with the configuration platform (2026-12-24):
+   - Service token: missing, malformed, bad signature, wrong issuer, expired or wrong audience → `401 COMMAND_AUTH_REQUIRED`.
+   - Any operator-token fault, audience included → `401 OPERATOR_TOKEN_INVALID`.
+   - The operator token's `aud` must be exactly the API audience: a string or a one-element array. `["<api>","account"]` is refused.
+   - The `jti` store may be a PostgreSQL table, inserted with `ON CONFLICT DO NOTHING` in the command's transaction and pruned after `exp` plus skew.
+8. Admin backend helper:
+   - One shared helper `admin/src/lib/operator-token.ts`, generic over audience and scope, used by every command client.
+   - Client authentication with the existing `ADMIN_OIDC_CLIENT_ID` / `ADMIN_OIDC_CLIENT_SECRET` of `hamsu-admin-panel`.
+   - Read tokens are cached in memory only, per session and audience, for at most 60 s.
+9. Names for configuration:
+   - audience `hamsu-config-command`, exchange scope `hamsu-config-command-aud`
+   - command client `hamsu-admin-config-command`
+   - consumer clients `svc-opportunity-service` and `svc-competition-service`
+   - consumer scope and audience `hamsu-config-read`
 
 **Admin backend (every administrative command, O-15c)**
 - Checked immediately before each exchange and each Admin-local command: registry row `active` (or the singleton), Admin session valid, effective grant held.
@@ -814,12 +829,14 @@ The 60 s lifetime only bounds a token already issued for a non-sensitive command
    - It keeps only public members: `kty`, `kid`, `use`, `alg`, `n`, `e`.
    - It refuses a set that contains `d`, `p`, `q`, `dp`, `dq`, `qi`, `k`, or any symmetric key (KR04).
    - It writes the set to Vault KV v2 at `hamsu/admin-idp/signing-keys`, with a monotonically increasing `serial` and `published_at`.
+   - Document shape: `{"serial": <int>, "published_at": "<ISO-8601 UTC>", "keys": [{"kty":"RSA","kid","use":"sig","alg":"RS256","n","e"}]}`.
+   - Services receive it as a file rendered by Vault Agent (`ADMIN_SIGNING_KEYS_FILE`). They hold no Vault token for it.
 2. **Trust.**
    - Write: only the publisher's Vault identity. Read: only the consuming services' Vault identities.
    - Services already reach Vault for their secrets, so no new network path is opened.
    - Private keys never leave Keycloak, and no Keycloak credential is distributed.
 3. **Consumers.**
-   - Read the set at start and every 5 minutes.
+   - Read the file at start and every 5 minutes.
    - Accept only a higher `serial`, keep the last good set in memory, and reject an empty or malformed set.
    - An unknown `kid` causes one immediate re-read, then refusal.
 4. **Rotation (overlap).**
@@ -986,6 +1003,7 @@ Agent3's areas (support and notification) were not reachable from this session f
   - `OPERATOR_MISMATCH`: «درخواست با هویت حساب شما مطابقت ندارد و انجام نشد.»
   - `OPERATOR_TOKEN_REPLAYED`: «این درخواست قبلاً ارسال شده است. صفحه را تازه کنید.»
   - `SIGNING_KEYS_STALE`: «انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.»
+  - `COMMAND_CLIENT_REJECTED`: «درخواست از سرویس مجاز ارسال نشده است.»
   - `D056_UNDETERMINED`, `D056_CONFLICT`: the texts of §7.
 - A refused exchange (suspended operator) signs out with «حساب شما غیرفعال شده است.»
 - No token, identifier or secret is rendered, stored in browser storage, or put in a URL.
