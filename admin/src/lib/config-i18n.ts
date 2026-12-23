@@ -1,5 +1,5 @@
 import { formatAdminDateTime } from "./admin-date";
-import type { ConfigSetting } from "./config-types";
+import type { ConfigSetting, ConfigTier } from "./config-types";
 
 /**
  * Text, numbers, units and dates of the configuration screens in Persian (RTL) and English
@@ -128,6 +128,37 @@ const FA = {
   unit_bytes: "بایت",
   unit_percent: "درصد",
   unit_points: "امتیاز",
+  unit_days: "روز",
+  editors: "ویرایشگران",
+  approvedRevision: "بازنگری تأییدشده",
+  history: "سوابق اقدام‌ها",
+  historyNone: "برای این نسخه سوابق تفصیلی ثبت نشده است.",
+  event_create: "ایجاد پیش‌نویس",
+  event_edit: "ویرایش",
+  event_submit: "ارسال برای تأیید",
+  event_approve: "تأیید",
+  event_reject: "رد",
+  event_withdraw: "انصراف",
+  event_publish: "انتشار",
+  revision: "بازنگری",
+  tiersLegend: "پله‌های حجم و نرخ هر پله",
+  tierUpTo: "سقف حجم پله (ریال)",
+  tierOpen: "بالاتر از آخرین سقف",
+  tierRate: "نرخ (درصد)",
+  tierAdd: "افزودن پله",
+  tierRemove: "حذف پله",
+  tierHint: "هر پله حجم‌های بالاتر از سقف پلهٔ قبل تا سقف خودش را در بر می‌گیرد. پلهٔ آخر سقف ندارد.",
+  tierNo: "پلهٔ",
+  tierUpToShort: "تا",
+  tierAbove: "بالاتر",
+  rial: "ریال",
+  err_SCHEDULE_REQUIRED: "دست‌کم دو پله لازم است.",
+  err_TIER_RATE_INVALID: "نرخ هر پله باید عددی بین ۰ و ۱۰۰ باشد.",
+  err_TIER_BOUND_INVALID: "سقف هر پله باید عدد صحیح مثبت به ریال باشد.",
+  err_TIER_BOUNDS_NOT_ASCENDING: "سقف پله‌ها باید صعودی باشد.",
+  err_LAST_TIER_BOUNDED: "پلهٔ آخر نباید سقف داشته باشد.",
+  err_ENTRY_NOT_ENABLED: "در این مرحله فقط ریال قابل فعال‌سازی است.",
+  err_CONFIG_SNAPSHOT_INVALID: "ترکیب مقادیر سازگار نیست: حداقل مدت باید از حداکثر بیشتر نباشد، فاصلهٔ پیش‌فرض پیشنهاد خودکار از حداقل کمتر نباشد و مدل تعرفهٔ انتخاب‌شده کامل باشد.",
   unit_count: "",
   enum_fixed: "ثابت",
   enum_tiered: "پلکانی",
@@ -296,6 +327,37 @@ const EN: Record<keyof typeof FA, string> = {
   unit_bytes: "bytes",
   unit_percent: "%",
   unit_points: "points",
+  unit_days: "days",
+  editors: "Editors",
+  approvedRevision: "Approved revision",
+  history: "Action history",
+  historyNone: "No detailed history is recorded for this version.",
+  event_create: "Draft created",
+  event_edit: "Edited",
+  event_submit: "Sent for approval",
+  event_approve: "Approved",
+  event_reject: "Rejected",
+  event_withdraw: "Withdrawn",
+  event_publish: "Published",
+  revision: "Revision",
+  tiersLegend: "Volume tiers and the rate of each",
+  tierUpTo: "Tier upper bound (IRR)",
+  tierOpen: "Above the last bound",
+  tierRate: "Rate (percent)",
+  tierAdd: "Add tier",
+  tierRemove: "Remove tier",
+  tierHint: "A tier covers volumes above the previous bound up to its own. The last tier has no bound.",
+  tierNo: "Tier",
+  tierUpToShort: "up to",
+  tierAbove: "above",
+  rial: "IRR",
+  err_SCHEDULE_REQUIRED: "At least two tiers are required.",
+  err_TIER_RATE_INVALID: "Every tier rate must be a number from 0 to 100.",
+  err_TIER_BOUND_INVALID: "Every tier bound must be a positive whole number of IRR.",
+  err_TIER_BOUNDS_NOT_ASCENDING: "Tier bounds must increase.",
+  err_LAST_TIER_BOUNDED: "The last tier must not have a bound.",
+  err_ENTRY_NOT_ENABLED: "Only IRR can be enabled in this phase.",
+  err_CONFIG_SNAPSHOT_INVALID: "The values do not fit together: the minimum duration must not exceed the maximum, the default automatic-bid interval must not be below the minimum, and the selected tariff model must be complete.",
   unit_count: "",
   enum_fixed: "Fixed",
   enum_tiered: "Tiered",
@@ -380,8 +442,22 @@ function grouped(lang: ConfigLang, plain: string): string {
 
 const MB = 1024 * 1024;
 
+const EMPTY_SCHEDULE: ConfigTier[] = [{ upTo: "", percent: "" }, { upTo: null, percent: "" }];
+
+/** The tiers held in the editor's text. Never throws: unreadable text is an empty schedule. */
+export function editorTiers(text: string): ConfigTier[] {
+  try {
+    const parsed = JSON.parse(text) as ConfigTier[];
+    if (Array.isArray(parsed) && parsed.length >= 2) return parsed.map((tier, i) => ({ upTo: i === parsed.length - 1 ? null : String(tier.upTo ?? ""), percent: String(tier.percent ?? "") }));
+  } catch {
+    // fall through
+  }
+  return EMPTY_SCHEDULE;
+}
+
 /** The number shown in the editor for a stored value: megabytes for byte sizes, the value itself otherwise. */
 export function editorText(setting: ConfigSetting, value: unknown): string {
+  if (setting.type === "tariff_schedule") return JSON.stringify(Array.isArray(value) && value.length ? value : EMPTY_SCHEDULE);
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) return value.join(", ");
   if (setting.unit === "bytes" && typeof value === "number") return String(value / MB);
@@ -403,6 +479,14 @@ export function editorValue(setting: ConfigSetting, text: string): unknown | nul
       }
       return setting.type === "integer" ? (/^-?\d+$/.test(plain) ? Number(plain) : null) : plain;
     }
+    case "tariff_schedule": {
+      const tiers = editorTiers(raw).map((tier) => ({
+        upTo: tier.upTo === null ? null : latinDigits(tier.upTo).replace(/[,٬\s]/g, ""),
+        percent: latinDigits(tier.percent).trim(),
+      }));
+      const complete = tiers.every((tier) => /^\d+(\.\d+)?$/.test(tier.percent) && (tier.upTo === null || /^\d+$/.test(tier.upTo)));
+      return complete ? tiers : null;
+    }
     case "string_list":
       return raw.split(/[,،]/).map((s) => s.trim().toUpperCase()).filter(Boolean);
     default:
@@ -414,6 +498,13 @@ export function editorValue(setting: ConfigSetting, text: string): unknown | nul
 export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefined, value: unknown): string {
   const t = CONFIG_TEXT[lang] as Record<string, string>;
   if (value === null || value === undefined) return t.notSet;
+  if (Array.isArray(value) && value.every((v) => v && typeof v === "object")) {
+    // A tariff schedule: one clause per tier, in order.
+    const percent = (p: unknown) => (lang === "fa" ? `${grouped(lang, String(p))}٪` : `${grouped(lang, String(p))}%`);
+    return (value as ConfigTier[])
+      .map((tier) => (tier.upTo === null ? `${t.tierAbove}: ${percent(tier.percent)}` : `${t.tierUpToShort} ${grouped(lang, String(tier.upTo))} ${t.rial}: ${percent(tier.percent)}`))
+      .join(lang === "fa" ? "؛ " : "; ");
+  }
   if (Array.isArray(value)) return value.join(lang === "fa" ? "، " : ", ");
   if (!setting) return String(value);
   if (setting.type === "enum") return t[`enum_${String(value)}`] ?? String(value);

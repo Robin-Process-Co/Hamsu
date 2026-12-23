@@ -80,11 +80,23 @@ export function configRevision(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
-/** A proposed value: a number, text or a list of texts, small enough to store. Typed checks are config-service's. */
+/** One tier of a tariff schedule (Decision D-159): only `upTo` and `percent`, each short text, a number or, for `upTo`, null. */
+function tierShape(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const tier = value as Record<string, unknown>;
+  const part = (v: unknown) => (typeof v === "string" && v.length <= 40) || (typeof v === "number" && Number.isFinite(v));
+  return Object.keys(tier).every((k) => k === "upTo" || k === "percent") && (tier.upTo === null || part(tier.upTo)) && (tier.percent === undefined || part(tier.percent));
+}
+
+/**
+ * A proposed value: a number, text, a list of texts or a list of tariff tiers, small enough to
+ * store. Typed checks are config-service's.
+ */
 export function configValueShape(value: unknown): boolean {
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value === "string") return value.length <= 200;
-  return Array.isArray(value) && value.length <= 50 && value.every((v) => typeof v === "string" && v.length <= 20);
+  if (!Array.isArray(value) || value.length > 50) return false;
+  return value.every((v) => typeof v === "string" && v.length <= 20) || value.every(tierShape);
 }
 
 export const sameConfigValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

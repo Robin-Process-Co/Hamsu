@@ -187,35 +187,6 @@
   max-width: 32rem;
 }
 
-.lang {
-  display: inline-flex;
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  overflow: hidden;
-}
-
-.lang button {
-  min-height: 44px;
-  min-width: 56px;
-  padding-inline: var(--space-3);
-  border: 0;
-  background: var(--surface-default);
-  color: var(--text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.lang button[aria-pressed="true"] {
-  background: var(--action-primary);
-  color: var(--text-inverse);
-  font-weight: 600;
-}
-
-.lang button:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-ring);
-  outline-offset: -3px;
-}
-
 .publishBar {
   display: flex;
   flex-wrap: wrap;
@@ -247,7 +218,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .lang button,
   .rowActions button {
     min-height: var(--touch-min);
   }
@@ -266,4 +236,59 @@
 
 .compact.compact.compact td:last-child {
   min-width: 9rem;
+}
+
+/* Tiered tariff editor (Decision D-159). */
+.editorWide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tiers {
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: var(--space-4);
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.tiers legend {
+  padding-inline: var(--space-2);
+  font: var(--font-panel-title);
+}
+
+.tierRow {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 10rem) auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.tierNo,
+.tierOpen {
+  padding-block-end: var(--space-3);
+  color: var(--text-secondary);
+}
+
+.tierError {
+  margin: 0;
+  color: var(--status-error-text);
+}
+
+@media (max-width: 767px) {
+  .tierRow {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-end: var(--space-3);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  .tierNo,
+  .tierOpen {
+    padding-block-end: 0;
+  }
+
+  .tiers button {
+    min-height: var(--touch-min);
+  }
 }

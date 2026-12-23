@@ -189,7 +189,44 @@ export async function actorNames(ids: Iterable<string>): Promise<Record<string, 
   return Object.fromEntries(rows.map((r) => [r.keycloak_user_id, r.username]));
 }
 
-type Checked = { ok: true; value: unknown; currentVersionNo: number; missing: unknown[] } | { ok: false; outcome: ConfigOutcome };
+type Runner = { query: (sql: string, params: unknown[]) => Promise<unknown> };
+
+/**
+ * Appends one action to the draft's history (Decision D-160): who did what, on which
+ * revision, with the value before and after. It is written by the same statement runner as
+ * the action, so an action without its history entry cannot be committed.
+ */
+async function recordDraftEvent(
+  db: Runner,
+  e: { draftId: string; revision: number; action: string; actor: string; value?: unknown; previous?: unknown; note?: string | null },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO admin_config_draft_event (event_id, draft_id, draft_revision, action, admin_actor_id, value, previous_value, note)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
+    [randomUUID(), e.draftId, e.revision, e.action, e.actor,
+      e.value === undefined ? null : JSON.stringify(e.value), e.previous === undefined ? null : JSON.stringify(e.previous), e.note ?? null],
+  );
+}
+
+export type DraftEvent = { action: string; actorId: string; at: string; revision: number; value?: unknown; previous?: unknown; note?: string };
+
+async function draftEvents(db: PoolClient, draftIds: string[]): Promise<Map<string, DraftEvent[]>> {
+  const sql = `SELECT draft_id, draft_revision, action, admin_actor_id, occurred_at, value, previous_value, note
+                 FROM admin_config_draft_event WHERE draft_id = ANY($1::uuid[]) ORDER BY occurred_at, draft_revision`;
+  type Row = { draft_id: string; draft_revision: number; action: string; admin_actor_id: string; occurred_at: Date; value: unknown; previous_value: unknown; note: string | null };
+  const rows = (await db.query<Row>(sql, [draftIds])).rows;
+  const out = new Map<string, DraftEvent[]>();
+  for (const r of rows) {
+    const event: DraftEvent = { action: r.action, actorId: r.admin_actor_id, at: r.occurred_at.toISOString(), revision: r.draft_revision };
+    if (r.value !== null) event.value = r.value;
+    if (r.previous_value !== null) event.previous = r.previous_value;
+    if (r.note) event.note = r.note;
+    out.set(r.draft_id, [...(out.get(r.draft_id) ?? []), event]);
+  }
+  return out;
+}
+
+type Checked = { ok: true; value: unknown; published: unknown; currentVersionNo: number; missing: unknown[] } | { ok: false; outcome: ConfigOutcome };
 
 /** Typed validation by config-service, which also reports the published value: a draft must change it. */
 async function checkValue(access: ConfigAccess, settingKey: string, value: unknown): Promise<Checked> {
@@ -201,7 +238,7 @@ async function checkValue(access: ConfigAccess, settingKey: string, value: unkno
   if (result.published !== null && result.published !== undefined && sameConfigValue(result.published, result.value)) {
     return { ok: false, outcome: fail(422, "NO_CHANGE", "The value is the same as the published value") };
   }
-  return { ok: true, value: result.value, currentVersionNo: Number(validated.body.currentVersionNo) || 0, missing: (validated.body.missingDependencies as unknown[]) ?? [] };
+  return { ok: true, value: result.value, published: result.published ?? undefined, currentVersionNo: Number(validated.body.currentVersionNo) || 0, missing: (validated.body.missingDependencies as unknown[]) ?? [] };
 }
 
 export async function createDraft(req: NextApiRequest, access: ConfigAccess, input: { settingKey: string; value: unknown; note: string | null }): Promise<ConfigOutcome> {
@@ -209,12 +246,16 @@ export async function createDraft(req: NextApiRequest, access: ConfigAccess, inp
   const checked = await checkValue(access, input.settingKey, input.value);
   if (!checked.ok) return checked.outcome;
   const draftId = randomUUID();
+  const value = checked.value;
   try {
-    await query(
-      `INSERT INTO admin_config_draft (draft_id, setting_key, draft_payload, status, created_by_admin_actor_id, created_at, updated_at, revision, author_ids, base_version_no)
-       VALUES ($1, $2, $3::jsonb, 'draft', $4, NOW(), NOW(), 1, $5::jsonb, $6)`,
-      [draftId, input.settingKey, JSON.stringify({ value: checked.value, note: input.note }), actor, JSON.stringify([actor]), checked.currentVersionNo],
-    );
+    await withAdminTransaction(async (db) => {
+      await db.query(
+        `INSERT INTO admin_config_draft (draft_id, setting_key, draft_payload, status, created_by_admin_actor_id, created_at, updated_at, revision, author_ids, base_version_no)
+         VALUES ($1, $2, $3::jsonb, 'draft', $4, NOW(), NOW(), 1, $5::jsonb, $6)`,
+        [draftId, input.settingKey, JSON.stringify({ value, note: input.note }), actor, JSON.stringify([actor]), checked.currentVersionNo],
+      );
+      await recordDraftEvent(db, { draftId, revision: 1, action: "create", actor, value, previous: checked.published, note: input.note });
+    });
   } catch (err) {
     if ((err as { code?: string }).code === "23505") return fail(409, "DRAFT_EXISTS", "This setting already has an open draft");
     throw err;
@@ -261,6 +302,9 @@ export async function actOnDraft(
                 base_version_no = $4, updated_at = NOW() WHERE draft_id = $1`,
         [draftId, JSON.stringify({ value: checked.value, note: input.note ?? null }), JSON.stringify(authors), checked.currentVersionNo],
       );
+      await recordDraftEvent(db, {
+        draftId, revision: row.revision + 1, action: "edit", actor, value: checked.value, previous: row.draft_payload.value, note: input.note,
+      });
       return {
         status: 200,
         body: { draftId, revision: row.revision + 1, status: next, missingDependencies: checked.missing },
@@ -275,6 +319,7 @@ export async function actOnDraft(
       );
     }
     await db.query("UPDATE admin_config_draft SET status = $2, updated_at = NOW() WHERE draft_id = $1", [draftId, next]);
+    await recordDraftEvent(db, { draftId, revision: row.revision, action, actor, value: row.draft_payload.value, note: input.justification });
     return {
       status: 200,
       body: { draftId, revision: row.revision, status: next },
@@ -328,12 +373,19 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
     } else {
       return fail(409, "PUBLICATION_IN_PROGRESS", "Some of these drafts belong to a publication that has not finished. Publish that same set again.");
     }
+    // Decision D-160: the version's evidence names the original author, every editor, the approver,
+    // the approved revision and every action taken on the draft.
+    const events = await draftEvents(db, draftIds);
     return {
       publicationId,
-      changes: rows.map((r) => ({
-        settingKey: r.setting_key, value: r.draft_payload.value, draftId: r.draft_id,
-        authorId: r.created_by_admin_actor_id, approverId: approvals.get(r.draft_id)!.approver_admin_actor_id,
-      })),
+      changes: rows.map((r) => {
+        const approval = approvals.get(r.draft_id)!;
+        return {
+          settingKey: r.setting_key, value: r.draft_payload.value, draftId: r.draft_id,
+          authorId: r.created_by_admin_actor_id, contributorIds: r.author_ids, approverId: approval.approver_admin_actor_id,
+          draftRevision: r.revision, approvedAt: approval.decided_at.toISOString(), history: events.get(r.draft_id) ?? [],
+        };
+      }),
     };
   });
   if ("status" in claim) {
@@ -353,13 +405,25 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
   const published = await service(access, "POST", "/publications", { publicationId: claim.publicationId, expectedVersionNo, changes: claim.changes }, claim.publicationId);
 
   if (published.status === 200 && typeof published.body.configVersionId === "string") {
-    await query(
-      "UPDATE admin_config_draft SET status = 'published', published_config_version_id = $2, updated_at = NOW() WHERE publication_id = $1",
-      [claim.publicationId, published.body.configVersionId],
-    );
+    await withAdminTransaction(async (db) => {
+      const done = await db.query<{ draft_id: string; revision: number; draft_payload: { value: unknown } }>(
+        `UPDATE admin_config_draft SET status = 'published', published_config_version_id = $2, updated_at = NOW()
+          WHERE publication_id = $1 AND status <> 'published' RETURNING draft_id, revision, draft_payload`,
+        [claim.publicationId, published.body.configVersionId],
+      );
+      for (const d of done.rows) {
+        await recordDraftEvent(db, {
+          draftId: d.draft_id, revision: d.revision, action: "publish", actor, value: d.draft_payload.value,
+          note: `version ${String(published.body.versionNo)}`,
+        });
+      }
+    });
     await configAudit(req, actor, "publish", "success", published.body.configVersionId, {
       draftIds, publicationId: claim.publicationId, versionNo: published.body.versionNo, replayed: published.body.replayed === true,
-      changes: claim.changes.map((c) => ({ settingKey: c.settingKey, value: c.value, authorId: c.authorId, approverId: c.approverId })),
+      changes: claim.changes.map((c) => ({
+        settingKey: c.settingKey, value: c.value, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
+        draftRevision: c.draftRevision, approvedAt: c.approvedAt,
+      })),
     });
     return { status: 200, body: { configVersionId: published.body.configVersionId, versionNo: published.body.versionNo } };
   }

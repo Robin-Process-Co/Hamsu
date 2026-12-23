@@ -170,6 +170,27 @@ export async function ensureAdminSchema(): Promise<void> {
           draft_revision INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS admin_config_approval_draft_idx ON admin_config_approval (draft_id, decided_at DESC);
+        -- Decision D-160: every action on a draft, written in the transaction that performs it.
+        CREATE TABLE IF NOT EXISTS admin_config_draft_event (
+          event_id UUID PRIMARY KEY,
+          draft_id UUID NOT NULL REFERENCES admin_config_draft (draft_id),
+          draft_revision INT NOT NULL,
+          action TEXT NOT NULL,
+          admin_actor_id TEXT NOT NULL,
+          occurred_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+          value JSONB NULL,
+          previous_value JSONB NULL,
+          note TEXT NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_config_draft_event_draft_idx ON admin_config_draft_event (draft_id, occurred_at);
+        CREATE OR REPLACE FUNCTION admin_config_draft_event_append_only() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          RAISE EXCEPTION 'admin_config_draft_event is append-only';
+        END $f$;
+        DROP TRIGGER IF EXISTS admin_config_draft_event_append_only_trg ON admin_config_draft_event;
+        CREATE TRIGGER admin_config_draft_event_append_only_trg
+          BEFORE UPDATE OR DELETE ON admin_config_draft_event
+          FOR EACH ROW EXECUTE FUNCTION admin_config_draft_event_append_only();
       `);
     })().catch((err) => {
       schemaReady = null;

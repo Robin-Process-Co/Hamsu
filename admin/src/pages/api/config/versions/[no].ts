@@ -16,7 +16,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(result.status).json(result.body);
     return;
   }
-  const evidence = (result.body.approvalEvidence as Array<{ authorId?: string; approverId?: string }>) ?? [];
-  const ids = [String(result.body.publishedBy ?? ""), ...evidence.flatMap((e) => [e.authorId ?? "", e.approverId ?? ""])];
+  const evidence = (result.body.approvalEvidence as Array<{ authorId?: string; approverId?: string; contributorIds?: string[]; history?: Array<{ actorId?: string }> }>) ?? [];
+  const ids = [
+    String(result.body.publishedBy ?? ""),
+    ...evidence.flatMap((e) => [e.authorId ?? "", e.approverId ?? "", ...(e.contributorIds ?? []), ...(e.history ?? []).map((h) => h.actorId ?? "")]),
+  ];
   res.status(200).json({ version: result.body, actors: await actorNames(ids) });
 }

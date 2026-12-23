@@ -2,8 +2,8 @@
 export type ConfigSetting = {
   key: string;
   category: "publishing" | "competition" | "allocation" | "fees" | "documents";
-  type: "integer" | "decimal" | "enum" | "string" | "string_list";
-  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | null;
+  type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule";
+  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | null;
   labelEn: string;
   labelFa: string;
   min?: number;
@@ -47,10 +47,24 @@ export type ConfigOverview = {
   me: { id: string; permissions: string[] };
 };
 
+export type ConfigTier = { upTo: string | null; percent: string };
+export type ConfigDraftEvent = { action: string; actorId: string; at: string; revision: number; value?: unknown; previous?: unknown; note?: string };
+/** Who took part in one published change (Decision D-160). Versions published before it carry only the first four fields. */
+export type ConfigEvidence = {
+  settingKey: string;
+  draftId: string;
+  authorId: string;
+  approverId: string;
+  contributorIds?: string[];
+  draftRevision?: number | null;
+  approvedAt?: string | null;
+  publisherId?: string;
+  history?: ConfigDraftEvent[];
+};
 export type ConfigChangedKey = { settingKey: string; previous: unknown; value: unknown };
 export type ConfigVersionHead = { configVersionId: string; versionNo: number; publishedAt: string; publishedBy: string; changedKeys: ConfigChangedKey[]; isCurrent: boolean };
 export type ConfigVersionDetail = ConfigVersionHead & {
   entries: ConfigEntry[];
-  approvalEvidence: Array<{ settingKey: string; draftId: string; authorId: string; approverId: string }>;
+  approvalEvidence: ConfigEvidence[];
 };
 export type ConfigAuditEntry = { at: string; actorId: string; action: string; status: string; target: string | null; detail: Record<string, unknown> | null };

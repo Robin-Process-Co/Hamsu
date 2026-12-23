@@ -81,6 +81,9 @@ assert.ok(policy.isSettingKey("fees.fixed_percent"));
 for (const bad of ["fees", "Fees.x", "fees..x", "fees.x;drop", "", 5]) assert.ok(!policy.isSettingKey(bad), String(bad));
 assert.ok(policy.configValueShape(4) && policy.configValueShape("1.0") && policy.configValueShape(["IRR"]));
 for (const bad of [null, undefined, {}, [1], NaN, Infinity, true, "x".repeat(201)]) assert.ok(!policy.configValueShape(bad));
+assert.ok(policy.configValueShape([{ upTo: "1000", percent: "1.5" }, { upTo: null, percent: "1" }]), "tariff tiers are a storable shape");
+assert.ok(policy.configValueShape([{ upTo: "1000" }, { upTo: null, percent: "1" }]), "an incomplete tier reaches the typed check, which names the problem");
+for (const bad of [[{ upTo: "1", percent: "1", extra: 1 }], [{ upTo: {}, percent: "1" }], [{ upTo: null, percent: "x".repeat(41) }], [["IRR"]], ["IRR", { upTo: null, percent: "1" }]]) assert.ok(!policy.configValueShape(bad), JSON.stringify(bad));
 assert.strictEqual(policy.configRevision(1), 1);
 for (const bad of [0, 1.5, "1", null]) assert.strictEqual(policy.configRevision(bad), null);
 assert.strictEqual(policy.configText("  a \n b  "), "a b");
@@ -146,5 +149,41 @@ assert.deepStrictEqual(i18n.editorValue(S("string_list", null), "irr، usd"), ["
 assert.strictEqual(i18n.configErrorText("en", "NOPE"), i18n.CONFIG_TEXT.en.err_default);
 assert.ok(i18n.configDate("en", "2026-12-23T10:00:00Z").includes("2026"));
 assert.ok(/[۰-۹]/.test(i18n.configDate("fa", "2026-12-23T10:00:00Z")));
+
+// Decision D-159: the tier editor turns what the operator typed into the stored shape and refuses gaps.
+const TIERS = S("tariff_schedule", null);
+const typed = JSON.stringify([{ upTo: "۵٬۰۰۰٬۰۰۰٬۰۰۰", percent: "۱٫۰" }, { upTo: "15,000,000,000", percent: "0.8" }, { upTo: null, percent: "0.4" }]);
+assert.deepStrictEqual(i18n.editorValue(TIERS, typed), [{ upTo: "5000000000", percent: "1.0" }, { upTo: "15000000000", percent: "0.8" }, { upTo: null, percent: "0.4" }]);
+assert.strictEqual(i18n.editorValue(TIERS, JSON.stringify([{ upTo: "", percent: "1" }, { upTo: null, percent: "1" }])), null);
+assert.strictEqual(i18n.editorValue(TIERS, i18n.editorText(TIERS, null)), null, "an empty schedule is never a value: nothing is pre-filled");
+assert.strictEqual(i18n.displayValue("fa", TIERS, [{ upTo: "1000", percent: "2" }, { upTo: null, percent: "1" }]), "تا ۱٬۰۰۰ ریال: ۲٪؛ بالاتر: ۱٪");
+assert.strictEqual(i18n.displayValue("fa", S("integer", "days"), 30), "۳۰ روز");
+
+// Decision D-160: the Admin Panel is Persian only. The configuration page offers no language
+// choice and always renders Persian; the English texts stay as a resource.
+const page = fs.readFileSync(path.join(__dirname, "../pages/system/configuration/index.tsx"), "utf8");
+assert.ok(/<ConfigScreen lang="fa" \/>/.test(page), "the page renders Persian");
+assert.ok(!/aria-pressed|>English<|localStorage|setLang/.test(page), "no language switch on the page");
+assert.ok(Object.keys(i18n.CONFIG_TEXT.en).length > 100, "English resources are kept");
+const screen = fs.readFileSync(path.join(__dirname, "../components/config/ConfigScreen.tsx"), "utf8");
+assert.ok(/dir=\{lang === "fa" \? "rtl" : "ltr"\}/.test(screen), "the screen is RTL in Persian");
+const persianOnly = /^[^A-Za-z]*$/;
+const latinAllowed = new Set(["unitMb"]);
+for (const [k, v] of Object.entries(i18n.CONFIG_TEXT.fa)) {
+  if (!latinAllowed.has(k)) assert.ok(persianOnly.test(v.replace(/config:[a-z]+|PDF|JPG|PNG|IRR|MB/g, "")), `fa.${k} is Persian: ${v}`);
+}
+
+// Decision D-160: every draft action writes its history entry with the action, and publication
+// sends every contributor, the approved revision and the history to config-service.
+assert.strictEqual((workflow.match(/await recordDraftEvent\(/g) || []).length, 4, "create, edit, decision/submit/withdraw and publish are recorded");
+assert.ok(/contributorIds: r\.author_ids/.test(workflow) && /draftRevision: r\.revision/.test(workflow) && /history: events\.get/.test(workflow));
+const schema = fs.readFileSync(path.join(__dirname, "admin-db.ts"), "utf8");
+assert.ok(/admin_config_draft_event_append_only_trg/.test(schema), "the draft history is append-only");
+// An author or any later editor cannot decide on the draft.
+assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "b").code, "SELF_APPROVAL_REJECTED");
+assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "c"), null);
+// An approval binds the exact revision it was given on.
+assert.strictEqual(policy.approvalIsValid({ status: "approved", revision: 3, authorIds: ["a"] }, { decision: "approved", draftRevision: 2, approverId: "c" }), false);
+assert.strictEqual(policy.approvalIsValid({ status: "approved", revision: 3, authorIds: ["a"] }, { decision: "approved", draftRevision: 3, approverId: "c" }), true);
 
 console.log("config-admin-policy.test.cjs: ok");

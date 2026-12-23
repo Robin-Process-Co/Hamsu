@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tabIds } from "../../lib/admin-tabs";
 import {
-  CONFIG_TEXT, configDate, configErrorText, configNumber, displayValue, editorText, editorValue, unitLabel,
+  CONFIG_TEXT, configDate, configErrorText, configNumber, displayValue, editorText, editorTiers, editorValue, unitLabel,
   type ConfigLang, type ConfigTextKey,
 } from "../../lib/config-i18n";
 import type {
-  ConfigAuditEntry, ConfigDraft, ConfigDraftStatus, ConfigOverview, ConfigSetting, ConfigVersionDetail, ConfigVersionHead,
+  ConfigAuditEntry, ConfigDraft, ConfigDraftStatus, ConfigEvidence, ConfigOverview, ConfigSetting, ConfigTier, ConfigVersionDetail, ConfigVersionHead,
 } from "../../lib/config-types";
 import { configFetch, useConfigLoad } from "../../lib/use-config-admin";
 import { usePageTab } from "../../lib/use-page-tab";
@@ -74,6 +74,48 @@ function SettingCell(props: { ctx: Ctx; settingKey: string }) {
 type EditorTarget = { setting: ConfigSetting; draft?: ConfigDraft; preset?: unknown };
 
 /** Creates or edits one draft: typed input, unit, documented value and the change it would make. */
+/**
+ * Tiers of the Tiered tariff (Decisions D-027, D-041, D-159): an upper volume bound in IRR
+ * and a rate per tier; the last tier has no bound. Nothing is pre-filled: rates and bounds
+ * are entered by the operator and checked by config-service.
+ */
+function TierEditor(props: { ctx: Ctx; text: string; error: string | null; onChange: (text: string) => void }) {
+  const { ctx } = props;
+  const tiers = editorTiers(props.text);
+  const write = (next: ConfigTier[]) => props.onChange(JSON.stringify(next));
+  const set = (index: number, patch: Partial<ConfigTier>) => write(tiers.map((tier, i) => (i === index ? { ...tier, ...patch } : tier)));
+  return (
+    <fieldset className={styles.tiers}>
+      <legend>{ctx.t("tiersLegend")}</legend>
+      <p className={styles.note}>{ctx.t("tierHint")}</p>
+      {tiers.map((tier, index) => {
+        const last = index === tiers.length - 1;
+        const label = `${ctx.t("tierNo")} ${configNumber(ctx.lang, index + 1)}`;
+        return (
+          <div className={styles.tierRow} key={index} role="group" aria-label={label}>
+            <span className={styles.tierNo}>{label}</span>
+            {last ? (
+              <span className={styles.tierOpen}>{ctx.t("tierOpen")}</span>
+            ) : (
+              <TextInput label={ctx.t("tierUpTo")} value={tier.upTo ?? ""} ltr inputMode="numeric" autoComplete="off" requirement="required" onChange={(event) => set(index, { upTo: event.target.value })} />
+            )}
+            <TextInput label={ctx.t("tierRate")} value={tier.percent} ltr inputMode="decimal" autoComplete="off" requirement="required" onChange={(event) => set(index, { percent: event.target.value })} />
+            {!last && tiers.length > 2 ? (
+              <Button variant="secondary" onClick={() => write(tiers.filter((_, i) => i !== index))}>{ctx.t("tierRemove")}</Button>
+            ) : <span />}
+          </div>
+        );
+      })}
+      {props.error ? <p className={styles.tierError} role="alert">{props.error}</p> : null}
+      {tiers.length < 20 ? (
+        <div>
+          <Button variant="secondary" onClick={() => write([...tiers.slice(0, -1), { upTo: "", percent: "" }, tiers[tiers.length - 1]])}>{ctx.t("tierAdd")}</Button>
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
+
 function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onCancel: () => void }) {
   const { ctx, target } = props;
   const { setting, draft } = target;
@@ -94,7 +136,8 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
 
   async function save() {
     if (proposed === null) {
-      setError(configErrorText(ctx.lang, setting.type === "integer" ? "NOT_AN_INTEGER" : setting.type === "decimal" ? "NOT_A_NUMBER" : "TEXT_REQUIRED"));
+      const code = setting.type === "integer" ? "NOT_AN_INTEGER" : setting.type === "decimal" ? "NOT_A_NUMBER" : setting.type === "tariff_schedule" ? "TIER_RATE_INVALID" : "TEXT_REQUIRED";
+      setError(configErrorText(ctx.lang, code));
       return;
     }
     setBusy(true);
@@ -127,9 +170,11 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
         <span className={styles.key}>{setting.key}</span>
       </h3>
       {draft?.status === "approved" ? <StatusBanner tone="warning">{ctx.t("editVoids")}</StatusBanner> : null}
-      <div className={styles.editorGrid}>
+      <div className={setting.type === "tariff_schedule" ? `${styles.editorGrid} ${styles.editorWide}` : styles.editorGrid}>
         <div className={collection.stack}>
-          {setting.type === "enum" ? (
+          {setting.type === "tariff_schedule" ? (
+            <TierEditor ctx={ctx} text={text} error={error} onChange={setText} />
+          ) : setting.type === "enum" ? (
             <SelectInput label={fieldLabel} value={text} error={error} requirement="required" onChange={(event) => setText(event.target.value)}>
               <option value="" />
               {(setting.allowed ?? []).map((option) => (
@@ -438,6 +483,62 @@ function DraftsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; on
   );
 }
 
+/** The original author first, then every later editor (Decision D-160). */
+function Contributors(props: { ctx: Ctx; evidence: ConfigEvidence | undefined; actors: Record<string, string> }) {
+  const { ctx, evidence } = props;
+  if (!evidence) return <span className={styles.unset}>{ctx.t("none")}</span>;
+  const editors = (evidence.contributorIds ?? []).filter((id) => id !== evidence.authorId);
+  return (
+    <>
+      {ctx.name(evidence.authorId, props.actors)}
+      {editors.length ? (
+        <small className={collection.muted}>
+          <br />{ctx.t("editors")}: {editors.map((id) => ctx.name(id, props.actors)).join("، ")}
+        </small>
+      ) : null}
+    </>
+  );
+}
+
+/** Every recorded action behind a version: who, when, on which revision, from which value to which. */
+function EvidenceHistory(props: { ctx: Ctx; evidence: ConfigEvidence[]; actors: Record<string, string> }) {
+  const { ctx } = props;
+  const rows = props.evidence.flatMap((e) => (e.history ?? []).map((h) => ({ ...h, settingKey: e.settingKey })));
+  if (!rows.length) return <p className={collection.muted}>{ctx.t("historyNone")}</p>;
+  return (
+    <div className={collection.tableWrap} role="region" aria-label={ctx.t("history")} tabIndex={0}>
+      <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">{ctx.t("time")}</th>
+            <th role="columnheader" scope="col">{ctx.t("setting")}</th>
+            <th role="columnheader" scope="col">{ctx.t("action")}</th>
+            <th role="columnheader" scope="col">{ctx.t("operator")}</th>
+            <th role="columnheader" scope="col">{ctx.t("revision")}</th>
+            <th role="columnheader" scope="col">{ctx.t("change")}</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {rows.map((row, index) => (
+            <tr role="row" key={`${row.settingKey}-${index}`}>
+              <td role="cell" className={collection.cardTitle}>{configDate(ctx.lang, row.at, true)}</td>
+              <td role="cell" data-label={ctx.t("setting")} className={collection.wrap}>{ctx.settingName(row.settingKey)}</td>
+              <td role="cell" data-label={ctx.t("action")}>{ctx.label(`event_${row.action}`, row.action)}</td>
+              <td role="cell" data-label={ctx.t("operator")}>{ctx.name(row.actorId, props.actors)}</td>
+              <td role="cell" data-label={ctx.t("revision")}>{configNumber(ctx.lang, row.revision)}</td>
+              <td role="cell" data-label={ctx.t("change")} className={collection.wrap}>
+                {row.action === "create" || row.action === "edit"
+                  ? <Diff ctx={ctx} settingKey={row.settingKey} previous={row.previous ?? null} value={row.value} />
+                  : row.value !== undefined ? ctx.show(row.settingKey, row.value) : <span className={styles.unset}>{ctx.t("none")}</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (target: EditorTarget) => void }) {
   const { ctx, head } = props;
   const { data, loading, error } = useConfigLoad<{ version: ConfigVersionDetail; actors: Record<string, string> }>(`/versions/${head.versionNo}`);
@@ -468,8 +569,16 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
                   <td role="cell" data-label={ctx.t("change")} className={collection.wrap}>
                     <Diff ctx={ctx} settingKey={change.settingKey} previous={change.previous} value={change.value} />
                   </td>
-                  <td role="cell" data-label={ctx.t("author")}>{ctx.name(evidence.get(change.settingKey)?.authorId, data.actors)}</td>
-                  <td role="cell" data-label={ctx.t("approver")}>{ctx.name(evidence.get(change.settingKey)?.approverId, data.actors)}</td>
+                  <td role="cell" data-label={ctx.t("author")} className={collection.wrap}><Contributors ctx={ctx} evidence={evidence.get(change.settingKey)} actors={data.actors} /></td>
+                  <td role="cell" data-label={ctx.t("approver")} className={collection.wrap}>
+                    {ctx.name(evidence.get(change.settingKey)?.approverId, data.actors)}
+                    {evidence.get(change.settingKey)?.draftRevision ? (
+                      <small className={collection.muted}>
+                        <br />{ctx.t("approvedRevision")}: {configNumber(ctx.lang, evidence.get(change.settingKey)!.draftRevision!)}
+                        {evidence.get(change.settingKey)?.approvedAt ? <> · {configDate(ctx.lang, evidence.get(change.settingKey)!.approvedAt)}</> : null}
+                      </small>
+                    ) : null}
+                  </td>
                   <td role="cell" data-label={ctx.t("action")} className={collection.wrap}>
                     {setting && setting.status === "approved" && differs && !openKeys.has(change.settingKey) && ctx.can("config:manage") ? (
                       <Button variant="secondary" onClick={() => props.onRestore({ setting, preset: change.value })}>{ctx.t("restore")}</Button>
@@ -483,6 +592,10 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
           </tbody>
         </table>
       </div>
+      <details className={collection.disclosure}>
+        <summary>{ctx.t("history")}</summary>
+        <EvidenceHistory ctx={ctx} evidence={data.version.approvalEvidence} actors={data.actors} />
+      </details>
       <details className={collection.disclosure}>
         <summary>{ctx.t("allValues")} <small>{configNumber(ctx.lang, data.version.entries.length)}</small></summary>
         <div className={collection.disclosureBody}>
