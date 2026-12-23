@@ -74,6 +74,37 @@ test("admin commands: approved keys are exact; opportunity review commands stay 
   }
 });
 
+const UNRESOLVED = ["opportunity.review", "opportunity.approve", "opportunity.reject", "competition.view", "offer.invalidate"];
+/** Sets every `MARKET_COMMAND_KEY_*` name a deployment could try, runs `fn`, then removes them. */
+function withCommandKeyEnvironment(fn: () => void): void {
+  const commands = ["opportunity.review", "opportunity.approve", "opportunity.reject", "opportunity.cancel", "competition.view",
+    "offer.invalidate", "catalog.read", "catalog.manage", "catalog.publish_template", "document.review"];
+  const names = commands.map((c) => `MARKET_COMMAND_KEY_${c.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`);
+  for (const [i, name] of names.entries()) process.env[name] = commands[i].replace(".", ":");
+  try {
+    fn();
+  } finally {
+    for (const name of names) delete process.env[name];
+  }
+}
+
+test("admin commands: no environment value activates an unresolved command or moves an approved one (TASK 14N)", () => {
+  withCommandKeyEnvironment(() => {
+    for (const command of UNRESOLVED) {
+      for (const stated of [command.replace(".", ":"), "opportunity:cancel", "*", "super_admin"]) {
+        assert.throws(() => requireCommandPermission(command, stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", `${command} ${stated}`);
+      }
+    }
+    assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
+    assert.throws(() => requireCommandPermission("opportunity.cancel", "opportunity:cancel".replace(":", ".")), (e: DomainError) => e.code === "COMMAND_PERMISSION_REJECTED");
+  });
+  for (const name of ["constructor", "toString", "__proto__", ""]) {
+    assert.throws(() => requireCommandPermission(name, "x:y"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", name);
+  }
+  const source = readFileSync(join(__dirname, "../../src/infra/admin-command.ts"), "utf8");
+  assert.equal(source.includes("MARKET_COMMAND_KEY"), false);
+});
+
 test("public edge and D-025: no internal route in Kong, no extension path in the API or schema", () => {
   const kong = readFileSync(join(__dirname, "../../../../infra/kong/kong.yml"), "utf8");
   assert.equal(/\/internal\b/.test(kong), false);

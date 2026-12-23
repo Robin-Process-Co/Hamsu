@@ -105,12 +105,12 @@ const APPROVED_KEYS: Record<string, string> = {
  * The Admin backend states which permission it verified for the operator. The service
  * accepts the command only when that is the approved key for this command.
  *
- * Commands whose key is still OPEN are refused for everyone. Once the owner records a key,
- * it is supplied as `MARKET_COMMAND_KEY_<COMMAND>`; nothing is assumed before that.
+ * Commands whose key is still OPEN are refused for everyone. A key becomes usable only
+ * through a recorded owner decision and a change to the map above: no environment variable,
+ * header or stored value can add one or move a command to another key.
  */
 export function requireCommandPermission(command: string, statedPermission: unknown): string {
-  const envName = `MARKET_COMMAND_KEY_${command.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`;
-  const required = APPROVED_KEYS[command] ?? process.env[envName]?.trim();
+  const required = Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] : undefined;
   if (!required) {
     throw forbidden("PERMISSION_KEY_NOT_APPROVED", "No approved permission exists for this command");
   }

@@ -7,6 +7,7 @@ import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
 import { resetJwksCache } from "../../src/infra/admin-command";
+import { approveOpportunity } from "../../src/opportunity/review";
 import { DomainError } from "../../src/infra/errors";
 import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
@@ -94,7 +95,6 @@ async function fresh(): Promise<void> {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   accounts.clear();
-  delete process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE;
 }
 
 test("http: session, CSRF, Idempotency-Key and If-Match are all enforced", async () => {
@@ -189,15 +189,23 @@ test("http internal: commands without an approved permission key are refused for
   }
   assert.equal(await state(id), "Pending approval");
 
-  // Once the owner records a key it is supplied by configuration, and only that key works.
-  process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE = "opportunity:approve";
-  const wrong = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: admin("opportunity:cancel") });
-  assert.deepEqual([wrong.status, wrong.body.code], [403, "COMMAND_PERMISSION_REJECTED"]);
-  const noOperator = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: admin("opportunity:approve", { "x-admin-operator-id": "" }) });
-  assert.equal(noOperator.status, 403);
-  const ok = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: admin("opportunity:approve") });
-  assert.deepEqual([ok.status, ok.body.state], [200, "Published"]);
-  delete process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE;
+  // Configuration cannot activate an unresolved command over HTTP either (TASK 14N).
+  const names = ["MARKET_COMMAND_KEY_OPPORTUNITY_REVIEW", "MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE", "MARKET_COMMAND_KEY_OPPORTUNITY_REJECT"];
+  for (const name of names) process.env[name] = "opportunity:approve";
+  try {
+    for (const [method, path, body] of refused) {
+      for (const permission of ["opportunity:approve", "opportunity:cancel"]) {
+        const res = await call(path, { method, body, headers: admin(permission) });
+        assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `configured ${path} ${permission}`);
+      }
+    }
+  } finally {
+    for (const name of names) delete process.env[name];
+  }
+  assert.equal(await state(id), "Pending approval");
+  // The caller is authenticated before the permission is looked at: no bearer, no answer about keys.
+  const anonymous = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: { "x-admin-permission": "opportunity:approve", "x-admin-operator-id": "operator-7" } });
+  assert.equal(anonymous.status, 401);
 });
 
 test("http internal: administrative cancellation works with the approved key and needs a reason (D-075)", async () => {
@@ -209,9 +217,9 @@ test("http internal: administrative cancellation works with the approved key and
   const early = await call(path, { method: "POST", body: { reason: "Too early" }, headers: admin("opportunity:cancel") });
   assert.deepEqual([early.status, early.body.code], [409, "NOT_CANCELLABLE"]); // a draft is the organizer's to discard
   await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", headers: { "if-match": "1" } });
-  process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE = "opportunity:approve";
-  await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: admin("opportunity:approve") });
-  delete process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE;
+  // Approval has no approved permission key, so no HTTP caller can perform it. The test moves the
+  // opportunity with the domain function directly: simulated authorization, test code only.
+  await approveOpportunity(id, "operator-7", null);
   assert.equal(await state(id), "Published");
   const noReason = await call(path, { method: "POST", body: {}, headers: admin("opportunity:cancel") });
   assert.equal(noReason.status, 400);

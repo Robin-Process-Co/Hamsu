@@ -8,8 +8,8 @@
  * Approved keys: `opportunity:cancel` (Decision D-075) and the four catalog and document keys
  * of Decision D-149. No role holds the D-149 keys by default, the Super Admin included: each
  * operator needs an explicit grant. The remaining commands have no approved key and stay
- * refused for everyone until the owner records one and it is supplied as
- * `MARKET_COMMAND_KEY_<COMMAND>`.
+ * refused for everyone. A key becomes usable only through a recorded owner decision and a
+ * change to `APPROVED_KEYS`; no configuration value can add one.
  */
 
 export type MarketCommand =
@@ -37,14 +37,9 @@ const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
   "document.review": "opportunity_document:review",
 };
 
-const KEY_RE = /^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)+$/;
-
 /** The approved Permission Catalog key for a command, or null while it is still OPEN. */
-export function marketPermissionKey(command: MarketCommand, env: Record<string, string | undefined> = process.env): string | null {
-  const approved = APPROVED_KEYS[command];
-  if (approved) return approved;
-  const configured = env[`MARKET_COMMAND_KEY_${command.toUpperCase().replace(/\./g, "_")}`]?.trim();
-  return configured && KEY_RE.test(configured) ? configured : null;
+export function marketPermissionKey(command: MarketCommand): string | null {
+  return Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] ?? null : null;
 }
 
 export type MarketService = "opportunity" | "competition";

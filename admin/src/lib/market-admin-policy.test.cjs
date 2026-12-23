@@ -19,18 +19,35 @@ const {
 } = require("./market-admin-policy.ts");
 
 // Only catalogued keys are usable (D-075, D-149); every other command has no key and stays refused.
-assert.equal(marketPermissionKey("opportunity.cancel", {}), "opportunity:cancel");
+assert.equal(marketPermissionKey("opportunity.cancel"), "opportunity:cancel");
 const CATALOGUED = ["opportunity.cancel", "catalog.read", "catalog.manage", "catalog.publish_template", "document.review"];
 for (const command of MARKET_COMMANDS.filter((c) => !CATALOGUED.includes(c))) {
-  assert.equal(marketPermissionKey(command, {}), null, command);
+  assert.equal(marketPermissionKey(command), null, command);
 }
-// An approved key arrives as configuration and must look like a catalog key.
-assert.equal(marketPermissionKey("opportunity.approve", { MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE: "opportunity:approve" }), "opportunity:approve");
-for (const bad of ["*", "super_admin", "opportunity", "Opportunity:Approve", " ", "a:b c"]) {
-  assert.equal(marketPermissionKey("opportunity.approve", { MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE: bad }), null, bad);
+// No environment value activates an unresolved command or moves an approved one (TASK 14N).
+const envName = (command) => `MARKET_COMMAND_KEY_${command.toUpperCase().replace(/\./g, "_")}`;
+const before = MARKET_COMMANDS.map((c) => marketPermissionKey(c));
+for (const command of MARKET_COMMANDS) process.env[envName(command)] = "opportunity:cancel";
+process.env.MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE = "opportunity:approve";
+try {
+  assert.deepEqual(MARKET_COMMANDS.map((c) => marketPermissionKey(c)), before);
+  assert.equal(marketPermissionKey("opportunity.approve"), null);
+} finally {
+  for (const command of MARKET_COMMANDS) delete process.env[envName(command)];
 }
-// Configuration cannot replace the catalogued key of an approved command.
-assert.equal(marketPermissionKey("opportunity.cancel", { MARKET_COMMAND_KEY_OPPORTUNITY_CANCEL: "kyc:decide" }), "opportunity:cancel");
+// Names that are not commands, object keys included, have no key.
+for (const name of ["constructor", "toString", "__proto__", "opportunity.approve ", ""]) assert.equal(marketPermissionKey(name), null, name);
+// Neither the policy nor the gate reads the environment for a key, and the gate refuses a
+// command without a key before any stored grant is looked at: an unknown persisted grant
+// therefore cannot authorize a marketplace command.
+const policySource = fs.readFileSync(path.join(__dirname, "market-admin-policy.ts"), "utf8");
+assert.equal(/process\.env|MARKET_COMMAND_KEY/.test(policySource.replace(/\/\*[\s\S]*?\*\//g, "")), false);
+const gateSource = fs.readFileSync(path.join(__dirname, "market-admin.ts"), "utf8");
+assert.equal(gateSource.includes("MARKET_COMMAND_KEY"), false);
+const keyCheck = gateSource.indexOf("if (!permission)");
+const grantCheck = gateSource.indexOf("requireExplicitPermission(session, permission)");
+assert.ok(keyCheck > 0 && grantCheck > keyCheck, "the key check precedes the grant lookup");
+assert.ok(gateSource.slice(keyCheck, grantCheck).includes("return null"), "a command without a key returns before the grant lookup");
 
 assert.equal(marketCommandService("opportunity.reject"), "opportunity");
 assert.equal(marketCommandService("offer.invalidate"), "competition");
@@ -43,8 +60,7 @@ const d149 = {
 for (const [command, key] of Object.entries(d149)) {
   assert.ok(MARKET_COMMANDS.includes(command));
   assert.equal(marketCommandService(command), "opportunity");
-  assert.equal(marketPermissionKey(command, {}), key);
-  assert.equal(marketPermissionKey(command, { [`MARKET_COMMAND_KEY_${command.toUpperCase().replace(/\./g, "_")}`]: "opportunity:cancel" }), key);
+  assert.equal(marketPermissionKey(command), key);
 }
 assert.equal(new Set(Object.values(d149)).size, 4);
 // The keys can be granted one by one, and no role receives them without a grant.
@@ -55,6 +71,22 @@ for (const constant of ["CATALOG_VIEW", "CATALOG_MANAGE", "CATALOG_PUBLISH", "OP
   assert.ok(!block("SUPER_ADMIN_DAY_ONE_PERMISSIONS").includes(constant), `${constant} must not be a day-one default`);
 }
 for (const key of Object.values(d149)) assert.ok(rbac.includes(`"${key}"`), `${key} missing from the permission catalog`);
+// Resolver level: a stored grant for a key outside the catalog must grant nothing. The shared
+// resolver is corrected by TASK 13F; until that is on main this check cannot run here.
+const rbacModule = require("./admin-rbac.ts");
+if (typeof rbacModule.effectivePermissions === "function") {
+  const unknown = ["opportunity:approve", "opportunity:review", "opportunity:reject", "competition:view", "offer:invalidate", "*", "catalog:*"];
+  const grants = [...unknown, "catalog:view"].map((permissionKey, i) => ({ grantId: `g${i}`, permissionKey }));
+  const result = rbacModule.effectivePermissions({ isSuperAdminSingleton: true, grants });
+  const effective = result.permissions;
+  for (const key of unknown) assert.equal(effective.includes(key), false, `${key} must grant nothing`);
+  assert.equal(result.ineffectiveGrantIds.length, unknown.length);
+  assert.ok(effective.includes("catalog:view"));
+  for (const key of ["catalog:manage", "catalog:publish", "opportunity_document:review"]) assert.equal(effective.includes(key), false, `${key} needs its own grant`);
+  console.log("market-admin-policy: resolver-level unknown-grant check ran");
+} else {
+  console.log("market-admin-policy: PENDING INTEGRATION - resolver-level unknown-grant check waits for TASK 13F on main");
+}
 
 assert.equal(isMarketUuid("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), true);
 for (const bad of ["", "x", "../cancel", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/approve", ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"], undefined]) {
