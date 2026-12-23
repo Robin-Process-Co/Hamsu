@@ -68,6 +68,14 @@ const ERROR_LABELS: Record<string, string> = {
   LEAD_TIME_TOO_SHORT: "فاصله‌ی زمانی لازم تا شروع رقابت رعایت نشده است.",
   DAILY_LIMIT_REACHED: "سقف انتشار روزانه‌ی این برگزارکننده پر شده است.",
   CONFIG_UNAVAILABLE: "پیکربندی لازم در دسترس نیست. تغییری انجام نشد.",
+  VALIDATION_FAILED: "اطلاعات واردشده معتبر نیست. موارد فرم را بازبینی کنید.",
+  VERSION_CONFLICT: "این مورد هم‌زمان توسط کاربر دیگری تغییر کرده است. صفحه را دوباره بارگذاری کنید.",
+  ROW_VERSION_REQUIRED: "نسخه‌ی رکورد ارسال نشده است. صفحه را دوباره بارگذاری کنید.",
+  ALREADY_EXISTS: "موردی با همین کد از قبل وجود دارد.",
+  NO_DRAFT_TEMPLATE: "پیش‌نویسی برای انتشار وجود ندارد.",
+  DOCUMENTS_NOT_REVIEWED: "تا وقتی همه‌ی اسناد پیوست بازبینی و تأیید نشده‌اند، انتشار قابل تأیید نیست.",
+  DOCUMENT_QUARANTINED: "این فایل هنوز از پویش ضدویروس عبور نکرده و در قرنطینه است.",
+  DOCUMENT_STORAGE_UNAVAILABLE: "ذخیره‌سازی اسناد در دسترس نیست. فایلی ارائه نشد.",
   OFFER_NOT_ACTIVE: "این پیشنهاد دیگر در رقابت نیست.",
   COMPETITION_NOT_OPEN: "رقابت باز نیست؛ ابطال پس از پایان از این مسیر ممکن نیست.",
 };
@@ -146,4 +154,73 @@ export function marketScore(value: string | null | undefined): string {
 /** Short form of an identifier for dense tables; the full value stays in the title and the link. */
 export function shortId(id: string): string {
   return id.length > 8 ? id.slice(0, 8) : id;
+}
+
+export const DATA_TYPE_LABELS: Record<string, string> = {
+  short_text: "متن کوتاه",
+  long_text: "متن بلند",
+  integer: "عدد صحیح",
+  decimal: "عدد اعشاری",
+  numeric_range: "بازه‌ی عددی",
+  single_select: "انتخاب تکی",
+  multi_select: "انتخاب چندتایی",
+  boolean: "بله / خیر",
+  date: "تاریخ",
+  document_reference: "ارجاع به سند",
+};
+
+export const APPLICABILITY_LABELS: Record<string, string> = {
+  organizer_specification: "مشخصات کالا (برگزارکننده)",
+  participant_requirement: "الزام شرکت‌کننده",
+};
+
+export const VISIBILITY_LABELS: Record<string, string> = {
+  public: "قابل مشاهده برای شرکت‌کنندگان",
+  organizer_and_admin: "فقط برگزارکننده و ادمین",
+};
+
+export const TEMPLATE_STATUS_LABELS: Record<string, string> = {
+  draft: "پیش‌نویس",
+  published: "منتشرشده",
+  retired: "بازنشسته",
+};
+
+export const SCAN_STATUS_LABELS: Record<string, string> = {
+  pending: "در قرنطینه (در انتظار پویش)",
+  failed: "در قرنطینه (پویش ناموفق)",
+  clean: "پاک",
+  infected: "آلوده",
+};
+
+export const REVIEW_STATUS_LABELS: Record<string, string> = {
+  pending: "بازبینی‌نشده",
+  approved: "تأییدشده",
+  rejected: "ردشده",
+};
+
+export const PARTY_LABELS: Record<string, string> = { organizer: "برگزارکننده", participant: "شرکت‌کننده" };
+
+export const CATALOG_ENTITY_LABELS: Record<string, string> = {
+  category: "دسته",
+  product: "محصول",
+  template_version: "قالب مشخصات",
+  units: "واحد",
+  packaging: "بسته‌بندی",
+  "delivery-bases": "مبنای تحویل",
+};
+
+export const CATALOG_ACTION_LABELS: Record<string, string> = {
+  created: "ایجاد",
+  updated: "ویرایش",
+  draft_updated: "ذخیره‌ی پیش‌نویس",
+  draft_created: "ایجاد پیش‌نویس",
+  published: "انتشار",
+  retired: "بازنشستگی",
+};
+
+/** File size in Persian digits with a binary unit. */
+export function marketBytes(size: number): string {
+  if (size >= 1048576) return `${marketNumber((size / 1048576).toFixed(1))} مگابایت`;
+  if (size >= 1024) return `${marketNumber(Math.round(size / 1024))} کیلوبایت`;
+  return `${marketNumber(size)} بایت`;
 }

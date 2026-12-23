@@ -5,6 +5,7 @@
  * writes marketplace tables. A command is dispatched only when rbac.md §15 defines its
  * permission key and the operator holds that key right now.
  *
+ * Catalog and document commands (Decisions D-146, D-148) follow the same rule.
  * Only `opportunity:cancel` (Decision D-075) exists today. The other commands have no
  * approved key: they stay refused for everyone, including the Super Admin, until the owner
  * records one and it is supplied as `MARKET_COMMAND_KEY_<COMMAND>`.
@@ -16,10 +17,15 @@ export type MarketCommand =
   | "opportunity.reject"
   | "opportunity.cancel"
   | "competition.view"
-  | "offer.invalidate";
+  | "offer.invalidate"
+  | "catalog.read"
+  | "catalog.manage"
+  | "catalog.publish_template"
+  | "document.review";
 
 export const MARKET_COMMANDS: readonly MarketCommand[] = [
   "opportunity.review", "opportunity.approve", "opportunity.reject", "opportunity.cancel", "competition.view", "offer.invalidate",
+  "catalog.read", "catalog.manage", "catalog.publish_template", "document.review",
 ];
 
 const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
@@ -39,7 +45,7 @@ export function marketPermissionKey(command: MarketCommand, env: Record<string, 
 export type MarketService = "opportunity" | "competition";
 
 export function marketCommandService(command: MarketCommand): MarketService {
-  return command.startsWith("opportunity.") ? "opportunity" : "competition";
+  return command === "competition.view" || command === "offer.invalidate" ? "competition" : "opportunity";
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,6 +59,18 @@ export function marketReason(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text.length >= 3 && text.length <= 2000 ? text : null;
+}
+
+const CATALOG_LISTS = ["units", "packaging", "delivery-bases"] as const;
+
+/** One of the three catalog reference lists, or null. */
+export function marketCatalogList(value: unknown): (typeof CATALOG_LISTS)[number] | null {
+  return (CATALOG_LISTS as readonly unknown[]).includes(value) ? (value as (typeof CATALOG_LISTS)[number]) : null;
+}
+
+/** A JSON object body from the browser, or null. Its content is validated by the owning service. */
+export function marketObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 const LIST_PARAMS = ["limit", "cursor", "state", "phase"] as const;

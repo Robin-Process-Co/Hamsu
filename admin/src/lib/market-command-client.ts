@@ -65,7 +65,7 @@ function baseUrl(service: MarketService): string {
 
 export type MarketDispatch = {
   service: MarketService;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH" | "PUT";
   /** Path below `/internal/marketplace`, built by the server from validated identifiers. */
   path: string;
   /** Operator from the Admin session; never from the browser. */
@@ -104,4 +104,40 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
   }
   const body = await response.json().catch(() => ({}));
   return { status: response.status, body };
+}
+
+/**
+ * Reads one file from a marketplace service for an authorized reviewer. The bytes are relayed
+ * to the reviewer's browser as a download; they are never stored or logged by the Admin backend.
+ */
+export async function fetchMarketContent(
+  input: Pick<MarketDispatch, "service" | "path" | "operatorId" | "permission" | "requestId">,
+): Promise<{ status: number; bytes: Buffer; contentType: string; disposition: string | null; body: unknown }> {
+  if (!input.path.startsWith("/") || input.path.includes("..")) throw new MarketCommandUnavailable("Invalid command path");
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl(input.service)}/internal/marketplace${input.path}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "x-admin-operator-id": input.operatorId,
+        "x-admin-permission": input.permission,
+        ...(input.requestId ? { "x-request-id": input.requestId } : {}),
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new MarketCommandUnavailable("Marketplace command endpoint is unreachable");
+  }
+  if (!response.ok) {
+    return { status: response.status, bytes: Buffer.alloc(0), contentType: "", disposition: null, body: await response.json().catch(() => ({})) };
+  }
+  return {
+    status: 200,
+    bytes: Buffer.from(await response.arrayBuffer()),
+    contentType: response.headers.get("content-type") ?? "application/octet-stream",
+    disposition: response.headers.get("content-disposition"),
+    body: null,
+  };
 }

@@ -4,6 +4,9 @@ import { FormEvent, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
+import {
+  DocumentReview, SpecificationReview, type DeliveryTerms, type Specification,
+} from "../../../components/marketplace/OpportunitySpecification";
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
@@ -12,7 +15,8 @@ import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
-type Detail = {
+type Detail = DeliveryTerms & {
+  specification: Specification | null;
   opportunityId: string;
   title: string | null;
   state: string;
@@ -169,6 +173,14 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           <Term label="شناسه‌ی برگزارکننده" value={data.organizerPartyId} ltr />
           <Term label="فرصت مادر (باقی‌مانده)" value={data.parentOpportunityId} ltr />
         </dl>
+      </Panel>
+      <Panel title="محصول، مشخصات و شرایط تحویل">
+        <SpecificationReview specification={data.specification} terms={data} />
+      </Panel>
+      <Panel title="اسناد پیوست">
+        <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
+          <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} />
+        </MarketGate>
       </Panel>
       <Panel title="عملیات">
         <Actions item={data} capabilities={props.capabilities} onDone={reload} />

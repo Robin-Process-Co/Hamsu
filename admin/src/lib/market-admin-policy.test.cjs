@@ -34,6 +34,11 @@ assert.equal(marketPermissionKey("opportunity.cancel", { MARKET_COMMAND_KEY_OPPO
 assert.equal(marketCommandService("opportunity.reject"), "opportunity");
 assert.equal(marketCommandService("offer.invalidate"), "competition");
 assert.equal(marketCommandService("competition.view"), "competition");
+for (const command of ["catalog.read", "catalog.manage", "catalog.publish_template", "document.review"]) {
+  assert.ok(MARKET_COMMANDS.includes(command));
+  assert.equal(marketCommandService(command), "opportunity");
+  assert.equal(marketPermissionKey(command, {}), null, `${command} has no approved key`);
+}
 
 assert.equal(isMarketUuid("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), true);
 for (const bad of ["", "x", "../cancel", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/approve", ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"], undefined]) {
@@ -78,7 +83,8 @@ for (const file of marketFiles) {
 for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) => !f.endsWith("capabilities.ts"))) {
   const text = fs.readFileSync(file, "utf8");
   const gate = text.indexOf("requireMarketCommand(");
-  const forward = text.indexOf("forwardMarketCommand(req");
+  // A document download is relayed by its own audited forwarder.
+  const forward = Math.max(text.indexOf("forwardMarketCommand(req"), text.indexOf("forwardMarketContent(req"));
   assert.ok(gate > 0 && forward > gate, `${file} must gate before forwarding`);
   assert.equal(/operatorId|x-admin-/.test(text), false, `${file} must not take operator context from the request`);
 }

@@ -5,7 +5,7 @@ import type { AdminSession } from "./admin-auth-service";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";
-import { MarketCommandUnavailable, dispatchMarketCommand } from "./market-command-client";
+import { MarketCommandUnavailable, dispatchMarketCommand, fetchMarketContent } from "./market-command-client";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
 function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
@@ -111,7 +111,13 @@ export async function forwardMarketCommand(
   res: NextApiResponse,
   access: MarketAccess,
   command: MarketCommand,
-  input: { method: "GET" | "POST"; path: string; body?: unknown; target?: string; auditDetail?: Record<string, unknown> },
+  input: {
+    method: "GET" | "POST" | "PATCH" | "PUT";
+    path: string;
+    body?: unknown;
+    target?: string;
+    auditDetail?: Record<string, unknown>;
+  },
 ): Promise<void> {
   const action = `admin.marketplace.${command}`;
   const requestId = randomUUID();
@@ -125,7 +131,7 @@ export async function forwardMarketCommand(
       body: input.body,
       requestId,
     });
-    if (input.method === "POST") {
+    if (input.method !== "GET") {
       await audit(access.session.keycloakUserId, action, result.status < 300 ? "success" : "failure", req, input.target, {
         ...(input.auditDetail ?? {}),
         serviceStatus: result.status,
@@ -134,7 +140,7 @@ export async function forwardMarketCommand(
     }
     res.status(result.status).json(result.body);
   } catch (err) {
-    if (input.method === "POST") {
+    if (input.method !== "GET") {
       await audit(access.session.keycloakUserId, action, "failure", req, input.target, {
         ...(input.auditDetail ?? {}),
         reason: "command_unavailable",
@@ -144,6 +150,50 @@ export async function forwardMarketCommand(
     res.status(503).json({
       code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
       message: "Marketplace commands are unavailable. Nothing was changed.",
+    });
+  }
+}
+
+/**
+ * Relays one clean document to an authorized reviewer as a download. Every request is audited
+ * here and in the owning service; the file name is not written to the audit detail.
+ */
+export async function forwardMarketContent(
+  req: NextApiRequest,
+  res: NextApiResponse,
+  access: MarketAccess,
+  command: MarketCommand,
+  input: { path: string; target: string },
+): Promise<void> {
+  const action = `admin.marketplace.${command}.download`;
+  const requestId = randomUUID();
+  try {
+    const result = await fetchMarketContent({
+      service: marketCommandService(command),
+      path: input.path,
+      operatorId: access.session.keycloakUserId,
+      permission: access.permission,
+      requestId,
+    });
+    await audit(access.session.keycloakUserId, action, result.status === 200 ? "success" : "failure", req, input.target, {
+      serviceStatus: result.status,
+      requestId,
+    });
+    if (result.status !== 200) {
+      res.status(result.status).json(result.body);
+      return;
+    }
+    res.setHeader("Content-Type", result.contentType);
+    res.setHeader("Content-Disposition", result.disposition ?? "attachment");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+    res.status(200).send(result.bytes);
+  } catch (err) {
+    await audit(access.session.keycloakUserId, action, "failure", req, input.target, { reason: "command_unavailable", requestId });
+    res.status(503).json({
+      code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
+      message: "Marketplace commands are unavailable.",
     });
   }
 }

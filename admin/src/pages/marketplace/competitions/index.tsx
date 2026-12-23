@@ -6,6 +6,7 @@ import { AdminShell } from "../../../components/AdminShell";
 import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
+import { RowToggleCell, useRowDetails } from "../../../components/marketplace/RowDetails";
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
@@ -39,11 +40,13 @@ function CompetitionTable() {
   const phase = typeof raw === "string" && (COMPETITION_PHASES as readonly string[]).includes(raw) ? raw : "";
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors[cursors.length - 1];
-  const params = new URLSearchParams();
+  const rows = useRowDetails();
+  // Eight per page keeps the phone view to a few screens; the pager below loads the next eight.
+  const params = new URLSearchParams({ limit: "8" });
   if (phase) params.set("phase", phase);
   if (cursor) params.set("cursor", cursor);
   const query = params.toString();
-  const { data, loading, error } = useMarketLoad<Page>(`/competitions${query ? `?${query}` : ""}`);
+  const { data, loading, error } = useMarketLoad<Page>(`/competitions?${query}`);
 
   function choose(next: string) {
     setCursors([]);
@@ -74,11 +77,12 @@ function CompetitionTable() {
                 <th role="columnheader" scope="col">پیشنهاد فعال</th>
                 <th role="columnheader" scope="col">تخصیص جاری</th>
                 <th role="columnheader" scope="col">توقف نهایی‌سازی</th>
+                <th role="columnheader" scope="col" className={styles.toggleCell}>جزئیات</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               {data.items.map((item) => (
-                <tr role="row" key={item.opportunityId}>
+                <tr role="row" key={item.opportunityId} data-open={rows.isOpen(item.opportunityId)}>
                   <td role="cell" className={`${styles.wrap} ${styles.cardTitle}`}>
                     <Link href={`/marketplace/competitions/${item.opportunityId}`} title={item.opportunityId}>
                       <bdi>{item.title || `بدون عنوان (${shortId(item.opportunityId)})`}</bdi>
@@ -87,16 +91,23 @@ function CompetitionTable() {
                   <td role="cell" data-label="مرحله">
                     {item.phase === "closed" && item.outcome ? labelOf(COMPETITION_OUTCOME_LABELS, item.outcome) : labelOf(COMPETITION_PHASE_LABELS, item.phase)}
                   </td>
-                  <td role="cell" data-label="نوع">{labelOf(MODE_LABELS, item.mode)}</td>
+                  <td role="cell" data-label="نوع" className={styles.extra}>{labelOf(MODE_LABELS, item.mode)}</td>
                   <td role="cell" data-label="مقدار کل" className={styles.num}>
                     {marketNumber(item.quantityCap)}{item.quantityUnit ? ` ${item.quantityUnit}` : ""}
                   </td>
-                  <td role="cell" data-label="ارز">{item.transactionCurrency}</td>
-                  <td role="cell" data-label="شروع">{marketTs(item.startTime)}</td>
+                  <td role="cell" data-label="ارز" className={styles.extra}>{item.transactionCurrency}</td>
+                  <td role="cell" data-label="شروع" className={styles.extra}>{marketTs(item.startTime)}</td>
                   <td role="cell" data-label="پایان">{marketTs(item.endTime)}</td>
                   <td role="cell" data-label="پیشنهاد فعال" className={styles.num}>{marketNumber(item.activeOfferCount)}</td>
-                  <td role="cell" data-label="تخصیص جاری" className={styles.num}>{marketNumber(item.liveAllocationCount)}</td>
-                  <td role="cell" data-label="توقف نهایی‌سازی">{labelOf(MARKET_REASON_LABELS, item.holdReason)}</td>
+                  <td role="cell" data-label="تخصیص جاری" className={`${styles.num} ${styles.extra}`}>{marketNumber(item.liveAllocationCount)}</td>
+                  <td role="cell" data-label="توقف نهایی‌سازی" className={item.holdReason ? undefined : styles.extra}>
+                    {labelOf(MARKET_REASON_LABELS, item.holdReason)}
+                  </td>
+                  <RowToggleCell
+                    open={rows.isOpen(item.opportunityId)}
+                    onToggle={() => rows.toggle(item.opportunityId)}
+                    subject={item.title || shortId(item.opportunityId)}
+                  />
                 </tr>
               ))}
             </tbody>
