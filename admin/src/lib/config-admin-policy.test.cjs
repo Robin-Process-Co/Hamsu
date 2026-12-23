@@ -186,4 +186,20 @@ assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", 
 assert.strictEqual(policy.approvalIsValid({ status: "approved", revision: 3, authorIds: ["a"] }, { decision: "approved", draftRevision: 2, approverId: "c" }), false);
 assert.strictEqual(policy.approvalIsValid({ status: "approved", revision: 3, authorIds: ["a"] }, { decision: "approved", draftRevision: 3, approverId: "c" }), true);
 
+// Decision D-161: the command client states no operator. It sends the operator's own
+// exchanged token; publication takes a new one every time; no token is logged or stored.
+assert.ok(!/x-admin-operator-id|operatorId/.test(client), "no operator id is sent to config-service");
+assert.ok(/"x-admin-operator-token": operator/.test(client) && /fresh: input\.sensitive/.test(client));
+assert.ok(/sensitive: path === "\/publications"/.test(workflow), "publication uses a single-use operator token");
+assert.ok(/OperatorTokenRefused[\s\S]{0,400}logoutSession\(access\.session\)[\s\S]{0,200}fail\(401, "OPERATOR_TOKEN_INVALID"/.test(workflow), "a refused exchange ends the session with 401");
+const exchange = lib("operator-token.ts");
+assert.ok(/urn:ietf:params:oauth:grant-type:token-exchange/.test(exchange) && /audience: request\.audience/.test(exchange) && /scope: request\.scope/.test(exchange));
+assert.ok(!/console\.|logger|localStorage|setHeader|res\.json/.test(exchange), "tokens are never logged or returned");
+assert.ok(!/config/i.test(exchange.replace(/hamsu-config-command(-aud)?/g, "")), "the helper is generic: no configuration specifics");
+assert.ok(/ADMIN_OIDC_CLIENT_ID/.test(exchange) && /ADMIN_OIDC_CLIENT_SECRET/.test(exchange) && !/process\.env\.(?!ADMIN_OIDC_CLIENT_ID|ADMIN_OIDC_CLIENT_SECRET)/.test(exchange), "no new environment name");
+for (const code of ["OPERATOR_TOKEN_INVALID", "OPERATOR_MISMATCH", "OPERATOR_TOKEN_REPLAYED", "SIGNING_KEYS_STALE", "COMMAND_CLIENT_REJECTED"]) {
+  assert.ok(i18n.CONFIG_TEXT.fa[`err_${code}`] && i18n.configErrorText("fa", code) !== i18n.CONFIG_TEXT.fa.err_default, code);
+}
+assert.strictEqual(i18n.configErrorText("fa", "OPERATOR_TOKEN_INVALID"), "نشست شما معتبر نیست. دوباره وارد شوید.");
+
 console.log("config-admin-policy.test.cjs: ok");

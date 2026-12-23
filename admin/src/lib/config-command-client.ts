@@ -1,4 +1,6 @@
 import { readFileSync } from "fs";
+import type { AdminSession } from "./admin-auth-service";
+import { operatorToken } from "./operator-token";
 
 /**
  * Dedicated internal command client: Admin backend → config-service (Decision D-153).
@@ -6,6 +8,10 @@ import { readFileSync } from "fs";
  * Same pattern as the marketplace and KYC command clients, and nothing shared with them:
  * its own client id, secret file and audience. Without its configuration every
  * configuration command is unavailable; there is no fallback credential.
+ *
+ * Decision D-161: every request carries two tokens. The service token says which backend
+ * calls. The operator token, exchanged from the operator's own session, says who acts.
+ * No operator id is sent: config-service takes the operator from that token.
  */
 export class ConfigCommandUnavailable extends Error {
   readonly code = "CONFIG_COMMAND_UNAVAILABLE";
@@ -58,19 +64,30 @@ export type ConfigDispatch = {
   method: "GET" | "POST";
   /** Path below `/internal/config`, built by the server. */
   path: string;
-  /** Operator from the Admin session; never from the browser. */
-  operatorId: string;
+  /** The operator's Admin session; the operator token is exchanged from it. Never from the browser. */
+  session: AdminSession;
+  /** True for a sensitive command (publication): a new operator token that is used once. */
+  sensitive: boolean;
   /** The `config:*` key the Admin backend just verified for this operator. */
   permission: string;
   body?: unknown;
   requestId?: string;
 };
 
-/** Sends one command or read. The bearer is the service token, never the operator's. Nothing secret is logged or returned. */
+/**
+ * Sends one command or read. The bearer is the service token; the operator token travels in
+ * its own header. Neither is logged or returned. Throws `OperatorTokenRefused` when the
+ * operator can no longer act.
+ */
 export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!input.path.startsWith("/") || input.path.includes("..")) throw new ConfigCommandUnavailable("Invalid command path");
   const url = `${required("CONFIG_COMMAND_BASE_URL").replace(/\/$/, "")}/internal/config${input.path}`;
   const token = await accessToken();
+  const operator = await operatorToken(input.session, {
+    audience: required("CONFIG_COMMAND_AUDIENCE"),
+    scope: `${required("CONFIG_COMMAND_AUDIENCE")}-aud`,
+    fresh: input.sensitive,
+  });
   let response: Response;
   try {
     response = await fetch(url, {
@@ -78,7 +95,7 @@ export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ st
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${token}`,
-        "x-admin-operator-id": input.operatorId,
+        "x-admin-operator-token": operator,
         "x-admin-permission": input.permission,
         ...(input.requestId ? { "x-request-id": input.requestId } : {}),
         ...(input.body !== undefined ? { "Content-Type": "application/json" } : {}),

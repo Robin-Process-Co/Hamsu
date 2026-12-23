@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { PoolClient } from "pg";
 import { writeAdminAudit } from "./admin-audit";
-import type { AdminSession } from "./admin-auth-service";
+import { logoutSession, type AdminSession } from "./admin-auth-service";
 import { query, withAdminTransaction } from "./admin-db";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import {
@@ -10,6 +10,7 @@ import {
   sameConfigValue, statusAfter, type ConfigPermission, type DraftAction, type DraftStatus,
 } from "./config-admin-policy";
 import { ConfigCommandUnavailable, dispatchConfigCommand } from "./config-command-client";
+import { forgetOperatorTokens, OperatorTokenRefused } from "./operator-token";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
@@ -90,8 +91,15 @@ export async function heldConfigPermissions(session: AdminSession): Promise<Conf
 
 async function service(access: ConfigAccess, method: "GET" | "POST", path: string, body?: unknown, requestId?: string): Promise<ConfigOutcome> {
   try {
-    return await dispatchConfigCommand({ method, path, body, requestId, operatorId: access.session.keycloakUserId, permission: access.permission });
+    // Publication is the sensitive command of this API: its operator token is new and used once (Decision D-161).
+    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", permission: access.permission });
   } catch (err) {
+    if (err instanceof OperatorTokenRefused) {
+      // The identity provider no longer lets this operator act (suspended, signed out elsewhere, session revoked).
+      forgetOperatorTokens(access.session.sessionId);
+      await logoutSession(access.session);
+      return fail(401, "OPERATOR_TOKEN_INVALID", "The operator session is no longer valid. Nothing was changed.");
+    }
     return fail(503, err instanceof ConfigCommandUnavailable ? err.code : "CONFIG_COMMAND_UNAVAILABLE", "The configuration service is unavailable. Nothing was changed.");
   }
 }
@@ -399,7 +407,7 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
   if (current.status !== 200) {
     await release();
     await configAudit(req, actor, "publish", "failure", null, { reason: "current_version_unavailable", draftIds, publicationId: claim.publicationId });
-    return current.status === 503 ? current : fail(502, "CONFIG_SERVICE_ANSWER_INVALID", "The current version could not be read. Nothing was published.");
+    return current.status === 503 || current.status === 401 ? current : fail(502, "CONFIG_SERVICE_ANSWER_INVALID", "The current version could not be read. Nothing was published.");
   }
   const expectedVersionNo = Number(current.body.versionNo) || 0;
   const published = await service(access, "POST", "/publications", { publicationId: claim.publicationId, expectedVersionNo, changes: claim.changes }, claim.publicationId);
