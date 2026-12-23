@@ -27,5 +27,22 @@ BEGIN
   IF (SELECT count(*) FROM participant_compliance) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must not create compliance rows';
   END IF;
+  -- V5 (Decision D-152): existing instructions are not held and are otherwise untouched.
+  IF (SELECT count(*) FROM automatic_bid_instruction WHERE hold_reason IS NULL) <> 2 THEN
+    RAISE EXCEPTION 'an existing automatic-bidding instruction must not start held';
+  END IF;
+  IF (SELECT count(*) FROM automatic_bid_instruction
+       WHERE (instruction_id = '0a100000-0000-4000-8000-000000000001' AND status = 'active' AND enabled AND limit_price = 1500
+              AND next_check_at = TIMESTAMPTZ '2026-11-01T10:06:00Z' AND updated_at = TIMESTAMPTZ '2026-11-01T10:05:30Z')
+          OR (instruction_id = '0a100000-0000-4000-8000-000000000002' AND status = 'exhausted' AND NOT enabled
+              AND stop_reason = 'no_first_rank_price' AND updated_at = TIMESTAMPTZ '2026-11-01T10:07:00Z')) <> 2 THEN
+    RAISE EXCEPTION 'an automatic-bidding instruction changed during the upgrade';
+  END IF;
+  -- A hold is only possible on an active instruction.
+  BEGIN
+    UPDATE automatic_bid_instruction SET hold_reason = 'compliance_incomplete' WHERE instruction_id = '0a100000-0000-4000-8000-000000000002';
+    RAISE EXCEPTION 'a stopped instruction accepted a hold reason';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END $$;
 SELECT 'upgrade verified' AS result;

@@ -7,7 +7,7 @@ import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
 import { rankingHub } from "../../src/competition/ranking-hub";
 import { query } from "../../src/infra/db";
-import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
+import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
 import { DEFAULT_CONFIG, publish, resetDb, setConfig } from "./helpers";
 
@@ -25,7 +25,7 @@ function account(name: string, allowed = true): string {
   });
   return partyId;
 }
-setIdentityPort({
+const httpIdentity: IdentityPort = {
   async resolveSession(headers) {
     const found = accounts.get(sessionName(headers.cookie) ?? "");
     if (!found) throw new (require("../../src/infra/errors").DomainError)("UNAUTHORIZED", "Session required", 401);
@@ -38,7 +38,7 @@ setIdentityPort({
   async sessionCsrfToken(cookie) {
     return `csrf-${sessionName(cookie)}`;
   },
-});
+};
 
 let app: INestApplication | null = null;
 let base = "";
@@ -68,6 +68,7 @@ async function call(path: string, o: CallOptions = {}) {
 
 async function openCompetition(): Promise<string> {
   await resetDb();
+  setIdentityPort(httpIdentity);
   await setConfig(DEFAULT_CONFIG);
   accounts.clear();
   const now = Date.now();
@@ -226,6 +227,7 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
 test("http: viewerCanParticipate follows the identity decision, and offer commands enforce it again", async () => {
   await start();
   await resetDb();
+  setIdentityPort(httpIdentity);
   await setConfig(DEFAULT_CONFIG);
   accounts.clear();
   const now = Date.now();

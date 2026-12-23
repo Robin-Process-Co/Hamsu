@@ -627,7 +627,11 @@ export async function finalizeAllocation(opportunityId: string, allocationId: st
       eventType: "allocation.finalized",
       aggregateId: opportunityId,
       actorId: "system",
-      payload: { allocation_id: allocationId, opportunity_id: opportunityId, finalized_at: clock.iso },
+      payload: {
+        allocation_id: allocationId, opportunity_id: opportunityId, finalized_at: clock.iso,
+        // Decision D-151: the owning service discloses delivery details to this counterparty only.
+        participant_party_id: allocation.participant_party_id, organizer_party_id: competition.organizerPartyId,
+      },
     });
     await settleOutcome(db, competition, clock);
     await bumpLock(db, opportunityId);

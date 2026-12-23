@@ -161,8 +161,9 @@ export async function getMyOffer(partyId: string, opportunityId: string) {
     interval_seconds: number | null;
     next_check_at: Date | null;
     stop_reason: string | null;
+    hold_reason: string | null;
   }>(
-    `SELECT status, limit_price::text, interval_seconds, next_check_at, stop_reason
+    `SELECT status, limit_price::text, interval_seconds, next_check_at, stop_reason, hold_reason
        FROM automatic_bid_instruction WHERE opportunity_id = $1 AND participant_party_id = $2`,
     [opportunityId, partyId],
   );
@@ -173,6 +174,7 @@ export async function getMyOffer(partyId: string, opportunityId: string) {
         intervalSeconds: autobid[0].interval_seconds,
         nextCheckAt: iso(autobid[0].next_check_at),
         stopReason: autobid[0].stop_reason,
+        holdReason: autobid[0].hold_reason,
       }
     : null;
   if (!head) return { offer: null, automaticBidding, versions: [], rejections: [] };

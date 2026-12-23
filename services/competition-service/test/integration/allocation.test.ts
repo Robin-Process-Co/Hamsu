@@ -211,6 +211,9 @@ test("reservation: confirm starts the signature deadline; finalization closes th
   assert.equal((await allocations(c.opportunityId))[0].status, "provisional"); // confirmation is not finalization
   assert.equal(await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + 2 * HOUR)), true);
   assert.equal(await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + 2 * HOUR)), false);
+  // Decision D-151: the event names the one counterparty that may be shown delivery details.
+  const finalized = await events("allocation.finalized");
+  assert.deepEqual([finalized.length, finalized[0].participant_party_id], [1, c.bidders[0].partyId]);
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.remainder_requested_quantity]), ["closed_allocated", null]);
   assert.equal((await events("competition.closed_allocated")).length, 1);
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 0);

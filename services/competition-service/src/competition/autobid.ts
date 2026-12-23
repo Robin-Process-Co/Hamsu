@@ -5,7 +5,7 @@ import { validateOffer, type OfferTerms } from "../domain/validation";
 import { readConfig } from "../infra/config";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
-import type { Actor } from "../infra/identity";
+import { identityPort, type Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import {
@@ -15,6 +15,7 @@ import {
   writeAcceptedVersion,
 } from "./offers";
 import {
+  complianceSatisfied,
   dbClock,
   isWithinWindow,
   loadCompetition,
@@ -22,6 +23,26 @@ import {
   lockCompetition,
   type ClockFn,
 } from "./store";
+
+/** Why an active instruction is submitting nothing for now (Decision D-152). */
+export type AutoBidHold = "compliance_incomplete" | "participation_not_allowed" | "eligibility_unverified";
+
+/** Answers whether the account that configured the instruction may still bid for this party. */
+export type EligibilityFn = (accountId: string | null, partyId: string) => Promise<"allowed" | "not_allowed" | "unverified">;
+
+/**
+ * The same identity decision a manual offer needs, read again for every automatic check.
+ * An answer that cannot be obtained is never treated as eligible.
+ */
+export const identityEligibility: EligibilityFn = async (accountId, partyId) => {
+  if (!accountId) return "unverified";
+  try {
+    const context = await identityPort().participationContext(accountId);
+    return context.partyId === partyId && context.participant.allowed ? "allowed" : "not_allowed";
+  } catch {
+    return "unverified";
+  }
+};
 
 export type AutoBidInput = { opportunityId: string; limitPrice: unknown; intervalSeconds?: unknown };
 
@@ -91,7 +112,7 @@ export async function configureAutoBid(actor: Actor, input: AutoBidInput, clockF
        VALUES ($1, $2, $3, TRUE, $4, $5, 'active', NULL, NULL, $6, clock_timestamp(), clock_timestamp())
        ON CONFLICT (opportunity_id, participant_party_id) DO UPDATE
          SET enabled = TRUE, limit_price = EXCLUDED.limit_price, interval_seconds = EXCLUDED.interval_seconds,
-             status = 'active', next_check_at = NULL, stop_reason = NULL,
+             status = 'active', next_check_at = NULL, stop_reason = NULL, hold_reason = NULL,
              configured_by_account_id = EXCLUDED.configured_by_account_id, updated_at = clock_timestamp()`,
       [instructionId, competition.opportunityId, actor.partyId, limit.toDecimal(), interval, actor.accountId],
       db,
@@ -115,7 +136,7 @@ export async function stopAutoBid(actor: Actor, opportunityId: string) {
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Competition not found");
     const rows = await query<{ instruction_id: string }>(
       `UPDATE automatic_bid_instruction
-          SET status = 'stopped', enabled = FALSE, next_check_at = NULL, stop_reason = 'participant_stop',
+          SET status = 'stopped', enabled = FALSE, next_check_at = NULL, stop_reason = 'participant_stop', hold_reason = NULL,
               updated_at = clock_timestamp()
         WHERE opportunity_id = $1 AND participant_party_id = $2 AND status = 'active'
         RETURNING instruction_id`,
@@ -136,8 +157,9 @@ export async function getAutoBid(actor: Actor, opportunityId: string) {
     interval_seconds: number | null;
     next_check_at: Date | null;
     stop_reason: string | null;
+    hold_reason: string | null;
   }>(
-    `SELECT status, limit_price::text, interval_seconds, next_check_at, stop_reason
+    `SELECT status, limit_price::text, interval_seconds, next_check_at, stop_reason, hold_reason
        FROM automatic_bid_instruction WHERE opportunity_id = $1 AND participant_party_id = $2`,
     [opportunityId, actor.partyId],
   );
@@ -149,6 +171,7 @@ export async function getAutoBid(actor: Actor, opportunityId: string) {
     intervalSeconds: r.interval_seconds,
     nextCheckAt: r.next_check_at?.toISOString() ?? null,
     stopReason: r.stop_reason,
+    holdReason: r.hold_reason,
   };
 }
 
@@ -161,9 +184,20 @@ export async function getAutoBid(actor: Actor, opportunityId: string) {
  * a second worker that later claims the expired lease finds the instruction already moved
  * on and does nothing.
  */
-export async function runAutoBidCheck(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
+export async function runAutoBidCheck(
+  job: Job,
+  workerId: string,
+  clockFn: ClockFn = dbClock,
+  eligibilityFn: EligibilityFn = identityEligibility,
+): Promise<void> {
   const opportunityId = job.aggregateId!;
   const instructionId = String(job.payload.instruction_id);
+  // Identity is asked before the competition lock is taken, so a slow answer delays nobody else.
+  const owner = (await query<{ participant_party_id: string; configured_by_account_id: string | null }>(
+    "SELECT participant_party_id, configured_by_account_id FROM automatic_bid_instruction WHERE instruction_id = $1",
+    [instructionId],
+  ))[0];
+  const eligibility = owner ? await eligibilityFn(owner.configured_by_account_id, owner.participant_party_id) : "unverified";
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) {
       await finishJob(db, job, workerId);
@@ -175,8 +209,9 @@ export async function runAutoBidCheck(job: Job, workerId: string, clockFn: Clock
       interval_seconds: number;
       status: string;
       next_check_at: Date | null;
+      hold_reason: string | null;
     }>(
-      `SELECT participant_party_id, limit_price::text, interval_seconds, status, next_check_at
+      `SELECT participant_party_id, limit_price::text, interval_seconds, status, next_check_at, hold_reason
          FROM automatic_bid_instruction WHERE instruction_id = $1 FOR UPDATE`,
       [instructionId],
       db,
@@ -197,7 +232,7 @@ export async function runAutoBidCheck(job: Job, workerId: string, clockFn: Clock
     const stop = async (status: "stopped" | "exhausted", reason: string, notify: boolean) => {
       await query(
         `UPDATE automatic_bid_instruction
-            SET status = $2, enabled = FALSE, next_check_at = NULL, stop_reason = $3, updated_at = clock_timestamp()
+            SET status = $2, enabled = FALSE, next_check_at = NULL, stop_reason = $3, hold_reason = NULL, updated_at = clock_timestamp()
           WHERE instruction_id = $1`,
         [instructionId, status, reason],
         db,
@@ -227,6 +262,32 @@ export async function runAutoBidCheck(job: Job, workerId: string, clockFn: Clock
     const head = await loadOfferHead(db, opportunityId, partyId);
     if (!head || head.status !== "active" || !head.current) {
       await stop("stopped", "no_active_offer", false);
+      await finishJob(db, job, workerId);
+      return;
+    }
+
+    // Decision D-152: the requirements of a manual offer are checked again before every
+    // automatic submission. While one is unmet this check submits nothing, the current offer
+    // stays as it is, and the next check keeps its place in the schedule. A check that was
+    // held is never made up for later.
+    const hold: AutoBidHold | null = !(await complianceSatisfied(db, competition, partyId))
+      ? "compliance_incomplete"
+      : eligibility === "allowed" ? null : eligibility === "not_allowed" ? "participation_not_allowed" : "eligibility_unverified";
+    if (hold !== instruction.hold_reason) {
+      await query(
+        "UPDATE automatic_bid_instruction SET hold_reason = $2, updated_at = clock_timestamp() WHERE instruction_id = $1",
+        [instructionId, hold],
+        db,
+      );
+      await enqueueEvent(db, {
+        eventType: hold ? "offer.autobid_suspended" : "offer.autobid_resumed",
+        aggregateId: opportunityId,
+        actorId: "system",
+        payload: { opportunity_id: opportunityId, participant_party_id: partyId, reason: hold ?? instruction.hold_reason },
+      });
+    }
+    if (hold) {
+      await scheduleAutoCheck(db, opportunityId, instructionId, instruction.interval_seconds, clock);
       await finishJob(db, job, workerId);
       return;
     }

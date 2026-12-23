@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { onOpportunityPublished } from "../../src/competition/events";
 import type { Clock, ClockFn } from "../../src/competition/store";
 import { query } from "../../src/infra/db";
-import type { Actor } from "../../src/infra/identity";
+import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
 import type { Job } from "../../src/infra/jobs";
 
 export const START = Date.parse("2027-01-01T10:00:00.000Z");
@@ -10,9 +10,36 @@ export const END = Date.parse("2027-01-01T11:00:00.000Z");
 
 export const at = (ms: number): ClockFn => async (): Promise<Clock> => ({ ms: BigInt(ms), iso: new Date(ms).toISOString() });
 
-export const actor = (partyId: string = randomUUID()): Actor => ({ accountId: randomUUID(), partyId, correlationId: null });
+/** Accounts created by `actor()`, and whether identity currently lets each one take part. */
+const accounts = new Map<string, { partyId: string; allowed: boolean }>();
+export const actor = (partyId: string = randomUUID()): Actor => {
+  const made: Actor = { accountId: randomUUID(), partyId, correlationId: null };
+  accounts.set(made.accountId, { partyId, allowed: true });
+  return made;
+};
+/** Changes what the identity double answers for one account; `null` makes identity unreachable for it. */
+export const setEligible = (who: Actor, allowed: boolean | null): void => {
+  if (allowed === null) accounts.delete(who.accountId);
+  else accounts.set(who.accountId, { partyId: who.partyId, allowed });
+};
+const directIdentity: IdentityPort = {
+  async resolveSession() { throw new Error("no session in direct tests"); },
+  async participationContext(userAccountId) {
+    const found = accounts.get(userAccountId);
+    if (!found) throw new Error("identity unavailable");
+    const decision = { allowed: found.allowed, reasons: [] };
+    return { partyId: found.partyId, partyType: "legal_entity", organizer: decision, participant: decision };
+  },
+  async sessionCsrfToken() { throw new Error("no session in direct tests"); },
+};
 
+/**
+ * Every test file is loaded before the first test runs, so a double installed at load time is
+ * replaced by whichever file loads last. Each reset installs the direct double again; the HTTP
+ * tests install their own after their reset.
+ */
 export async function resetDb(): Promise<void> {
+  setIdentityPort(directIdentity);
   await query(
     `TRUNCATE invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
