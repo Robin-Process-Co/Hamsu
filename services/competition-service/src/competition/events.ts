@@ -13,6 +13,12 @@ function text(payload: Record<string, unknown>, key: string): string {
   return value;
 }
 
+/** Display-only text copied for labelling; absent or blank stays NULL and never blocks the event. */
+function label(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 function decimal(payload: Record<string, unknown>, key: string, optional = false): string | null {
   const value = payload[key];
   if (value === null || value === undefined) {
@@ -44,9 +50,10 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
          (opportunity_id, organizer_party_id, competition_mode, divisible, transaction_currency, base_price, price_step,
           max_price_step, qcap, qmin, quantity_step, price_weight, quantity_weight, min_allocation_quantity,
           min_total_allocation, max_winner_count, full_completion_required, automatic_extension_enabled, is_remainder,
-          start_time, end_time, withdrawal_deadline, rule_version, phase, source_event_id, created_at, updated_at)
+          start_time, end_time, withdrawal_deadline, rule_version, phase, source_event_id, created_at, updated_at,
+          title, price_unit, quantity_unit)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-               'open', $24, clock_timestamp(), clock_timestamp())
+               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27)
        ON CONFLICT (opportunity_id) DO NOTHING
        RETURNING opportunity_id`,
       [
@@ -74,6 +81,9 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
         p.withdrawal_deadline ?? null,
         text(p, "rule_version"),
         envelope.event_id,
+        label(p, "title"),
+        label(p, "price_unit"),
+        label(p, "quantity_unit"),
       ],
       db,
     );

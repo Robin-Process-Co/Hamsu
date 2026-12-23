@@ -8,6 +8,10 @@ export type Competition = {
   opportunityId: string;
   organizerPartyId: string;
   transactionCurrency: string;
+  /** Display labels copied at publication. Never an input to validation, scoring or allocation. */
+  title: string | null;
+  priceUnit: string | null;
+  quantityUnit: string | null;
   params: CompetitionParams;
   scoring: ScoringParams;
   conditions: AllocationConditions;
@@ -93,6 +97,9 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     opportunityId: r.opportunity_id as string,
     organizerPartyId: r.organizer_party_id as string,
     transactionCurrency: r.transaction_currency as string,
+    title: (r.title as string | null) ?? null,
+    priceUnit: (r.price_unit as string | null) ?? null,
+    quantityUnit: (r.quantity_unit as string | null) ?? null,
     params: {
       mode,
       divisible: r.divisible as boolean,

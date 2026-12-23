@@ -21,6 +21,18 @@ test("read model: opportunity.published builds the competition once and schedule
   assert.deepEqual(jobs.map((j) => j.run_at.getTime()), [END]);
 });
 
+test("read model: title and units are copied for labelling only and may be absent", async () => {
+  await resetDb();
+  const labelled = await publish({ title: "  Base oil SN-150 ", price_unit: "IRR/kg", quantity_unit: "kg" });
+  const bare = await publish();
+  const rows = await query<{ opportunity_id: string; title: string | null; price_unit: string | null; quantity_unit: string | null }>(
+    "SELECT opportunity_id, title, price_unit, quantity_unit FROM competition_opportunity",
+  );
+  const by = (id: string) => rows.find((r) => r.opportunity_id === id);
+  assert.deepEqual({ ...by(labelled.opportunityId), opportunity_id: undefined }, { opportunity_id: undefined, title: "Base oil SN-150", price_unit: "IRR/kg", quantity_unit: "kg" });
+  assert.deepEqual({ ...by(bare.opportunityId), opportunity_id: undefined }, { opportunity_id: undefined, title: null, price_unit: null, quantity_unit: null });
+});
+
 test("window [start, end): inclusive start (D-015), exclusive end (D-014), server time only", async () => {
   await resetDb();
   const { opportunityId } = await publish();

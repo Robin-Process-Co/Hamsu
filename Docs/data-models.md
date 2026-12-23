@@ -837,6 +837,7 @@ Competition-local copy of the published competition parameters. `competition-ser
 - `competition_mode` TEXT NOT NULL CHECK (`auction` | `tender`)
 - `divisible` BOOLEAN NOT NULL
 - `transaction_currency` TEXT NOT NULL
+- `title`, `price_unit`, `quantity_unit` TEXT NULL — display labels copied from the same event (owner instruction, TASK 14J, 2026-12-23) so offer, workspace and monitoring views can name the opportunity and its units without a cross-service read. Read-only copies: the opportunity stays the only writer, the values are fixed at publication, and they are never an input to validation, scoring or allocation. NULL only for rows created before the columns existed
 - `base_price`, `price_step`, `qcap`, `qmin`, `quantity_step`, `price_weight`, `quantity_weight` NUMERIC NOT NULL
 - `max_price_step`, `min_allocation_quantity`, `min_total_allocation` NUMERIC NULL
 - `max_winner_count` INT NULL

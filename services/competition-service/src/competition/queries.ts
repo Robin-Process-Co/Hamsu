@@ -32,6 +32,9 @@ export function encodeCursor(at: Date, id: string): string {
 function publicParameters(c: Competition) {
   return {
     opportunityId: c.opportunityId,
+    title: c.title,
+    priceUnit: c.priceUnit,
+    quantityUnit: c.quantityUnit,
     mode: c.params.mode,
     divisible: c.params.divisible,
     transactionCurrency: c.transactionCurrency,
@@ -58,7 +61,7 @@ function publicParameters(c: Competition) {
  * Competition state for an authorized viewer. `serverTime` is the only clock the client may
  * use for the countdown (competition-rules.md §4.5). No party identifier is returned.
  */
-export async function getCompetitionState(opportunityId: string, viewerPartyId: string) {
+export async function getCompetitionState(opportunityId: string, viewerPartyId: string, participantAllowed: boolean) {
   const competition = await loadCompetition(getPool(), opportunityId);
   if (!competition) throw notFound("Competition not found");
   const clock = await dbClock(getPool());
@@ -78,6 +81,8 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
     outcomeReason: competition.outcomeReason,
     activeOfferCount: Number(counts[0].n),
     viewerIsOrganizer: competition.organizerPartyId === viewerPartyId,
+    // Feedback only: every offer command checks the identity decision again (state-machines.md §12.1).
+    viewerCanParticipate: participantAllowed && competition.organizerPartyId !== viewerPartyId,
     serverTime: clock.iso,
   };
 }
@@ -258,11 +263,18 @@ export async function listMyOffers(partyId: string, opts: { limit: unknown; curs
     allocated_quantity: string | null;
     allocation_id: string | null;
     reservation_expires_at: Date | null;
+    is_reserve_invitation: boolean | null;
+    confirmed_at: Date | null;
+    title: string | null;
+    price_unit: string | null;
+    quantity_unit: string | null;
+    withdrawal_deadline: Date | null;
   }>(
     `SELECT o.offer_id, o.opportunity_id, o.status, o.updated_at, v.unit_price::text, v.quantity::text, v.version_no,
             r.rank_position, co.competition_mode, co.transaction_currency, co.start_time, co.end_time, co.phase, co.outcome,
+            co.title, co.price_unit, co.quantity_unit, co.withdrawal_deadline,
             al.status AS allocation_status, al.accepted_quantity::text AS allocated_quantity, al.allocation_id,
-            al.reservation_expires_at
+            al.reservation_expires_at, al.is_reserve_invitation, al.confirmed_at
        FROM offer o
        JOIN competition_opportunity co ON co.opportunity_id = o.opportunity_id
        LEFT JOIN offer_version v ON v.offer_version_id = o.current_offer_version_id
@@ -283,6 +295,10 @@ export async function listMyOffers(partyId: string, opts: { limit: unknown; curs
     items: page.map((r) => ({
       offerId: r.offer_id,
       opportunityId: r.opportunity_id,
+      title: r.title,
+      priceUnit: r.price_unit,
+      quantityUnit: r.quantity_unit,
+      withdrawalDeadline: iso(r.withdrawal_deadline),
       status: r.status,
       mode: r.competition_mode,
       transactionCurrency: r.transaction_currency,
@@ -299,7 +315,9 @@ export async function listMyOffers(partyId: string, opts: { limit: unknown; curs
             allocationId: r.allocation_id,
             status: r.allocation_status,
             quantity: dec(r.allocated_quantity),
+            reserveInvitation: r.is_reserve_invitation === true,
             reservationExpiresAt: iso(r.reservation_expires_at),
+            confirmedAt: iso(r.confirmed_at),
           }
         : null,
       updatedAt: r.updated_at.toISOString(),
@@ -430,6 +448,9 @@ export async function adminListCompetitions(opts: { limit: unknown; cursor: unkn
   if (phase && !["open", "closed", "cancelled"].includes(phase)) throw badRequest("VALIDATION_FAILED", "phase is not valid");
   const rows = await query<{
     opportunity_id: string;
+    title: string | null;
+    quantity_unit: string | null;
+    qcap: string;
     organizer_party_id: string;
     competition_mode: string;
     transaction_currency: string;
@@ -442,7 +463,7 @@ export async function adminListCompetitions(opts: { limit: unknown; cursor: unkn
     offers: string;
     allocations: string;
   }>(
-    `SELECT co.opportunity_id, co.organizer_party_id, co.competition_mode, co.transaction_currency, co.start_time,
+    `SELECT co.opportunity_id, co.title, co.quantity_unit, co.qcap::text, co.organizer_party_id, co.competition_mode, co.transaction_currency, co.start_time,
             co.end_time, co.phase, co.outcome, co.outcome_reason, co.finalization_hold_reason,
             (SELECT count(*) FROM offer o WHERE o.opportunity_id = co.opportunity_id AND o.status = 'active')::text AS offers,
             (SELECT count(*) FROM allocation a WHERE a.opportunity_id = co.opportunity_id
@@ -458,6 +479,9 @@ export async function adminListCompetitions(opts: { limit: unknown; cursor: unkn
   return {
     items: page.map((r) => ({
       opportunityId: r.opportunity_id,
+      title: r.title,
+      quantityCap: dec(r.qcap),
+      quantityUnit: r.quantity_unit,
       organizerPartyId: r.organizer_party_id,
       mode: r.competition_mode,
       transactionCurrency: r.transaction_currency,
