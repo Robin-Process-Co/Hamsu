@@ -102,7 +102,7 @@ export default function UserPartyDetailPage() {
                 <li>چرخه ثبت‌نام: {adminLabel(REGISTRATION_LIFECYCLE_LABELS, detail.registrationLifecycle)}</li>
                 <li>وضعیت حساب: {adminLabel(ACCOUNT_STATUS_LABELS, detail.status)}</li>
                 <li>ایمیل تأیید شده: {missing(detail.emailVerified)}</li>
-                <li>رمز تنظیم شده: {missing(detail.passwordConfigured)}</li>
+                <li>رمز عبور تنظیم شده: {missing(detail.passwordConfigured)}</li>
                 <li>
                   پذیرش شرایط:{" "}
                   {detail.termsAcceptance

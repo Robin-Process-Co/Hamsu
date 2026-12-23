@@ -34,7 +34,7 @@ export default function SetupPasswordPage() {
     event.preventDefault();
     setMessage(null);
     if (newPassword !== confirm) {
-      setMessage("رمز جدید و تکرار آن یکسان نیستند.");
+      setMessage("رمز عبور جدید و تکرار آن یکسان نیستند.");
       return;
     }
     setBusy(true);
@@ -47,7 +47,7 @@ export default function SetupPasswordPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage(body.message || "تغییر رمز انجام نشد.");
+        setMessage(body.message || "تغییر رمز عبور انجام نشد.");
         return;
       }
       await router.replace("/setup/totp");

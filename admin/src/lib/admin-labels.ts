@@ -17,7 +17,7 @@ export const ACCOUNT_CATEGORY_LABELS: LabelMap = {
 
 export const REGISTRATION_LIFECYCLE_LABELS: LabelMap = {
   pending_email: "در انتظار تأیید ایمیل",
-  pending_password: "در انتظار تعیین رمز",
+  pending_password: "در انتظار تعیین رمز عبور",
   active_restricted: "فعال با دسترسی محدود",
   active: "فعال",
   deactivated_incomplete: "غیرفعال‌شده (ثبت‌نام ناقص)",
