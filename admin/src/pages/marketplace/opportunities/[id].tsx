@@ -185,22 +185,22 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       {data.approvals.length > 0 ? (
         <Panel title="تصمیم‌های بررسی">
           <div className={styles.tableWrap} role="region" aria-label="سوابق تأیید" tabIndex={0}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">زمان</th>
-                  <th scope="col">تصمیم</th>
-                  <th scope="col">دلیل</th>
-                  <th scope="col">بررسی‌کننده</th>
+            <table className={`${styles.table} ${styles.cards}`} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">زمان</th>
+                  <th role="columnheader" scope="col">تصمیم</th>
+                  <th role="columnheader" scope="col">دلیل</th>
+                  <th role="columnheader" scope="col">بررسی‌کننده</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.approvals.map((a, index) => (
-                  <tr key={`${a.decidedAt}-${index}`}>
-                    <td>{marketTs(a.decidedAt)}</td>
-                    <td>{a.decision === "approved" ? "تأیید" : a.decision === "rejected" ? "رد" : a.decision}</td>
-                    <td className={styles.wrap}>{a.reason ?? "—"}</td>
-                    <td className={styles.mono}>{a.approver}</td>
+                  <tr role="row" key={`${a.decidedAt}-${index}`}>
+                    <td role="cell" data-label="زمان">{marketTs(a.decidedAt)}</td>
+                    <td role="cell" data-label="تصمیم">{a.decision === "approved" ? "تأیید" : a.decision === "rejected" ? "رد" : a.decision}</td>
+                    <td role="cell" data-label="دلیل" className={styles.wrap}>{a.reason ?? "—"}</td>
+                    <td role="cell" data-label="بررسی‌کننده" className={styles.mono}>{a.approver}</td>
                   </tr>
                 ))}
               </tbody>
@@ -211,22 +211,22 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       {data.history.length > 0 ? (
         <Panel title="تاریخچه‌ی وضعیت">
           <div className={styles.tableWrap} role="region" aria-label="تاریخچه‌ی وضعیت" tabIndex={0}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">زمان</th>
-                  <th scope="col">از</th>
-                  <th scope="col">به</th>
-                  <th scope="col">دلیل</th>
+            <table className={`${styles.table} ${styles.cards}`} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">زمان</th>
+                  <th role="columnheader" scope="col">از</th>
+                  <th role="columnheader" scope="col">به</th>
+                  <th role="columnheader" scope="col">دلیل</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.history.map((h, index) => (
-                  <tr key={`${h.at}-${index}`}>
-                    <td>{marketTs(h.at)}</td>
-                    <td>{labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</td>
-                    <td>{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</td>
-                    <td className={styles.wrap}>{h.reason ?? "—"}</td>
+                  <tr role="row" key={`${h.at}-${index}`}>
+                    <td role="cell" data-label="زمان">{marketTs(h.at)}</td>
+                    <td role="cell" data-label="از">{labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</td>
+                    <td role="cell" data-label="به">{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</td>
+                    <td role="cell" data-label="دلیل" className={styles.wrap}>{h.reason ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

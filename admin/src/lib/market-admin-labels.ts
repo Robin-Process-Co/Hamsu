@@ -129,6 +129,20 @@ export function marketNumber(value: string | number | null | undefined): string 
   return `${sign ? "−" : ""}${fa(grouped)}${fraction ? `٫${fa(fraction)}` : ""}`;
 }
 
+/**
+ * A score for reading: at most two decimal places, rounded half up on the exact decimal
+ * string (owner decision, TASK 14J). Ranking always uses the exact value in the service.
+ */
+export function marketScore(value: string | null | undefined): string {
+  if (!value) return "—";
+  // Scores are bounded by the weights (0 to 100), so hundredths fit a safe integer exactly.
+  const match = /^(\d{1,12})\.(\d{2})(\d)\d*$/.exec(value);
+  if (!match) return marketNumber(value);
+  const scaled = String(Number(match[1] + match[2]) + (match[3] >= "5" ? 1 : 0)).padStart(3, "0");
+  const fraction = scaled.slice(-2).replace(/0+$/, "");
+  return marketNumber(fraction ? `${scaled.slice(0, -2)}.${fraction}` : scaled.slice(0, -2));
+}
+
 /** Short form of an identifier for dense tables; the full value stays in the title and the link. */
 export function shortId(id: string): string {
   return id.length > 8 ? id.slice(0, 8) : id;

@@ -1,7 +1,9 @@
 import Head from "next/head";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
+import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import styles from "../../../components/marketplace/marketplace.module.css";
@@ -24,8 +26,14 @@ type Item = {
 
 type Page = { items: Item[]; nextCursor: string | null };
 
+const QUEUE = "Pending approval";
+const VIEWS = [{ value: QUEUE, label: "صف تأیید" }, { value: "", label: "همه‌ی فرصت‌ها" }];
+
 function OpportunityTable() {
-  const [state, setState] = useState("Pending approval");
+  const router = useRouter();
+  // The view lives in the address, so a reload or the back button keeps it. The queue is the default.
+  const raw = router.query.state;
+  const state = raw === "all" ? "" : typeof raw === "string" && (OPPORTUNITY_STATES as readonly string[]).includes(raw) ? raw : QUEUE;
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors[cursors.length - 1];
   const params = new URLSearchParams();
@@ -33,57 +41,65 @@ function OpportunityTable() {
   if (cursor) params.set("cursor", cursor);
   const query = params.toString();
   const { data, loading, error } = useMarketLoad<Page>(`/opportunities${query ? `?${query}` : ""}`);
+  const view = state === QUEUE ? QUEUE : "";
+
+  function choose(next: string) {
+    setCursors([]);
+    void router.replace({ pathname: router.pathname, query: next === QUEUE ? {} : { state: next || "all" } }, undefined, { shallow: true });
+  }
 
   return (
     <>
-      <div className={styles.filters} role="group" aria-label="وضعیت فرصت">
-        <button type="button" className={styles.filter} aria-pressed={state === ""} onClick={() => { setState(""); setCursors([]); }}>
-          همه
-        </button>
-        {OPPORTUNITY_STATES.map((s) => (
-          <button key={s} type="button" className={styles.filter} aria-pressed={state === s} onClick={() => { setState(s); setCursors([]); }}>
-            {OPPORTUNITY_STATE_LABELS[s]}
-          </button>
-        ))}
+      <div className={styles.toolbar}>
+        <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} panelId="opportunity-list" idPrefix="view" />
+        <label className={styles.select}>
+          <span>وضعیت فرصت</span>
+          <select value={state} onChange={(event) => choose(event.target.value)}>
+            <option value="">همه‌ی وضعیت‌ها</option>
+            {OPPORTUNITY_STATES.map((s) => <option key={s} value={s}>{OPPORTUNITY_STATE_LABELS[s]}</option>)}
+          </select>
+        </label>
       </div>
+      <div id="opportunity-list" className={styles.tabPanel} role="tabpanel" aria-labelledby={selectedTabId("view", VIEWS, view)}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
       {!loading && !error && data && data.items.length === 0 ? (
-        <p className={styles.muted}>موردی با این وضعیت وجود ندارد.</p>
+        <p className={styles.muted}>{state === QUEUE ? "فرصتی در انتظار تأیید نیست." : "موردی با این وضعیت وجود ندارد."}</p>
       ) : null}
       {data && data.items.length > 0 ? (
         <div className={styles.tableWrap} role="region" aria-label="فهرست فرصت‌ها" tabIndex={0}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">عنوان</th>
-                <th scope="col">وضعیت</th>
-                <th scope="col">نوع</th>
-                <th scope="col">ارز</th>
-                <th scope="col">شروع</th>
-                <th scope="col">پایان</th>
-                <th scope="col">شناسه‌ی برگزارکننده</th>
+          <table className={`${styles.table} ${styles.cards}`} role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">عنوان</th>
+                <th role="columnheader" scope="col">وضعیت</th>
+                <th role="columnheader" scope="col">نوع</th>
+                <th role="columnheader" scope="col">ارز</th>
+                <th role="columnheader" scope="col">شروع</th>
+                <th role="columnheader" scope="col">پایان</th>
+                <th role="columnheader" scope="col">شناسه‌ی برگزارکننده</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {data.items.map((item) => (
-                <tr key={item.opportunityId}>
-                  <td>
-                    <Link href={`/marketplace/opportunities/${item.opportunityId}`}>{item.title || "بدون عنوان"}</Link>
+                <tr role="row" key={item.opportunityId}>
+                  <td role="cell" className={`${styles.wrap} ${styles.cardTitle}`}>
+                    <Link href={`/marketplace/opportunities/${item.opportunityId}`}><bdi>{item.title || "بدون عنوان"}</bdi></Link>
                     {item.isRemainder ? <span className={styles.muted}> (باقی‌مانده)</span> : null}
                   </td>
-                  <td>{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</td>
-                  <td>{labelOf(MODE_LABELS, item.mode)}</td>
-                  <td>{item.transactionCurrency ?? "—"}</td>
-                  <td>{marketTs(item.startTime)}</td>
-                  <td>{marketTs(item.endTime)}</td>
-                  <td className={styles.mono} title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</td>
+                  <td role="cell" data-label="وضعیت">{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</td>
+                  <td role="cell" data-label="نوع">{labelOf(MODE_LABELS, item.mode)}</td>
+                  <td role="cell" data-label="ارز">{item.transactionCurrency ?? "—"}</td>
+                  <td role="cell" data-label="شروع">{marketTs(item.startTime)}</td>
+                  <td role="cell" data-label="پایان">{marketTs(item.endTime)}</td>
+                  <td role="cell" data-label="شناسه‌ی برگزارکننده" className={styles.mono} title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : null}
+      </div>
       {cursors.length > 0 || data?.nextCursor ? (
       <div className={styles.actions}>
         <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
