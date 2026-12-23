@@ -87,7 +87,8 @@ Admin marketplace commands go from the Admin backend to `/internal/marketplace/�
 
 Also for TASK 13 / the owner:
 
-1. The keys must be added to `rbac.md` §15, to `GRANTABLE_PERMISSION_KEYS` in `admin/src/lib/admin-rbac.ts` and, if intended, to the Super Admin day-one set. TASK 14 changed none of these.
+1. The keys must be added to `rbac.md` §15, to `GRANTABLE_PERMISSION_KEYS` in `admin/src/lib/admin-rbac.ts` and, if intended, to the Super Admin day-one set. **Update 2026-12-23 (D-149):** the owner approved `catalog:view`, `catalog:manage`, `catalog:publish` and `opportunity_document:review`. TASK 14L added them to `rbac.md` §15 and, as four additive lines, to `GRANTABLE_PERMISSION_KEYS`; they are in no day-one set. No TASK 13 branch touched that file at the time. The six commands in the table above still have no key.
+5. **Automatic bidding (D-152)** asks `participation-context` (A.1) for the account that configured the instruction before every automatic submission, with no user session. A.1 must therefore be callable service-to-service by account id. Until it exists every automatic check is held as `eligibility_unverified` and submits nothing.
 2. D-018 (the submitter must not approve their own opportunity) compares the Admin operator id with the Main account that submitted. Admin and Main identities are separate providers, so the comparison can never match. A rule for linking, or an explicit statement that the separation itself satisfies D-018, is needed.
 3. Marketplace pages are not in the Admin navigation registry (TASK 13 owns the shell). The four pages exist under `/marketplace/…`; the menu entries and their visibility rule are TASK 13's to add.
 4. `organizer:clear_under_review` and `organizer:reset_self_cancel_count` exist in the catalogue; their commands belong to identity-service and are not implemented by TASK 14.
@@ -131,12 +132,13 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `offer.rejected` | `opportunity_id`, `offer_id` (null when the party has no offer yet), `reason_code`, `is_automatic` |
 | `offer.withdrawn` **new**, `offer.invalidated` **new** | `opportunity_id`, `offer_id`, `reason`, `exited_at` |
 | `offer.autobid_stopped` **new** | `opportunity_id`, `participant_party_id`, `reason` |
+| `offer.autobid_suspended` **new (D-152)**, `offer.autobid_resumed` **new (D-152)** | `opportunity_id`, `participant_party_id`, `reason` (`compliance_incomplete`, `participation_not_allowed`, `eligibility_unverified`). Emitted once per change of the hold reason. Recipient: that participant only |
 | `competition.allocation_started` **new** | `opportunity_id`, `closed_at` |
 | `allocation.created`, `reserve.invited` | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `accepted_quantity`, `unit_price`, `transaction_currency`, `rank`, `status` (`provisional`), `is_reserve_invitation`, `reservation_expires_at`, `invoice_ids` (two); envelope `anonymous_alias` set |
 | `allocation.confirmed` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `confirmed_at`, `signature_deadline` |
 | `allocation.released` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `reason`, `released_at` |
 | `reserve.expired` | `allocation_id`, `opportunity_id`, `reason` |
-| `allocation.finalized` **new** | `allocation_id`, `opportunity_id`, `finalized_at` |
+| `allocation.finalized` **new** | `allocation_id`, `opportunity_id`, `finalized_at`, `participant_party_id`, `organizer_party_id` (the two party ids added for D-151; `opportunity-service` consumes this event to disclose delivery details to that participant only) |
 | `fee.invoice_issued` | `invoice_id`, `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
 | `competition.closed_no_winner` **new** | `opportunity_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
@@ -164,6 +166,52 @@ Not emitted: a rank-change event per participant. Live rank is delivered to open
 | Administrative escalation recipients (reserves exhausted, finalization hold) | Admin RBAC | Open; the hold reason is visible in the Admin competition view only |
 
 No notification is sent by TASK 14 code. No consumer queue is declared for notification-service.
+
+---
+
+## Part C — SESSION 3 (shared private object storage and antivirus)
+
+`opportunity-service` contains no storage or scanner service of its own. It needs the following from the shared infrastructure, and refuses every upload, download and submission that depends on a missing part (D-148 item 4). Nothing below changes a deployment file; the values are supplied to the service at deployment.
+
+### C.1 Object storage (S3 API)
+
+| Item | Contract |
+|---|---|
+| Operations used | `PUT Object` and `GET Object` only, path-style addressing, AWS Signature V4, over the backend network |
+| Settings | `DOCUMENT_S3_ENDPOINT`, `DOCUMENT_S3_BUCKET`, `DOCUMENT_S3_REGION`, `DOCUMENT_S3_ACCESS_KEY`, `DOCUMENT_S3_SECRET_KEY` (secret delivery per the Vault rules of the owning session; never in the repository) |
+| Bucket | One private bucket for marketplace documents; no public policy, no website endpoint, no presigned URL issued by the storage |
+| Object keys | `documents/<48 hex characters>`; random, carrying no file name and no party or opportunity id |
+| Credentials | Write and read on that bucket only; no list, no delete, no bucket administration |
+| Deletion and retention | Not performed by `opportunity-service`. A removed attachment keeps its object; retention is an owner decision (D-148, unresolved) |
+| Size | Objects up to the published `documents.max_file_bytes` (10 MB) |
+
+### C.2 Antivirus scanner
+
+| Item | Contract |
+|---|---|
+| Protocol | clamd `INSTREAM` over TCP on the backend network |
+| Settings | `CLAMAV_HOST`, `CLAMAV_PORT` |
+| Answers | `stream: OK` → clean; `stream: <name> FOUND` → infected. Any other answer, a timeout or a refused connection leaves the file quarantined and the scan job is retried |
+| Limits | The scanner's `StreamMaxLength` must be at least `documents.max_file_bytes`; otherwise large clean files stay quarantined |
+| Image | To be selected and pinned by digest under D-132 by the owning session. TASK 14 tested only against a protocol stub |
+
+### C.3 Configuration values (config-service read model)
+
+`documents.max_file_bytes` (10485760), `documents.max_total_bytes` (52428800), `documents.max_participant_total_bytes` (52428800), `documents.download_url_ttl_seconds` (300). Each is read with its configuration version; a missing value refuses uploads or downloads.
+
+### C.4 Signed downloads
+
+`DOCUMENT_URL_SIGNING_KEY` (at least 32 characters, secret). Rotating it invalidates outstanding links, which live five minutes.
+
+### C.5 Health
+
+`/health` and `/ready` of `opportunity-service` do not depend on storage or the scanner, so an outage there does not take the marketplace down. Document readiness is observable as: uploads answer `503 DOCUMENT_STORAGE_UNAVAILABLE`; files stay `scan_status = pending` and their `document_scan` jobs stay pending. A dedicated readiness probe for documents is **not implemented**; if the owning session wants one, the proposed shape is `GET /internal/marketplace/documents/readiness` → `{ "storage": bool, "scanner": bool, "signingKey": bool, "limits": bool }`, backend network only.
+
+### C.6 Gateway
+
+Uploads are raw request bodies on `POST /api/v1/opportunities/{id}/documents`. The public edge and Kong must accept a body of `documents.max_file_bytes` plus headers on that route (Kong and nginx default to 1 MB). TASK 14 changed neither. Downloads are served by `opportunity-service` through the existing `/api/v1/opportunities` route with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`; the gateway must not cache them.
+
+**Status:** MOCK VERIFIED (SeaweedFS S3 and a clamd-protocol stub on the isolated bench). Real integration is BLOCKED until C.1 and C.2 exist.
 
 ---
 

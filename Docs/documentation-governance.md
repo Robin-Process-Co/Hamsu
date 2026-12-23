@@ -2155,3 +2155,62 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the Permission Catalog key for document review and Admin document access; retention period and deletion of stored files; disclosure of participant evidence to the organizer after allocation; the shared attachment platform for other domains (KYC/KYB documents and contract files keep their own owners); the production antivirus engine, its image and signature-update process (D-132 evaluation pending); upload size limits at the public edge.
 - **Affected documents:** `data-models.md` §3.7, §3.10–§3.12, §4.10, §4.13, §12; `opportunity-publishing.md`; `architecture.md` §6; `rbac.md` §15; this Decision Log.
 - **Effect:** Adds private, scanned and audited attachments to opportunities and offers. Publishes nothing, and exposes no participant identity or document to an unauthorized party.
+- **Amendment (2026-12-23, product owner, TASK 14L §1.B: "Maximum 50 MB of organizer attachments per opportunity. Maximum 50 MB of evidence per participant per opportunity… Keep limits configurable… Enforce limits server-side, including concurrent uploads and replacement scenarios"):** the participant total is its own published configuration value, `documents.max_participant_total_bytes` (approved value 50 MB), separate from the organizer total `documents.max_total_bytes`. Each participant has its own total per opportunity. Both totals are checked inside the transaction that holds the opportunity row, so concurrent uploads cannot pass a limit together; a replacement is a removal followed by an upload and frees room only once the removal is committed. A missing value refuses uploads (fail closed).
+
+### D-149 — Permission keys for the marketplace catalog and for opportunity document review
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.A: "Approve these independent permission keys: catalog:view, catalog:manage, catalog:publish, opportunity_document:review… Do not automatically grant these permissions to existing operational roles without an approved mapping")
+- **Decision:**
+  1. Four Permission Catalog keys exist: `catalog:view` (view the catalog, templates, their versions and the catalog audit history), `catalog:manage` (create and edit categories, products, units, packaging types, delivery bases and draft templates), `catalog:publish` (publish a draft specification template, subject to D-150) and `opportunity_document:review` (list an opportunity's documents, open clean files, approve or reject organizer documents).
+  2. The keys are independent. None implies another, and no role name or wildcard stands for a key.
+  3. No role holds any of them by default, `super_admin` included. An operator needs an explicit grant through the existing permission-management path (D-124); grant and revocation are audited there.
+  4. The Admin backend checks the operator's current grant on every request and states the checked key to `opportunity-service`, which accepts a command only with the exact key of that command.
+- **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; the keys for opportunity review, approval and rejection, competition monitoring and exceptional offer invalidation (still OPEN, still refused for everyone); whether Admin access to participant evidence becomes a capability separate from organizer-document review.
+- **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
+- **Effect:** Turns the four proposed keys of TASK 14K into catalogued, grant-only permissions. Grants nothing to anyone.
+
+### D-150 — Maker-checker separation for specification template publication
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.E: "Approve maker-checker separation for publication of product specification templates… The author cannot approve their own version. Record the complete audit history. Preserve previously published versions")
+- **Decision:**
+  1. A draft template version is created and modified by operators holding `catalog:manage` and is published by an operator holding `catalog:publish`.
+  2. An operator who created or modified a draft version cannot publish that version. This holds when the operator has both keys, and for every editor of the version, not only its first author. The catalog audit history is the record of authorship.
+  3. A refused publication changes nothing: the draft stays a draft and the published version stays in force.
+  4. D-146 is otherwise unchanged: published versions are immutable, earlier versions stay readable, and opportunities stay bound to the version they were submitted with.
+- **Explicitly unresolved (not settled here):** whether other catalog changes (categories, products, reference lists) need a second approver.
+- **Affected documents:** `data-models.md` §3.8; `admin-panel.md`; `rbac.md` §15; this Decision Log.
+- **Effect:** One operator alone can no longer change the specification template that new opportunities are bound to.
+
+### D-151 — Disclosure of delivery details after final allocation
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.C: "Keep participant identities, exact delivery addresses, producer identities and confidential information protected during competition. After final allocation, disclose only the operationally necessary information to authorized counterparties, subject to existing contractual rules. Preserve D-148 participant-document confidentiality")
+- **Decision:**
+  1. During the competition D-113 and D-147 item 3 stand unchanged: participant identities, the exact delivery location and the producer are not shown to participants.
+  2. When an allocation is finalized (commitment signatures complete, D-111, D-112), the participant holding that allocation is shown the producer and the exact delivery location of that opportunity. No other participant is, and the marketplace list never carries them.
+  3. `opportunity-service` learns the fact from the `allocation.finalized` event, which names the participant party, and keeps it as an append-only record; it does not read `PG-competition` (D-061).
+  4. A participant's evidence stays readable only by that participant and by authorized Admin users (D-148 item 8). It is not disclosed to the organizer after allocation.
+  5. Disclosure of party identities between counterparties follows the commitment and contract rules (D-111, D-112) and belongs to the services that own them. Exchange of contract-specific documents needs its own approved authorization model and is not provided here.
+- **Explicitly unresolved (not settled here):** the authorization model for contract-specific document exchange; any disclosure to a participant whose allocation is confirmed but not yet finalized.
+- **Affected documents:** `data-models.md` §3.13; `opportunity-publishing.md`; `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
+- **Effect:** Closes the post-allocation disclosure question left open by D-147 for the delivery details the marketplace holds. Discloses nothing before finalization.
+
+### D-152 — Automatic bidding obeys the participation and compliance requirements of a manual offer
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.D: "Manual and automatic bidding must obey identical participation and compliance requirements… Suspend automatic submissions. Explain the reason to the affected participant. Preserve existing valid offers… Revalidate eligibility before every automatic submission. Respect the approved automatic-bidding schedule. Do not silently submit missed offers")
+- **Decision:**
+  1. Before every automatic submission the same requirements as for a manual offer are checked again: the participant's compliance for the opportunity (D-148 item 9) and the participation eligibility decision of identity for the account that configured the instruction.
+  2. While a requirement is unmet, or eligibility cannot be verified, the check submits nothing (fail closed). The instruction stays active, its checks keep their schedule (D-004), and the reason is kept and shown to that participant only.
+  3. The participant's existing valid offer is not withdrawn or changed by a hold.
+  4. The first check that finds the requirements met submits at most one revision, as any check does. Checks that were held are not made up for.
+  5. `offer.autobid_suspended` and `offer.autobid_resumed` are emitted once per change of the hold reason, for notification.
+- **Explicitly unresolved (not settled here):** the wording and channel of the notification (notifications.md); the identity participation-context contract itself, which is still a DRAFT owned by TASK 13 — until it exists every automatic check is held as "eligibility unverified".
+- **Affected documents:** `data-models.md` §4.8; `competition-rules.md` §6 (reference); `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
+- **Effect:** Removes the difference between the manual and the automatic path. Adds no new eligibility rule.

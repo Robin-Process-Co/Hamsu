@@ -742,6 +742,13 @@ One stored file version. Never updated except for its scan result, never deleted
 
 `opportunity_id`, `party_id` (PRIMARY KEY together); `declared` JSONB — the participant's answers to the bound participant requirements; `complete` BOOLEAN — every required declaration given and every required document attached and clean; `updated_at`. A change of `complete` emits `opportunity.participant_compliance_changed` through the outbox.
 
+### 3.13 `opportunity_counterparty` (D-151)
+
+Append-only record of who holds a finalized allocation, built from `allocation.finalized` (migration `V5`). `opportunity-service` never reads `PG-competition` (D-061). The holder alone is shown the producer and the exact delivery location.
+
+- `opportunity_id` UUID FK → `opportunity`; `party_id` UUID; `allocation_id` UUID — PRIMARY KEY together
+- `finalized_at` TIMESTAMPTZ NOT NULL; `source_event_id` UUID NOT NULL; `recorded_at` TIMESTAMPTZ NOT NULL
+
 ---
 
 ## 4. `PG-competition` (`competition-service`, including billing)
@@ -889,6 +896,8 @@ Storage only, as in §3.4.
 **Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response or signature deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
 
 **Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
+
+**Added by D-152 (migration `V5`):** `hold_reason` TEXT NULL — `compliance_incomplete`, `participation_not_allowed` or `eligibility_unverified`; set only while `status = 'active'`. An active instruction with a hold reason keeps its schedule and submits nothing.
 
 ### 4.10 `competition_opportunity` (D-145)
 
@@ -1238,3 +1247,6 @@ Coverage of registration/authentication durable shape for currently specified fl
 - Product catalog, attribute engine and specification binding: D-146 (§3.7–§3.9)
 - Delivery and commercial terms: D-147 (§3.7, §3.8)
 - Attachments and participant compliance: D-148 (§3.7, §3.10–§3.12, §4.10, §4.13)
+- Template publication by a second operator: D-150 (§3.8, read from `catalog_audit`; no new column)
+- Delivery details after final allocation: D-151 (§3.13)
+- Automatic-bidding hold: D-152 (§4.8)
