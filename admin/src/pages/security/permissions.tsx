@@ -7,6 +7,7 @@ import { FieldGrid, SelectInput, TextInput } from "../../components/ui/Field";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import collection from "../../components/ui/Collection.module.css";
+import { formatAdminDateTime } from "../../lib/admin-date";
 
 type Grant = {
   grantId: string;
@@ -29,11 +30,6 @@ const PERMISSION_LABELS: Record<string, string> = {
 
 function permissionLabel(key: string): string {
   return PERMISSION_LABELS[key] ?? key;
-}
-
-function formatGrantDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("fa-IR");
 }
 
 /**
@@ -231,7 +227,7 @@ export default function PermissionsPage() {
                               {g.granteeKeycloakUserId}
                             </bdi>
                           </td>
-                          <td>{formatGrantDate(g.grantedAt)}</td>
+                          <td>{formatAdminDateTime(g.grantedAt)}</td>
                           <td>
                             <Button
                               type="button"

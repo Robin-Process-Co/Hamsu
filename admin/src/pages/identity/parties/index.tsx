@@ -10,6 +10,7 @@ import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { usePageTab } from "../../../lib/use-page-tab";
 import styles from "../../../components/ui/Collection.module.css";
+import { formatAdminDateTime } from "../../../lib/admin-date";
 
 type UserRow = {
   userAccountId: string;
@@ -41,18 +42,6 @@ const PAGE_SIZES = [25, 50, 100];
 
 type PartyTab = "users" | "organizations";
 const PARTY_TAB_LABELS: Record<PartyTab, string> = { users: "کاربران", organizations: "شرکت‌ها" };
-
-function formatTs(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("fa-IR", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Asia/Tehran",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
 
 export default function PartiesDirectoryPage() {
   const router = useRouter();
@@ -369,7 +358,7 @@ export default function PartiesDirectoryPage() {
                             <td>{row.emailVerified ? "بله" : "خیر"}</td>
                             <td>{row.passwordConfigured ? "تنظیم شده" : "تنظیم نشده"}</td>
                             <td>{row.kycCaseStatus === "no_case" ? "بدون پرونده" : row.kycCaseStatus}</td>
-                            <td>{formatTs(row.createdAt)}</td>
+                            <td>{formatAdminDateTime(row.createdAt)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -414,7 +403,7 @@ export default function PartiesDirectoryPage() {
                               ? ` · ${row.registeringOperatorEmailMasked}`
                               : ""}
                           </td>
-                          <td>{formatTs(row.createdAt)}</td>
+                          <td>{formatAdminDateTime(row.createdAt)}</td>
                         </tr>
                       ))}
                     </tbody>

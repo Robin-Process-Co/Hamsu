@@ -9,6 +9,7 @@ import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs, type TabItem } from "../../../components/ui/Tabs";
 import { usePageTab, useUnsavedChangesGuard } from "../../../lib/use-page-tab";
 import styles from "./finnotech.module.css";
+import { formatAdminDateTime } from "../../../lib/admin-date";
 
 const SERVICE_LABELS = {
   identificationInquiry: "استعلام هویت",
@@ -254,12 +255,6 @@ function environmentLabel(environment: string | null | undefined): string {
   if (environment === "production") return "عملیاتی";
   if (environment === "sandbox") return "آزمایشی";
   return "انتخاب نشده";
-}
-
-function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("fa-IR");
 }
 
 function shortActor(id: string): string {
@@ -676,11 +671,11 @@ export default function FinnotechSettingsPage() {
                 </div>
                 <div>
                   <dt>آخرین بررسی موفق</dt>
-                  <dd>{formatDate(lastSuccessfulCheck)}</dd>
+                  <dd>{formatAdminDateTime(lastSuccessfulCheck)}</dd>
                 </div>
                 <div>
                   <dt>آخرین تغییر</dt>
-                  <dd>{formatDate(view.updatedAt)}</dd>
+                  <dd>{formatAdminDateTime(view.updatedAt)}</dd>
                 </div>
               </dl>
             </section>
@@ -896,7 +891,7 @@ export default function FinnotechSettingsPage() {
                         <dt>انقضا</dt>
                         <dd>
                           {view.token.expiresAt
-                            ? `${formatDate(view.token.expiresAt)}${view.token.expired ? " (منقضی)" : ""}`
+                            ? `${formatAdminDateTime(view.token.expiresAt)}${view.token.expired ? " (منقضی)" : ""}`
                             : "نامشخص"}
                         </dd>
                       </div>
@@ -1020,7 +1015,7 @@ export default function FinnotechSettingsPage() {
                                     <span className="visually-hidden">فعال‌سازی {SERVICE_LABELS[key]}</span>
                                   </label>
                                 </td>
-                                <td className={styles.nowrap}>{formatDate(view.readiness?.[key]?.lastCheckedAt)}</td>
+                                <td className={styles.nowrap}>{formatAdminDateTime(view.readiness?.[key]?.lastCheckedAt)}</td>
                                 <td>
                                   <Button
                                     type="button"
@@ -1104,7 +1099,7 @@ export default function FinnotechSettingsPage() {
                             {history.versions.map((item) => (
                               <tr key={item.version}>
                                 <td className={styles.numeric}>{item.version.toLocaleString("fa-IR")}</td>
-                                <td className={styles.nowrap}>{formatDate(item.createdAt)}</td>
+                                <td className={styles.nowrap}>{formatAdminDateTime(item.createdAt)}</td>
                                 <td>
                                   {OPERATION_LABELS[item.operation] ?? "تغییر دیگر"}
                                   {item.restoredFrom ? ` از نسخهٔ ${item.restoredFrom.toLocaleString("fa-IR")}` : ""}
@@ -1163,7 +1158,7 @@ export default function FinnotechSettingsPage() {
                           <tbody>
                             {history.audit.map((row, index) => (
                               <tr key={`${row.at}-${index}`}>
-                                <td className={styles.nowrap}>{formatDate(row.at)}</td>
+                                <td className={styles.nowrap}>{formatAdminDateTime(row.at)}</td>
                                 <td>{AUDIT_ACTION_LABELS[row.action] ?? "رخداد دیگر"}</td>
                                 <td>
                                   <span

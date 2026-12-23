@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import styles from "../../components/ui/Collection.module.css";
+import { formatAdminDateTime } from "../../lib/admin-date";
 
 type Attempt = {
   attemptId: string;
@@ -23,18 +24,6 @@ const STATUS_LABELS: Record<string, string> = {
   smtp_unconfigured: "تنظیمات ایمیل ثبت نشده",
   smtp_send_failed: "ارسال ناموفق",
 };
-
-function formatTs(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("fa-IR", {
-      dateStyle: "medium",
-      timeStyle: "medium",
-      timeZone: "Asia/Tehran",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
 
 /**
  * D-133 registration verification-email delivery report.
@@ -134,7 +123,7 @@ export default function RegistrationEmailDeliveryPage() {
                 <tbody>
                   {items.map((row) => (
                     <tr key={row.attemptId}>
-                      <td>{formatTs(row.attemptedAt)}</td>
+                      <td>{formatAdminDateTime(row.attemptedAt, { seconds: true })}</td>
                       <td>
                         <bdi className="ltr-isolate" dir="ltr">
                           {row.recipientEmail}
