@@ -138,6 +138,38 @@ export async function ensureAdminSchema(): Promise<void> {
           checked_by TEXT NOT NULL,
           PRIMARY KEY (scope, credential_version, environment)
         );
+
+        -- Configuration drafts and approvals (data-models.md §1.1, §1.2; Decisions D-057, D-153).
+        -- Published values never live here: they exist only in config-service.
+        CREATE TABLE IF NOT EXISTS admin_config_draft (
+          draft_id UUID PRIMARY KEY,
+          setting_key TEXT NOT NULL,
+          draft_payload JSONB NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('draft', 'pending_approval', 'approved', 'rejected', 'published', 'superseded', 'withdrawn')),
+          created_by_admin_actor_id TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL,
+          published_config_version_id UUID NULL,
+          revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+          author_ids JSONB NOT NULL,
+          base_version_no BIGINT NOT NULL CHECK (base_version_no >= 0),
+          publication_id UUID NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS admin_config_draft_open_idx
+          ON admin_config_draft (setting_key)
+          WHERE status IN ('draft', 'pending_approval', 'approved', 'rejected');
+        CREATE INDEX IF NOT EXISTS admin_config_draft_updated_idx ON admin_config_draft (updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS admin_config_approval (
+          approval_id UUID PRIMARY KEY,
+          draft_id UUID NOT NULL REFERENCES admin_config_draft (draft_id),
+          approver_admin_actor_id TEXT NOT NULL,
+          decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),
+          justification TEXT NULL,
+          decided_at TIMESTAMPTZ NOT NULL,
+          draft_revision INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS admin_config_approval_draft_idx ON admin_config_approval (draft_id, decided_at DESC);
       `);
     })().catch((err) => {
       schemaReady = null;

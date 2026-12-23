@@ -28,6 +28,10 @@ const PERMISSION_LABELS: Record<string, string> = {
   "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
   "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
   "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
+  "config:view": "مشاهدهٔ پیکربندی عملیاتی",
+  "config:manage": "تهیهٔ پیش‌نویس پیکربندی",
+  "config:approve": "تأیید پیش‌نویس پیکربندی",
+  "config:publish": "انتشار پیکربندی",
 };
 
 function permissionLabel(key: string): string {

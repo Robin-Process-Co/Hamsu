@@ -36,6 +36,18 @@ export const CATALOG_PUBLISH = "catalog:publish";
 /** Permission Catalog key — review opportunity documents before publication (D-149). */
 export const OPPORTUNITY_DOCUMENT_REVIEW = "opportunity_document:review";
 
+/** Permission Catalog key — view settings, drafts, published versions, audit and synchronization status (D-154). */
+export const CONFIG_VIEW = "config:view";
+
+/** Permission Catalog key — create, edit, submit and withdraw configuration drafts (D-154). */
+export const CONFIG_MANAGE = "config:manage";
+
+/** Permission Catalog key — approve or reject a configuration draft written by someone else (D-154). */
+export const CONFIG_APPROVE = "config:approve";
+
+/** Permission Catalog key — publish approved configuration drafts as a new version (D-154). */
+export const CONFIG_PUBLISH = "config:publish";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
@@ -53,6 +65,11 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   CATALOG_MANAGE,
   CATALOG_PUBLISH,
   OPPORTUNITY_DOCUMENT_REVIEW,
+  // D-154: grant-only and independent of each other. Absent from the day-one defaults below.
+  CONFIG_VIEW,
+  CONFIG_MANAGE,
+  CONFIG_APPROVE,
+  CONFIG_PUBLISH,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */

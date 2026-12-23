@@ -1,0 +1,437 @@
+import { formatAdminDateTime } from "./admin-date";
+import type { ConfigSetting } from "./config-types";
+
+/**
+ * Text, numbers, units and dates of the configuration screens in Persian (RTL) and English
+ * (LTR). Stored values are never changed by display: digits and units are presentation only.
+ */
+export type ConfigLang = "fa" | "en";
+
+const FA = {
+  title: "پیکربندی عملیاتی",
+  support: "مقادیر منتشرشده، پیش‌نویس‌ها، تأیید، انتشار و وضعیت همگام‌سازی سرویس‌ها.",
+  language: "زبان صفحه",
+  tabsLabel: "بخش‌های پیکربندی",
+  tabSettings: "تنظیمات",
+  tabDrafts: "پیش‌نویس‌ها",
+  tabVersions: "نسخه‌ها",
+  tabAudit: "سوابق",
+  tabSync: "همگام‌سازی",
+  loading: "در حال دریافت…",
+  retry: "تلاش مجدد",
+  none: "—",
+  currentVersion: "نسخهٔ جاری",
+  version: "نسخهٔ",
+  nothingPublished: "هنوز هیچ نسخه‌ای منتشر نشده است. تا نخستین انتشار، سرویس‌های مصرف‌کننده عملیات وابسته به این تنظیمات را رد می‌کنند.",
+  publishedAt: "زمان انتشار",
+  publishedBy: "منتشرکننده",
+  setting: "تنظیم",
+  publishedValue: "مقدار منتشرشده",
+  proposedValue: "مقدار پیشنهادی",
+  state: "وضعیت",
+  usedBy: "مصرف‌کننده",
+  decision: "مرجع تصمیم",
+  action: "اقدام",
+  noDecision: "بدون مرجع ثبت‌شده",
+  statePublished: "منتشرشده",
+  stateNotPublished: "منتشرنشده",
+  stateOpen: "در انتظار تصمیم مالک",
+  stateOpenHint: "برای این تنظیم هنوز مقدار مصوبی ثبت نشده است؛ تا ثبت تصمیم قابل پیش‌نویس یا انتشار نیست.",
+  propose: "پیشنهاد تغییر",
+  proposeFirst: "پیشنهاد مقدار",
+  hasDraft: "پیش‌نویس باز دارد",
+  needsManage: "برای پیشنهاد تغییر، مجوز «تهیهٔ پیش‌نویس پیکربندی» لازم است.",
+  editorNew: "پیش‌نویس جدید",
+  editorEdit: "ویرایش پیش‌نویس",
+  value: "مقدار",
+  note: "توضیح تغییر",
+  noteHint: "دلیل تغییر را برای تأییدکننده بنویسید.",
+  documented: "مقدار مستند",
+  useDocumented: "استفاده از مقدار مستند",
+  comparison: "مقایسهٔ تغییر",
+  from: "از",
+  to: "به",
+  notSet: "تعیین‌نشده",
+  saveDraft: "ذخیرهٔ پیش‌نویس",
+  saveChanges: "ذخیرهٔ تغییرات",
+  cancel: "انصراف",
+  editVoids: "این پیش‌نویس تأیید شده است. با ذخیرهٔ تغییر، تأیید باطل می‌شود و باید دوباره برای تأیید ارسال شود.",
+  requires: "وابسته به",
+  dependencyMissing: "این تنظیم به تنظیم دیگری وابسته است که هنوز منتشر نشده؛ هر دو باید در یک انتشار بیایند:",
+  unitMb: "مگابایت",
+  listHint: "کدها را با ویرگول جدا کنید.",
+  draftsEmpty: "پیش‌نویس بازی وجود ندارد.",
+  change: "تغییر",
+  author: "نویسنده",
+  reviewer: "تصمیم‌گیرنده",
+  select: "انتخاب برای انتشار",
+  submit: "ارسال برای تأیید",
+  withdraw: "پس‌گرفتن",
+  edit: "ویرایش",
+  approve: "تأیید",
+  reject: "رد",
+  rejectReason: "دلیل رد",
+  rejectConfirm: "ثبت رد",
+  selfApproval: "شما نویسندهٔ این پیش‌نویس هستید و نمی‌توانید دربارهٔ آن تصمیم بگیرید.",
+  approvalStale: "تأیید برای نسخهٔ قبلی این پیش‌نویس بوده و دیگر معتبر نیست.",
+  publishSelected: "انتشار موارد انتخاب‌شده",
+  publishTitle: "تأیید انتشار",
+  publishExplain: "این تغییرها به‌صورت یک نسخهٔ جدید و غیرقابل‌تغییر منتشر می‌شوند. بازگرداندن هر مقدار فقط با یک انتشار تأییدشدهٔ جدید ممکن است.",
+  publishOn: "بر پایهٔ نسخهٔ",
+  publishConfirm: "انتشار نسخهٔ جدید",
+  publishedOk: "نسخهٔ جدید منتشر شد:",
+  savedOk: "پیش‌نویس ذخیره شد.",
+  doneOk: "انجام شد.",
+  statusDraft: "پیش‌نویس",
+  statusPending: "در انتظار تأیید",
+  statusApproved: "تأییدشده",
+  statusRejected: "ردشده",
+  statusPublished: "منتشرشده",
+  statusSuperseded: "جایگزین‌شده",
+  statusWithdrawn: "پس‌گرفته‌شده",
+  versionsEmpty: "هنوز نسخه‌ای منتشر نشده است.",
+  current: "جاری",
+  changes: "تغییرها",
+  allValues: "همهٔ مقادیر این نسخه",
+  previous: "مقدار قبلی",
+  newValue: "مقدار جدید",
+  approver: "تأییدکننده",
+  restore: "پیشنهاد بازگردانی این مقدار",
+  restoreHint: "بازگردانی یک پیش‌نویس جدید می‌سازد که باید تأیید و منتشر شود.",
+  immutable: "نسخه‌های منتشرشده ویرایش یا حذف نمی‌شوند.",
+  auditEmpty: "سابقه‌ای ثبت نشده است.",
+  time: "زمان",
+  operator: "کاربر",
+  result: "نتیجه",
+  detail: "جزئیات",
+  resultSuccess: "موفق",
+  resultFailure: "ناموفق",
+  resultDenied: "ردشده",
+  reason: "دلیل",
+  syncExplain: "هر سرویس پس از اعمال نسخه، آن را گزارش می‌کند. سرویسی که از نسخهٔ جاری عقب باشد، در تطبیق دوره‌ای بعدی به‌روز می‌شود.",
+  service: "سرویس",
+  appliedVersion: "نسخهٔ اعمال‌شده",
+  reportedAt: "آخرین گزارش",
+  syncOk: "همگام",
+  syncBehind: "عقب‌تر از نسخهٔ جاری",
+  syncNever: "بدون گزارش",
+  syncNothing: "نسخه‌ای برای اعمال وجود ندارد",
+  more: "موارد قدیمی‌تر",
+  category_publishing: "انتشار فرصت",
+  category_competition: "رقابت",
+  category_allocation: "تخصیص",
+  category_fees: "کارمزد",
+  category_documents: "مدارک",
+  unit_hours: "ساعت",
+  unit_minutes: "دقیقه",
+  unit_seconds: "ثانیه",
+  unit_bytes: "بایت",
+  unit_percent: "درصد",
+  unit_points: "امتیاز",
+  unit_count: "",
+  enum_fixed: "ثابت",
+  enum_tiered: "پلکانی",
+  "service_opportunity-service": "سرویس فرصت",
+  "service_competition-service": "سرویس رقابت",
+  "act_draft.create": "ایجاد پیش‌نویس",
+  "act_draft.edit": "ویرایش پیش‌نویس",
+  "act_draft.submit": "ارسال برای تأیید",
+  "act_draft.withdraw": "پس‌گرفتن پیش‌نویس",
+  "act_draft.approve": "تأیید پیش‌نویس",
+  "act_draft.reject": "رد پیش‌نویس",
+  act_publish: "انتشار نسخه",
+  denied: "رد دسترسی",
+  err_NETWORK: "ارتباط با پنل برقرار نشد. تغییری انجام نشد.",
+  err_FORBIDDEN: "مجوز این کار را ندارید.",
+  err_CONFIG_COMMAND_UNAVAILABLE: "سرویس پیکربندی در دسترس نیست. تغییری انجام نشد.",
+  err_CONFIG_COMMAND_UNCONFIGURED: "اتصال پنل به سرویس پیکربندی هنوز برقرار نشده است.",
+  err_CONFIG_KEY_NOT_APPROVED: "برای این تنظیم هنوز تصمیم مصوبی ثبت نشده است.",
+  err_CONFIG_KEY_UNKNOWN: "این تنظیم در فهرست تنظیمات وجود ندارد.",
+  err_NOT_A_NUMBER: "یک عدد وارد کنید.",
+  err_NOT_AN_INTEGER: "یک عدد صحیح وارد کنید.",
+  err_BELOW_MINIMUM: "مقدار از کمینهٔ مجاز کمتر است.",
+  err_NOT_AN_ALLOWED_VALUE: "یکی از گزینه‌های مجاز را انتخاب کنید.",
+  err_TEXT_REQUIRED: "متن لازم است.",
+  err_NOT_A_TIME_ZONE: "نام منطقهٔ زمانی معتبر نیست.",
+  err_LIST_REQUIRED: "دست‌کم یک مورد لازم است.",
+  err_NOT_A_CODE: "هر مورد باید یک کد سه‌حرفی باشد.",
+  err_DUPLICATE_ENTRY: "یک مورد تکرار شده است.",
+  err_REQUIRED_ENTRY_MISSING: "یک مورد الزامی در فهرست نیست.",
+  err_CONFIG_VALUE_INVALID: "مقدار معتبر نیست.",
+  err_NO_CHANGE: "این مقدار با مقدار منتشرشده یکسان است.",
+  err_DRAFT_EXISTS: "این تنظیم یک پیش‌نویس باز دارد.",
+  err_DRAFT_CHANGED: "این پیش‌نویس توسط فرد دیگری تغییر کرده است. صفحه به‌روز شد؛ دوباره بررسی کنید.",
+  err_DRAFT_CLOSED: "این پیش‌نویس دیگر قابل تغییر نیست.",
+  err_DRAFT_NOT_PENDING: "این پیش‌نویس در انتظار تأیید نیست.",
+  err_DRAFT_NOT_SUBMITTABLE: "این پیش‌نویس قابل ارسال نیست.",
+  err_SELF_APPROVAL_REJECTED: "نویسندهٔ پیش‌نویس نمی‌تواند دربارهٔ آن تصمیم بگیرد.",
+  err_JUSTIFICATION_REQUIRED: "دلیل رد را بنویسید.",
+  err_APPROVAL_REQUIRED: "هر پیش‌نویس باید برای محتوای فعلی خود تأیید معتبر داشته باشد.",
+  err_CONFIG_VERSION_CONFLICT: "هم‌زمان نسخهٔ دیگری منتشر شد. چیزی منتشر نشد؛ پس از بررسی دوباره تلاش کنید.",
+  err_CONFIG_DEPENDENCY_MISSING: "یک تنظیم به تنظیم دیگری وابسته است که در این انتشار یا نسخهٔ جاری نیست.",
+  err_PUBLICATION_IN_PROGRESS: "این پیش‌نویس‌ها در یک انتشار ناتمام هستند. همان مجموعه را دوباره منتشر کنید.",
+  err_PUBLICATION_OUTCOME_UNKNOWN: "نتیجهٔ انتشار تأیید نشد. برای تکمیل، همان پیش‌نویس‌ها را دوباره منتشر کنید.",
+  err_VALIDATION: "اطلاعات واردشده کامل نیست.",
+  err_default: "این کار انجام نشد. تغییری ثبت نشد.",
+};
+
+const EN: Record<keyof typeof FA, string> = {
+  title: "Operational configuration",
+  support: "Published values, drafts, approval, publication and service synchronization.",
+  language: "Page language",
+  tabsLabel: "Configuration sections",
+  tabSettings: "Settings",
+  tabDrafts: "Drafts",
+  tabVersions: "Versions",
+  tabAudit: "Audit",
+  tabSync: "Synchronization",
+  loading: "Loading…",
+  retry: "Try again",
+  none: "—",
+  currentVersion: "Current version",
+  version: "Version",
+  nothingPublished: "No version has been published yet. Until the first publication, consumer services refuse the operations that depend on these settings.",
+  publishedAt: "Published at",
+  publishedBy: "Published by",
+  setting: "Setting",
+  publishedValue: "Published value",
+  proposedValue: "Proposed value",
+  state: "State",
+  usedBy: "Used by",
+  decision: "Decision",
+  action: "Action",
+  noDecision: "No recorded decision",
+  statePublished: "Published",
+  stateNotPublished: "Not published",
+  stateOpen: "Awaiting owner decision",
+  stateOpenHint: "No approved value is recorded for this setting. It cannot be drafted or published until a decision is recorded.",
+  propose: "Propose change",
+  proposeFirst: "Propose value",
+  hasDraft: "Has an open draft",
+  needsManage: "Proposing a change needs the configuration draft permission.",
+  editorNew: "New draft",
+  editorEdit: "Edit draft",
+  value: "Value",
+  note: "Change note",
+  noteHint: "Tell the approver why this change is needed.",
+  documented: "Documented value",
+  useDocumented: "Use the documented value",
+  comparison: "Change comparison",
+  from: "From",
+  to: "To",
+  notSet: "Not set",
+  saveDraft: "Save draft",
+  saveChanges: "Save changes",
+  cancel: "Cancel",
+  editVoids: "This draft is approved. Saving a change voids the approval, and the draft must be sent for approval again.",
+  requires: "Depends on",
+  dependencyMissing: "This setting depends on another setting that is not published yet; both must be in one publication:",
+  unitMb: "MB",
+  listHint: "Separate codes with commas.",
+  draftsEmpty: "There are no open drafts.",
+  change: "Change",
+  author: "Author",
+  reviewer: "Decided by",
+  select: "Select for publication",
+  submit: "Send for approval",
+  withdraw: "Withdraw",
+  edit: "Edit",
+  approve: "Approve",
+  reject: "Reject",
+  rejectReason: "Reason for rejection",
+  rejectConfirm: "Record rejection",
+  selfApproval: "You are an author of this draft and cannot decide on it.",
+  approvalStale: "The approval was given on an earlier revision of this draft and is no longer valid.",
+  publishSelected: "Publish selected",
+  publishTitle: "Confirm publication",
+  publishExplain: "These changes are published as one new, immutable version. Restoring a value takes a new approved publication.",
+  publishOn: "Built on version",
+  publishConfirm: "Publish new version",
+  publishedOk: "New version published:",
+  savedOk: "Draft saved.",
+  doneOk: "Done.",
+  statusDraft: "Draft",
+  statusPending: "Pending approval",
+  statusApproved: "Approved",
+  statusRejected: "Rejected",
+  statusPublished: "Published",
+  statusSuperseded: "Superseded",
+  statusWithdrawn: "Withdrawn",
+  versionsEmpty: "No version has been published yet.",
+  current: "Current",
+  changes: "Changes",
+  allValues: "All values of this version",
+  previous: "Previous value",
+  newValue: "New value",
+  approver: "Approver",
+  restore: "Propose restoring this value",
+  restoreHint: "Restoring creates a new draft that must be approved and published.",
+  immutable: "Published versions are never edited or deleted.",
+  auditEmpty: "No history has been recorded.",
+  time: "Time",
+  operator: "Operator",
+  result: "Result",
+  detail: "Details",
+  resultSuccess: "Succeeded",
+  resultFailure: "Failed",
+  resultDenied: "Denied",
+  reason: "Reason",
+  syncExplain: "Each service reports the version it has applied. A service behind the current version catches up at its next reconciliation.",
+  service: "Service",
+  appliedVersion: "Applied version",
+  reportedAt: "Last report",
+  syncOk: "Synchronized",
+  syncBehind: "Behind the current version",
+  syncNever: "No report",
+  syncNothing: "Nothing to apply",
+  more: "Older entries",
+  category_publishing: "Opportunity publishing",
+  category_competition: "Competition",
+  category_allocation: "Allocation",
+  category_fees: "Fees",
+  category_documents: "Documents",
+  unit_hours: "h",
+  unit_minutes: "min",
+  unit_seconds: "s",
+  unit_bytes: "bytes",
+  unit_percent: "%",
+  unit_points: "points",
+  unit_count: "",
+  enum_fixed: "Fixed",
+  enum_tiered: "Tiered",
+  "service_opportunity-service": "Opportunity service",
+  "service_competition-service": "Competition service",
+  "act_draft.create": "Draft created",
+  "act_draft.edit": "Draft edited",
+  "act_draft.submit": "Sent for approval",
+  "act_draft.withdraw": "Draft withdrawn",
+  "act_draft.approve": "Draft approved",
+  "act_draft.reject": "Draft rejected",
+  act_publish: "Version published",
+  denied: "Access denied",
+  err_NETWORK: "The panel could not be reached. Nothing was changed.",
+  err_FORBIDDEN: "You do not have permission for this.",
+  err_CONFIG_COMMAND_UNAVAILABLE: "The configuration service is unavailable. Nothing was changed.",
+  err_CONFIG_COMMAND_UNCONFIGURED: "The panel is not connected to the configuration service yet.",
+  err_CONFIG_KEY_NOT_APPROVED: "No approved decision is recorded for this setting yet.",
+  err_CONFIG_KEY_UNKNOWN: "This setting is not in the registry.",
+  err_NOT_A_NUMBER: "Enter a number.",
+  err_NOT_AN_INTEGER: "Enter a whole number.",
+  err_BELOW_MINIMUM: "The value is below the allowed minimum.",
+  err_NOT_AN_ALLOWED_VALUE: "Choose one of the allowed values.",
+  err_TEXT_REQUIRED: "Text is required.",
+  err_NOT_A_TIME_ZONE: "This is not a valid time zone name.",
+  err_LIST_REQUIRED: "At least one entry is required.",
+  err_NOT_A_CODE: "Every entry must be a three-letter code.",
+  err_DUPLICATE_ENTRY: "An entry is repeated.",
+  err_REQUIRED_ENTRY_MISSING: "A required entry is missing from the list.",
+  err_CONFIG_VALUE_INVALID: "The value is not valid.",
+  err_NO_CHANGE: "This is the same as the published value.",
+  err_DRAFT_EXISTS: "This setting already has an open draft.",
+  err_DRAFT_CHANGED: "Someone else changed this draft. The page was refreshed; review it again.",
+  err_DRAFT_CLOSED: "This draft can no longer be changed.",
+  err_DRAFT_NOT_PENDING: "This draft is not waiting for approval.",
+  err_DRAFT_NOT_SUBMITTABLE: "This draft cannot be sent for approval.",
+  err_SELF_APPROVAL_REJECTED: "An author of a draft cannot decide on it.",
+  err_JUSTIFICATION_REQUIRED: "Enter the reason for the rejection.",
+  err_APPROVAL_REQUIRED: "Every draft needs a valid approval of its current content.",
+  err_CONFIG_VERSION_CONFLICT: "Another version was published at the same time. Nothing was published; review and try again.",
+  err_CONFIG_DEPENDENCY_MISSING: "A setting depends on another that is neither in this publication nor in the current version.",
+  err_PUBLICATION_IN_PROGRESS: "These drafts belong to an unfinished publication. Publish that same set again.",
+  err_PUBLICATION_OUTCOME_UNKNOWN: "The publication was not confirmed. Publish the same drafts again to finish it.",
+  err_VALIDATION: "The information entered is incomplete.",
+  err_default: "This could not be done. Nothing was recorded.",
+};
+
+export type ConfigTextKey = keyof typeof FA;
+export const CONFIG_TEXT: Record<ConfigLang, Record<ConfigTextKey, string>> = { fa: FA, en: EN };
+
+export function configErrorText(lang: ConfigLang, code: string | null): string {
+  const table = CONFIG_TEXT[lang] as Record<string, string>;
+  return (code && table[`err_${code}`]) || table.err_default;
+}
+
+const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
+/** Shows digits in the page language. Input is a plain Latin-digit string. */
+export function localDigits(lang: ConfigLang, text: string): string {
+  if (lang === "en") return text;
+  return text.replace(/\d/g, (d) => FA_DIGITS[Number(d)]).replace(/(?<=[۰-۹])\.(?=[۰-۹])/g, "٫");
+}
+
+/** Reads a typed number in Persian, Arabic-Indic or Latin digits as a Latin-digit string. */
+export function latinDigits(text: string): string {
+  return text
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[٫]/g, ".")
+    .replace(/[٬,\s]/g, "");
+}
+
+function grouped(lang: ConfigLang, plain: string): string {
+  const [whole, fraction] = plain.split(".");
+  const sign = whole.startsWith("-") ? "-" : "";
+  const digits = whole.replace("-", "").replace(/\B(?=(\d{3})+(?!\d))/g, lang === "fa" ? "٬" : ",");
+  const body = fraction !== undefined ? `${digits}.${fraction}` : digits;
+  const shown = localDigits(lang, body);
+  // The minus sign stays on the left of the number in both directions.
+  return sign ? `\u200e−${shown}` : shown;
+}
+
+const MB = 1024 * 1024;
+
+/** The number shown in the editor for a stored value: megabytes for byte sizes, the value itself otherwise. */
+export function editorText(setting: ConfigSetting, value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.join(", ");
+  if (setting.unit === "bytes" && typeof value === "number") return String(value / MB);
+  return String(value);
+}
+
+/** The value to send for what the operator typed; `null` when it cannot be a value of this setting's shape. */
+export function editorValue(setting: ConfigSetting, text: string): unknown | null {
+  const raw = text.trim();
+  if (!raw) return null;
+  switch (setting.type) {
+    case "integer":
+    case "decimal": {
+      const plain = latinDigits(raw);
+      if (!/^-?\d+(\.\d+)?$/.test(plain)) return null;
+      if (setting.unit === "bytes") {
+        const bytes = Number(plain) * MB;
+        return Number.isSafeInteger(bytes) ? bytes : null;
+      }
+      return setting.type === "integer" ? (/^-?\d+$/.test(plain) ? Number(plain) : null) : plain;
+    }
+    case "string_list":
+      return raw.split(/[,،]/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+    default:
+      return raw;
+  }
+}
+
+/** A stored value as the operator reads it: localized digits, unit and option names. */
+export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefined, value: unknown): string {
+  const t = CONFIG_TEXT[lang] as Record<string, string>;
+  if (value === null || value === undefined) return t.notSet;
+  if (Array.isArray(value)) return value.join(lang === "fa" ? "، " : ", ");
+  if (!setting) return String(value);
+  if (setting.type === "enum") return t[`enum_${String(value)}`] ?? String(value);
+  if (setting.type === "string") return String(value);
+  if (setting.unit === "bytes" && typeof value === "number" && value % MB === 0) return `${grouped(lang, String(value / MB))} ${t.unitMb}`;
+  const number = grouped(lang, String(value));
+  if (setting.unit === "percent") return lang === "fa" ? `${number}٪` : `${number}%`;
+  const unit = setting.unit ? t[`unit_${setting.unit}`] : "";
+  return unit ? `${number} ${unit}` : number;
+}
+
+export function unitLabel(lang: ConfigLang, setting: ConfigSetting): string {
+  const t = CONFIG_TEXT[lang] as Record<string, string>;
+  if (setting.unit === "bytes") return t.unitMb;
+  return setting.unit ? t[`unit_${setting.unit}`] : "";
+}
+
+export const configDate = (lang: ConfigLang, value: string | null | undefined, seconds = false): string =>
+  formatAdminDateTime(value, { seconds, english: lang === "en" });
+
+export const configNumber = (lang: ConfigLang, n: number): string => grouped(lang, String(n));
