@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { TextField } from "@/components/ui/TextField";
 import { DateField } from "@/components/ui/DateField";
+import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
@@ -522,14 +523,15 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               disabled={disabled}
               error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
             />
-            <TextField
+            <FileField
               id="selfie-video"
-              type="file"
               accept="video/*"
               capture="user"
               label={t("verification:visual.video")}
+              labels={fileFieldLabels(t)}
+              file={video}
               helpText={t("verification:visual.videoHelp")}
-              onChange={(e) => onVideo(e.target.files?.[0] ?? null)}
+              onChange={onVideo}
               required
               disabled={disabled}
               error={videoError}

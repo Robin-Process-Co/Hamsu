@@ -26,5 +26,10 @@
     "close": "Close",
     "format": "Year/month/day",
     "placeholder": "2024/05/20"
+  },
+  "file": {
+    "choose": "Choose file",
+    "change": "Change file",
+    "empty": "No file selected"
   }
 }
