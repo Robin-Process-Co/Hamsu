@@ -145,35 +145,7 @@
   min-width: 0;
 }
 
-.tabs {
-  display: flex;
-  gap: var(--space-1);
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  border-block-end: 1px solid var(--border-subtle, #d5dde3);
-}
 
-.tab {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding-inline: var(--space-4);
-  border: 0;
-  border-block-end: 3px solid transparent;
-  background: transparent;
-  color: var(--text-muted, #5b6b75);
-  font: inherit;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tab[aria-selected="true"] {
-  color: var(--action-primary, #006b64);
-  border-block-end-color: var(--action-primary, #006b64);
-}
-
-.tab:focus-visible,
 .select select:focus-visible,
 .textButton:focus-visible {
   outline: 2px solid var(--action-primary, #006b64);
@@ -233,17 +205,6 @@
      controls are sized for the desktop (40-42px), so the marketplace screens raise them here. */
   :is(.stack, .actions, .pager, .formGrid, .filters, .toolbar, .disclosureBody) :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
     min-height: 44px;
-  }
-
-  .tabs {
-    width: 100%;
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .tab {
-    flex: 1 1 auto;
-    padding-inline: var(--space-2);
   }
 
   .cards,

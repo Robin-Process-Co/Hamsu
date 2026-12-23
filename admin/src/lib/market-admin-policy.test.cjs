@@ -104,7 +104,8 @@ for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) =>
   assert.ok(gate > 0 && forward > gate, `${file} must gate before forwarding`);
   assert.equal(/operatorId|x-admin-/.test(text), false, `${file} must not take operator context from the request`);
 }
-// The marketplace section adds no destination to the Admin navigation.
-assert.equal(/\/marketplace\//.test(lib("admin-nav.ts")), false);
+// The catalog is the only marketplace destination in the Admin navigation (D-149): the other
+// screens have no approved key to gate an entry.
+assert.deepEqual(lib("admin-nav.ts").match(/"\/marketplace\/[a-z/-]*"/g), ['"/marketplace/catalog"']);
 
 console.log("market-admin-policy.test.cjs: ok");

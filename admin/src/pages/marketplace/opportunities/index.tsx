@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
+import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import styles from "../../../components/marketplace/marketplace.module.css";
@@ -51,7 +51,7 @@ function OpportunityTable() {
   return (
     <>
       <div className={styles.toolbar}>
-        <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} panelId="opportunity-list" idPrefix="view" />
+        <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} idPrefix="view" />
         <label className={styles.select}>
           <span>وضعیت فرصت</span>
           <select value={state} onChange={(event) => choose(event.target.value)}>
@@ -60,7 +60,7 @@ function OpportunityTable() {
           </select>
         </label>
       </div>
-      <div id="opportunity-list" className={styles.tabPanel} role="tabpanel" aria-labelledby={selectedTabId("view", VIEWS, view)}>
+      <div {...marketTabPanel("view", VIEWS, view)} className={styles.tabPanel}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
       {!loading && !error && data && data.items.length === 0 ? (

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { SelectField, StatusTag } from "../../../components/marketplace/CatalogControls";
-import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
+import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import styles from "../../../components/marketplace/marketplace.module.css";
@@ -293,10 +293,9 @@ function CatalogView(props: { mayManage: boolean }) {
         options={VIEWS}
         value={view}
         onChange={(value) => setView(value as View)}
-        panelId="catalog-panel"
         idPrefix="catalog-tab"
       />
-      <div id="catalog-panel" role="tabpanel" aria-labelledby={selectedTabId("catalog-tab", VIEWS, view)} className={styles.tabPanel} tabIndex={0}>
+      <div {...marketTabPanel("catalog-tab", VIEWS, view)} className={styles.tabPanel} tabIndex={0}>
         {!props.mayManage ? (
           <StatusBanner tone="info">دسترسی شما فقط مشاهده است. برای ویرایش کاتالوگ مجوز جداگانه لازم است.</StatusBanner>
         ) : null}

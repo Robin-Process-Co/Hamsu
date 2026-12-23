@@ -34,7 +34,8 @@ export type AdminAccessRule =
         | "finnotech:manage"
         | "identity:users:view"
         | "identity:organizations:view"
-        | "kyc:queue:view";
+        | "kyc:queue:view"
+        | "catalog:view";
     }
   | {
       type: "anyPermission";
@@ -50,13 +51,14 @@ export type AdminDestination = {
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
-    | "finnotech";
+    | "finnotech"
+    | "market-catalog";
   href: string;
   label: string;
   description: string;
   icon: AdminIconId;
   /** Null keeps the landing as a top-level link, not a one-item group. */
-  groupId: "identity" | "communications" | "security" | "system" | null;
+  groupId: "identity" | "marketplace" | "communications" | "security" | "system" | null;
   access: AdminAccessRule;
   /** Extra breadcrumb labels between the group and the current page. */
   crumbTrail?: readonly string[];
@@ -124,6 +126,18 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     groupId: "identity",
     access: { type: "permission", key: "kyc:queue:view" },
     activeFor: ["/identity/kyc/cases"],
+  },
+  {
+    // D-149: the catalog is the only marketplace screen whose key is catalogued, so it is the
+    // only one in the sidebar. The review queue and competition monitoring keep no entry until
+    // their keys are approved (rbac.md §15); nothing here is granted by default.
+    id: "market-catalog",
+    href: "/marketplace/catalog",
+    label: "کاتالوگ محصول",
+    description: "دسته‌ها، محصولات، واحدها و قالب مشخصات فنی.",
+    icon: "services",
+    groupId: "marketplace",
+    access: { type: "permission", key: "catalog:view" },
   },
   {
     id: "registration-email-delivery",

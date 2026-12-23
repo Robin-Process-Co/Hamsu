@@ -2,7 +2,7 @@ import Head from "next/head";
 import { useRouter } from "next/router";
 import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
+import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import { Pager, RowToggleCell, usePaged, useRowDetails } from "../../../components/marketplace/RowDetails";
@@ -174,8 +174,8 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       </Panel>
 
       <Panel>
-        <MarketFilterTabs label="بخش‌های رقابت" options={sections} value={section} onChange={setSection} panelId="competition-section" idPrefix="section" />
-        <div id="competition-section" role="tabpanel" aria-labelledby={selectedTabId("section", sections, section)} className={styles.tabPanel}>
+        <MarketFilterTabs label="بخش‌های رقابت" options={sections} value={section} onChange={setSection} idPrefix="section" />
+        <div {...marketTabPanel("section", sections, section)} className={styles.tabPanel}>
       {section === "ranking" ? (
         <>
         {data.ranking.length === 0 ? (

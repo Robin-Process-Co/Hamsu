@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { MarketFilterTabs, selectedTabId } from "../../../components/marketplace/MarketFilterTabs";
+import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import { RowToggleCell, useRowDetails } from "../../../components/marketplace/RowDetails";
@@ -56,9 +56,9 @@ function CompetitionTable() {
   return (
     <>
       <div className={styles.toolbar}>
-        <MarketFilterTabs label="مرحله‌ی رقابت" options={VIEWS} value={phase} onChange={choose} panelId="competition-list" idPrefix="phase" />
+        <MarketFilterTabs label="مرحله‌ی رقابت" options={VIEWS} value={phase} onChange={choose} idPrefix="phase" />
       </div>
-      <div id="competition-list" className={styles.tabPanel} role="tabpanel" aria-labelledby={selectedTabId("phase", VIEWS, phase)}>
+      <div {...marketTabPanel("phase", VIEWS, phase)} className={styles.tabPanel}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
       {!loading && !error && data && data.items.length === 0 ? <p className={styles.muted}>رقابتی در این مرحله وجود ندارد.</p> : null}
