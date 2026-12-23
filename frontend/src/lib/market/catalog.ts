@@ -1,5 +1,5 @@
 import { compareDecimal, formatDecimal, parseDecimal } from "./decimal";
-import { calendarFor, instantToParts, partsToInstant } from "./calendar";
+import { formatDateInput } from "../date/calendar";
 import type {
   Catalog, CatalogCategory, CatalogEntry, CatalogTemplate, Labelled, MarketDocument, OpportunityDocumentRequirement,
   SpecificationAttribute,
@@ -139,15 +139,7 @@ export function attributeProblems(
 
 /** A calendar date (`YYYY-MM-DD`) in the page's calendar: Jalali on Persian pages. */
 export function formatDay(iso: string | null | undefined, locale: string): string {
-  if (!iso || !DATE.test(iso)) return "";
-  const [year, month, day] = iso.split("-").map(Number);
-  // Noon platform time names the same calendar day in both calendars.
-  const instant = partsToInstant({ year, month, day, hour: 12, minute: 0 }, "gregorian");
-  const parts = instantToParts(instant, calendarFor(locale));
-  if (!parts) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const text = `${parts.year}/${pad(parts.month)}/${pad(parts.day)}`;
-  return locale === "fa" ? text.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]) : text;
+  return iso && DATE.test(iso) ? formatDateInput(iso, locale) : "";
 }
 
 /** A bound attribute value as display text; an unset value is an empty string. */

@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MyOfferRow, Opportunity, RankingEntry } from "@/lib/market/types";
 import { RankingTable } from "./CompetitionWorkspace";
-import { MarketNav, StateBadge } from "./MarketParts";
+import { StateBadge } from "./MarketParts";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
 import { initialValues } from "@/lib/market/draft";
@@ -70,9 +70,7 @@ test("card links to the given destination and shows state and mode", () => {
   assert.match(untitled, /market:untitled/);
 });
 
-test("section links and state badges render every documented state", () => {
-  const nav = renderToStaticMarkup(createElement(MarketNav));
-  assert.equal((nav.match(/<a /g) ?? []).length, 3);
+test("state badges render every documented state", () => {
   for (const state of ["Draft", "Pending approval", "Published", "Active", "Ended", "Allocating", "Closed, allocated", "Closed, no winner", "Cancelled"] as const) {
     assert.match(renderToStaticMarkup(createElement(StateBadge, { state })), new RegExp(`market:state\\.${state}`));
   }

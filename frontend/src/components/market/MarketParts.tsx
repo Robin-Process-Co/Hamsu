@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "next-i18next/pages";
@@ -17,35 +16,6 @@ export function ErrorText({ error }: { error: unknown }) {
   const key = `market:errors.${code}`;
   const text = t(key, { defaultValue: "" });
   return <>{text && text !== key ? text : t("market:errors.UNEXPECTED")}</>;
-}
-
-const SECTIONS = [
-  { href: "/market", key: "nav.marketplace" },
-  { href: "/opportunities", key: "nav.myOpportunities" },
-  { href: "/offers", key: "nav.myOffers" },
-] as const;
-
-/** In-page section links. The application shell's own navigation is not changed (D-137). */
-export function MarketNav() {
-  const { t } = useTranslation("market");
-  const router = useRouter();
-  return (
-    <nav className={styles.sectionNav} aria-label={t("market:nav.label")}>
-      {SECTIONS.map((item) => {
-        const active = router.pathname === item.href || router.pathname.startsWith(`${item.href}/`);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`${styles.sectionLink} ${active ? styles.sectionLinkActive : ""}`}
-            aria-current={active ? "page" : undefined}
-          >
-            {t(`market:${item.key}`)}
-          </Link>
-        );
-      })}
-    </nav>
-  );
 }
 
 const STATE_TONE: Record<OpportunityState, string> = {

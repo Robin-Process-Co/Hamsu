@@ -1,7 +1,10 @@
 import { useRouter } from "next/router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "next-i18next/pages";
-import { calendarFor, daysInMonth, instantToParts, partsToInstant, type DateParts } from "@/lib/market/calendar";
+import { DateField } from "@/components/ui/DateField";
+import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
+import { isoToDayNumber } from "@/lib/date/calendar";
+import { instantToParts, partsToInstant } from "@/lib/market/calendar";
 import { localDigits } from "@/lib/market/decimal";
 import { formatInstant } from "@/lib/market/time";
 import styles from "./market.module.css";
@@ -18,14 +21,25 @@ export function Check({ id, label, checked, onChange, required }: CheckProps) {
   );
 }
 
-type PartKey = keyof DateParts;
-type Draft = Record<PartKey, string>;
-const EMPTY: Draft = { year: "", month: "", day: "", hour: "", minute: "" };
+const isDay = (text: string) => isoToDayNumber(text) !== null;
+
+/**
+ * The text of a shared date field. The field reports what the person typed while it is not
+ * yet a date; that text stays here, and the form above only ever receives a real date or "".
+ */
+function useDayText(value: string): [string, (text: string) => void] {
+  const [text, setText] = useState(value);
+  useEffect(() => {
+    // Follow the form when it supplies or clears a date, but never erase a half-typed one.
+    setText((current) => (value !== "" || isDay(current) ? value : current));
+  }, [value]);
+  return [text, setText];
+}
 
 type DateTimeProps = {
   id: string;
   label: string;
-  /** UTC instant, or an empty string while no complete date is chosen. */
+  /** UTC instant, or an empty string while no complete date and time is chosen. */
   value: string;
   onChange: (iso: string) => void;
   required?: boolean;
@@ -33,86 +47,65 @@ type DateTimeProps = {
 };
 
 /**
- * Date and time entry in platform time: Jalali calendar on Persian pages, Gregorian on
- * English ones. It reports a UTC instant only when every part is chosen, so a half-entered
- * date is never sent. Plain selects keep it usable by keyboard, touch and screen reader.
+ * Date and time entry in platform time. The day uses the shared date field, so it is Jalali
+ * on Persian pages and Gregorian on English ones; the time of day is two selects. A UTC
+ * instant is reported only when all three are chosen, so a half-entered moment is never sent.
  */
 export function DateTimeField({ id, label, value, onChange, required, error }: DateTimeProps) {
-  const { t } = useTranslation("market");
+  const { t } = useTranslation(["market", "common"]);
   const { locale = "fa" } = useRouter();
-  const kind = calendarFor(locale);
-  const [draft, setDraft] = useState<Draft>(() => {
-    const parts = instantToParts(value, kind);
-    return parts ? { year: String(parts.year), month: String(parts.month), day: String(parts.day), hour: String(parts.hour), minute: String(parts.minute) } : EMPTY;
-  });
+  const initial = instantToParts(value);
+  const [day, setDay] = useState(initial?.day ?? "");
+  const [hour, setHour] = useState(initial ? String(initial.hour) : "");
+  const [minute, setMinute] = useState(initial ? String(initial.minute) : "");
 
-  const now = instantToParts(new Date().toISOString(), kind)!;
-  const years = new Set([now.year, now.year + 1, now.year + 2]);
-  if (draft.year) years.add(Number(draft.year));
-  const dayCount = draft.year && draft.month ? daysInMonth(kind, Number(draft.year), Number(draft.month)) : 31;
-
-  function change(key: PartKey, text: string) {
-    const next = { ...draft, [key]: text };
-    // A day that the newly chosen month does not have is cleared instead of silently moved.
-    if (next.year && next.month && next.day && Number(next.day) > daysInMonth(kind, Number(next.year), Number(next.month))) next.day = "";
-    setDraft(next);
-    const complete = (Object.keys(EMPTY) as PartKey[]).every((k) => next[k] !== "");
-    const iso = complete
-      ? partsToInstant({ year: Number(next.year), month: Number(next.month), day: Number(next.day), hour: Number(next.hour), minute: Number(next.minute) }, kind)
-      : null;
-    onChange(iso ?? "");
+  function report(nextDay: string, nextHour: string, nextMinute: string) {
+    const complete = isDay(nextDay) && nextHour !== "" && nextMinute !== "";
+    onChange(complete ? partsToInstant({ day: nextDay, hour: Number(nextHour), minute: Number(nextMinute) }) ?? "" : "");
   }
-
-  const select = (key: PartKey, options: Array<[number, string]>) => (
+  const timeSelect = (key: "hour" | "minute", current: string, count: number, set: (text: string) => void) => (
     <select
       id={`${id}-${key}`}
       aria-label={`${label} — ${t(`market:date.${key}`)}`}
       aria-invalid={error ? true : undefined}
-      value={draft[key]}
-      onChange={(event) => change(key, event.target.value)}
+      value={current}
+      onChange={(event) => {
+        set(event.target.value);
+        report(day, key === "hour" ? event.target.value : hour, key === "minute" ? event.target.value : minute);
+      }}
     >
       <option value="">{t(`market:date.${key}`)}</option>
-      {options.map(([n, text]) => <option key={n} value={n}>{text}</option>)}
+      {Array.from({ length: count }, (_, n) => <option key={n} value={n}>{localDigits(n, locale, 2)}</option>)}
     </select>
   );
-  const range = (from: number, to: number, pad = 1): Array<[number, string]> =>
-    Array.from({ length: to - from + 1 }, (_, i) => [from + i, localDigits(from + i, locale, pad)]);
-  const months: Array<[number, string]> = Array.from({ length: 12 }, (_, i) => [i + 1, t(`market:date.months.${kind}.${i + 1}`)]);
-  const partial = !value && (Object.keys(EMPTY) as PartKey[]).some((k) => draft[k] !== "");
+  const partial = !value && (day !== "" || hour !== "" || minute !== "");
 
   return (
-    <fieldset className={styles.dateField} aria-describedby={`${id}-help`}>
-      <legend>
-        <span>{label}</span>
-        <span className={styles.fieldTag}>{t(required ? "market:required" : "market:optional")}</span>
-      </legend>
-      <div className={styles.dateRow}>
-        {select("day", range(1, dayCount))}
-        {select("month", months)}
-        {select("year", [...years].sort((a, b) => a - b).map((y) => [y, localDigits(y, locale)]))}
-        <span className={styles.dateTime}>
-          {select("hour", range(0, 23, 2))}
-          <span aria-hidden="true">:</span>
-          {select("minute", range(0, 59, 2))}
-        </span>
-      </div>
-      <small id={`${id}-help`}>
+    <div className={styles.dateField} role="group" aria-label={label}>
+      <DateField
+        id={id}
+        label={label}
+        value={day}
+        locale={locale}
+        labels={dateFieldLabels(t)}
+        required={required}
+        requiredLabel={t("market:required")}
+        optionalLabel={t("market:optional")}
+        error={error}
+        onChange={(next) => {
+          setDay(next);
+          report(next, hour, minute);
+        }}
+      />
+      <span className={styles.dateTime}>
+        {timeSelect("hour", hour, 24, setHour)}
+        <span aria-hidden="true">:</span>
+        {timeSelect("minute", minute, 60, setMinute)}
+      </span>
+      <small id={`${id}-moment`} aria-live="polite">
         {value ? `${t("market:form.platformTime")}: ${formatInstant(value, locale)}` : t(partial ? "market:date.incomplete" : "market:form.platformTime")}
       </small>
-      {error ? <p className={styles.fieldError} role="alert">{error}</p> : null}
-      {value || partial ? (
-        <button
-          type="button"
-          className={styles.textButton}
-          onClick={() => {
-            setDraft(EMPTY);
-            onChange("");
-          }}
-        >
-          {t("market:date.clear")}
-        </button>
-      ) : null}
-    </fieldset>
+    </div>
   );
 }
 
@@ -156,80 +149,28 @@ type DayProps = {
 };
 
 /**
- * Date-only entry with the same selects and calendar rules as {@link DateTimeField}: Jalali on
- * Persian pages, Gregorian on English ones. The value is always a Gregorian `YYYY-MM-DD`.
+ * Date-only entry with the shared date field: Jalali on Persian pages, Gregorian on English
+ * ones. The value is always a Gregorian `YYYY-MM-DD`, or "" while the text is not a date.
  */
 export function DayField({ id, label, value, onChange, required, error }: DayProps) {
-  const { t } = useTranslation("market");
+  const { t } = useTranslation(["market", "common"]);
   const { locale = "fa" } = useRouter();
-  const kind = calendarFor(locale);
-  const fromIso = (iso: string) => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    if (!match) return null;
-    // Noon platform time names the same calendar day in both calendars.
-    return instantToParts(partsToInstant({ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), hour: 12, minute: 0 }, "gregorian"), kind);
-  };
-  const [draft, setDraft] = useState(() => {
-    const parts = fromIso(value);
-    return parts ? { year: String(parts.year), month: String(parts.month), day: String(parts.day) } : { year: "", month: "", day: "" };
-  });
-  const now = instantToParts(new Date().toISOString(), kind)!;
-  const years = new Set([now.year, now.year + 1, now.year + 2]);
-  if (draft.year) years.add(Number(draft.year));
-  const dayCount = draft.year && draft.month ? daysInMonth(kind, Number(draft.year), Number(draft.month)) : 31;
-
-  function change(key: "year" | "month" | "day", text: string) {
-    const next = { ...draft, [key]: text };
-    if (next.year && next.month && next.day && Number(next.day) > daysInMonth(kind, Number(next.year), Number(next.month))) next.day = "";
-    setDraft(next);
-    const instant = next.year && next.month && next.day
-      ? partsToInstant({ year: Number(next.year), month: Number(next.month), day: Number(next.day), hour: 12, minute: 0 }, kind)
-      : null;
-    const g = instantToParts(instant, "gregorian");
-    onChange(g ? `${g.year}-${String(g.month).padStart(2, "0")}-${String(g.day).padStart(2, "0")}` : "");
-  }
-
-  const select = (key: "year" | "month" | "day", options: Array<[number, string]>) => (
-    <select
-      id={`${id}-${key}`}
-      aria-label={`${label} — ${t(`market:date.${key}`)}`}
-      aria-invalid={error ? true : undefined}
-      value={draft[key]}
-      onChange={(event) => change(key, event.target.value)}
-    >
-      <option value="">{t(`market:date.${key}`)}</option>
-      {options.map(([n, text]) => <option key={n} value={n}>{text}</option>)}
-    </select>
-  );
-  const days: Array<[number, string]> = Array.from({ length: dayCount }, (_, i) => [i + 1, localDigits(i + 1, locale)]);
-  const months: Array<[number, string]> = Array.from({ length: 12 }, (_, i) => [i + 1, t(`market:date.months.${kind}.${i + 1}`)]);
-  const partial = !value && (draft.year !== "" || draft.month !== "" || draft.day !== "");
-
+  const [text, setText] = useDayText(value);
   return (
-    <fieldset className={styles.dateField}>
-      <legend>
-        <span>{label}</span>
-        <span className={styles.fieldTag}>{t(required ? "market:required" : "market:optional")}</span>
-      </legend>
-      <div className={styles.dateRow}>
-        {select("day", days)}
-        {select("month", months)}
-        {select("year", [...years].sort((a, b) => a - b).map((y) => [y, localDigits(y, locale)]))}
-      </div>
-      {partial ? <small>{t("market:date.incomplete")}</small> : null}
-      {error ? <p className={styles.fieldError} role="alert">{error}</p> : null}
-      {value || partial ? (
-        <button
-          type="button"
-          className={styles.textButton}
-          onClick={() => {
-            setDraft({ year: "", month: "", day: "" });
-            onChange("");
-          }}
-        >
-          {t("market:date.clear")}
-        </button>
-      ) : null}
-    </fieldset>
+    <DateField
+      id={id}
+      label={label}
+      value={text}
+      locale={locale}
+      labels={dateFieldLabels(t)}
+      required={required}
+      requiredLabel={t("market:required")}
+      optionalLabel={t("market:optional")}
+      error={error ?? (text !== "" && !isDay(text) ? t("market:date.invalidDay") : undefined)}
+      onChange={(next) => {
+        setText(next);
+        onChange(isDay(next) ? next : "");
+      }}
+    />
   );
 }

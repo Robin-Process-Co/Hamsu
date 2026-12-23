@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   addDecimal, compareDecimal, formatDecimal, formatScore, isOnGrid, multiplyDecimal, normalizeDigits, parseDecimal, roundDecimal, subtractDecimal,
 } from "./decimal.ts";
-import { daysInMonth, instantToParts, partsToInstant, toGregorian, toJalali } from "./calendar.ts";
+import { instantToParts, partsToInstant } from "./calendar.ts";
 import {
   allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
 } from "./catalog.ts";
@@ -154,35 +154,17 @@ test("score: shown to two places, rounded half up from the exact string, never b
   assert.equal(formatScore(null, "en"), "—");
 });
 
-test("calendar: Jalali and Gregorian dates convert both ways, including leap years", () => {
-  assert.deepEqual(toJalali(2026, 3, 21), [1405, 1, 1]);
-  assert.deepEqual(toJalali(2025, 3, 20), [1403, 12, 30]);
-  assert.deepEqual(toJalali(2026, 12, 23), [1405, 10, 2]);
-  assert.deepEqual(toGregorian(1405, 1, 1), [2026, 3, 21]);
-  assert.deepEqual(toGregorian(1403, 12, 30), [2025, 3, 20]);
-  assert.equal(daysInMonth("jalali", 1403, 12), 30);
-  assert.equal(daysInMonth("jalali", 1404, 12), 29);
-  assert.equal(daysInMonth("jalali", 1405, 6), 31);
-  assert.equal(daysInMonth("jalali", 1405, 7), 30);
-  assert.equal(daysInMonth("gregorian", 2028, 2), 29);
-  for (let day = 0; day < 1500; day += 1) {
-    const date = new Date(Date.UTC(2024, 0, 1 + day));
-    const g: [number, number, number] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
-    assert.deepEqual(toGregorian(...toJalali(...g)), g);
-  }
-});
-
-test("calendar: the same instant is stored whichever calendar it was chosen in", () => {
+test("calendar: a platform-time day and time are stored as one UTC instant", () => {
   const iso = "2026-12-23T10:00:00.000Z";
-  assert.deepEqual(instantToParts(iso, "jalali"), { year: 1405, month: 10, day: 2, hour: 13, minute: 30 });
-  assert.deepEqual(instantToParts(iso, "gregorian"), { year: 2026, month: 12, day: 23, hour: 13, minute: 30 });
-  assert.equal(partsToInstant({ year: 1405, month: 10, day: 2, hour: 13, minute: 30 }, "jalali"), iso);
-  assert.equal(partsToInstant({ year: 2026, month: 12, day: 23, hour: 13, minute: 30 }, "gregorian"), iso);
+  assert.deepEqual(instantToParts(iso), { day: "2026-12-23", hour: 13, minute: 30 });
+  assert.equal(partsToInstant({ day: "2026-12-23", hour: 13, minute: 30 }), iso);
   // Just after midnight in Tehran is still the previous day in UTC.
-  assert.equal(partsToInstant({ year: 1405, month: 1, day: 1, hour: 0, minute: 15 }, "jalali"), "2026-03-20T20:45:00.000Z");
-  assert.equal(partsToInstant({ year: 1404, month: 12, day: 30, hour: 10, minute: 0 }, "jalali"), null);
-  assert.equal(partsToInstant({ year: 2027, month: 2, day: 30, hour: 10, minute: 0 }, "gregorian"), null);
-  assert.equal(instantToParts("not a date", "jalali"), null);
+  assert.equal(partsToInstant({ day: "2026-03-21", hour: 0, minute: 15 }), "2026-03-20T20:45:00.000Z");
+  assert.deepEqual(instantToParts("2026-03-20T20:45:00.000Z"), { day: "2026-03-21", hour: 0, minute: 15 });
+  assert.equal(partsToInstant({ day: "2027-02-30", hour: 10, minute: 0 }), null);
+  assert.equal(partsToInstant({ day: "۱۴۰۵/۱۰/۰۲", hour: 10, minute: 0 }), null);
+  assert.equal(partsToInstant({ day: "2026-12-23", hour: 24, minute: 0 }), null);
+  assert.equal(instantToParts("not a date"), null);
 });
 
 test("draft stages: problems use the server's codes, belong to one stage, and decide where a draft reopens", () => {

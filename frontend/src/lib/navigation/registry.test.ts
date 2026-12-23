@@ -8,6 +8,7 @@ import {
   NAV_GROUPS,
   NAV_REGISTRY,
   PROTOTYPE_CONCEPT_PARENT,
+  navRegistry,
   breadcrumbsFor,
   filterNavigation,
   flattenNavigation,
@@ -39,6 +40,19 @@ test("full access never adds a production link to a deferred destination", () =>
     const groups = filterNavigation({ access: snapshot("F"), mode: "live", workspace });
     assert.deepEqual(hrefs(groups).filter(Boolean), ["/dashboard", "/verification", "/account/security"]);
   }
+});
+
+test("the marketplace destinations link only in a build with the marketplace preview flag", () => {
+  const off = filterNavigation({ access: existingPolicySnapshot(false), mode: "live", workspace: "personal" }, navRegistry(false));
+  assert.equal(hrefs(off).some((href) => href === "/market" || href === "/opportunities" || href === "/offers"), false);
+  // The flag alone is not enough: without the capability the routed nodes stay hidden.
+  const routedOnly = filterNavigation({ access: existingPolicySnapshot(false), mode: "live", workspace: "personal" }, navRegistry(true));
+  assert.deepEqual(hrefs(routedOnly), hrefs(off));
+  const on = filterNavigation({ access: existingPolicySnapshot(true), mode: "live", workspace: "personal" }, navRegistry(true));
+  assert.deepEqual(on.map((g) => g.id), ["home", "commercial", "account"]);
+  assert.deepEqual(on[1].items.map((i) => [i.id, i.href]), [["M02", "/market"], ["M03", "/opportunities"], ["M04", "/offers"]]);
+  // M05 onward have no page in any build.
+  assert.equal(flattenNavigation(on).some((i) => i.id === "M05"), false);
 });
 
 test("review mode shows every M01–M10 place in its documented group without live routes", () => {

@@ -2,7 +2,7 @@ import type { GetServerSideProps, GetStaticProps } from "next";
 import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
 import { MARKET_PREVIEW_ENABLED } from "./flag";
 
-const NAMESPACES = ["common", "auth", "dashboard", "market"];
+const NAMESPACES = ["common", "auth", "dashboard", "navigation", "market"];
 
 /** Static market pages: 404 unless the preview flag was set at build time. */
 export const marketStaticProps: GetStaticProps = async ({ locale }) => {

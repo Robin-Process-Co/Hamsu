@@ -1,4 +1,5 @@
 import { canView, isReadOnly, type AccessSnapshot, type CapabilityId } from "@/lib/access/capabilities";
+import { MARKET_PREVIEW_ENABLED } from "@/lib/market/flag";
 
 /**
  * Main PWA navigation registry (Decision D-137, `Docs/main-menu.md` §3).
@@ -65,12 +66,21 @@ function node(n: Omit<NavNode, "matchPrefixes" | "badge" | "context"> & Partial<
   return { matchPrefixes: [], badge: null, context: "any", ...n };
 }
 
+/**
+ * M02–M04 are Deferred in `Docs/main-menu.md`. Their pages exist only in a build made with the
+ * marketplace preview flag, so they link only there; every other build keeps them without a route.
+ */
+function marketPlace(marketPreview: boolean, route: string): Pick<NavNode, "route" | "readiness"> {
+  return marketPreview ? { route, readiness: "live" } : { route: null, readiness: "deferred" };
+}
+
 /** M01–M10 and the child destinations D-137 places under them. */
-export const NAV_REGISTRY: readonly NavNode[] = Object.freeze([
+export function navRegistry(marketPreview: boolean): readonly NavNode[] {
+  return Object.freeze([
   node({ id: "M01", group: "home", parent: null, order: 1, labelKey: "item.dashboard", icon: "dashboard", route: "/dashboard", capability: "dashboard", readiness: "live" }),
-  node({ id: "M02", group: "commercial", parent: null, order: 1, labelKey: "item.marketplace", icon: "market", route: null, capability: "view_marketplace", readiness: "deferred" }),
-  node({ id: "M03", group: "commercial", parent: null, order: 2, labelKey: "item.myOpportunities", icon: "opportunities", route: null, capability: "my_opportunities", readiness: "deferred" }),
-  node({ id: "M04", group: "commercial", parent: null, order: 3, labelKey: "item.myOffers", icon: "offers", route: null, capability: "my_offers", readiness: "deferred" }),
+  node({ id: "M02", group: "commercial", parent: null, order: 1, labelKey: "item.marketplace", icon: "market", capability: "view_marketplace", ...marketPlace(marketPreview, "/market") }),
+  node({ id: "M03", group: "commercial", parent: null, order: 2, labelKey: "item.myOpportunities", icon: "opportunities", capability: "my_opportunities", ...marketPlace(marketPreview, "/opportunities") }),
+  node({ id: "M04", group: "commercial", parent: null, order: 3, labelKey: "item.myOffers", icon: "offers", capability: "my_offers", ...marketPlace(marketPreview, "/offers") }),
   node({ id: "M05", group: "commercial", parent: null, order: 4, labelKey: "item.myTransactions", icon: "transactions", route: null, capability: "my_transactions", readiness: "deferred" }),
   node({ id: "M06", group: "commitments", parent: null, order: 1, labelKey: "item.contracts", icon: "contracts", route: null, capability: "contracts", readiness: "deferred" }),
   node({ id: "M07", group: "commitments", parent: null, order: 2, labelKey: "item.finance", icon: "finance", route: null, capability: "view_financial_status", readiness: "deferred" }),
@@ -83,6 +93,9 @@ export const NAV_REGISTRY: readonly NavNode[] = Object.freeze([
   node({ id: "M09.security", group: "account", parent: "M09", order: 5, labelKey: "item.security", icon: "security", route: "/account/security", capability: "account", readiness: "live" }),
   node({ id: "M10", group: "account", parent: null, order: 3, labelKey: "item.support", icon: "support", route: null, capability: "support", readiness: "deferred" }),
 ]);
+}
+
+export const NAV_REGISTRY: readonly NavNode[] = navRegistry(MARKET_PREVIEW_ENABLED);
 
 /**
  * Where each prototype concept belongs. Concepts are views, filters or record sections of

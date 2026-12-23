@@ -22,35 +22,8 @@
   justify-content: center;
 }
 
-/* Section links */
+/* Focus */
 
-.sectionNav {
-  display: flex;
-  gap: var(--space-2);
-  overflow-x: auto;
-  padding-block-end: var(--space-1);
-  border-block-end: 1px solid var(--color-border-subtle);
-}
-
-.sectionLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch-min);
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
-  color: var(--color-text-secondary);
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  border-block-end: 3px solid transparent;
-}
-
-.sectionLink:hover {
-  color: var(--color-text-primary);
-  background: var(--color-surface-subtle);
-}
-
-.sectionLink:focus-visible,
 .linkButton:focus-visible,
 .linkButtonSecondary:focus-visible,
 .textButton:focus-visible,
@@ -58,11 +31,6 @@
 .tableWrap:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-offset);
-}
-
-.sectionLinkActive {
-  color: var(--color-action-primary);
-  border-block-end-color: var(--color-action-primary);
 }
 
 /* Page header */
@@ -979,34 +947,10 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.dateField legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 0;
-  margin-block-end: var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 600;
 }
 
 .dateField small {
   color: var(--color-text-secondary);
-}
-
-.dateField .textButton {
-  align-self: flex-start;
-}
-
-.dateRow {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: var(--space-2);
 }
 
 .dateTime {
@@ -1014,6 +958,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-1);
+  max-inline-size: 16rem;
   /* A clock reads hours then minutes in both languages. */
   direction: ltr;
 }
@@ -1185,12 +1130,8 @@
     flex: 1 1 auto;
   }
 
-  .dateRow {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .dateTime {
-    grid-column: 1 / -1;
+    max-inline-size: none;
   }
 
   .actions > *,
@@ -1384,19 +1325,7 @@
   }
 }
 
-/* Every section link stays readable on a phone: the row wraps instead of cutting a label. */
 @media (max-width: 480px) {
-  .sectionNav {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 0 var(--space-1);
-  }
-
-  .sectionLink {
-    padding-inline: var(--space-3);
-    font-size: 0.875rem;
-  }
-
   .rangeRow {
     grid-template-columns: minmax(0, 1fr);
   }
