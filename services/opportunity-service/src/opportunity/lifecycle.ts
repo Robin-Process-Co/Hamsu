@@ -1,3 +1,4 @@
+import { inheritDocuments } from "../documents/documents";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { fromNumeric, parseDecimal } from "../domain/decimal";
@@ -265,12 +266,21 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
           transaction_currency, price_unit, quantity_unit, qcap, qmin, quantity_step, base_price, price_step,
           max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
           max_winner_count, full_completion_required, automatic_extension_enabled, start_time, end_time,
-          withdrawal_deadline, rule_version, published_at, parent_opportunity_id, is_remainder, created_at, updated_at)
+          withdrawal_deadline, rule_version, published_at, parent_opportunity_id, is_remainder, created_at, updated_at,
+          category_id, product_id, template_version_id, specification_values, specification_snapshot,
+          document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
+          delivery_country, delivery_province, delivery_city, delivery_location, delivery_start, delivery_end,
+          partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms)
        SELECT $1, organizer_party_id, created_by_account_id, 'Published', title, competition_mode, divisible,
               transaction_currency, price_unit, quantity_unit, $2, qmin, quantity_step, base_price, price_step,
               max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
               max_winner_count, full_completion_required, FALSE, $3, $4, $5, $6, $7, opportunity_id, TRUE,
-              clock_timestamp(), clock_timestamp()
+              clock_timestamp(), clock_timestamp(),
+              -- The remainder keeps the parent's bound specification and terms unchanged (D-010, D-146).
+              category_id, product_id, template_version_id, specification_values, specification_snapshot,
+              document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
+              delivery_country, delivery_province, delivery_city, delivery_location, delivery_start, delivery_end,
+              partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms
          FROM opportunity WHERE opportunity_id = $8
        ON CONFLICT (parent_opportunity_id) DO NOTHING
        RETURNING ${SELECT_COLUMNS}`,
@@ -279,6 +289,7 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
       db,
     );
     if (!rows[0]) return;
+    await inheritDocuments(db, parentId, id);
     // D-010 audit: parent reference, trigger and the reason human approval was skipped.
     await recordHistory(
       db, id, null, "Published", SYSTEM,

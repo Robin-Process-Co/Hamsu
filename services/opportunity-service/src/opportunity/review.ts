@@ -1,3 +1,4 @@
+import { unapprovedDocumentCount } from "../documents/documents";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { CONFIG_KEYS, requireConfig, requireNumber } from "../infra/config";
@@ -84,6 +85,11 @@ export async function approveOpportunity(id: string, operatorId: string, correla
       throw conflict("START_TIME_NO_LONGER_VALID", "The start time must be corrected by the organizer before approval");
     }
 
+    // Decision D-148: every attached document is reviewed by a person before publication.
+    if ((await unapprovedDocumentCount(db, id)) > 0) {
+      throw conflict("DOCUMENTS_NOT_REVIEWED", "Every attached document must be approved before the opportunity is approved");
+    }
+
     const inserted = await query(
       `INSERT INTO opportunity_approval
          (opportunity_approval_id, opportunity_id, approver_actor_id, decision, justification, submitted_at, decided_at)
@@ -141,7 +147,11 @@ export async function rejectOpportunity(id: string, operatorId: string, reason: 
       [randomUUID(), id, operatorId, reason, row.submitted_at],
       db,
     );
-    const next = await transition(db, row, "Draft", { type: "admin", id: operatorId, correlationId }, reason);
+    // The binding belongs to the rejected round; the next submission binds the catalog again (D-146).
+    const next = await transition(
+      db, row, "Draft", { type: "admin", id: operatorId, correlationId }, reason,
+      { template_version_id: null, specification_snapshot: null },
+    );
     await enqueueEvent(db, {
       eventType: "opportunity.rejected",
       aggregateId: id,

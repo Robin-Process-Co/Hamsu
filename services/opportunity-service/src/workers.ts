@@ -4,12 +4,14 @@ import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { publishPending, type Publisher } from "./infra/outbox";
 import { EVENT_HANDLERS, runActivation, runEnd } from "./opportunity/lifecycle";
 import { ACTIVATE_JOB, END_JOB } from "./opportunity/store";
+import { runDocumentScan, SCAN_JOB } from "./documents/documents";
 
 const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
 
 export const JOB_HANDLERS: Record<string, JobHandler> = {
   [ACTIVATE_JOB]: (job, worker) => runActivation(job, worker),
   [END_JOB]: (job, worker) => runEnd(job, worker),
+  [SCAN_JOB]: (job, worker) => runDocumentScan(job, worker),
 };
 
 function log(event: string, extra: Record<string, unknown> = {}): void {

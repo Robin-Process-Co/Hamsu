@@ -7,8 +7,10 @@ import { badRequest, conflict, forbidden, notFound, unprocessable } from "../inf
 import type { Actor } from "../infra/identity";
 import { ownerView, SELECT_COLUMNS, type OpportunityRow } from "./model";
 import { dbNow, loadOpportunity, recordHistory, transition } from "./store";
+import { documentProblems, resetDocumentReviews } from "../documents/documents";
+import { applyTermChanges, bindSpecification, parseTermDocuments } from "./terms";
 
-type Kind = "text" | "decimal" | "bool" | "int" | "time" | "mode";
+type Kind = "text" | "decimal" | "bool" | "int" | "time" | "mode" | "uuid" | "date" | "scope";
 
 /** Organizer-editable fields. Only fields the documents define are accepted. */
 const FIELDS: Record<string, { column: string; kind: Kind; max?: number }> = {
@@ -34,7 +36,28 @@ const FIELDS: Record<string, { column: string; kind: Kind; max?: number }> = {
   startTime: { column: "start_time", kind: "time" },
   endTime: { column: "end_time", kind: "time" },
   withdrawalDeadline: { column: "withdrawal_deadline", kind: "time" },
+  // Product and catalog references (D-146).
+  categoryId: { column: "category_id", kind: "uuid" },
+  productId: { column: "product_id", kind: "uuid" },
+  packagingCode: { column: "packaging_code", kind: "text", max: 40 },
+  standardReference: { column: "standard_reference", kind: "text", max: 300 },
+  producer: { column: "producer", kind: "text", max: 200 },
+  // Delivery and commercial terms: informational, none mandatory (D-147).
+  deliveryScope: { column: "delivery_scope", kind: "scope" },
+  deliveryBasisCode: { column: "delivery_basis_code", kind: "text", max: 40 },
+  deliveryCountry: { column: "delivery_country", kind: "text", max: 100 },
+  deliveryProvince: { column: "delivery_province", kind: "text", max: 100 },
+  deliveryCity: { column: "delivery_city", kind: "text", max: 100 },
+  deliveryLocation: { column: "delivery_location", kind: "text", max: 500 },
+  deliveryStart: { column: "delivery_start", kind: "date" },
+  deliveryEnd: { column: "delivery_end", kind: "date" },
+  partialDeliveryAllowed: { column: "partial_delivery_allowed", kind: "bool" },
+  inspectionRequirements: { column: "inspection_requirements", kind: "text", max: 2000 },
+  qualityCertificates: { column: "quality_certificates", kind: "text", max: 2000 },
+  goodsPaymentTerms: { column: "goods_payment_terms", kind: "text", max: 2000 },
 };
+/** Request fields stored as JSON documents; parsed by `parseTermDocuments`. */
+const DOCUMENT_FIELDS = new Set(["specifications", "documentRequirements"]);
 const NOT_NULL = new Set(["divisible", "transactionCurrency", "quantityCap", "fullCompletionRequired", "automaticExtensionEnabled"]);
 
 function invalid(field: string, message: string): never {
@@ -43,9 +66,9 @@ function invalid(field: string, message: string): never {
 
 /** Converts request fields into column values. Decimals stay exact strings end to end. */
 function toColumns(input: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = { ...parseTermDocuments(input) };
   for (const [field, value] of Object.entries(input)) {
-    if (value === undefined) continue;
+    if (value === undefined || DOCUMENT_FIELDS.has(field)) continue;
     const spec = FIELDS[field];
     if (!spec) invalid(field, "Unknown field");
     if (value === null) {
@@ -65,6 +88,22 @@ function toColumns(input: Record<string, unknown>): Record<string, unknown> {
         if (value !== "auction" && value !== "tender") invalid(field, "Must be auction or tender");
         out[spec.column] = value;
         break;
+      case "scope":
+        if (value !== "domestic" && value !== "international") invalid(field, "Must be domestic or international");
+        out[spec.column] = value;
+        break;
+      case "uuid":
+        if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+          invalid(field, "Must be an identifier");
+        }
+        out[spec.column] = (value as string).toLowerCase();
+        break;
+      case "date": {
+        const time = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
+        if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) invalid(field, "Must be a calendar date (YYYY-MM-DD)");
+        out[spec.column] = value;
+        break;
+      }
       case "bool":
         if (typeof value !== "boolean") invalid(field, "Must be true or false");
         out[spec.column] = value;
@@ -104,6 +143,14 @@ async function requireAllowedCurrency(db: PoolClient, currency: string): Promise
   }
 }
 
+/** A CHECK constraint across fields (weights, delivery window, …) refused the values. */
+function inconsistent(err: { code?: string; constraint?: string }): never {
+  if (err.code === "23514") {
+    throw unprocessable("CONSTRAINT_VIOLATED", "The values are inconsistent with each other", { constraint: err.constraint });
+  }
+  throw err;
+}
+
 /** Creates a Draft. Nothing is visible to other users and no quota is consumed. */
 export async function createDraft(actor: Actor, input: Record<string, unknown>) {
   const columns = toColumns(input);
@@ -111,6 +158,7 @@ export async function createDraft(actor: Actor, input: Record<string, unknown>) 
   if (columns.qcap === undefined) invalid("quantityCap", "Required");
   return withTransaction(async (db) => {
     await requireAllowedCurrency(db, columns.transaction_currency as string);
+    await applyTermChanges(db, null, columns);
     const id = randomUUID();
     const names = Object.keys(columns);
     const rows = await query<OpportunityRow>(
@@ -120,7 +168,7 @@ export async function createDraft(actor: Actor, input: Record<string, unknown>) 
        RETURNING ${SELECT_COLUMNS}`,
       [id, actor.partyId, actor.accountId, ...names.map((n) => columns[n])],
       db,
-    );
+    ).catch(inconsistent);
     await recordHistory(db, id, null, "Draft", { type: "organizer", id: actor.accountId, correlationId: actor.correlationId }, null);
     return ownerView(rows[0]);
   });
@@ -150,6 +198,7 @@ export async function updateDraft(actor: Actor, id: string, expectedVersion: str
     const row = await ownDraft(db, actor, id, expectedVersion);
     if (row.is_remainder) throw forbidden("NOT_EDITABLE", "A remainder opportunity is not edited");
     if (columns.transaction_currency !== undefined) await requireAllowedCurrency(db, columns.transaction_currency as string);
+    await applyTermChanges(db, row, columns);
     const names = Object.keys(columns);
     if (names.length === 0) return ownerView(row);
     const rows = await query<OpportunityRow>(
@@ -158,12 +207,7 @@ export async function updateDraft(actor: Actor, id: string, expectedVersion: str
         WHERE opportunity_id = $1 RETURNING ${SELECT_COLUMNS}`,
       [id, ...names.map((n) => columns[n])],
       db,
-    ).catch((err: { code?: string; constraint?: string }) => {
-      if (err.code === "23514") {
-        throw unprocessable("CONSTRAINT_VIOLATED", "The values are inconsistent with each other", { constraint: err.constraint });
-      }
-      throw err;
-    });
+    ).catch(inconsistent);
     return ownerView(rows[0]);
   });
 }
@@ -192,6 +236,7 @@ export function submissionProblems(row: OpportunityRow): Problem[] {
   need("quantityWeight", row.quantity_weight);
   need("startTime", row.start_time);
   need("endTime", row.end_time);
+  if (row.delivery_basis_code && !row.delivery_scope) problems.push({ field: "deliveryScope", code: "REQUIRED" });
   if (problems.length > 0) return problems;
 
   const qcap = fromNumeric(row.qcap)!;
@@ -238,7 +283,12 @@ export async function submitDraft(actor: Actor, id: string, expectedVersion: str
   return withTransaction(async (db) => {
     const row = await ownDraft(db, actor, id, expectedVersion);
     const problems = submissionProblems(row);
+    // The catalog is read as it is now: this is the moment the template version is bound (D-146).
+    const binding = await bindSpecification(db, row);
+    problems.push(...binding.problems);
+    if (binding.snapshot) problems.push(...(await documentProblems(db, row, binding.snapshot)));
     if (problems.length > 0) throw unprocessable("DRAFT_INCOMPLETE", "The draft cannot be submitted yet", { problems });
+    await resetDocumentReviews(db, id);
     await requireAllowedCurrency(db, row.transaction_currency);
 
     const lead = await requireNumber(CONFIG_KEYS.minStartLeadHours, db, 0);
@@ -264,7 +314,11 @@ export async function submitDraft(actor: Actor, id: string, expectedVersion: str
     const next = await transition(
       db, row, "Pending approval",
       { type: "organizer", id: actor.accountId, correlationId: actor.correlationId }, null,
-      { submitted_at: now.toISOString() },
+      {
+        submitted_at: now.toISOString(),
+        template_version_id: binding.template!.templateVersionId,
+        specification_snapshot: JSON.stringify(binding.snapshot),
+      },
     );
     return ownerView(next);
   });

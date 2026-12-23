@@ -1,13 +1,16 @@
 import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { setupOpenApi } from "@hamsu/shared";
 import { AppModule } from "./app.module";
+import { useUploadParser } from "./http/documents.controller";
 import { closePool } from "./infra/db";
 import { startWorkers } from "./workers";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
+  useUploadParser(app);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
   setupOpenApi(app, {
     serviceName: "opportunity-service",

@@ -57,4 +57,10 @@ export const CONFIG_KEYS = {
   maxDurationMinutes: "policy.max_duration_minutes",
   /** Minutes between remainder creation and its scheduled start (OPEN: no documented value). */
   remainderStartDelayMinutes: "remainder.start_delay_minutes",
+  /** Decision D-148: largest single attachment, in bytes (approved value 10 MB). */
+  documentMaxFileBytes: "documents.max_file_bytes",
+  /** Decision D-148: largest total of one party's attachments on one opportunity (approved value 50 MB). */
+  documentMaxTotalBytes: "documents.max_total_bytes",
+  /** Decision D-148: lifetime of a signed download URL, in seconds (approved value 300). */
+  documentUrlTtlSeconds: "documents.download_url_ttl_seconds",
 } as const;

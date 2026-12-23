@@ -5,14 +5,42 @@ const DECIMAL = { type: String, example: "1500.5", description: "Decimal string;
 
 /**
  * Organizer-editable terms. Only fields defined by competition-rules.md §3 and
- * opportunity-publishing.md are accepted; product specification, delivery and attachment
- * field sets are not defined yet and are therefore absent.
+ * opportunity-publishing.md are accepted, with the product, specification and delivery
+ * fields of Decisions D-146 and D-147. Attachments are separate resources (D-148).
  *
  * Field-level validation is done by the service so that every problem is reported with
  * its field name; this class documents the contract.
  */
 export class OpportunityDraftDto {
   @ApiPropertyOptional({ maxLength: 200 }) title?: string | null;
+  @ApiPropertyOptional({ format: "uuid", description: "Catalog category; required to submit (D-146)." }) categoryId?: string | null;
+  @ApiPropertyOptional({ format: "uuid", description: "A product of that category." }) productId?: string | null;
+  @ApiPropertyOptional({
+    type: Object,
+    description: "Attribute values keyed by attribute key, checked against the category's published template.",
+  })
+  specifications?: Record<string, unknown>;
+  @ApiPropertyOptional({
+    type: [Object],
+    description: "Documents this opportunity asks for besides the template's: { key, labelFa, labelEn, party, required }.",
+  })
+  documentRequirements?: unknown[];
+  @ApiPropertyOptional() packagingCode?: string | null;
+  @ApiPropertyOptional({ maxLength: 300 }) standardReference?: string | null;
+  @ApiPropertyOptional({ maxLength: 200, description: "Organizer- and Admin-only (D-147)." }) producer?: string | null;
+  @ApiPropertyOptional({ enum: ["domestic", "international"] }) deliveryScope?: "domestic" | "international" | null;
+  @ApiPropertyOptional() deliveryBasisCode?: string | null;
+  @ApiPropertyOptional({ maxLength: 100 }) deliveryCountry?: string | null;
+  @ApiPropertyOptional({ maxLength: 100 }) deliveryProvince?: string | null;
+  @ApiPropertyOptional({ maxLength: 100 }) deliveryCity?: string | null;
+  @ApiPropertyOptional({ maxLength: 500, description: "Precise location; organizer- and Admin-only (D-147)." })
+  deliveryLocation?: string | null;
+  @ApiPropertyOptional({ format: "date" }) deliveryStart?: string | null;
+  @ApiPropertyOptional({ format: "date" }) deliveryEnd?: string | null;
+  @ApiPropertyOptional() partialDeliveryAllowed?: boolean | null;
+  @ApiPropertyOptional({ maxLength: 2000 }) inspectionRequirements?: string | null;
+  @ApiPropertyOptional({ maxLength: 2000 }) qualityCertificates?: string | null;
+  @ApiPropertyOptional({ maxLength: 2000, description: "Informational only (D-147)." }) goodsPaymentTerms?: string | null;
   @ApiPropertyOptional({ enum: ["auction", "tender"] }) mode?: "auction" | "tender" | null;
   @ApiPropertyOptional() divisible?: boolean;
   @ApiPropertyOptional({ description: "From the Admin allowlist (D-016 / D-036). Required on create." })

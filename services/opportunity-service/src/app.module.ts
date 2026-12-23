@@ -5,10 +5,16 @@ import { CsrfGuard } from "./infra/csrf";
 import { pingDb } from "./infra/db";
 import { InternalOpportunitiesController } from "./http/internal.controller";
 import { OpportunitiesController } from "./http/public.controller";
+import { InternalCatalogController, InternalDocumentsController } from "./http/internal-catalog.controller";
+import { MarketCatalogController, OpportunityDocumentsController } from "./http/documents.controller";
 
 @Module({
   imports: [HealthModule.forRoot("opportunity-service", [pingDb])],
-  controllers: [OpportunitiesController, InternalOpportunitiesController],
+  // Order matters: `catalog` and `documents/...` must be matched before `:id`.
+  controllers: [
+    MarketCatalogController, OpportunityDocumentsController, OpportunitiesController,
+    InternalCatalogController, InternalDocumentsController, InternalOpportunitiesController,
+  ],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}
