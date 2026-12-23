@@ -216,6 +216,7 @@ Test:
 - Avoid clipping ascenders, descenders, and diacritics.
 - Do not apply identifier normalization indiscriminately to names or free text.
 - Keep user-entered content intact unless a documented normalization rule applies.
+- Authentication and account-security wording (2026-12-23, TASK 13F; no new decision): Persian interface text says «رمز عبور» for a password, never «گذرواژه» or «کلمه عبور», in the Main PWA, the Admin sign-in and the Keycloak theme, including Keycloak's built-in password messages, which the theme overrides. A page title, its navigation label and its breadcrumb use the same name (for example «امنیت و روش‌های ورود» / "Security and sign-in"). Credentials of external services that are not a person's password (an application secret, an SMTP account) keep their own terms.
 
 ### 7.4 Numerals
 

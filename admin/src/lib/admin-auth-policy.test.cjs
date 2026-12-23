@@ -145,7 +145,7 @@ assert.equal(challengeStepFailure("missing").code, "CHALLENGE_REQUIRED");
 assert.equal(challengeStepFailure("expired").code, "CHALLENGE_EXPIRED");
 assert.equal(challengeStepFailure("consumed").code, "CHALLENGE_CONSUMED");
 assert.equal(
-  /نام کاربری و کلمه عبور/.test(challengeStepFailure("missing").message),
+  /نام کاربری و رمز عبور/.test(challengeStepFailure("missing").message),
   false,
 );
 
