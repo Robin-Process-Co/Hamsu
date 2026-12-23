@@ -16,7 +16,8 @@
       <p class="subtitle">${otpSentText?keep_before("HAMSU_DESTINATION")}<bdi class="destination" dir="ltr">${maskedDestination}</bdi>${otpSentText?keep_after("HAMSU_DESTINATION")}</p>
     <#elseif state == "sent">
       <p class="subtitle">${msg("otpSentGeneric")}</p>
-    <#else>
+    <#elseif state != "hold">
+      <#-- On hold no code was sent, so the lead would contradict the alert below. -->
       <p class="subtitle">${msg("otpIntro")}</p>
     </#if>
   <#elseif section = "form">

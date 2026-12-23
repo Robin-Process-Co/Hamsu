@@ -26,6 +26,26 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Remediation | [keycloak/keycloak#54856](https://github.com/keycloak/keycloak/issues/54856). Remove this exception and return the image to the strict scan once a supported Keycloak release ships `opentelemetry-api` ≥ 1.67.0. |
 | Activated / expires | 2026-12-22 / **2027-01-13T00:00:00Z**, no automatic renewal |
 
+### SE-132-KEYCLOAK-26.8.4-NSS-149235
+
+**Owner-accepted temporary risk, not remediated.** The finding stays visible in every scan report.
+
+| Field | Value |
+|---|---|
+| Exception ID | `SE-132-KEYCLOAK-26.8.4-NSS-149235` |
+| Status | **approved** (owner instruction in the TASK 13F session, 2026-12-23), active |
+| Component | Hardened Keycloak 26.8.4 image (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
+| Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`, the same digest as the exception above |
+| Advisory and severity | `CVE-2026-149235`, **HIGH** (Trivy 0.77.0, database of 2026-12-23) |
+| Scope | Only the RHEL 9 OS packages `nspr` **4.39.0-7.el9_8** and `nss`, `nss-softokn`, `nss-softokn-freebl`, `nss-sysinit`, `nss-util` **3.124.0-7.el9_8**, target class `os`. Another package, version, CVE or image fails CI. |
+| Evidence | Found on 2026-12-23 by Trivy 0.77.0 on the VPS against the upstream base `quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee…`. The hardened image replaces only `sqlite-libs`, so it carries the same packages. The CI scan of the hardened digest is the binding evidence. |
+| Available remediation | Vendor-fixed packages exist: `nspr` 4.39.0-8.el9_8 and `nss*` 3.124.0-8.el9_8. A hardened image carrying them would remove the finding. The owner chose not to rebuild or publish the image in TASK 13F. |
+| Justification | Owner-accepted temporary risk while the shared image is not rebuilt. Not a false positive, and not fixed. |
+| Residual risk | Whether the flaw is reachable from Keycloak's runtime has not been established; it is treated as applicable. |
+| Compensating controls | None specific. Trivy stays mandatory. These rows carry their own expiry; any other fixable finding, version, path, digest change or expiry fails CI. |
+| Removal | Remove these rows when a corrected hardened image is published and pinned. |
+| Activated / expires | 2026-12-23 / **2027-01-13T00:00:00Z**, the maximum expiry confirmed by the owner on 2026-12-23. Remove earlier when a corrected image is available. No automatic extension is authorized. |
+
 ## Superseded exceptions
 
 ### SE-132-KEYCLOAK-26.8.2-410dba71

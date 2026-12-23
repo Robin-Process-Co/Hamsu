@@ -7,7 +7,7 @@ import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import styles from "../../../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../../../lib/admin-date";
-import { ACCOUNT_CATEGORY_LABELS, ACCOUNT_STATUS_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_ACTION_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, MOBILE_OWNERSHIP_LABELS, REGISTRATION_LIFECYCLE_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel } from "../../../../lib/admin-labels";
+import { ACCOUNT_CATEGORY_LABELS, ACCOUNT_STATUS_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, MOBILE_OWNERSHIP_LABELS, REGISTRATION_LIFECYCLE_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel, auditHistoryNotice, type AuditHistorySection } from "../../../../lib/admin-labels";
 
 function missing(value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";
@@ -63,7 +63,7 @@ export default function UserPartyDetailPage() {
   const authorities = Array.isArray(detail?.representativeAuthorities)
     ? (detail?.representativeAuthorities as Array<Record<string, unknown>>)
     : [];
-  const audit = detail?.auditHistory as { available?: boolean; items?: Array<Record<string, unknown>>; reason?: string } | undefined;
+  const audit = detail?.auditHistory as AuditHistorySection;
 
   return (
     <>
@@ -102,7 +102,7 @@ export default function UserPartyDetailPage() {
                 <li>چرخه ثبت‌نام: {adminLabel(REGISTRATION_LIFECYCLE_LABELS, detail.registrationLifecycle)}</li>
                 <li>وضعیت حساب: {adminLabel(ACCOUNT_STATUS_LABELS, detail.status)}</li>
                 <li>ایمیل تأیید شده: {missing(detail.emailVerified)}</li>
-                <li>رمز تنظیم شده: {missing(detail.passwordConfigured)}</li>
+                <li>رمز عبور تنظیم شده: {missing(detail.passwordConfigured)}</li>
                 <li>
                   پذیرش شرایط:{" "}
                   {detail.termsAcceptance
@@ -195,19 +195,7 @@ export default function UserPartyDetailPage() {
               <p className={styles.unavailable}>مدیریت سیاست دسترسی برنامه اصلی هنوز فعال نشده است.</p>
             </Panel>
             <Panel title="تاریخچه ممیزی مجاز">
-              {!audit?.available ? (
-                <p className={panelStyles.muted}>{audit?.reason || "audit:view لازم است."}</p>
-              ) : !audit.items || audit.items.length === 0 ? (
-                <p className={styles.unavailable}>سابقه‌ای نیست.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {audit.items.map((item, index) => (
-                    <li key={index}>
-                      {adminLabel(KYC_ACTION_LABELS, item.action)} · {adminLabel(KYC_STATUS_LABELS, item.status)}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <p className={panelStyles.muted}>{auditHistoryNotice(audit)}</p>
             </Panel>
           </>
         ) : null}

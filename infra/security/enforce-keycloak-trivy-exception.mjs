@@ -179,6 +179,13 @@ for (const row of allowedFindings) {
   if (!cve || packages.length === 0) {
     fail(`invalid allowed_findings row: ${JSON.stringify(row)}`);
   }
+  // A row may carry its own expiry (a second exception sharing this image file). An expired row
+  // allows nothing, so its finding fails again.
+  if (row.expires_at !== undefined) {
+    const rowExpiry = Date.parse(row.expires_at);
+    if (Number.isNaN(rowExpiry)) fail(`allowed_findings row expires_at is not a valid ISO date: ${JSON.stringify(row)}`);
+    if (Date.now() > rowExpiry) continue;
+  }
   const scope = {
     installed: row.installed ? String(row.installed) : null,
     pkgPath: row.pkg_path ? String(row.pkg_path) : null,
@@ -216,6 +223,7 @@ console.log(
         ? "scope_passed_before_publish_digest_not_yet_bound"
         : "passed_with_temporary_d132_exception",
       exception_id: exception.exception_id,
+      additional_exception_ids: (exception.additional_exceptions || []).map((e) => e.exception_id),
       digest: exception.digest,
       activated_at: exception.activated_at,
       expires_at: exception.expires_at,

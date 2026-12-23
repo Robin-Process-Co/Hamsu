@@ -45,3 +45,12 @@ test("the calendar button and errors are announced", () => {
 test("raw invalid text is kept so the person can correct it", () => {
   assert.match(render("fa", "1404/12/30"), /value="1404\/12\/30"/);
 });
+
+test("opening the calendar brings the whole popover into view before focusing the day", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./DateField.tsx", import.meta.url), "utf8");
+  assert.match(source, /popoverRef\.current\?\.scrollIntoView\?\.\(\{ block: "nearest", inline: "nearest" \}\)/);
+  assert.match(source, /button\?\.focus\(\{ preventScroll: true \}\)/);
+  const css = readFileSync(new URL("./DateField.module.css", import.meta.url), "utf8");
+  assert.match(css, /\.popover \{[^}]*scroll-margin-block:/);
+});

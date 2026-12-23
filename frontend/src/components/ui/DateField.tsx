@@ -118,6 +118,7 @@ export function DateField({
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
   // Keep the text in step when the value changes from outside or the locale switches.
@@ -135,10 +136,17 @@ export function DateField({
     return () => document.removeEventListener("pointerdown", onPointer);
   }, [open]);
 
+  // Opening near the bottom of the viewport must show the whole calendar, not only the focused
+  // day: bring the popover into view first, then move focus without a second scroll jump.
+  useEffect(() => {
+    if (!open) return;
+    popoverRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const button = gridRef.current?.querySelector<HTMLButtonElement>(`[data-day="${focusDay}"]`);
-    button?.focus();
+    button?.focus({ preventScroll: true });
   }, [open, focusDay]);
 
   const focusParts = fromDayNumber(calendar, focusDay);
@@ -284,6 +292,7 @@ export function DateField({
         {open ? (
           <div
             id={`${id}-calendar`}
+            ref={popoverRef}
             role="dialog"
             aria-modal="false"
             aria-labelledby={titleId}

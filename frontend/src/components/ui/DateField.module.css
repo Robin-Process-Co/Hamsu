@@ -15,6 +15,8 @@
   border-radius: var(--radius-card);
   background: var(--color-surface-default);
   box-shadow: var(--shadow-card);
+  /* Keeps a gap to the viewport edge when the popover is scrolled into view on open. */
+  scroll-margin-block: var(--space-4);
 }
 
 .header {

@@ -24,7 +24,80 @@
       "severity": "MEDIUM",
       "installed": "1.62.0",
       "pkg_path": "opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar",
-      "fixed_version": "1.67.0"
+      "fixed_version": "1.67.0",
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nspr"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "4.39.0-7.el9_8",
+      "fixed_version": "4.39.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nss"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.124.0-7.el9_8",
+      "fixed_version": "3.124.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nss-softokn"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.124.0-7.el9_8",
+      "fixed_version": "3.124.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nss-softokn-freebl"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.124.0-7.el9_8",
+      "fixed_version": "3.124.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nss-sysinit"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.124.0-7.el9_8",
+      "fixed_version": "3.124.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "cve": "CVE-2026-149235",
+      "packages": [
+        "nss-util"
+      ],
+      "target_class": "os",
+      "severity": "HIGH",
+      "installed": "3.124.0-7.el9_8",
+      "fixed_version": "3.124.0-8.el9_8",
+      "expires_at": "2027-01-13T00:00:00Z"
     }
   ],
   "justification": "The jar is part of Keycloak's Quarkus distribution; replacing it in an augmented Quarkus build is not vendor-supported. The vulnerable W3C tracestate parsing is reachable only when tracing is enabled. No supported Keycloak release with the fix exists on 2026-12-22.",
@@ -37,5 +110,23 @@
   "activated_at": "2026-12-22",
   "expires_at": "2027-01-13T00:00:00Z",
   "remediation_ticket": "https://github.com/keycloak/keycloak/issues/54856",
-  "notes": "Supersedes SE-132-KEYCLOAK-26.8.2-410dba71, whose 26.8.2 image is retired by PR #32. Remove this exception and return the image to the strict scan once a supported Keycloak release ships opentelemetry-api >= 1.67.0."
+  "notes": "Supersedes SE-132-KEYCLOAK-26.8.2-410dba71, whose 26.8.2 image is retired by PR #32. Remove this exception and return the image to the strict scan once a supported Keycloak release ships opentelemetry-api >= 1.67.0.",
+  "additional_exceptions": [
+    {
+      "exception_id": "SE-132-KEYCLOAK-26.8.4-NSS-149235",
+      "status": "approved",
+      "approved_at": "2026-12-23",
+      "activated_at": "2026-12-23",
+      "expires_at": "2027-01-13T00:00:00Z",
+      "owner_approval": "Owner instruction in the TASK 13F session, 2026-12-23: temporary risk acceptance for CVE-2026-149235 (NSS/NSPR) in the shared hardened Keycloak image; no image rebuild or publication in this task.",
+      "scope": "CVE-2026-149235 in the RHEL 9 OS packages nspr 4.39.0-7.el9_8 and nss, nss-softokn, nss-softokn-freebl, nss-sysinit, nss-util 3.124.0-7.el9_8, at this digest only.",
+      "remediation": "Vendor-fixed packages exist (nspr 4.39.0-8.el9_8, nss* 3.124.0-8.el9_8). Remove these rows once a hardened image carrying them is published and pinned.",
+      "residual_risk": "Applicability to Keycloak's runtime is not established; the finding is treated as applicable and the risk is accepted by the owner until the corrected image is pinned.",
+      "evidence": {
+        "captured_at": "2026-12-23",
+        "policy": "trivy 0.77.0 on the VPS against the upstream base quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee…, which the hardened image patches for sqlite-libs only"
+      },
+      "expiry_confirmation": "Owner confirmed 2027-01-13 as the maximum expiry on 2026-12-23; remove earlier if a corrected image is available; no automatic extension."
+    }
+  ]
 }
