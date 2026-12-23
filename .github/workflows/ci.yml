@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+        image: postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
         env:
           POSTGRES_USER: hamsu
           POSTGRES_PASSWORD: test
@@ -112,6 +112,10 @@ jobs:
           mkdir -p infra/secrets
           printf 'x' > infra/secrets/postgres_password
           printf 'x' > infra/secrets/postgres_admin_password
+          # Compose requires the gate-recorded server images; CI renders with the configured target.
+          target="$(sed -n 's/^x-hamsu-postgres-image: //p' docker-compose.dev.yml)"
+          export HAMSU_POSTGRES_MAIN_IMAGE="$target" HAMSU_POSTGRES_ADMIN_IMAGE="$target"
+          ! env -u HAMSU_POSTGRES_MAIN_IMAGE -u HAMSU_POSTGRES_ADMIN_IMAGE docker compose -f docker-compose.dev.yml config >/dev/null 2>&1
           docker compose -f docker-compose.dev.yml config >/dev/null
           bash infra/scripts/main-public-tls-dev.test.sh
           bash infra/scripts/certbot-renewal.test.sh
@@ -123,7 +127,14 @@ jobs:
             | python3 infra/scripts/network-hardening-ports.py lab
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
-          grep -q 'keycloak:26.8.2@sha256:' docker-compose.dev.yml
+          grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
+          grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-keycloak-tracing.py infra/security/keycloak-trivy-exception.json
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-postgres-pins.py docker-compose.dev.yml .github/workflows/deploy-vps.yml
+          python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
+          bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
   network-backup-drill:
@@ -140,6 +151,8 @@ jobs:
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
+      - name: PostgreSQL upgrade gate scenarios (real containers and volumes)
+        run: bash infra/scripts/postgres-upgrade-gate.test.sh
 
   # Read-only probe of the currently deployed VPS DB (does not deploy this ref).
   # Metadata only — no challenge rows, hashes, destinations, or user data.

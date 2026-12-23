@@ -12,6 +12,11 @@ on:
         description: Exact 40-character commit SHA that already belongs to main
         required: true
         type: string
+      postgres_upgrade_authorized:
+        description: Owner authorized replacing the running Main/Admin PostgreSQL servers with the configured image
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-vps
@@ -20,6 +25,8 @@ concurrency:
 permissions:
   contents: read
   deployments: read
+  # Read-only pull of the private hardened Keycloak image (GHCR) by the scan and deploy jobs.
+  packages: read
 
 jobs:
   authorize:
@@ -158,7 +165,12 @@ jobs:
 
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          # Short-lived job token, read-only packages scope; used once on the host and never stored.
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         with:
+          envs: GHCR_TOKEN,GHCR_USER
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_SSH_PASSWORD }}
@@ -178,15 +190,33 @@ jobs:
             fi
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
             COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
-            # 1) Dependencies first (postgres/redis healthy before identity listens).
-            $COMPOSE up -d --build postgres redis postgres-admin
-            $COMPOSE up -d --build keycloak keycloak-admin
+            # 0) Shared PostgreSQL never changes image implicitly. The gate records each server's image in
+            #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
+            #    to the configured target. Uncertain database state stops the deployment here.
+            python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" -- $COMPOSE
+            PG_PULL=""
+            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(s["postgres"]["image"], s["postgres-admin"]["image"])'); do
+              docker image inspect "$img" >/dev/null 2>&1 || PG_PULL="$PG_PULL $img"
+            done
+            # 1) Dependencies first (postgres/redis healthy before identity listens). No host builds.
+            # Build once, scan once: pull the exact Keycloak digest CI scanned; never build it on the host.
+            KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
+            GHCR_CFG="$(mktemp -d)"
+            echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+            for img in "${KC_IMAGE}" ${PG_PULL}; do
+              if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${img}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; fi
+              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qx "${img}"
+            done
+            rm -rf "${GHCR_CFG}"
+            echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            $COMPOSE up -d postgres redis postgres-admin
+            $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
             # Ensure Admin IdP DB exists on volumes created before init-admin-dbs.sql was added.
             $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "SELECT 1 FROM pg_database WHERE datname='keycloak_admin'" | grep -q 1 \
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
-            $COMPOSE up -d --build keycloak-admin
+            $COMPOSE up -d keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
             # The bootstrap container reaches keycloak-admin on backend-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap

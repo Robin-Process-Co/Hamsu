@@ -83,6 +83,9 @@ jobs:
 
   trivy-images:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -96,11 +99,25 @@ jobs:
           - name: certbot-hardened
             build_context: infra/docker/certbot
             image_tag: hamsu/certbot:ci
-          - name: keycloak
+          - name: keycloak-hardened
+            # The exact image both IdPs deploy: published once by keycloak-image.yml, pulled by digest.
+            # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259 (one CVE, one jar, this digest).
             build_context: ""
-            image_tag: quay.io/keycloak/keycloak:26.8.2@sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51
-            # Time-bounded D-132 allowlist only; never skip Trivy or continue-on-error.
+            image_tag: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+            registry: ghcr
+            dockerfile: infra/docker/keycloak/Dockerfile
+            tag_prefix: 26.8.4-hardened
+            repository: ghcr.io/robin-process-co/hamsu-keycloak
             d132_exception: keycloak
+          - name: postgres-hardened
+            # The exact image Main and Admin PostgreSQL deploy: published once by postgres-image.yml,
+            # pulled by digest. Strict path: no exception exists, any fixable finding fails.
+            build_context: ""
+            image_tag: ghcr.io/robin-process-co/hamsu-postgres@sha256:c45ea5c0dabfbda63ce0e03740b14db4caa4c182043dad994ca06e461bc945fc
+            registry: ghcr
+            dockerfile: infra/docker/postgres/Dockerfile
+            tag_prefix: 16.16-hardened
+            repository: ghcr.io/robin-process-co/hamsu-postgres
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
@@ -113,6 +130,53 @@ jobs:
       - name: Build hardened image (when applicable)
         if: matrix.build_context != ''
         run: docker build -t "${{ matrix.image_tag }}" "${{ matrix.build_context }}"
+
+      - name: Pull the published image by digest (private GHCR, job token, read-only)
+        if: matrix.registry == 'ghcr'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null
+          docker pull -q "${{ matrix.image_tag }}"
+          # The pinned digest must be the image published for the current Dockerfile content.
+          tag="${{ matrix.tag_prefix }}-$(sha256sum "${{ matrix.dockerfile }}" | cut -c1-16)"
+          published="$(docker buildx imagetools inspect "${{ matrix.repository }}:${tag}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          docker logout ghcr.io >/dev/null; rm -rf "${DOCKER_CONFIG}"
+          pinned="${{ matrix.image_tag }}"; pinned="${pinned##*@}"
+          if [[ "${published}" != "${pinned}" ]]; then
+            echo "FAIL: pinned ${pinned} is not the image published for this Dockerfile (${tag} -> ${published:-missing})"
+            exit 1
+          fi
+          echo "pinned_digest_matches_dockerfile_tag=${tag}"
+
+      - name: Record immutable identity of the scanned image
+        if: matrix.build_context != '' || matrix.registry == 'ghcr'
+        run: |
+          set -euo pipefail
+          # The image ID is the content digest of exactly what Trivy scans below.
+          id=$(docker image inspect --format '{{.Id}}' "${{ matrix.image_tag }}")
+          echo "scanned_image_id=$id"
+          {
+            echo "### ${{ matrix.name }}"
+            echo "- image ID: \`$id\`"
+            echo "- reference: \`${{ matrix.image_tag }}\`, context: \`${{ matrix.build_context || 'registry' }}\` at \`${{ inputs.ref || github.sha }}\`"
+            docker image inspect --format '- base: `{{index .Config.Labels "org.opencontainers.image.base.name"}}`' "${{ matrix.image_tag }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keycloak hardened image keeps its non-root runtime
+        if: matrix.name == 'keycloak-hardened'
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Config.User}}' "${{ matrix.image_tag }}")" = 1000
+          test "$(docker run --rm --entrypoint /bin/sh "${{ matrix.image_tag }}" -c 'id -u')" = 1000
+          docker run --rm --entrypoint /bin/sh "${{ matrix.image_tag }}" -c 'test ! -e /usr/bin/rpm && test ! -e /usr/bin/dnf && test ! -e /usr/bin/microdnf'
+          docker run --rm -e KC_TRACING_ENABLED=false "${{ matrix.image_tag }}" show-config | grep -E 'tracing-enabled *= *false'
+
+      - name: PostgreSQL hardened image initializes and runs as postgres (uid 70), without gosu
+        if: matrix.name == 'postgres-hardened'
+        run: bash infra/docker/postgres/verify-image.sh "${{ matrix.image_tag }}"
 
       - name: Trivy image scan (fixable vulns fail the job)
         if: matrix.d132_exception == ''
@@ -204,8 +268,11 @@ jobs:
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
-          grep -q 'keycloak:26.8.2@sha256:' docker-compose.dev.yml
-          grep -q 'sha256:410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51' infra/security/keycloak-trivy-exception.json
+          grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
+          grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
+          grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml
+          grep -q 'postgres:16.16-alpine@sha256:' infra/docker/postgres/Dockerfile
+          grep -q '"exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259"' infra/security/keycloak-trivy-exception.json
           grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml
