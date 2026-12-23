@@ -42,3 +42,19 @@ export function formatAdminDateTime(value: string | null | undefined, options: A
   if (Number.isNaN(date.getTime())) return "—";
   return formatterFor(Boolean(options.seconds)).format(date);
 }
+
+const dateOnlyFormatter = new Intl.DateTimeFormat(ADMIN_LOCALE, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+
+/**
+ * Formats a stored date-only value (`yyyy-mm-dd`, e.g. a company registration date) as a Jalali
+ * date. The value is read as a calendar date in UTC, so no time-zone offset can move it to the
+ * previous or next day, and no time is shown.
+ */
+export function formatAdminDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return "—";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(date.getTime()) || date.getUTCDate() !== Number(match[3])) return "—";
+  return dateOnlyFormatter.format(date);
+}
