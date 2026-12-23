@@ -148,7 +148,7 @@ export function CheckboxField({
 }: CheckboxProps) {
   return (
     <div className={styles.field}>
-      <label className={styles.label} htmlFor={id} style={{ display: "flex", gap: "0.75rem" }}>
+      <label className={`${styles.label} ${styles.checkboxRow}`} htmlFor={id}>
         <input
           id={id}
           type="checkbox"
@@ -157,7 +157,7 @@ export function CheckboxField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
           onChange={(event) => onChange(event.target.checked)}
-          style={{ width: "1.25rem", height: "1.25rem", marginBlockStart: "0.3rem" }}
+          className={styles.checkbox}
         />
         <span>{label}</span>
       </label>

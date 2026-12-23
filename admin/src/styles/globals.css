@@ -94,3 +94,9 @@ textarea.ltr-isolate::placeholder {
   white-space: nowrap;
   border: 0;
 }
+
+/* Choice controls keep their size in any flex row; long labels wrap instead (TASK 13 acceptance). */
+input[type="checkbox"],
+input[type="radio"] {
+  flex-shrink: 0;
+}
