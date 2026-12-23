@@ -251,6 +251,22 @@ jobs:
             grep -q "No migration necessary" "/tmp/flyway-${service}-repeat.log"
             fly validate
           done
+      - name: Flyway — competition V2 with existing rows upgrades without changing them
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          docker exec "$pg" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition_upgrade"
+          fly() {
+            docker run --rm --network host \
+              -v "$PWD/services/competition-service/flyway/sql:/flyway/sql:ro" \
+              "$FLYWAY_IMAGE" \
+              -url="jdbc:postgresql://localhost:5432/competition_upgrade" -user=hamsu -password=test \
+              -locations=filesystem:/flyway/sql "$@"
+          }
+          fly -target=2 migrate
+          docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -q < services/competition-service/test/integration/upgrade-v2-fixture.sql
+          fly migrate
+          docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/upgrade-verify.sql | grep -q "upgrade verified"
       - run: npm install
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service
