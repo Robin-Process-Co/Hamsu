@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isoToJalaliText,
   calendarForLocale,
   dayNumberToIso,
   formatDateDisplay,
@@ -114,4 +115,15 @@ test("month and weekday names follow the calendar week", () => {
 test("today uses the local calendar date", () => {
   assert.equal(todayIso(new Date(2026, 11, 23, 23, 59)), "2026-12-23");
   assert.equal(todayIso(new Date(2026, 11, 23, 0, 0)), "2026-12-23");
+});
+
+test("provider dates convert from the canonical ISO value whichever calendar collected it", () => {
+  // An English user picks 9 September 1992 in the Gregorian picker; the provider receives the Jalali text.
+  assert.equal(isoToJalaliText("1992-09-09"), "1371/06/18");
+  // A Persian user types 1371/06/18; parsing gives the same ISO date and the same provider text.
+  const typed = parseDateInput("۱۳۷۱/۰۶/۱۸", "jalali");
+  assert.equal(typed.kind, "valid");
+  if (typed.kind === "valid") assert.equal(isoToJalaliText(typed.iso), "1371/06/18");
+  assert.equal(parseDateInput("1992/09/09", "gregorian").kind === "valid" ? isoToJalaliText("1992-09-09") : "", "1371/06/18");
+  assert.equal(isoToJalaliText("not-a-date"), "");
 });

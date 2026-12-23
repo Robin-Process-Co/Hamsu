@@ -483,6 +483,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
       }
       void run("visual", async () => {
         // Finnotech and the national card use the Jalali yyyy/mm/dd form.
+        // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
         await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() });
         setVideo(null);
         return { text: t("verification:journey.submittedForReview"), advance: true };
@@ -503,8 +504,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               value={birthDate}
               onChange={setBirthDate}
               locale={router.locale ?? "fa"}
-              calendar="jalali"
-              labels={{ ...dateFieldLabels(t), format: t("verification:visual.birthDateFormat"), placeholder: t("verification:visual.birthDatePlaceholder") }}
+              labels={dateFieldLabels(t)}
               max={todayIso()}
               required
               disabled={disabled}
