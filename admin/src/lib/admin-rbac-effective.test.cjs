@@ -99,12 +99,16 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     assert.ok(!r.permissions.some((k) => /^(catalog|opportunity_document|competition|offer|marketplace)[:.]/.test(k)), "no implicit marketplace permission");
   }
   {
-    // Delegation: a catalog key reserved to the Super Admin defaults is not effective as an explicit grant.
+    // Restricted keys: an explicit grant (D-076 kyc:decide, D-071 audit, D-075 cancel, D-081 organizer, D-005
+    // payment) stays effective as on main; the Super-Admin-only fx:resolve_hold (D-078) does not.
     const r = rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [
       { grantId: "d1", permissionKey: "audit:view" }, { grantId: "d2", permissionKey: "kyc:decide" },
+      { grantId: "d3", permissionKey: "opportunity:cancel" }, { grantId: "d4", permissionKey: "fx:resolve_hold" },
     ] });
-    assert.deepStrictEqual(r.permissions, []);
-    assert.deepStrictEqual(r.ineffective.map((g) => g.grantId), ["d1", "d2"]);
+    assert.deepStrictEqual(r.permissions.sort(), ["audit:view", "kyc:decide", "opportunity:cancel"]);
+    assert.deepStrictEqual(r.ineffective, [{ grantId: "d4", category: "restricted" }]);
+    const sa = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] });
+    assert.ok(sa.permissions.includes("fx:resolve_hold"), "the singleton keeps fx:resolve_hold");
   }
   for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.isApprovedPermission(k), `grantable ${k} is catalogued`);
   {
@@ -124,6 +128,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     }
     const cat = rbac.PERMISSION_CATALOG;
     const all = [...cat.grantable, ...cat.restricted, ...cat.proposed, ...cat.reserved, ...cat.unresolved];
+    for (const k of cat.superAdminOnly) assert.ok(cat.restricted.includes(k), `${k} Super-Admin-only is a restricted key`);
     assert.strictEqual(new Set(all).size, all.length, "categories are disjoint");
     assert.deepStrictEqual(cat.proposed, [], "no proposed key on this revision");
     // A proposed key is never effective, even when it is also stored as a grant (synthetic catalog).
@@ -134,7 +139,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     assert.deepStrictEqual(pr.ineffective, [{ grantId: "p1", category: "proposed" }]);
     // Each refused grant carries its category for the audit trail.
     const mixed = rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [
-      { grantId: "a", permissionKey: rbac.SMTP_MANAGE }, { grantId: "b", permissionKey: "audit:view" },
+      { grantId: "a", permissionKey: rbac.SMTP_MANAGE }, { grantId: "b", permissionKey: "fx:resolve_hold" },
       { grantId: "c", permissionKey: "admin" }, { grantId: "d", permissionKey: "offer:invalidate" }, { grantId: "e", permissionKey: "x:y:z" } ] });
     assert.deepStrictEqual(mixed.permissions, [rbac.SMTP_MANAGE]);
     assert.deepStrictEqual(mixed.ineffective, [{ grantId: "b", category: "restricted" }, { grantId: "c", category: "reserved" },
@@ -143,7 +148,8 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     for (const k of rbac.APPROVED_PERMISSION_KEYS) assert.ok(["grantable", "restricted"].includes(C(k)));
   }
   {
-    // Supplementary consistency evidence only (runtime never reads documents): every approved code key is\n    // named in Docs/rbac.md §15, and no unresolved boundary is approved in code even if a document names it.
+    // Supplementary consistency evidence only (runtime never reads documents): every approved code key is
+    // named in Docs/rbac.md §15, and no unresolved boundary is approved in code even if a document names it.
     const fs = require("fs");
     const doc = fs.readFileSync(path.join(__dirname, "../../../Docs/rbac.md"), "utf8").replace(/\r\n/g, "\n");
     const section = doc.slice(doc.indexOf("## 15. Permission Catalog"));
@@ -201,8 +207,8 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
   assert.deepStrictEqual(listed.filter((g) => !g.effective).map((g) => g.grantId).sort(),
     ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"]);
 
-  // New grants are still limited to grantable keys.
-  for (const k of [...UNAPPROVED_MARKETPLACE, "audit:view"]) {
+  // The permissions page can still grant only operationally grantable keys.
+  for (const k of [...UNAPPROVED_MARKETPLACE, "audit:view", "kyc:decide", "fx:resolve_hold"]) {
     await assert.rejects(rbac.grantPermission({ actor: session(SUPER), granteeKeycloakUserId: OPERATOR, permissionKey: k }), /PERMISSION_NOT_GRANTABLE/);
   }
 

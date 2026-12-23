@@ -849,7 +849,7 @@ Each entry records: exact key, description/scope, day-one default and grantabili
 | Category | Meaning | Effective? |
 |---|---|---|
 | Grantable | Approved and operationally grantable through the audited Admin grant path (`GRANTABLE_PERMISSION_KEYS`) | Through an active explicit grant, or as a `super_admin` day-one default |
-| Restricted | Approved, but with special grant restrictions: day-one `super_admin` defaults that have no implemented Admin grant path, and catalogued keys with no Admin path (`payment:confirm`) | Only as a `super_admin` day-one default; never through a stored grant row |
+| Restricted | Approved, but with special grant restrictions: no operational grant path on the permissions page. Held as a `super_admin` day-one default or through an explicit audited grant, as this section allows (`kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm`). `fx:resolve_hold` is held only by the singleton `super_admin` (D-078). | As a day-one default, or through an active explicit grant row; `fx:resolve_hold` never through a row |
 | Proposed | Named in a proposal, not approved (none on this revision) | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
 | Unresolved | Capability boundaries without an approved key, such as marketplace opportunity review, approval and rejection, competition monitoring and offer invalidation | Never |
