@@ -306,7 +306,7 @@ export function DateField({
                 </span>
                 <select
                   aria-label={labels.month}
-                  className={pickerStyles.select}
+                  className={`${pickerStyles.select} ${pickerStyles.monthSelect}`}
                   value={focusParts.month}
                   onChange={(event) => moveTo(focusParts.year, Number(event.target.value))}
                 >
@@ -318,7 +318,7 @@ export function DateField({
                 </select>
                 <select
                   aria-label={labels.year}
-                  className={pickerStyles.select}
+                  className={`${pickerStyles.select} ${pickerStyles.yearSelect}`}
                   value={focusParts.year}
                   onChange={(event) => moveTo(Number(event.target.value), focusParts.month)}
                 >
