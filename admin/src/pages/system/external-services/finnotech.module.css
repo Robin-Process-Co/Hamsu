@@ -4,71 +4,27 @@
   min-width: 0;
 }
 
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+/* Tabs and their panels read as one surface: the tab row sits directly above the panels. */
+.tabbed {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
 }
 
-.tab {
-  min-height: var(--touch-min);
-  padding-inline: var(--space-4);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-default);
-  color: var(--text-primary);
-  cursor: pointer;
+.panelStack {
+  display: grid;
+  gap: var(--section-gap);
+  min-width: 0;
 }
 
-.tab[aria-selected="true"] {
-  background: var(--action-primary);
-  color: var(--text-inverse);
-  border-color: var(--action-primary);
+.panelStack[hidden] {
+  display: none;
 }
 
 .host {
   margin: 0;
   overflow-wrap: anywhere;
   font: var(--font-support);
-}
-
-.select {
-  width: 100%;
-  min-height: var(--control-height);
-}
-
-.select {
-  padding-block: var(--space-2);
-  padding-inline: var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-default);
-  color: var(--text-primary);
-}
-
-.serviceList {
-  display: grid;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.serviceCard {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  min-width: 0;
-}
-
-.serviceHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
 }
 
 .statusGrid {
@@ -140,6 +96,16 @@
   font: var(--font-support);
   color: var(--text-primary);
   cursor: pointer;
+}
+
+.choice > span {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.choiceHint {
+  font: var(--font-caption);
+  color: var(--text-secondary);
 }
 
 .choice input {
@@ -222,6 +188,7 @@
 }
 
 .scope {
+  display: block;
   margin: 0;
   font: var(--font-caption);
   color: var(--text-secondary);
@@ -237,6 +204,7 @@
 }
 
 .tableWrap {
+  position: relative;
   overflow-x: auto;
   min-width: 0;
 }
@@ -287,4 +255,110 @@
 .touchTargets label:has(> input[type="checkbox"]),
 .touchTargets label:has(> input[type="radio"]) {
   min-height: var(--touch-min);
+}
+
+/* A select with its command on one row; wraps under the field on narrow panels. */
+.inlineForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.inlineForm > :first-child {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.serviceTable {
+  min-inline-size: 56rem;
+}
+
+/* The service column is capped so its notes wrap and the status, toggle and action columns stay in view. */
+.serviceHeader {
+  inline-size: 19rem;
+  min-inline-size: 15rem;
+  max-inline-size: 19rem;
+  white-space: normal;
+}
+
+.serviceCell {
+  display: grid;
+  gap: var(--space-1);
+  font-weight: 400;
+  color: var(--text-primary);
+  white-space: normal;
+}
+
+.contractCell {
+  min-inline-size: 7rem;
+}
+
+.serviceTable .badge {
+  white-space: nowrap;
+}
+
+.serviceName {
+  font-weight: 600;
+}
+
+.rowNote {
+  white-space: normal;
+  font: var(--font-caption);
+  color: var(--status-warning-text);
+}
+
+.table td {
+  vertical-align: middle;
+}
+
+.toggle {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+  cursor: pointer;
+}
+
+.toggle input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--action-primary);
+}
+
+.toggle input:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.tableWrap:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+/* The page's one primary action stays in reach while editing a long tab. */
+.formFooter {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+.footerNote {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--status-warning-text);
 }

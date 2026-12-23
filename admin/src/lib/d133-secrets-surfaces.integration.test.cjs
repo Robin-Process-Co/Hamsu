@@ -154,7 +154,8 @@ async function run() {
   assert.equal(/otpValue|accessToken|smtpPassword|messageBody/i.test(uiSrc), false);
   assert.ok(uiSrc.includes("recipientEmail"));
   assert.ok(uiSrc.includes("STATUS_LABELS"));
-  assert.ok(uiSrc.includes("پذیرش SMTP"));
+  // The report must say that SMTP acceptance is not inbox delivery or email verification.
+  assert.ok(uiSrc.includes("سرور ایمیل پیام را پذیرفته است"));
   assertNoCanaries("ui-src", uiSrc);
 
   const { rows: audits } = await query(

@@ -82,6 +82,45 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # TASK 13E: real-editing regressions for LTR value fields on production builds (Main and Admin
+  # /login; Keycloak runs in the isolated VPS acceptance). Playwright 1.66.1 is pinned in
+  # frontend/package-lock.json; its Chromium build is installed for that exact version.
+  ltr-field-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            admin/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: admin
+      - run: npm run build
+        working-directory: frontend
+      - run: npm run build
+        working-directory: admin
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Start production servers
+        run: |
+          (cd frontend && nohup npx next start -p 3000 > /tmp/main.log 2>&1 &)
+          (cd admin && PORT=3100 nohup npx next start -p 3100 > /tmp/admin.log 2>&1 &)
+          for url in http://127.0.0.1:3000/auth/register http://127.0.0.1:3100/login; do
+            for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
+          done
+      - name: Field direction and editing regressions
+        env:
+          MAIN_URL: http://127.0.0.1:3000
+          ADMIN_URL: http://127.0.0.1:3100
+        run: node infra/scripts/ltr-field-regression.e2e.mjs
+
   keycloak-login-provider:
     runs-on: ubuntu-latest
     steps:

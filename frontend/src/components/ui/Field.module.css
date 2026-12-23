@@ -136,10 +136,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* LTR values (email, phone, IDs, passwords, URLs) start at the physical left edge in every
+   locale, including empty, placeholder, focused, invalid, disabled and autofilled states. */
 .ltr {
   direction: ltr;
-  text-align: start;
+  text-align: left;
   unicode-bidi: isolate;
+}
+
+.ltr::placeholder {
+  direction: ltr;
+  text-align: left;
 }
 
 .input.otp {
@@ -153,4 +160,38 @@
   display: none;
   width: 0;
   height: 0;
+}
+
+/* Grouped registration fields (company, CEO): one labelled section per entity. */
+.group {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  min-inline-size: 0;
+}
+
+.legend {
+  padding-inline: var(--space-2);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.checkboxRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  cursor: pointer;
+}
+
+.checkbox {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.3rem 0 0;
+  accent-color: var(--color-action-primary);
+  cursor: pointer;
 }

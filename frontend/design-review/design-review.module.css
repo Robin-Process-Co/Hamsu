@@ -1,0 +1,141 @@
+/* Design-review chrome only. The shell and dashboard inside use their production styles. */
+
+.review {
+  min-height: 100dvh;
+  background: var(--color-surface-subtle);
+}
+
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: #3b2f05;
+  color: #fff7e0;
+  font-size: 0.8125rem;
+}
+
+.label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.label strong {
+  padding: 0 var(--space-2);
+  border-radius: 6px;
+  background: #ffd772;
+  color: #2a2003;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.control select {
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid #c9b77a;
+  padding: 0 var(--space-2);
+  font: inherit;
+}
+
+.switches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.switches legend {
+  float: inline-start;
+  margin-inline-end: var(--space-2);
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+
+.switch input {
+  width: 18px;
+  height: 18px;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid #c9b77a;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.segmented button,
+.reset {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: #ffd772;
+  color: #2a2003;
+  font-weight: 700;
+}
+
+.reset {
+  border: 1px solid #c9b77a;
+  border-radius: 8px;
+}
+
+.toolbar :focus-visible {
+  outline: 2px solid #ffd772;
+  outline-offset: 2px;
+}
+
+.notice {
+  margin: 0;
+  color: #ffe7a3;
+}
+
+.desktop {
+  background: var(--color-surface-page);
+}
+
+/* A phone-sized frame. The transform makes it the containing block for the drawer overlay. */
+.device {
+  width: 390px;
+  height: 780px;
+  margin: var(--space-5) auto;
+  border: 10px solid #1d2a31;
+  border-radius: 28px;
+  overflow: hidden;
+  transform: translateZ(0);
+  background: var(--color-surface-page);
+  box-shadow: 0 20px 50px rgb(13 53 71 / 25%);
+}
+
+.deviceScroll {
+  height: 100%;
+  overflow-y: auto;
+}

@@ -82,6 +82,24 @@ Authorized support shall review and approve identity and mobile verification und
 - CEO identity information.
 - Email.
 
+**Structured collection (D-123 amendment 2026-12-22, TASK 13C):** company registration information and CEO identity information are collected as structured fields, not free text.
+
+| Field | Stage | Rule at registration |
+|---|---|---|
+| Registered legal name | Registration | Required, 1–200 characters |
+| Country of incorporation | Registration | Required, ISO 3166-1 alpha-2 selection |
+| Company type | Registration | Required: Iranian Commercial Code form, or `other` with a short name (1–100) |
+| Registration number | Registration | Required; Latin letters, digits and `/ - .`; Persian digits are normalized |
+| Registration date | Registration | Optional; a real past date |
+| CEO first name, last name | Registration | Required, 1–100 each |
+| CEO nationality | Registration | Required, ISO code; independent of the company's country |
+| Company national identifier | KYB (existing V9 column) | Not collected at registration |
+| Official telephone, postal code, province, city, registered address | Progressive profile | Not collected at registration; columns prepared, OPEN |
+| CEO national or foreign identifier, birth date, mobile | KYB / progressive profile | Not collected at registration; OPEN |
+| Representative identity, position, authority relationship, evidence | KYB | OPEN |
+
+Only the selected category's fields are sent and stored; data typed in an abandoned category is discarded. Accounts registered before this change keep their free-text values verbatim and are never parsed into structured fields. Jurisdiction-specific formats, mandatory progressive fields and evidence rules remain **OPEN** (D-123).
+
 Do **not** infer or add fields, documents, or validation rules beyond this stated minimum for MVP initial registration. The detailed jurisdiction-specific corporate/CEO checklist remains **OPEN** until an approved source is provided and recorded. Unconfirmed fields or provider capabilities shall not be treated as approved requirements. Decisions D-118–D-122 are unchanged by D-123.
 
 Email verification and password creation shall precede access to a limited dashboard.
@@ -720,6 +738,24 @@ Automatic background requests shall not extend the idle timeout. Decision D-136 
 Security reauthentication shall not replace verification of a newly selected authentication method.
 
 Sign-out shall immediately invalidate the current session server-side. Users shall be able to view active sessions and revoke a selected session or all other sessions.
+
+**Session list and revocation (2026-12-22, owner-approved implementation, TASK 13D).**
+- `GET /api/v1/auth/sessions` lists the account's live `auth_session` rows from PostgreSQL. A row is live when it is not revoked and is within the absolute lifetime and the idle window. For each row the response gives:
+  - the start time;
+  - the last activity;
+  - the earlier of the idle and absolute limits;
+  - a current-session marker.
+- Reading the list is not genuine activity and does not move the idle clock.
+- Each row is named by a one-way handle derived from the session id. The response never contains a session id, cookie value, access token or refresh token.
+- `POST /api/v1/auth/sessions/{handle}/revoke` ends one other session.
+- `POST /api/v1/auth/sessions/revoke-others` ends every other session. The current session stays signed in.
+- Both commands require the D-136 mutation proof: an allowed Origin, the session cookie and the bound CSRF token.
+- CSRF token binding (2026-12-22, TASK 13D review): the double-submit CSRF cookie is readable by page script, so the token carries a keyed one-way binding of the session, never the session id itself (format `v2`). Legacy tokens that embedded the session id are rejected; `GET /api/v1/auth/session` re-issues the cookie so live sessions migrate without signing in again.
+- The current session cannot be revoked by handle (`CURRENT_SESSION`). It ends only through sign-out, so the user cannot sign themselves out by mistake.
+- PostgreSQL is updated first and is authoritative. Provider refresh tokens are then revoked on a best-effort basis; a provider failure does not undo the revocation.
+- A database failure answers unavailable and changes nothing.
+- No device, browser or network metadata is collected for this list; none is specified.
+- Concurrent sessions: neither this document nor the code limits how many sessions an account may hold. This change neither adds nor relaxes a limit. A limit or a policy permitting several sessions requires an owner decision.
 
 Password resets and authentication-method resets shall revoke all existing sessions.
 

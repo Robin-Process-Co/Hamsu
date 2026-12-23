@@ -18,6 +18,7 @@ import {
   issueRegistrationContinuation,
   revokeRegistrationContinuation,
 } from "./registration-continuation";
+import { accountCategoryOf, legalEntityColumns, pickRegistrationFields } from "./registration-payload";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
 export const PURPOSE_REGISTRATION_EMAIL = "registration_email_otp";
@@ -71,12 +72,11 @@ export class RegistrationService {
 
     const registrationRequestId = uuidv4();
 
-    let accountCategory = "iranian_individual";
-    if (body.category === "legal_entity") accountCategory = "legal_entity_operator";
-    else if (body.individualOrigin === "non_iranian") accountCategory = "non_iranian_individual";
+    const accountCategory = accountCategoryOf(body);
 
+    // Only the selected category's fields are stored; abandoned category data is dropped.
     const payload = {
-      ...body,
+      ...pickRegistrationFields(body as unknown as Record<string, unknown>, accountCategory),
       email,
       mobile: mobileE164 ?? body.mobile,
       termsVersion: body.termsVersion || "mvp-terms-1",
@@ -164,6 +164,10 @@ export class RegistrationService {
       account_category: string;
       payload: StartRegistrationDto & {
         mobile?: string;
+        /** Present only on requests stored before the V10 structured fields. */
+        companyRegistrationInfo?: string;
+        ceoFullName?: string;
+        ceoIdentityInfo?: string;
         termsVersion?: string;
         privacyVersion?: string;
       };
@@ -230,27 +234,39 @@ export class RegistrationService {
       }
       if (req.account_category === "legal_entity_operator") {
         const orgId = uuidv4();
+        const columns = legalEntityColumns(payload);
         await client.query(
           `INSERT INTO organization (
-            organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at
-          ) VALUES ($1,$2,$3,$4,$5,$5)`,
+            organization_id, legal_name, country_of_incorporation, company_registration_info,
+            registration_data_format, company_type, company_type_other, registration_number,
+            registration_date, created_at, updated_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)`,
           [
             orgId,
             payload.legalName,
             payload.countryOfIncorporation,
-            payload.companyRegistrationInfo,
+            columns.organization.company_registration_info,
+            columns.organization.registration_data_format,
+            columns.organization.company_type,
+            columns.organization.company_type_other,
+            columns.organization.registration_number,
+            columns.organization.registration_date,
             now.toISOString(),
           ],
         );
         await client.query(
           `INSERT INTO organization_operator (
-            user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at
-          ) VALUES ($1,$2,$3,$4,$5)`,
+            user_account_id, organization_id, ceo_full_name, ceo_identity_info,
+            ceo_first_name, ceo_last_name, ceo_nationality_country_code, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [
             userAccountId,
             orgId,
-            payload.ceoFullName,
-            payload.ceoIdentityInfo,
+            columns.operator.ceo_full_name,
+            columns.operator.ceo_identity_info,
+            columns.operator.ceo_first_name,
+            columns.operator.ceo_last_name,
+            columns.operator.ceo_nationality_country_code,
             now.toISOString(),
           ],
         );

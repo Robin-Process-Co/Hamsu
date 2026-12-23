@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DateField, type DateFieldLabels } from "./DateField";
+
+const labels: DateFieldLabels = {
+  openCalendar: "Open calendar",
+  previousMonth: "Previous month",
+  nextMonth: "Next month",
+  month: "Month",
+  year: "Year",
+  close: "Close",
+  format: "Year/month/day",
+  placeholder: "2024/05/20",
+};
+
+function render(locale: string, value: string, error?: string) {
+  return renderToStaticMarkup(
+    createElement(DateField, { id: "d", label: "Date", value, onChange: () => undefined, locale, labels, error }),
+  );
+}
+
+test("a Persian page shows the canonical value as a Jalali date in Persian digits", () => {
+  const html = render("fa", "2026-12-23");
+  assert.match(html, /value="۱۴۰۵\/۱۰\/۰۲"/);
+  assert.match(html, /<input[^>]*type="text"/);
+  assert.match(html, /<input[^>]*dir="ltr"/);
+  assert.match(html, /<input[^>]*inputMode="numeric"/);
+  assert.equal(html.includes('type="date"'), false);
+});
+
+test("an English page shows the same value as a Gregorian date", () => {
+  assert.match(render("en", "2026-12-23"), /value="2026\/12\/23"/);
+});
+
+test("the calendar button and errors are announced", () => {
+  const html = render("fa", "", "Enter a valid date");
+  assert.match(html, /<button[^>]*aria-label="Open calendar"[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /aria-invalid="true"/);
+  assert.match(html, /aria-describedby="d-format d-error"/);
+  assert.match(html, /role="alert"/);
+});
+
+test("raw invalid text is kept so the person can correct it", () => {
+  assert.match(render("fa", "1404/12/30"), /value="1404\/12\/30"/);
+});

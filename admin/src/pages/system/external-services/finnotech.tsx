@@ -3,10 +3,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
-import { SecretInput, TextInput } from "../../../components/ui/Field";
+import { FieldGrid, SecretInput, SelectInput, TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { TabPanel, Tabs, type TabItem } from "../../../components/ui/Tabs";
+import { usePageTab, useUnsavedChangesGuard } from "../../../lib/use-page-tab";
 import styles from "./finnotech.module.css";
+import { formatAdminDateTime } from "../../../lib/admin-date";
 
 const SERVICE_LABELS = {
   identificationInquiry: "استعلام هویت",
@@ -43,6 +46,7 @@ const SERVICE_SCOPES = {
 type ServiceKey = keyof typeof SERVICE_LABELS;
 type ReadinessFlag = "yes" | "no" | "unknown";
 type AuthMode = "client_credentials" | "direct_token";
+type Environment = "" | "sandbox" | "production";
 type ServiceState =
   | "contract_clarification"
   | "not_contracted"
@@ -136,15 +140,31 @@ const SERVICE_KEYS = Object.keys(SERVICE_LABELS) as ServiceKey[];
 
 const EMPTY_SERVICES = Object.fromEntries(SERVICE_KEYS.map((key) => [key, false])) as Record<ServiceKey, boolean>;
 
-const TABS = [
-  { id: "connection", label: "اطلاعات اتصال" },
-  { id: "tokens", label: "مدیریت توکن‌ها" },
-  { id: "services", label: "وضعیت سرویس‌ها" },
-  { id: "sms", label: "تنظیمات پیامک" },
-  { id: "history", label: "تاریخچه تغییرات" },
-] as const;
+const TAB_IDS = ["connection", "tokens", "services", "sms", "history"] as const;
+type TabId = (typeof TAB_IDS)[number];
 
-type TabId = (typeof TABS)[number]["id"];
+const TAB_LABELS: Record<TabId, string> = {
+  connection: "اتصال",
+  tokens: "توکن‌ها",
+  services: "سرویس‌ها",
+  sms: "پیامک",
+  history: "تاریخچه",
+};
+
+/** Tabs whose fields are saved by the shared form action. */
+const EDITABLE_TABS: readonly TabId[] = ["connection", "services", "sms"];
+
+/** Element id of each validated field, in the order errors are focused. */
+const FIELD_IDS = {
+  clientId: "finnotech-client-id",
+  secret: "finnotech-secret",
+  nid: "finnotech-nid",
+  accessToken: "finnotech-access-token",
+  refreshToken: "finnotech-refresh-token",
+  replace: "finnotech-replace",
+} as const;
+type FieldKey = keyof typeof FIELD_IDS;
+const FIELD_ORDER = Object.keys(FIELD_IDS) as FieldKey[];
 
 const FIELD_LABELS: Record<string, string> = {
   environment: "محیط",
@@ -178,14 +198,45 @@ const OPERATION_LABELS: Record<string, string> = {
   migrate: "انتقال",
 };
 
-/** Persian labels for the approved Finnotech audit actions; unknown actions fall back to the code. */
+/** Persian labels for the Finnotech audit actions; an unrecognised action never shows its code. */
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   "admin.finnotech.update": "ویرایش تنظیمات",
   "admin.finnotech.replace": "جایگزینی اطلاعات اتصال",
   "admin.finnotech.rollback": "بازگردانی نسخه",
   "admin.finnotech.credential": "بررسی اتصال",
   "admin.finnotech.token": "مدیریت توکن",
-  "admin.finnotech.denied": "دسترسی رد شد",
+  "admin.finnotech.denied": "رد دسترسی",
+};
+
+/** Persian labels for the reason codes the Finnotech routes write into audit details. */
+const AUDIT_REASON_LABELS: Record<string, string> = {
+  FINNOTECH_TOKEN_REJECTED: "اطلاعات اتصال پذیرفته نشد",
+  FINNOTECH_TOKEN_HTTP_FAILED: "خطای سرور فین‌تک",
+  FINNOTECH_TOKEN_MALFORMED: "پاسخ نامعتبر فین‌تک",
+  FINNOTECH_TOKEN_NETWORK: "اتصال به فین‌تک برقرار نشد",
+  FINNOTECH_NETWORK_BLOCKED: "نشانی IP سرور مجاز نیست",
+  FINNOTECH_TOKEN_STALE: "تنظیمات هم‌زمان تغییر کرد",
+  FINNOTECH_REFRESH_UNAPPROVED: "تمدید توکن تأیید نشده است",
+  FINNOTECH_REFRESH_UNAVAILABLE: "اطلاعات لازم برای تمدید ثبت نشده است",
+  FINNOTECH_UPDATE_CONFLICT: "تغییر هم‌زمان تنظیمات",
+  FINNOTECH_REPLACE_CONFIRMATION_REQUIRED: "جایگزینی تأیید نشد",
+  FINNOTECH_ROLLBACK_INVALID: "نسخه برای بازگردانی در دسترس نیست",
+  FINNOTECH_SERVICE_CONTRACT_PENDING: "قرارداد سرویس تأیید نشده است",
+  FINNOTECH_STORAGE_UNCONFIGURED: "ذخیره‌سازی امن آماده نیست",
+  FINNOTECH_UPDATE_FAILED: "ذخیره انجام نشد",
+  VAULT_UNAVAILABLE: "ذخیره‌سازی امن در دسترس نیست",
+  VAULT_LOGIN_FAILED: "دسترسی به ذخیره‌سازی امن رد شد",
+  VAULT_FORBIDDEN: "دسترسی به ذخیره‌سازی امن رد شد",
+  VAULT_RESPONSE_INVALID: "پاسخ نامعتبر ذخیره‌سازی امن",
+  NOT_CONFIGURED: "اطلاعات اتصال ثبت نشده است",
+  NOT_CONTRACTED: "خارج از قرارداد",
+  SCOPE_NOT_GRANTED: "سرویس در توکن نیست",
+  CONTRACT_PENDING: "قرارداد سرویس تأیید نشده است",
+  FORBIDDEN: "نبود مجوز",
+  PERMISSION_LOOKUP_FAILED: "بررسی مجوز ممکن نشد",
+  SETUP_INCOMPLETE: "راه‌اندازی حساب کامل نیست",
+  CSRF_REJECTED: "درخواست از مبدأ نامعتبر",
+  SECURE_CHANNEL_REQUIRED: "اتصال امن لازم است",
 };
 
 function flagLabel(value: ReadinessFlag | boolean): string {
@@ -194,20 +245,26 @@ function flagLabel(value: ReadinessFlag | boolean): string {
   return "نامشخص";
 }
 
-function hostFor(environment: "" | "sandbox" | "production"): string {
+function hostFor(environment: Environment): string {
   if (environment === "sandbox") return "https://sandboxapi.finnotech.ir";
   if (environment === "production") return "https://api.finnotech.ir";
   return "—";
 }
 
-function formatDate(value: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("fa-IR");
+function environmentLabel(environment: string | null | undefined): string {
+  if (environment === "production") return "عملیاتی";
+  if (environment === "sandbox") return "آزمایشی";
+  return "انتخاب نشده";
 }
 
 function shortActor(id: string): string {
   return id ? `…${id.slice(-6)}` : "—";
+}
+
+function contractLabel(status: ServiceStatus): string {
+  if (!status.contracted) return "خارج از قرارداد";
+  if (!status.contractConfirmed) return "در انتظار توضیح فین‌تک";
+  return status.contractEntitlement === "yes" ? "تأیید شده" : "در قرارداد";
 }
 
 async function readJson(res: Response): Promise<Record<string, unknown>> {
@@ -215,19 +272,20 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
 }
 
 /**
- * Finnotech connection management (D-139, D-140, TASK 11B). Confidential values are write-only:
- * they go to Vault through the Admin backend and are never shown again. A token issued for the
- * credentials is not operational verification of any service.
+ * Finnotech connection management (D-139, D-140, TASK 11B, TASK 12B layout). Confidential values
+ * are write-only: they go to Vault through the Admin backend and are never shown again. A token
+ * issued for the credentials is not operational verification of any service, so the summary keeps
+ * "recorded", "accepted" and "operational" apart. Only the tab id is kept in the URL.
  */
 export default function FinnotechSettingsPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<TabId>("connection");
+  const [tab, selectTab] = usePageTab(TAB_IDS, "connection");
   const [allowed, setAllowed] = useState(false);
   const [view, setView] = useState<Settings | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>("client_credentials");
   const [fallback, setFallback] = useState(false);
   const [clientId, setClientId] = useState("");
-  const [environment, setEnvironment] = useState<"" | "sandbox" | "production">("");
+  const [environment, setEnvironment] = useState<Environment>("");
   const [secret, setSecret] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [refreshToken, setRefreshToken] = useState("");
@@ -244,7 +302,8 @@ export default function FinnotechSettingsPage() {
   const [history, setHistory] = useState<{ versions: HistoryVersion[]; audit: AuditEntry[] | null; auditMessage: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [focusField, setFocusField] = useState<string | null>(null);
 
   const derivedHost = useMemo(() => hostFor(environment), [environment]);
   const storedMaterial = Boolean(view && (view.secretConfigured || view.accessTokenConfigured || view.token.refreshTokenConfigured));
@@ -255,6 +314,24 @@ export default function FinnotechSettingsPage() {
       (refreshToken !== "" && view!.token.refreshTokenConfigured) ||
       (view!.clientId !== "" && clientId.trim() !== view!.clientId && storedMaterial));
 
+  const connectionDirty = Boolean(
+    view &&
+      (authMode !== (view.authMode || "client_credentials") ||
+        fallback !== (view.clientCredentialsFallback === true) ||
+        clientId !== (view.clientId || "") ||
+        environment !== (view.environment || "") ||
+        secret !== "" ||
+        accessToken !== "" ||
+        refreshToken !== "" ||
+        nid !== "" ||
+        replace),
+  );
+  const servicesDirty = Boolean(view && SERVICE_KEYS.some((key) => services[key] !== Boolean(view.services?.[key])));
+  const smsDirty = Boolean(view && (smsFrom !== (view.smsFrom || "") || templateId !== (view.templateId || "")));
+  const dirty = connectionDirty || servicesDirty || smsDirty;
+  useUnsavedChangesGuard(dirty);
+
+  // Runs once: the tab lives in the query string, and a tab change must not refetch the page.
   useEffect(() => {
     void (async () => {
       const meRes = await fetch("/api/auth/me");
@@ -274,7 +351,7 @@ export default function FinnotechSettingsPage() {
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       if (!perms.includes("finnotech:manage")) {
-        setError("مجوز finnotech:manage برای این حساب موجود نیست.");
+        setError("حساب شما مجوز مدیریت تنظیمات فین‌تک را ندارد.");
         setLoading(false);
         return;
       }
@@ -290,7 +367,22 @@ export default function FinnotechSettingsPage() {
       applyView(body as unknown as Settings);
       setLoading(false);
     })();
-  }, [router]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // History loads the first time its tab opens, including when the tab comes from the URL.
+  useEffect(() => {
+    if (tab === "history" && allowed && !history && busy === null) void loadHistory();
+  }, [tab, allowed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Focus moves only after the target panel is visible. The tab follows the URL, which updates after
+  // the shallow route change, so the request stays pending until the field's panel is shown.
+  useEffect(() => {
+    if (!focusField) return;
+    const field = document.getElementById(focusField);
+    if (!field || field.closest("[hidden]")) return;
+    field.focus();
+    setFocusField(null);
+  }, [focusField, tab]);
 
   function applyView(body: Settings) {
     setView(body);
@@ -307,14 +399,15 @@ export default function FinnotechSettingsPage() {
     setRefreshToken("");
     setNid("");
     setReplace(false);
+    setFieldErrors({});
   }
 
   function validate(): boolean {
-    const next: Record<string, string> = {};
+    const next: Partial<Record<FieldKey, string>> = {};
     const id = clientId.trim();
     if (id && (id.length > 128 || /\s/.test(id))) next.clientId = "شناسه برنامه نباید فاصله داشته باشد.";
-    if (nid.trim() && !/^\d{10}$/.test(nid.trim())) next.nid = "کد ملی فراخواننده باید ۱۰ رقم باشد.";
     if (secret && /\s/.test(secret.trim())) next.secret = "گذرواژه برنامه نباید فاصله داشته باشد.";
+    if (nid.trim() && !/^\d{10}$/.test(nid.trim())) next.nid = "کد ملی فراخواننده باید ۱۰ رقم باشد.";
     if (accessToken && (/\s/.test(accessToken.trim()) || accessToken.trim().length < 8)) {
       next.accessToken = "توکن دسترسی کامل نیست یا فاصله دارد.";
     }
@@ -323,16 +416,24 @@ export default function FinnotechSettingsPage() {
     }
     if (replacing && !replace) next.replace = "برای جایگزینی مقادیر ذخیره‌شده این گزینه را تأیید کنید.";
     setFieldErrors(next);
-    return Object.keys(next).length === 0;
+    const first = FIELD_ORDER.find((key) => next[key]);
+    if (first) {
+      // Every validated field lives on the connection tab: an error is never left hidden in another tab.
+      selectTab("connection");
+      setFocusField(FIELD_IDS[first]);
+      return false;
+    }
+    return true;
   }
 
   async function onSave(event?: FormEvent) {
     event?.preventDefault();
+    if (busy !== null) return;
     setError(null);
     setSuccess(null);
     setCheck(null);
     if (!validate()) {
-      setError("چند مقدار نیاز به اصلاح دارد. پیام‌های کنار فیلدها را ببینید.");
+      setError("چند مقدار در زبانهٔ «اتصال» نیاز به اصلاح دارد.");
       return;
     }
     setBusy("save");
@@ -359,12 +460,12 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "ذخیره ناموفق بود.");
+        setError(typeof body.message === "string" ? body.message : "ذخیره انجام نشد.");
         return;
       }
       applyView(body as unknown as Settings);
       setHistory(null);
-      setSuccess("تنظیمات در Vault ذخیره شد. مقادیر محرمانه پاک شدند و دیگر نمایش داده نمی‌شوند.");
+      setSuccess("تنظیمات ذخیره شد. مقادیر محرمانه از فرم پاک شد و دیگر نمایش داده نمی‌شود.");
     } catch {
       setError("ذخیره تنظیمات فین‌تک ممکن نشد.");
     } finally {
@@ -391,7 +492,7 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بررسی اتصال ناموفق بود.");
+        setError(typeof body.message === "string" ? body.message : "بررسی اتصال انجام نشد.");
         return;
       }
       setCheck(body as unknown as CheckResult);
@@ -415,7 +516,7 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "عملیات توکن ناموفق بود.");
+        setError(typeof body.message === "string" ? body.message : "عملیات توکن انجام نشد.");
         return;
       }
       if (action === "validate") setValidity(body as unknown as TokenValidity);
@@ -450,7 +551,11 @@ export default function FinnotechSettingsPage() {
 
   async function onRollback(version: number) {
     if (!view) return;
-    if (!window.confirm(`تنظیمات نسخهٔ ${version.toLocaleString("fa-IR")} به‌عنوان نسخهٔ تازه بازگردانده شود؟`)) return;
+    const label = version.toLocaleString("fa-IR");
+    const prompt = dirty
+      ? `تغییرات ذخیره‌نشده از بین می‌رود. تنظیمات نسخهٔ ${label} به‌عنوان نسخهٔ تازه بازگردانده شود؟`
+      : `تنظیمات نسخهٔ ${label} به‌عنوان نسخهٔ تازه بازگردانده شود؟`;
+    if (!window.confirm(prompt)) return;
     setError(null);
     setSuccess(null);
     setBusy(`rollback:${version}`);
@@ -462,7 +567,7 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بازگردانی ناموفق بود.");
+        setError(typeof body.message === "string" ? body.message : "بازگردانی انجام نشد.");
         return;
       }
       applyView(body as unknown as Settings);
@@ -475,15 +580,45 @@ export default function FinnotechSettingsPage() {
     }
   }
 
-  function selectTab(next: TabId) {
-    setTab(next);
-    if (next === "history" && !history) void loadHistory();
+  function replaceToken() {
+    selectTab("connection");
+    setFocusField(FIELD_IDS.accessToken);
   }
 
-  const saveButton = view ? (
-    <Button type="submit" variant="primary" disabled={busy !== null || !view.secureStorageReady} aria-busy={busy === "save"}>
-      {busy === "save" ? "در حال ذخیره…" : "ذخیره تنظیمات"}
-    </Button>
+  const tabItems: TabItem<TabId>[] = TAB_IDS.map((id) => ({
+    id,
+    label: TAB_LABELS[id],
+    invalid: id === "connection" && Object.keys(fieldErrors).length > 0,
+    edited: (id === "connection" && connectionDirty) || (id === "services" && servicesDirty) || (id === "sms" && smsDirty),
+  }));
+
+  const operationalCount = view
+    ? SERVICE_KEYS.filter((key) => view.serviceStatus[key]?.operationalVerification === "yes").length
+    : 0;
+  // Latest check that issued a token for its scope under the current credentials.
+  const lastSuccessfulCheck = view
+    ? SERVICE_KEYS.filter((key) => view.serviceStatus[key]?.credentialCheck === "yes")
+        .map((key) => view.readiness?.[key]?.lastCheckedAt ?? null)
+        .filter((value): value is string => Boolean(value))
+        .sort()
+        .pop() ?? null
+    : null;
+  const credentialLabel =
+    view?.credentialCheck === "yes" ? "پذیرفته شد" : view?.credentialCheck === "no" ? "پذیرفته نشد" : "بررسی نشده";
+  const checkDisabled = !view || busy !== null || !view.secretConfigured || !view.nidConfigured || !view.environment;
+
+  const checkBanner = check ? (
+    <StatusBanner tone={check.credentialCheck === "succeeded" ? "info" : "error"}>
+      {check.credentialCheck === "succeeded" ? "فین‌تک برای سرویس مورد بررسی توکن صادر کرد." : "فین‌تک توکن صادر نکرد."}{" "}
+      این سرویس در توکن:{" "}
+      {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}. {check.proves}
+      {check.message ? (
+        <>
+          <br />
+          {check.message}
+        </>
+      ) : null}
+    </StatusBanner>
   ) : null;
 
   return (
@@ -491,11 +626,8 @@ export default function FinnotechSettingsPage() {
       <Head>
         <title>تنظیمات فین‌تک · همسو ادمین</title>
       </Head>
-      <AdminShell
-        title="تنظیمات فین‌تک"
-        support="پیکربندی سامانه، سرویس‌های خارجی. اطلاعات محرمانه فقط در Vault نگه‌داری می‌شود و پس از ذخیره نمایش داده نمی‌شود. روشن کردن یک سرویس مجوز قراردادی یا تأیید عملیاتی ایجاد نمی‌کند."
-      >
-        {loading ? <p>در حال بارگذاری…</p> : null}
+      <AdminShell title="تنظیمات فین‌تک" support="مدیریت اطلاعات اتصال و سرویس‌های فین‌تک">
+        {loading ? <p role="status">در حال بارگذاری…</p> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
         {view && allowed ? (
@@ -503,513 +635,575 @@ export default function FinnotechSettingsPage() {
             {!view.secureStorageReady ? (
               <StatusBanner tone="error">{view.secureStorageMessage || "ذخیره‌سازی امن فین‌تک آماده نیست."}</StatusBanner>
             ) : null}
-            <dl className={styles.summary}>
-              <div>
-                <dt>وضعیت اتصال</dt>
-                <dd>{view.configured ? "کامل" : "ناقص"}</dd>
-              </div>
-              <div>
-                <dt>روش احراز</dt>
-                <dd>{view.authMode === "direct_token" ? "توکن صادرشده" : "دریافت خودکار توکن"}</dd>
-              </div>
-              <div>
-                <dt>محیط</dt>
-                <dd>{view.environment === "production" ? "عملیاتی" : view.environment === "sandbox" ? "آزمایشی" : "انتخاب نشده"}</dd>
-              </div>
-              <div>
-                <dt>نسخهٔ پیکربندی</dt>
-                <dd>{view.configVersion.toLocaleString("fa-IR")}</dd>
-              </div>
-              <div>
-                <dt>آخرین تغییر</dt>
-                <dd>{formatDate(view.updatedAt)}</dd>
-              </div>
-            </dl>
+            <section aria-labelledby="finnotech-summary-title">
+              <h2 id="finnotech-summary-title" className="visually-hidden">
+                خلاصهٔ وضعیت
+              </h2>
+              <dl className={styles.summary}>
+                <div>
+                  <dt>اطلاعات اتصال</dt>
+                  <dd>
+                    <span className={styles.badge} data-tone={view.configured ? "info" : "warning"}>
+                      {view.configured ? "ثبت شده" : "ناقص"}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>اعتبار اطلاعات اتصال</dt>
+                  <dd>
+                    <span
+                      className={styles.badge}
+                      data-tone={view.credentialCheck === "yes" ? "success" : view.credentialCheck === "no" ? "error" : undefined}
+                    >
+                      {credentialLabel}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>سرویس‌های عملیاتی</dt>
+                  <dd>
+                    {operationalCount.toLocaleString("fa-IR")} از {SERVICE_KEYS.length.toLocaleString("fa-IR")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>محیط</dt>
+                  <dd>{environmentLabel(view.environment)}</dd>
+                </div>
+                <div>
+                  <dt>آخرین بررسی موفق</dt>
+                  <dd>{formatAdminDateTime(lastSuccessfulCheck)}</dd>
+                </div>
+                <div>
+                  <dt>آخرین تغییر</dt>
+                  <dd>{formatAdminDateTime(view.updatedAt)}</dd>
+                </div>
+              </dl>
+            </section>
             {view.missingFields.length > 0 ? (
               <StatusBanner tone="warning">
                 برای اتصال این مقادیر لازم است: {view.missingFields.map((f) => FIELD_LABELS[f] ?? f).join("، ")}.
               </StatusBanner>
             ) : null}
 
-            <div className={styles.tabs} role="tablist" aria-label="بخش‌های تنظیمات فین‌تک">
-              {TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  id={`finnotech-tab-${item.id}`}
-                  className={styles.tab}
-                  aria-selected={tab === item.id}
-                  aria-controls={`finnotech-panel-${item.id}`}
-                  onClick={() => selectTab(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <div className={styles.tabbed}>
+              <Tabs items={tabItems} value={tab} onChange={selectTab} label="بخش‌های تنظیمات فین‌تک" idBase="finnotech" />
 
-            {tab === "connection" ? (
-              <Panel title="اطلاعات اتصال">
-                <div role="tabpanel" id="finnotech-panel-connection" aria-labelledby="finnotech-tab-connection" className={styles.panelBody}>
-                  <fieldset className={styles.fieldset}>
-                    <legend className={styles.legend}>روش احراز</legend>
-                    <label className={styles.choice}>
-                      <input
-                        type="radio"
-                        name="finnotech-auth-mode"
-                        value="client_credentials"
-                        checked={authMode === "client_credentials"}
-                        onChange={() => setAuthMode("client_credentials")}
-                      />
-                      دریافت خودکار توکن (Client Credentials): شناسه برنامه، گذرواژه برنامه و کد ملی فراخواننده لازم است.
-                    </label>
-                    <label className={styles.choice}>
-                      <input
-                        type="radio"
-                        name="finnotech-auth-mode"
-                        value="direct_token"
-                        checked={authMode === "direct_token"}
-                        onChange={() => setAuthMode("direct_token")}
-                      />
-                      توکن صادرشده در کنسول فین‌تک: شناسه برنامه و توکن دسترسی لازم است. پس از انقضا، توکن تازه را در همین صفحه وارد کنید.
-                    </label>
-                    {authMode === "direct_token" ? (
+              <TabPanel idBase="finnotech" id="connection" active={tab === "connection"} className={styles.panelStack}>
+                <Panel title="اطلاعات اتصال">
+                  <div className={styles.panelBody}>
+                    <fieldset className={styles.fieldset}>
+                      <legend className={styles.legend}>روش احراز</legend>
                       <label className={styles.choice}>
                         <input
-                          type="checkbox"
-                          checked={fallback}
-                          onChange={(event) => setFallback(event.target.checked)}
-                          aria-describedby="finnotech-fallback-help"
+                          type="radio"
+                          name="finnotech-auth-mode"
+                          value="client_credentials"
+                          checked={authMode === "client_credentials"}
+                          onChange={() => setAuthMode("client_credentials")}
                         />
-                        اجازه دریافت خودکار توکن پس از انقضا یا رد توکن صادرشده
+                        <span>
+                          دریافت خودکار توکن
+                          <span className={styles.choiceHint}>با شناسه برنامه، گذرواژه برنامه و کد ملی فراخواننده</span>
+                        </span>
                       </label>
+                      <label className={styles.choice}>
+                        <input
+                          type="radio"
+                          name="finnotech-auth-mode"
+                          value="direct_token"
+                          checked={authMode === "direct_token"}
+                          onChange={() => setAuthMode("direct_token")}
+                        />
+                        <span>
+                          توکن صادرشده در کنسول فین‌تک
+                          <span className={styles.choiceHint}>پس از انقضا، توکن تازه را در همین صفحه وارد کنید</span>
+                        </span>
+                      </label>
+                      {authMode === "direct_token" ? (
+                        <label className={styles.choice}>
+                          <input
+                            type="checkbox"
+                            checked={fallback}
+                            onChange={(event) => setFallback(event.target.checked)}
+                            aria-describedby="finnotech-fallback-help"
+                          />
+                          <span>
+                            دریافت خودکار توکن پس از انقضا یا رد توکن صادرشده
+                            <span id="finnotech-fallback-help" className={styles.choiceHint}>
+                              پیش‌فرض خاموش است. اگر روشن باشد و گذرواژه برنامه و کد ملی ذخیره شده باشد، توکن تازه خودکار دریافت می‌شود.
+                            </span>
+                          </span>
+                        </label>
+                      ) : null}
+                    </fieldset>
+                    <FieldGrid>
+                      <div className={styles.fieldGroup}>
+                        <SelectInput
+                          id="finnotech-environment"
+                          label="محیط"
+                          requirement="required"
+                          value={environment}
+                          onChange={(event) => setEnvironment(event.target.value as Environment)}
+                        >
+                          <option value="">انتخاب نشده</option>
+                          <option value="sandbox">آزمایشی</option>
+                          <option value="production">عملیاتی</option>
+                        </SelectInput>
+                        <p className={styles.host}>
+                          میزبان:{" "}
+                          <bdi className="ltr-isolate" dir="ltr">
+                            {derivedHost}
+                          </bdi>
+                        </p>
+                      </div>
+                      <TextInput
+                        id={FIELD_IDS.clientId}
+                        label="شناسه برنامه"
+                        requirement="required"
+                        value={clientId}
+                        onChange={(event) => setClientId(event.target.value)}
+                        error={fieldErrors.clientId}
+                        ltr
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <SecretInput
+                        id={FIELD_IDS.secret}
+                        label="گذرواژه برنامه"
+                        requirement={authMode === "client_credentials" ? "required" : "optional"}
+                        value={secret}
+                        onChange={(event) => setSecret(event.target.value)}
+                        error={fieldErrors.secret}
+                        hint={view.secretConfigured ? "ذخیره شده. برای حفظ مقدار فعلی خالی بگذارید." : "ذخیره نشده."}
+                        autoComplete="new-password"
+                        disabled={!view.secureStorageReady}
+                      />
+                      <TextInput
+                        id={FIELD_IDS.nid}
+                        label="کد ملی فراخواننده"
+                        requirement={authMode === "client_credentials" ? "required" : "conditional"}
+                        value={nid}
+                        onChange={(event) => setNid(event.target.value)}
+                        error={fieldErrors.nid}
+                        hint={
+                          view.nidMasked ? `ذخیره شده: ${view.nidMasked}. برای حفظ مقدار فعلی خالی بگذارید.` : "ذخیره نشده."
+                        }
+                        ltr
+                        inputMode="numeric"
+                        autoComplete="off"
+                      />
+                      <SecretInput
+                        id={FIELD_IDS.accessToken}
+                        label="توکن دسترسی"
+                        requirement={authMode === "direct_token" ? "required" : "optional"}
+                        value={accessToken}
+                        onChange={(event) => setAccessToken(event.target.value)}
+                        error={fieldErrors.accessToken}
+                        hint={view.accessTokenConfigured ? "ذخیره شده. برای حفظ مقدار فعلی خالی بگذارید." : "ذخیره نشده."}
+                        autoComplete="off"
+                        disabled={!view.secureStorageReady}
+                      />
+                      <SecretInput
+                        id={FIELD_IDS.refreshToken}
+                        label="توکن تمدید"
+                        requirement="optional"
+                        value={refreshToken}
+                        onChange={(event) => setRefreshToken(event.target.value)}
+                        error={fieldErrors.refreshToken}
+                        hint={view.token.refreshTokenConfigured ? "ذخیره شده. برای حفظ مقدار فعلی خالی بگذارید." : "ذخیره نشده."}
+                        autoComplete="off"
+                        disabled={!view.secureStorageReady}
+                      />
+                    </FieldGrid>
+                    {storedMaterial ? (
+                      <div className={styles.fieldGroup}>
+                        <label className={styles.choice}>
+                          <input
+                            id={FIELD_IDS.replace}
+                            type="checkbox"
+                            checked={replace}
+                            onChange={(event) => setReplace(event.target.checked)}
+                            aria-describedby={`finnotech-replace-help${fieldErrors.replace ? " finnotech-replace-error" : ""}`}
+                            aria-invalid={fieldErrors.replace ? true : undefined}
+                          />
+                          <span>
+                            جایگزینی اطلاعات اتصال
+                            <span id="finnotech-replace-help" className={styles.choiceHint}>
+                              مقادیر محرمانهٔ ذخیره‌شده فقط با تأیید این گزینه جایگزین می‌شوند. نسخهٔ قبلی در تاریخچه می‌ماند.
+                            </span>
+                          </span>
+                        </label>
+                        {fieldErrors.replace ? (
+                          <p id="finnotech-replace-error" className={styles.fieldError} role="alert">
+                            {fieldErrors.replace}
+                          </p>
+                        ) : null}
+                      </div>
                     ) : null}
-                    {authMode === "direct_token" ? (
-                      <p id="finnotech-fallback-help" className={panelStyles.muted}>
-                        به‌طور پیش‌فرض خاموش است: با انقضا یا رد توکن صادرشده، سرویس‌های فین‌تک بسته می‌شوند و روش احراز به‌طور ضمنی تغییر نمی‌کند. با روشن کردن آن، اگر گذرواژه برنامه و کد ملی ذخیره باشد، سرویس هویت با Client Credentials توکن تازه می‌گیرد.
-                      </p>
-                    ) : null}
-                  </fieldset>
-                  <div className={styles.fieldGroup}>
-                    <label className={panelStyles.muted} htmlFor="finnotech-environment">
-                      محیط آزمایشی / عملیاتی (الزامی)
-                    </label>
-                    <select
-                      id="finnotech-environment"
-                      className={styles.select}
-                      value={environment}
-                      onChange={(event) => setEnvironment(event.target.value as "" | "sandbox" | "production")}
-                    >
-                      <option value="">انتخاب نشده</option>
-                      <option value="sandbox">آزمایشی</option>
-                      <option value="production">عملیاتی</option>
-                    </select>
-                    <p className={styles.host}>
-                      میزبان مشتق‌شده:{" "}
-                      <span className="ltr-isolate" dir="ltr">
-                        {derivedHost}
-                      </span>
-                    </p>
                   </div>
-                  <TextInput
-                    label="شناسه برنامه (Client ID) — الزامی"
-                    value={clientId}
-                    onChange={(event) => setClientId(event.target.value)}
-                    error={fieldErrors.clientId}
-                    ltr
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <SecretInput
-                    label={`گذرواژه برنامه (Client Secret) — ${authMode === "client_credentials" ? "الزامی" : "اختیاری"}`}
-                    value={secret}
-                    onChange={(event) => setSecret(event.target.value)}
-                    error={fieldErrors.secret}
-                    hint={view.secretConfigured ? "ذخیره شده (مخفی). خالی بگذارید تا مقدار فعلی حفظ شود." : "ذخیره نشده."}
-                    autoComplete="new-password"
-                    disabled={!view.secureStorageReady}
-                  />
-                  <SecretInput
-                    label={`توکن دسترسی (Access Token) — ${authMode === "direct_token" ? "الزامی" : "اختیاری"}`}
-                    value={accessToken}
-                    onChange={(event) => setAccessToken(event.target.value)}
-                    error={fieldErrors.accessToken}
-                    hint={view.accessTokenConfigured ? "ذخیره شده (مخفی). خالی بگذارید تا مقدار فعلی حفظ شود." : "ذخیره نشده."}
-                    autoComplete="off"
-                    disabled={!view.secureStorageReady}
-                  />
-                  <SecretInput
-                    label="توکن تمدید (Refresh Token) — اختیاری"
-                    value={refreshToken}
-                    onChange={(event) => setRefreshToken(event.target.value)}
-                    error={fieldErrors.refreshToken}
-                    hint={view.token.refreshTokenConfigured ? "ذخیره شده (مخفی). خالی بگذارید تا مقدار فعلی حفظ شود." : "ذخیره نشده."}
-                    autoComplete="off"
-                    disabled={!view.secureStorageReady}
-                  />
-                  <TextInput
-                    label={`کد ملی فراخواننده — ${authMode === "client_credentials" ? "الزامی" : "در صورت نیاز"}`}
-                    value={nid}
-                    onChange={(event) => setNid(event.target.value)}
-                    error={fieldErrors.nid}
-                    hint={`ذخیره‌شده: ${view.nidMasked || "ندارد"}. خالی بگذارید تا مقدار فعلی حفظ شود.`}
-                    ltr
-                    inputMode="numeric"
-                    autoComplete="off"
-                  />
-                  {storedMaterial ? (
-                    <div className={styles.fieldGroup}>
-                      <label className={styles.choice}>
-                        <input
-                          type="checkbox"
-                          checked={replace}
-                          onChange={(event) => setReplace(event.target.checked)}
-                          aria-describedby="finnotech-replace-help"
-                          aria-invalid={Boolean(fieldErrors.replace)}
-                        />
-                        جایگزینی اطلاعات اتصال
-                      </label>
-                      <p id="finnotech-replace-help" className={panelStyles.muted}>
-                        مقادیر محرمانهٔ ذخیره‌شده فقط با تأیید این گزینه جایگزین می‌شوند. نسخهٔ قبلی در تاریخچه برای بازگردانی می‌ماند.
-                      </p>
-                      {fieldErrors.replace ? <p className={styles.fieldError}>{fieldErrors.replace}</p> : null}
-                    </div>
-                  ) : null}
-                  <div className={styles.actions}>{saveButton}</div>
-                  <div className={styles.fieldGroup}>
-                    <label className={panelStyles.muted} htmlFor="finnotech-check-scope">
-                      اسکوپ بررسی اتصال
-                    </label>
-                    <select
-                      id="finnotech-check-scope"
-                      className={styles.select}
-                      value={checkScope}
-                      onChange={(event) => setCheckScope(event.target.value)}
-                    >
-                      {SERVICE_KEYS.map((key) => (
-                        <option key={key} value={SERVICE_SCOPES[key]}>
-                          {SERVICE_LABELS[key]}
-                        </option>
-                      ))}
-                    </select>
+                </Panel>
+                <Panel title="بررسی اتصال">
+                  <div className={styles.panelBody}>
                     <p className={panelStyles.muted}>
-                      بررسی اتصال فقط از سرویس توکن فین‌تک با شناسه، گذرواژه و کد ملی ذخیره‌شده توکن می‌گیرد؛ پیامکی نمی‌فرستد و هزینهٔ استعلام ندارد.
+                      با اطلاعات ذخیره‌شده از فین‌تک توکن گرفته می‌شود. پیامکی ارسال نمی‌شود و هزینهٔ استعلام ندارد.
                     </p>
-                    <div className={styles.actions}>
+                    <div className={styles.inlineForm}>
+                      <SelectInput
+                        id="finnotech-check-scope"
+                        label="سرویس مورد بررسی"
+                        value={checkScope}
+                        onChange={(event) => setCheckScope(event.target.value)}
+                      >
+                        {SERVICE_KEYS.map((key) => (
+                          <option key={key} value={SERVICE_SCOPES[key]}>
+                            {SERVICE_LABELS[key]}
+                          </option>
+                        ))}
+                      </SelectInput>
                       <Button
                         type="button"
                         variant="secondary"
                         onClick={() => void onCheck()}
-                        disabled={busy !== null || !view.secretConfigured || !view.nidConfigured || !view.environment}
+                        disabled={checkDisabled}
                         aria-busy={busy === `check:${checkScope}`}
                       >
                         {busy === `check:${checkScope}` ? "در حال بررسی…" : "بررسی اتصال"}
                       </Button>
                     </div>
+                    {tab === "connection" ? checkBanner : null}
                   </div>
-                  {check ? (
-                    <StatusBanner tone={check.credentialCheck === "succeeded" ? "info" : "error"}>
-                      {check.credentialCheck === "succeeded" ? "دریافت توکن برای اسکوپ بررسی‌شده انجام شد." : "دریافت توکن انجام نشد."}{" "}
-                      اسکوپ در پاسخ:{" "}
-                      {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}. {check.proves}
-                      {check.message ? (
-                        <>
-                          <br />
-                          {check.message}
-                        </>
-                      ) : null}
-                    </StatusBanner>
-                  ) : null}
-                </div>
-              </Panel>
-            ) : null}
+                </Panel>
+              </TabPanel>
 
-            {tab === "tokens" ? (
-              <Panel title="مدیریت توکن‌ها">
-                <div role="tabpanel" id="finnotech-panel-tokens" aria-labelledby="finnotech-tab-tokens" className={styles.panelBody}>
-                  <dl className={styles.statusGrid}>
-                    <div>
-                      <dt>توکن دسترسی</dt>
-                      <dd>
-                        {view.accessTokenConfigured
-                          ? view.token.source === "rotated"
-                            ? "ذخیره شده (تمدیدشده)"
-                            : "ذخیره شده"
-                          : "ذخیره نشده"}
-                      </dd>
+              <TabPanel idBase="finnotech" id="tokens" active={tab === "tokens"} className={styles.panelStack}>
+                <Panel title="وضعیت توکن">
+                  <div className={styles.panelBody}>
+                    <dl className={styles.statusGrid}>
+                      <div>
+                        <dt>روش احراز</dt>
+                        <dd>{view.authMode === "direct_token" ? "توکن صادرشده در کنسول" : "دریافت خودکار توکن"}</dd>
+                      </div>
+                      <div>
+                        <dt>توکن دسترسی</dt>
+                        <dd>{view.accessTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</dd>
+                      </div>
+                      <div>
+                        <dt>انقضا</dt>
+                        <dd>
+                          {view.token.expiresAt
+                            ? `${formatAdminDateTime(view.token.expiresAt)}${view.token.expired ? " (منقضی)" : ""}`
+                            : "نامشخص"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>منبع توکن</dt>
+                        <dd>
+                          {view.token.source === "rotated" ? "تمدید خودکار" : view.token.source === "bundle" ? "ثبت دستی" : "—"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>توکن تمدید</dt>
+                        <dd>{view.token.refreshTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</dd>
+                      </div>
+                      <div>
+                        <dt>تمدید توکن</dt>
+                        <dd>{view.refreshAvailable ? "در دسترس" : "غیرفعال"}</dd>
+                      </div>
+                    </dl>
+                    {view.token.scopes ? (
+                      <p className={panelStyles.muted}>
+                        سرویس‌های توکن:{" "}
+                        <bdi className="ltr-isolate" dir="ltr">
+                          {view.token.scopes.join(", ") || "—"}
+                        </bdi>
+                      </p>
+                    ) : null}
+                    {!view.refreshAvailable ? (
+                      <StatusBanner tone="warning">
+                        تمدید توکن تا تأیید قرارداد فنی فین‌تک غیرفعال است و درخواست تمدیدی ارسال نمی‌شود.{" "}
+                        {view.authMode === "direct_token"
+                          ? view.clientCredentialsFallback
+                            ? "پس از انقضا، توکن تازه خودکار دریافت می‌شود."
+                            : "پس از انقضا، توکن تازه را از کنسول فین‌تک در زبانهٔ «اتصال» وارد کنید."
+                          : "در روش دریافت خودکار، توکن تازه پیش از انقضا دریافت می‌شود."}
+                      </StatusBanner>
+                    ) : null}
+                    <div className={styles.actions}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => void onToken("validate")}
+                        disabled={busy !== null}
+                        aria-busy={busy === "token:validate"}
+                      >
+                        {busy === "token:validate" ? "در حال بررسی…" : "بررسی اعتبار توکن"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => void onToken("refresh")}
+                        disabled={busy !== null || !view.refreshAvailable}
+                        aria-busy={busy === "token:refresh"}
+                      >
+                        {busy === "token:refresh" ? "در حال تمدید…" : "تمدید توکن"}
+                      </Button>
+                      <Button type="button" variant="ghost" onClick={replaceToken} disabled={busy !== null}>
+                        ثبت توکن تازه
+                      </Button>
                     </div>
-                    <div>
-                      <dt>انقضا</dt>
-                      <dd>
-                        {view.token.expiresAt
-                          ? `${formatDate(view.token.expiresAt)}${view.token.expired ? " (منقضی)" : ""}`
-                          : "نامشخص"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>توکن تمدید</dt>
-                      <dd>{view.token.refreshTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</dd>
-                    </div>
-                    <div>
-                      <dt>تمدید خودکار</dt>
-                      <dd>{view.refreshAvailable ? "فعال" : "غیرفعال"}</dd>
-                    </div>
-                  </dl>
-                  {view.token.scopes ? (
+                    {validity ? (
+                      <StatusBanner tone={!validity.present || validity.expired ? "warning" : "info"}>{validity.message}</StatusBanner>
+                    ) : null}
+                  </div>
+                </Panel>
+              </TabPanel>
+
+              <TabPanel idBase="finnotech" id="services" active={tab === "services"} className={styles.panelStack}>
+                <Panel title="سرویس‌ها">
+                  <div className={styles.panelBody}>
                     <p className={panelStyles.muted}>
-                      اسکوپ‌های توکن:{" "}
-                      <span className="ltr-isolate" dir="ltr">
-                        {view.token.scopes.join(", ") || "—"}
-                      </span>
+                      «احراز شده» یعنی فین‌تک برای این سرویس توکن صادر کرده است؛ «عملیاتی» فقط پس از یک فراخوانی واقعی موفق نمایش داده می‌شود.
                     </p>
-                  ) : null}
-                  {!view.refreshAvailable ? (
-                    <StatusBanner tone="warning">
-                      تمدید توکن غیرفعال است. مستندات فین‌تک برای این سرویس دو نشانی متفاوت دارد و تا تأیید قرارداد فنی آن، هیچ درخواست تمدیدی ارسال نمی‌شود. توکن تمدید ذخیره می‌ماند.
-                      {" "}
-                      {view.authMode === "direct_token"
-                        ? view.clientCredentialsFallback
-                          ? "پس از انقضا، سرویس هویت با Client Credentials توکن تازه می‌گیرد."
-                          : "پس از انقضا، توکن تازه را از کنسول فین‌تک در بخش اطلاعات اتصال وارد کنید."
-                        : "در روش دریافت خودکار، سرویس هویت پیش از انقضا توکن تازه می‌گیرد."}
-                    </StatusBanner>
-                  ) : null}
-                  <div className={styles.actions}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => void onToken("validate")}
-                      disabled={busy !== null}
-                      aria-busy={busy === "token:validate"}
-                    >
-                      {busy === "token:validate" ? "در حال بررسی…" : "بررسی اعتبار توکن"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => void onToken("refresh")}
-                      disabled={busy !== null || !view.refreshAvailable}
-                      aria-busy={busy === "token:refresh"}
-                    >
-                      {busy === "token:refresh" ? "در حال تمدید…" : "تمدید توکن"}
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={() => selectTab("connection")} disabled={busy !== null}>
-                      جایگزینی اطلاعات اتصال
-                    </Button>
-                  </div>
-                  {validity ? (
-                    <StatusBanner tone={!validity.present || validity.expired ? "warning" : "info"}>{validity.message}</StatusBanner>
-                  ) : null}
-                </div>
-              </Panel>
-            ) : null}
-
-            {tab === "services" ? (
-              <Panel title="وضعیت سرویس‌ها">
-                <div role="tabpanel" id="finnotech-panel-services" aria-labelledby="finnotech-tab-services" className={styles.panelBody}>
-                  <p className={panelStyles.muted}>
-                    هر سرویس مستقل است. «احراز شده» یعنی برای این نسخهٔ اعتبارنامه توکن همان اسکوپ صادر شد؛ «عملیاتی» فقط پس از فراخوانی واقعی موفق سرویس هویت نمایش داده می‌شود.
-                  </p>
-                  <ul className={styles.serviceList}>
-                    {SERVICE_KEYS.map((key) => {
-                      const status = view.serviceStatus[key];
-                      const state = STATE_LABELS[status.state] ?? STATE_LABELS.not_configured;
-                      const message = view.readiness?.[key]?.message;
-                      return (
-                        <li key={key} className={styles.serviceCard}>
-                          <div className={styles.serviceHead}>
-                            <strong>{SERVICE_LABELS[key]}</strong>
-                            <span className={styles.badge} data-tone={state.tone}>
-                              {state.label}
-                            </span>
-                          </div>
-                          <p className={styles.scope} dir="ltr">
-                            {SERVICE_SCOPES[key]}
-                          </p>
-                          <dl className={styles.statusGrid}>
-                            <div>
-                              <dt>پیکربندی‌شده</dt>
-                              <dd>{flagLabel(status.configured)}</dd>
-                            </div>
-                            <div>
-                              <dt>فعال</dt>
-                              <dd>{flagLabel(status.serviceEnabled)}</dd>
-                            </div>
-                            <div>
-                              <dt>احراز شده</dt>
-                              <dd>{flagLabel(status.credentialCheck)}</dd>
-                            </div>
-                            <div>
-                              <dt>در قرارداد</dt>
-                              <dd>{status.contracted ? "بله" : "خیر"}</dd>
-                            </div>
-                            <div>
-                              <dt>مجوز تأییدشده</dt>
-                              <dd>{flagLabel(status.contractEntitlement)}</dd>
-                            </div>
-                            <div>
-                              <dt>عملیاتی</dt>
-                              <dd>{flagLabel(status.operationalVerification)}</dd>
-                            </div>
-                          </dl>
-                          {message ? <StatusBanner tone="warning">{message}</StatusBanner> : null}
-                          <div className={styles.actions}>
-                            <label className={styles.choice}>
-                              <input
-                                type="checkbox"
-                                checked={services[key] && status.contractConfirmed}
-                                disabled={!status.contractConfirmed}
-                                onChange={(event) => setServices({ ...services, [key]: event.target.checked })}
-                              />
-                              فعال‌سازی سرویس
-                            </label>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              onClick={() => void onCheck(SERVICE_SCOPES[key])}
-                              disabled={busy !== null || !view.secretConfigured || !view.nidConfigured || !view.environment || !status.contractConfirmed}
-                              aria-busy={busy === `check:${SERVICE_SCOPES[key]}`}
-                            >
-                              {busy === `check:${SERVICE_SCOPES[key]}` ? "در حال بررسی…" : "بررسی اتصال این سرویس"}
-                            </Button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <div className={styles.actions}>{saveButton}</div>
-                </div>
-              </Panel>
-            ) : null}
-
-            {tab === "sms" ? (
-              <Panel title="تنظیمات پیامک">
-                <div role="tabpanel" id="finnotech-panel-sms" aria-labelledby="finnotech-tab-sms" className={styles.panelBody}>
-                  <p className={panelStyles.muted}>
-                    وضعیت: {view.smsConfigured ? "سرشماره ثبت شده" : "سرشماره ثبت نشده"}. این بخش سیاست رمز یک‌بارمصرف را تغییر نمی‌دهد و پیامک آزمایشی نمی‌فرستد.
-                  </p>
-                  <TextInput
-                    label="سرشماره پیامک — در صورت نیاز"
-                    value={smsFrom}
-                    onChange={(event) => setSmsFrom(event.target.value)}
-                    hint="برای پیامک رمز یک‌بارمصرف فین‌تکست لازم است."
-                    ltr
-                    inputMode="numeric"
-                    autoComplete="off"
-                  />
-                  <TextInput
-                    label="شناسه قالب پیامک — در صورت نیاز"
-                    value={templateId}
-                    onChange={(event) => setTemplateId(event.target.value)}
-                    ltr
-                    autoComplete="off"
-                  />
-                  <div className={styles.actions}>{saveButton}</div>
-                </div>
-              </Panel>
-            ) : null}
-
-            {tab === "history" ? (
-              <Panel title="تاریخچه تغییرات">
-                <div role="tabpanel" id="finnotech-panel-history" aria-labelledby="finnotech-tab-history" className={styles.panelBody}>
-                  <p className={panelStyles.muted}>
-                    هر ذخیره یک نسخهٔ جدید در Vault است. فقط نام فیلدهای تغییرکرده نمایش داده می‌شود، نه مقدار آن‌ها. بازگردانی، نسخهٔ قدیمی را به‌عنوان نسخهٔ تازه ثبت می‌کند.
-                  </p>
-                  {busy === "history" && !history ? <p>در حال بارگذاری…</p> : null}
-                  {history && history.versions.length === 0 ? <p className={panelStyles.muted}>هنوز نسخه‌ای ذخیره نشده است.</p> : null}
-                  {history && history.versions.length > 0 ? (
-                    <div className={styles.tableWrap}>
-                      <table className={styles.table}>
-                        <caption className="visually-hidden">نسخه‌های پیکربندی فین‌تک</caption>
+                    <div className={styles.tableWrap} role="region" aria-label="جدول سرویس‌های فین‌تک" tabIndex={0}>
+                      <table className={`${styles.table} ${styles.serviceTable}`}>
+                        <caption className="visually-hidden">سرویس‌های فین‌تک</caption>
                         <thead>
                           <tr>
-                            <th scope="col">نسخه</th>
-                            <th scope="col">زمان</th>
-                            <th scope="col">عملیات</th>
-                            <th scope="col">کاربر</th>
-                            <th scope="col">فیلدهای تغییرکرده</th>
-                            <th scope="col">اقدام</th>
+                            <th scope="col">سرویس</th>
+                            <th scope="col">پیکربندی</th>
+                            <th scope="col">قرارداد</th>
+                            <th scope="col">وضعیت</th>
+                            <th scope="col">فعال</th>
+                            <th scope="col">آخرین بررسی</th>
+                            <th scope="col">
+                              <span className="visually-hidden">اقدام</span>
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
-                          {history.versions.map((item) => (
-                            <tr key={item.version}>
-                              <td className={styles.numeric}>{item.version.toLocaleString("fa-IR")}</td>
-                              <td>{formatDate(item.createdAt)}</td>
-                              <td>
-                                {OPERATION_LABELS[item.operation] ?? (item.operation || "—")}
-                                {item.restoredFrom ? ` از نسخهٔ ${item.restoredFrom.toLocaleString("fa-IR")}` : ""}
-                              </td>
-                              <td dir="ltr" className={styles.identifier}>
-                                {shortActor(item.actorId)}
-                              </td>
-                              <td>{item.changedFields.length ? item.changedFields.map((f) => FIELD_LABELS[f] ?? f).join("، ") : "—"}</td>
-                              <td>
-                                {item.current ? (
-                                  "نسخهٔ فعلی"
-                                ) : item.available ? (
+                          {SERVICE_KEYS.map((key) => {
+                            const status = view.serviceStatus[key];
+                            const state = STATE_LABELS[status.state] ?? STATE_LABELS.not_configured;
+                            const message = view.readiness?.[key]?.message;
+                            const checking = busy === `check:${SERVICE_SCOPES[key]}`;
+                            return (
+                              <tr key={key}>
+                                <th scope="row" className={styles.serviceHeader}>
+                                  <div className={styles.serviceCell}>
+                                    <span className={styles.serviceName}>{SERVICE_LABELS[key]}</span>
+                                    <bdi className={styles.scope} dir="ltr">
+                                      {SERVICE_SCOPES[key]}
+                                    </bdi>
+                                    {message ? <span className={styles.rowNote}>{message}</span> : null}
+                                  </div>
+                                </th>
+                                <td>{flagLabel(status.configured)}</td>
+                                <td className={styles.contractCell}>{contractLabel(status)}</td>
+                                <td>
+                                  <span className={styles.badge} data-tone={state.tone}>
+                                    {state.label}
+                                  </span>
+                                </td>
+                                <td>
+                                  <label className={styles.toggle}>
+                                    <input
+                                      type="checkbox"
+                                      checked={services[key] && status.contractConfirmed}
+                                      disabled={!status.contractConfirmed}
+                                      onChange={(event) => setServices({ ...services, [key]: event.target.checked })}
+                                    />
+                                    <span className="visually-hidden">فعال‌سازی {SERVICE_LABELS[key]}</span>
+                                  </label>
+                                </td>
+                                <td className={styles.nowrap}>{formatAdminDateTime(view.readiness?.[key]?.lastCheckedAt)}</td>
+                                <td>
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    onClick={() => void onRollback(item.version)}
-                                    disabled={busy !== null}
-                                    aria-busy={busy === `rollback:${item.version}`}
+                                    onClick={() => void onCheck(SERVICE_SCOPES[key])}
+                                    disabled={checkDisabled || !status.contractConfirmed}
+                                    aria-busy={checking}
                                   >
-                                    بازگردانی
+                                    {checking ? "در حال بررسی…" : "بررسی"}
+                                    <span className="visually-hidden"> {SERVICE_LABELS[key]}</span>
                                   </Button>
-                                ) : (
-                                  "در دسترس نیست"
-                                )}
-                              </td>
-                            </tr>
-                          ))}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
-                  ) : null}
-                  <h3 className={styles.subTitle}>رخدادهای ممیزی</h3>
-                  {history?.auditMessage ? <p className={panelStyles.muted}>{history.auditMessage}</p> : null}
-                  {history?.audit && history.audit.length === 0 ? <p className={panelStyles.muted}>رخدادی ثبت نشده است.</p> : null}
-                  {history?.audit && history.audit.length > 0 ? (
-                    <div className={styles.tableWrap}>
-                      <table className={styles.table}>
-                        <caption className="visually-hidden">رخدادهای ممیزی فین‌تک</caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">زمان</th>
-                            <th scope="col">عملیات</th>
-                            <th scope="col">نتیجه</th>
-                            <th scope="col">کاربر</th>
-                            <th scope="col">علت</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {history.audit.map((row, index) => (
-                            <tr key={`${row.at}-${index}`}>
-                              <td>{formatDate(row.at)}</td>
-                              <td dir="ltr" className={styles.identifier}>
-                                {AUDIT_ACTION_LABELS[row.action] ?? row.action}
-                              </td>
-                              <td>{row.status === "success" ? "موفق" : row.status === "denied" ? "رد دسترسی" : "ناموفق"}</td>
-                              <td dir="ltr" className={styles.identifier}>
-                                {shortActor(row.actorId)}
-                              </td>
-                              <td dir="ltr" className={styles.identifier}>
-                                {row.reason ?? "—"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : null}
-                  <div className={styles.actions}>
-                    <Button type="button" variant="secondary" onClick={() => void loadHistory()} disabled={busy !== null}>
-                      بارگذاری دوباره
-                    </Button>
+                    {tab === "services" ? checkBanner : null}
                   </div>
-                </div>
-              </Panel>
+                </Panel>
+              </TabPanel>
+
+              <TabPanel idBase="finnotech" id="sms" active={tab === "sms"} className={styles.panelStack}>
+                <Panel title="پیامک">
+                  <div className={styles.panelBody}>
+                    <p className={panelStyles.muted}>
+                      {view.smsConfigured ? "سرشماره ثبت شده است." : "سرشماره ثبت نشده است."} این بخش پیامک آزمایشی نمی‌فرستد.
+                    </p>
+                    <FieldGrid>
+                      <TextInput
+                        id="finnotech-sms-from"
+                        label="سرشماره پیامک"
+                        requirement="conditional"
+                        value={smsFrom}
+                        onChange={(event) => setSmsFrom(event.target.value)}
+                        hint="برای پیامک رمز یک‌بارمصرف فین‌تکست لازم است."
+                        ltr
+                        inputMode="numeric"
+                        autoComplete="off"
+                      />
+                      <TextInput
+                        id="finnotech-template-id"
+                        label="شناسه قالب پیامک"
+                        requirement="conditional"
+                        value={templateId}
+                        onChange={(event) => setTemplateId(event.target.value)}
+                        ltr
+                        autoComplete="off"
+                      />
+                    </FieldGrid>
+                  </div>
+                </Panel>
+              </TabPanel>
+
+              <TabPanel idBase="finnotech" id="history" active={tab === "history"} className={styles.panelStack}>
+                <Panel title="نسخه‌های تنظیمات">
+                  <div className={styles.panelBody}>
+                    <p className={panelStyles.muted}>
+                      هر ذخیره یک نسخهٔ تازه است. فقط نام فیلدهای تغییرکرده نمایش داده می‌شود، نه مقدار آن‌ها.
+                    </p>
+                    {busy === "history" && !history ? <p role="status">در حال بارگذاری…</p> : null}
+                    {history && history.versions.length === 0 ? <p className={panelStyles.muted}>هنوز نسخه‌ای ذخیره نشده است.</p> : null}
+                    {history && history.versions.length > 0 ? (
+                      <div className={styles.tableWrap} role="region" aria-label="جدول نسخه‌های تنظیمات" tabIndex={0}>
+                        <table className={styles.table}>
+                          <caption className="visually-hidden">نسخه‌های تنظیمات فین‌تک</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">نسخه</th>
+                              <th scope="col">زمان</th>
+                              <th scope="col">عملیات</th>
+                              <th scope="col">کاربر</th>
+                              <th scope="col">فیلدهای تغییرکرده</th>
+                              <th scope="col">
+                                <span className="visually-hidden">اقدام</span>
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {history.versions.map((item) => (
+                              <tr key={item.version}>
+                                <td className={styles.numeric}>{item.version.toLocaleString("fa-IR")}</td>
+                                <td className={styles.nowrap}>{formatAdminDateTime(item.createdAt)}</td>
+                                <td>
+                                  {OPERATION_LABELS[item.operation] ?? "تغییر دیگر"}
+                                  {item.restoredFrom ? ` از نسخهٔ ${item.restoredFrom.toLocaleString("fa-IR")}` : ""}
+                                </td>
+                                <td>
+                                  <bdi dir="ltr" className={styles.identifier}>
+                                    {shortActor(item.actorId)}
+                                  </bdi>
+                                </td>
+                                <td>{item.changedFields.length ? item.changedFields.map((f) => FIELD_LABELS[f] ?? f).join("، ") : "—"}</td>
+                                <td>
+                                  {item.current ? (
+                                    <span className={styles.badge} data-tone="info">
+                                      نسخهٔ فعلی
+                                    </span>
+                                  ) : item.available ? (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      onClick={() => void onRollback(item.version)}
+                                      disabled={busy !== null}
+                                      aria-busy={busy === `rollback:${item.version}`}
+                                    >
+                                      بازگردانی
+                                      <span className="visually-hidden"> نسخهٔ {item.version.toLocaleString("fa-IR")}</span>
+                                    </Button>
+                                  ) : (
+                                    "در دسترس نیست"
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                  </div>
+                </Panel>
+                <Panel title="رخدادهای ممیزی">
+                  <div className={styles.panelBody}>
+                    {history?.auditMessage ? <p className={panelStyles.muted}>{history.auditMessage}</p> : null}
+                    {history?.audit && history.audit.length === 0 ? <p className={panelStyles.muted}>رخدادی ثبت نشده است.</p> : null}
+                    {history?.audit && history.audit.length > 0 ? (
+                      <div className={styles.tableWrap} role="region" aria-label="جدول رخدادهای ممیزی" tabIndex={0}>
+                        <table className={styles.table}>
+                          <caption className="visually-hidden">رخدادهای ممیزی فین‌تک</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">زمان</th>
+                              <th scope="col">رخداد</th>
+                              <th scope="col">نتیجه</th>
+                              <th scope="col">کاربر</th>
+                              <th scope="col">علت</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {history.audit.map((row, index) => (
+                              <tr key={`${row.at}-${index}`}>
+                                <td className={styles.nowrap}>{formatAdminDateTime(row.at)}</td>
+                                <td>{AUDIT_ACTION_LABELS[row.action] ?? "رخداد دیگر"}</td>
+                                <td>
+                                  <span
+                                    className={styles.badge}
+                                    data-tone={row.status === "success" ? "success" : row.status === "denied" ? "warning" : "error"}
+                                  >
+                                    {row.status === "success" ? "موفق" : row.status === "denied" ? "رد دسترسی" : "ناموفق"}
+                                  </span>
+                                </td>
+                                <td>
+                                  <bdi dir="ltr" className={styles.identifier}>
+                                    {shortActor(row.actorId)}
+                                  </bdi>
+                                </td>
+                                <td>{row.reason ? AUDIT_REASON_LABELS[row.reason] ?? "علت دیگر" : "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                    <div className={styles.actions}>
+                      <Button type="button" variant="secondary" onClick={() => void loadHistory()} disabled={busy !== null}>
+                        بارگذاری دوباره
+                      </Button>
+                    </div>
+                  </div>
+                </Panel>
+              </TabPanel>
+            </div>
+
+            {EDITABLE_TABS.includes(tab) ? (
+              <div className={styles.formFooter}>
+                <p className={styles.footerNote} role="status">
+                  {dirty ? "تغییرات ذخیره‌نشده دارید." : ""}
+                </p>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={busy !== null || !view.secureStorageReady || !dirty}
+                  aria-busy={busy === "save"}
+                >
+                  {busy === "save" ? "در حال ذخیره…" : "ذخیره تغییرات"}
+                </Button>
+              </div>
             ) : null}
           </form>
         ) : null}

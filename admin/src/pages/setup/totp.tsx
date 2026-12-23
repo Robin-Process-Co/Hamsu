@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { Panel, panelStyles } from "../../components/ui/Panel";
+import { normalizeOtpInput } from "../../lib/otp-digits";
 
 export default function SetupTotpPage() {
   const router = useRouter();
@@ -89,7 +90,7 @@ export default function SetupTotpPage() {
     <AuthLayout
       documentTitle="راه‌اندازی امنیتی · همسو ادمین"
       title="راه‌اندازی اولیه و ارتقای امنیت حساب مدیر سیستم"
-      support="کد QR زیر را با نرم‌افزار اعتبارسنجی خود (مانند Google Authenticator) اسکن کنید، سپس کد ۶ رقمی را وارد نمایید."
+      support="کد QR زیر را با نرم‌افزار اعتبارسنجی خود (مانند Google Authenticator) اسکن کنید، سپس کد شش‌رقمی را وارد کنید."
       setupStep="totp"
       wide
     >
@@ -132,7 +133,7 @@ export default function SetupTotpPage() {
         <TextInput
           label="کد تایید دو مرحله‌ای"
           value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          onChange={(e) => setCode(normalizeOtpInput(e.target.value))}
           inputMode="numeric"
           pattern="\d{6}"
           required

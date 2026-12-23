@@ -2,12 +2,13 @@
  * Persistence harness for OTP lifecycle tests.
  * Requires DATABASE_URL. Never logs OTP plaintext or full destinations.
  */
-import { readFileSync, existsSync, readdirSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { getPool, query } from "../db";
 import { hashOtp } from "../crypto";
 import { challengeExpiresAt } from "./otp-policy";
 import { v4 as uuidv4 } from "uuid";
+import { listIdentityFlywaySqlFiles } from "../schema-bootstrap";
 
 export async function resetIdentitySchemaForTests(): Promise<void> {
   if (!process.env.DATABASE_URL) {
@@ -49,9 +50,8 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     filename TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL
   )`);
-  const files = readdirSync(sqlDir)
-    .filter((f) => /^V\d+__.*\.sql$/i.test(f))
-    .sort();
+  // Numeric Flyway order: V10 after V9, never lexical (where V10 would precede V2).
+  const files = listIdentityFlywaySqlFiles(sqlDir);
   for (const file of files) {
     const sql = readFileSync(join(sqlDir, file), "utf8");
     await getPool().query(sql);

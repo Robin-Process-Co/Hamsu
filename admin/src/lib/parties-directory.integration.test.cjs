@@ -97,9 +97,18 @@ async function identityOwner() {
   return new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
 }
 
+/** Identity Flyway files in numeric version order (V10 after V9), as schema-bootstrap.ts applies them. */
+function identityFlywayFiles(dir) {
+  const version = (name) => Number(/^V(\d+)__/i.exec(name)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  return fs
+    .readdirSync(dir)
+    .filter((name) => /^V\d+__.*\.sql$/i.test(name))
+    .sort((a, b) => version(a) - version(b) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 async function applyIdentitySchema(pool) {
   const dir = path.join(__dirname, "../../../services/identity-service/flyway/sql");
-  const files = fs.readdirSync(dir).filter((name) => name.endsWith(".sql")).sort();
+  const files = identityFlywayFiles(dir);
   for (const file of files) {
     await pool.query(fs.readFileSync(path.join(dir, file), "utf8"));
   }

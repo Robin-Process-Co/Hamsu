@@ -64,9 +64,13 @@ export type RegistrationDraft = {
   nationality?: string;
   legalName?: string;
   countryOfIncorporation?: string;
-  companyRegistrationInfo?: string;
-  ceoFullName?: string;
-  ceoIdentityInfo?: string;
+  companyType?: string;
+  companyTypeOther?: string;
+  registrationNumber?: string;
+  registrationDate?: string;
+  ceoFirstName?: string;
+  ceoLastName?: string;
+  ceoNationality?: string;
   termsAccepted: boolean;
 };
 
@@ -413,6 +417,65 @@ export async function fetchBrowserSession(): Promise<BrowserSession> {
     throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request failed");
   }
   return (await response.json()) as BrowserSession;
+}
+
+/** One live session of the signed-in account (§14.1). The handle is not a cookie or token. */
+export type AccountSession = {
+  handle: string;
+  current: boolean;
+  createdAt: string;
+  lastActivityAt: string;
+  idleExpiresAt: string;
+  absoluteExpiresAt: string;
+};
+
+/** Reading the list is not user activity, so it sends no activity header. */
+export async function fetchAccountSessions(): Promise<AccountSession[]> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api/v1/auth/sessions`, {
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session list is unreachable.");
+  }
+  if (response.status === 401) throw new AuthIntegrationError("UNAUTHORIZED", "Session required");
+  if (!response.ok) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session list failed");
+  const body = (await response.json()) as { sessions?: AccountSession[] };
+  return Array.isArray(body.sessions) ? body.sessions : [];
+}
+
+async function postSessionCommand(path: string, csrfToken: string): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Hamsu-CSRF": csrfToken,
+      },
+      body: "{}",
+    });
+  } catch {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request failed");
+  }
+  if (response.status === 401) throw new AuthIntegrationError("UNAUTHORIZED", "Session required");
+  if (!response.ok) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "Session request was not accepted");
+  return response.json();
+}
+
+/** Ends one other session. The current session ends only through sign-out. */
+export async function revokeAccountSession(handle: string, csrfToken: string): Promise<void> {
+  await postSessionCommand(`/api/v1/auth/sessions/${encodeURIComponent(handle)}/revoke`, csrfToken);
+}
+
+/** Ends every other session; this one stays signed in. Returns how many ended. */
+export async function revokeOtherAccountSessions(csrfToken: string): Promise<number> {
+  const body = (await postSessionCommand("/api/v1/auth/sessions/revoke-others", csrfToken)) as { revoked?: number };
+  return typeof body.revoked === "number" ? body.revoked : 0;
 }
 
 /**
