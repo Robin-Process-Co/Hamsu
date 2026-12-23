@@ -11,7 +11,7 @@
   <#if section = "header">
     <h1>${msg("otpTitle")}</h1>
     <#if state == "sent" && maskedDestination?? && maskedDestination?has_content>
-      <p class="subtitle">${msg("otpSent", maskedDestination)}</p>
+      <p class="subtitle">${msg("otpSent", "\x2066" + maskedDestination + "\x2069")}</p>
     <#elseif state == "sent">
       <p class="subtitle">${msg("otpSentGeneric")}</p>
     <#else>
