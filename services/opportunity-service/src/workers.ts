@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
+import { CONFIG_PUBLISHED, onConfigPublished, reconcileSeconds, synchronizeConfig } from "./infra/config-sync";
 import { publishPending, type Publisher } from "./infra/outbox";
 import { EVENT_HANDLERS, runActivation, runEnd } from "./opportunity/lifecycle";
 import { ACTIVATE_JOB, END_JOB } from "./opportunity/store";
@@ -74,8 +75,8 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   const connectConsumer = async () => {
     closeConsumer ??= await startConsumer({
       queue: "opportunity-service.inbox",
-      bindings: EVENT_BINDINGS,
-      handlers: EVENT_HANDLERS,
+      bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
+      handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });
@@ -85,6 +86,25 @@ export async function startWorkers(): Promise<() => Promise<void>> {
     await closeConsumer?.();
   });
   await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
+
+  // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
+  // configured interval so a missed `config.published` event is recovered. Without an
+  // interval the service still retries until its first successful synchronization.
+  const everySeconds = reconcileSeconds();
+  let synchronized = false;
+  const syncTick = async () => {
+    if (everySeconds === null && synchronized) return;
+    const outcome = await synchronizeConfig();
+    if (outcome.ok) {
+      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = true;
+    } else {
+      log("config_sync_failed", { code: outcome.code });
+    }
+  };
+  if (everySeconds === null) log("config_reconcile_interval_not_set");
+  await syncTick().catch((err) => log("worker_error", { worker: "config-sync", error: String(err.message).slice(0, 300) }));
+  stops.push(loop("config-sync", (everySeconds ?? 5) * 1000, syncTick));
 
   log("workers_started", { workerId });
   return async () => {

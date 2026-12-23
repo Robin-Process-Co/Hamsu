@@ -24,6 +24,12 @@ let baseOilsCategoryId: string | null = null;
 /** The seeded example category every default draft uses; set by `resetDb`. */
 export const defaultCategoryId = () => baseOilsCategoryId!;
 
+/** Returns the synchronization state to "nothing applied". */
+export async function resetConfigSync(): Promise<void> {
+  await query("DELETE FROM config_local_read_model");
+  await query("UPDATE config_sync_state SET applied_version_no = 0, applied_config_version_id = NULL, last_synced_at = NULL, last_attempt_at = NULL, last_error = NULL");
+}
+
 export async function setConfig(values: Record<string, unknown>): Promise<void> {
   for (const [key, value] of Object.entries(values)) {
     await query(
