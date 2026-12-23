@@ -680,7 +680,9 @@ refresh_tree() {
 }
 
 refresh_tree
-refresh_out="$(refresh_https 2>&1)"
+# Not in $(...): the reload counter must be counted in this shell.
+refresh_https > "$WORK/refresh.out" 2>&1 || true
+refresh_out="$(cat "$WORK/refresh.out")"
 conf="$WORK/var/nginx/hamsu/main-https.conf"
 if [[ "$refresh_out" == *"main_tls_refresh: PASS app-hamsu.com"* && "$RELOADS" -eq 1 ]] \
   && ! grep -q 'OLD-RENDER' "$conf" && grep -q 'TRANSITION' "$conf" \
