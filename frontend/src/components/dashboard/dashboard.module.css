@@ -436,7 +436,7 @@
   color: var(--color-warning-fg);
   font-size: 0.875rem;
   line-height: 1.7;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* D. Priority rows and shared row parts */
@@ -501,13 +501,13 @@
 .rowTitle {
   font-size: 0.9rem;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .rowDetail {
   font-size: 0.8125rem;
   color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .rowDeadline {
@@ -595,7 +595,7 @@
   display: block;
   margin: 0;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .cellSub {
@@ -723,7 +723,7 @@
 .feedText {
   font-size: 0.875rem;
   line-height: 1.7;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Empty and loading */

@@ -5,6 +5,8 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-4);
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
@@ -22,6 +24,7 @@
   color: var(--color-text-secondary);
   font: inherit;
   white-space: nowrap;
+  scroll-snap-align: start;
   cursor: pointer;
 }
 

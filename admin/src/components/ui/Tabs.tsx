@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { nextTabIndex, tabIds } from "../../lib/admin-tabs";
 import styles from "./Tabs.module.css";
 
@@ -27,6 +27,19 @@ export function Tabs<T extends string>(props: {
   idBase: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+
+  // On narrow screens the tab row scrolls; keep the selected tab fully visible.
+  useEffect(() => {
+    // Scroll only the tab row, never the page.
+    const list = listRef.current;
+    const selected = document.getElementById(tabIds(props.idBase, props.value).tab);
+    if (!list || !selected || list.scrollWidth <= list.clientWidth) return;
+    const row = list.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    const margin = 16;
+    if (tab.left < row.left) list.scrollBy({ left: tab.left - row.left - margin });
+    else if (tab.right > row.right) list.scrollBy({ left: tab.right - row.right + margin });
+  }, [props.idBase, props.value]);
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const list = listRef.current;

@@ -234,7 +234,7 @@
   font-size: 0.95rem;
   font-weight: 600;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Preparation */

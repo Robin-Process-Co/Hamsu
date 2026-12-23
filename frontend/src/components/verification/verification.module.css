@@ -162,7 +162,7 @@
   font-size: 1.2rem;
   font-weight: 700;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .panelTitle:focus {
