@@ -190,6 +190,27 @@ export function Panel({ title, action, children, id }: { title: string; action?:
   );
 }
 
+/**
+ * Secondary detail that a phone folds away and a wider screen shows open. It starts open so the
+ * content is in the server-rendered page; the first effect folds it on a narrow screen, and a
+ * choice the user makes afterwards is kept. Never used for prices, quantities, deadlines or status.
+ */
+export function FoldSection({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches) setOpen(false);
+  }, []);
+  return (
+    <details className={styles.disclosure} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span>{label}</span>
+        {hint ? <small>{hint}</small> : null}
+      </summary>
+      <div className={styles.disclosureBody}>{children}</div>
+    </details>
+  );
+}
+
 export function LoadingBlock({ label }: { label: string }) {
   return (
     <div className={styles.loading} role="status" aria-live="polite">

@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/Button";
 import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
+import { formatInteger } from "@/lib/market/decimal";
 import type { MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
-import { ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
+import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
 import { DocumentManager } from "./DocumentManager";
 import { OpportunityTerms } from "./OpportunityTerms";
 import {
@@ -140,12 +141,20 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       ) : null}
       {owner && item.state === "Pending approval" ? <Alert tone="info">{t("market:manage.pending")}</Alert> : null}
 
+      {/* Prices, quantities and deadlines come before descriptive detail on every screen. */}
+      <Panel id="terms" title={t("market:detail.terms")}>
+        <OpportunityTerms item={item} />
+        {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
+      </Panel>
+
       {spec ? (
         <Panel id="product" title={t("market:detail.product")}>
           <div className={styles.stack}>
             <ProductTerms item={item} />
-            <SpecificationTable attributes={spec.attributes} caption={t("market:spec.title")} />
-            <p className={styles.note}>{t("market:spec.locked")}</p>
+            <FoldSection label={t("market:spec.title")} hint={t("market:spec.count", { n: formatInteger(spec.attributes.length, locale) })}>
+              <SpecificationTable attributes={spec.attributes} caption={t("market:spec.title")} />
+              <p className={styles.note}>{t("market:spec.locked")}</p>
+            </FoldSection>
           </div>
         </Panel>
       ) : owner && item.state === "Draft" ? (
@@ -190,11 +199,6 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           )}
         </Panel>
       ) : null}
-
-      <Panel id="terms" title={t("market:detail.terms")}>
-        <OpportunityTerms item={item} />
-        {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
-      </Panel>
 
       {/* No empty panel: it appears only while an action, or the result of one, exists. */}
       {owner && ((item.state === "Draft" && !item.isRemainder) || CANCELLABLE.has(item.state) || actionError || problems.length > 0) ? (

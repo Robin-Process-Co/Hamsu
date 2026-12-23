@@ -103,8 +103,8 @@
     "priceUnit": "The unit the unit price is stated in.",
     "categoryId": "The category sets the units and technical specifications you can record.",
     "productId": "If the product is not listed, leave this empty and describe it in the title.",
-    "producer": "Confidential. Participants do not see it.",
-    "deliveryLocation": "Confidential. Participants do not see it.",
+    "producer": "Confidential until an allocation is final. After that, only the party holding the final allocation sees it.",
+    "deliveryLocation": "Confidential until an allocation is final. After that, only the party holding the final allocation sees it.",
     "standardReference": "For information only. It adds no requirement for offers."
   },
   "filters": {
@@ -413,7 +413,13 @@
     "intervalHelp": "Leave empty to use the standard interval.",
     "seconds": "seconds",
     "nextCheck": "Next check",
-    "exhausted": "No price within your limit can rank first. Automatic bidding stopped; your current offer stays valid."
+    "exhausted": "No price within your limit can rank first. Automatic bidding stopped; your current offer stays valid.",
+    "heldTitle": "Automatic bidding is not submitting for now",
+    "held": {
+      "compliance_incomplete": "A requirement of this opportunity is incomplete. Until it is complete, automatic bidding submits no price. Your current offer stays valid, and missed checks are not made up.",
+      "participation_not_allowed": "Your account cannot submit offers right now. Until that changes, automatic bidding submits no price and your current offer stays valid.",
+      "eligibility_unverified": "Your account's eligibility could not be checked. Until it is confirmed again, automatic bidding submits no price and your current offer stays valid."
+    }
   },
   "allocation": {
     "title": "Allocation",
@@ -631,7 +637,8 @@
     "value": "Value",
     "unit": "Unit",
     "confidential": "Confidential",
-    "locked": "These specifications were recorded with the category template version at submission. Later catalog changes do not alter them."
+    "locked": "These specifications were recorded with the category template version at submission. Later catalog changes do not alter them.",
+    "disclosed": "shown only to you after final allocation"
   },
   "delivery": {
     "title": "Delivery and commercial terms",
@@ -643,7 +650,8 @@
     "partialYes": "Allowed",
     "partialNo": "Not allowed",
     "place": "Delivery place",
-    "window": "Delivery window"
+    "window": "Delivery window",
+    "more": "Inspection, certificates and payment"
   },
   "documents": {
     "title": "Documents",
@@ -696,5 +704,6 @@
     "document": "Document",
     "beforeOffer": "This opportunity has required declarations or documents. Offers are not accepted until they are complete.",
     "complete_link": "Complete requirements"
-  }
+  },
+  "listSeparator": ", "
 }

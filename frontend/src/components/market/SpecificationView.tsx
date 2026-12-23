@@ -8,7 +8,7 @@ import { attributeProblems, formatBytes, formatDay, labelOf, productName, specif
 import type { MarketDocument, Opportunity, ParticipantCompliance, SpecificationAttribute } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { DocumentManager, DownloadButton } from "./DocumentManager";
-import { ErrorText, Term } from "./MarketParts";
+import { ErrorText, FoldSection, Term } from "./MarketParts";
 import { SpecificationFields } from "./SpecificationFields";
 import styles from "./market.module.css";
 
@@ -64,7 +64,7 @@ export function ProductTerms({ item }: { item: Opportunity }) {
       {spec.product ? <Term label={t("market:fields.productId")}><bdi>{productName(spec.product, locale)}</bdi></Term> : null}
       {spec.packaging ? <Term label={t("market:fields.packagingCode")}>{labelOf(spec.packaging, locale)}</Term> : null}
       {item.standardReference ? <Term label={t("market:fields.standardReference")}><bdi>{item.standardReference}</bdi></Term> : null}
-      {item.producer ? <Term label={`${t("market:fields.producer")} (${t("market:spec.confidential")})`}><bdi>{item.producer}</bdi></Term> : null}
+      {item.producer ? <Term label={`${t("market:fields.producer")} (${t(item.deliveryDetailsDisclosed ? "market:spec.disclosed" : "market:spec.confidential")})`}><bdi>{item.producer}</bdi></Term> : null}
     </dl>
   );
 }
@@ -86,26 +86,29 @@ export function DeliveryTerms({ item }: { item: Opportunity }) {
   const window = item.deliveryStart || item.deliveryEnd
     ? `${formatDay(item.deliveryStart, locale) || "…"} ${t("market:spec.to")} ${formatDay(item.deliveryEnd, locale) || "…"}`
     : "";
+  const longTerms = (["inspectionRequirements", "qualityCertificates", "goodsPaymentTerms"] as const).filter((field) => item[field]);
   return (
     <>
       <dl className={styles.terms}>
         {item.deliveryScope ? <Term label={t("market:fields.deliveryScope")}>{t(`market:delivery.scope.${item.deliveryScope}`)}</Term> : null}
         {item.specification?.deliveryBasis ? <Term label={t("market:fields.deliveryBasisCode")}>{labelOf(item.specification.deliveryBasis, locale)}</Term> : null}
         {place ? <Term label={t("market:delivery.place")}><bdi>{place}</bdi></Term> : null}
-        {item.deliveryLocation ? <Term label={`${t("market:fields.deliveryLocation")} (${t("market:spec.confidential")})`}><bdi>{item.deliveryLocation}</bdi></Term> : null}
+        {item.deliveryLocation ? <Term label={`${t("market:fields.deliveryLocation")} (${t(item.deliveryDetailsDisclosed ? "market:spec.disclosed" : "market:spec.confidential")})`}><bdi>{item.deliveryLocation}</bdi></Term> : null}
         {window ? <Term label={t("market:delivery.window")}><bdi>{window}</bdi></Term> : null}
         {item.partialDeliveryAllowed !== null && item.partialDeliveryAllowed !== undefined ? (
           <Term label={t("market:fields.partialDeliveryAllowed")}>{t(item.partialDeliveryAllowed ? "market:delivery.partialYes" : "market:delivery.partialNo")}</Term>
         ) : null}
       </dl>
-      {(["inspectionRequirements", "qualityCertificates", "goodsPaymentTerms"] as const).map((field) =>
-        item[field] ? (
-          <div key={field} className={styles.longTerm}>
-            <h3>{t(`market:fields.${field}`)}</h3>
-            <p><bdi>{item[field]}</bdi></p>
-          </div>
-        ) : null,
-      )}
+      {longTerms.length > 0 ? (
+        <FoldSection label={t("market:delivery.more")} hint={longTerms.map((field) => t(`market:fields.${field}`)).join(t("market:listSeparator"))}>
+          {longTerms.map((field) => (
+            <div key={field} className={styles.longTerm}>
+              <h3>{t(`market:fields.${field}`)}</h3>
+              <p><bdi>{item[field]}</bdi></p>
+            </div>
+          ))}
+        </FoldSection>
+      ) : null}
       <p className={styles.note}>{t("market:delivery.informational")}</p>
     </>
   );

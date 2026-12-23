@@ -61,6 +61,8 @@ export type Opportunity = {
   documentRequirements?: OpportunityDocumentRequirement[];
   producer?: string | null;
   deliveryLocation?: string | null;
+  /** True for the holder of a finalized allocation, who is shown the producer and exact location. */
+  deliveryDetailsDisclosed?: boolean;
   rowVersion?: string;
   submittedAt?: string | null;
   lastRejection?: { reason: string; decidedAt: string } | null;
@@ -297,6 +299,8 @@ export type AutomaticBidding = {
   intervalSeconds: number;
   nextCheckAt: string | null;
   stopReason: string | null;
+  /** Set while an active instruction submits nothing because a requirement of a manual offer is unmet. */
+  holdReason?: "compliance_incomplete" | "participation_not_allowed" | "eligibility_unverified" | null;
 };
 
 export type MyOffer = {

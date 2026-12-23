@@ -1095,6 +1095,40 @@
     display: inline-flex;
   }
 
+  /* Three equal type choices on one line; the search field keeps the full width and the
+     "more filters" control sits beside it only while both fit on one line of text. */
+  .segments {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .segment {
+    min-width: 0;
+  }
+
+  .segment span {
+    padding-inline: var(--space-2);
+    text-align: center;
+  }
+
+  .searchRow {
+    flex-wrap: wrap;
+  }
+
+  .searchRow .control {
+    flex: 1 1 100%;
+  }
+
+  .searchRow .filterToggle {
+    flex: 1 1 auto;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .filterActions > button[type="submit"] {
+    flex: 1 1 auto;
+  }
+
   .filterPanel[data-open="false"] {
     display: none;
   }

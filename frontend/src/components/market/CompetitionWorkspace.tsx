@@ -321,6 +321,14 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
         </dl>
       ) : null}
       {instruction?.status === "exhausted" ? <Alert tone="warning">{t("market:autobid.exhausted")}</Alert> : null}
+      {instruction?.status === "active" && instruction.holdReason ? (
+        <Alert tone="warning" title={t("market:autobid.heldTitle")}>
+          {t(`market:autobid.held.${instruction.holdReason}`)}
+          {instruction.holdReason === "compliance_incomplete" ? (
+            <> <Link href={`/market/${competition.opportunityId}#requirements`}>{t("market:compliance.complete_link")}</Link></>
+          ) : null}
+        </Alert>
+      ) : null}
       {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
       <form
         className={styles.form}
