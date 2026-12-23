@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { test } from "../harness";
-import { checkValue, findSetting, missingDependencies, SETTINGS } from "../../src/config/registry";
+import { snapshotProblems, checkValue, findSetting, missingDependencies, SETTINGS } from "../../src/config/registry";
 
 const S = (key: string) => findSetting(key)!;
 
@@ -14,16 +14,74 @@ test("registry: every setting has a type, labels in both languages and at least 
   }
 });
 
-test("registry: an open setting carries no documented value, and an approved one names its source", () => {
-  for (const s of SETTINGS) {
-    if (s.status === "open") assert.equal(s.documented, undefined, s.key);
-    else assert.ok(s.documented && s.documented.source, s.key);
+test("registry D-158: no setting is open; every value the owner approved is documented with its source", () => {
+  assert.deepEqual(SETTINGS.filter((s) => s.status === "open").map((s) => s.key), []);
+  const documented = Object.fromEntries(SETTINGS.filter((s) => s.documented).map((s) => [s.key, s.documented!.value]));
+  assert.deepEqual(
+    ["publishing.currency_allowlist", "publishing.platform_timezone", "competition.rule_version", "autobid.default_interval_seconds",
+      "autobid.min_interval_seconds", "policy.min_duration_minutes", "policy.max_duration_minutes", "remainder.start_delay_minutes"].map((k) => documented[k]),
+    [["IRR"], "Asia/Tehran", "competition-v1", 120, 60, 240, 1440, 60],
+  );
+  for (const s of SETTINGS) if (s.documented) assert.ok(s.documented.source, s.key);
+});
+
+test("registry D-156: document limits are 1024-based byte counts", () => {
+  const value = (key: string) => findSetting(key)!.documented!.value;
+  assert.deepEqual(
+    ["documents.max_file_bytes", "documents.max_total_bytes", "documents.max_participant_total_bytes", "documents.download_url_ttl_seconds"].map(value),
+    [10_485_760, 52_428_800, 52_428_800, 300],
+  );
+});
+
+test("registry D-159: Tiered tariff settings exist and carry no value: no rate or bracket is seeded", () => {
+  for (const key of ["fees.tiered_schedule", "fees.tiered_window_days"]) {
+    const s = findSetting(key)!;
+    assert.equal(s.status, "approved", key);
+    assert.equal(s.documented, undefined, key);
   }
-  const open = SETTINGS.filter((s) => s.status === "open").map((s) => s.key).sort();
-  assert.deepEqual(open, [
-    "autobid.min_interval_seconds", "competition.rule_version", "policy.max_duration_minutes", "policy.min_duration_minutes",
-    "publishing.currency_allowlist", "publishing.platform_timezone", "remainder.start_delay_minutes",
-  ]);
+  assert.equal(findSetting("fees.fixed_percent")!.documented!.value, "1.0"); // the approved Fixed 1% stays available
+  assert.equal(SETTINGS.some((s) => /tolerance/.test(s.key)), false); // D-158 R7: no quantity tolerance setting
+});
+
+test("values D-158: the currency list is IRR only in this phase", () => {
+  const list = findSetting("publishing.currency_allowlist")!;
+  assert.deepEqual(checkValue(list, ["IRR"]), { ok: true, value: ["IRR"] });
+  for (const bad of [["IRR", "USD"], ["USD"], ["irr", "eur"]]) {
+    const r = checkValue(list, bad);
+    assert.equal(r.ok, false, JSON.stringify(bad));
+  }
+  const withUsd = checkValue(list, ["IRR", "USD"]);
+  assert.equal(!withUsd.ok && withUsd.problem.code, "ENTRY_NOT_ENABLED");
+});
+
+test("values D-159: a tariff schedule needs ascending whole-IRR bounds, a rate per tier and an unbounded last tier", () => {
+  const s = findSetting("fees.tiered_schedule")!;
+  const code = (v: unknown) => { const r = checkValue(s, v); return r.ok ? "ok" : r.problem.code; };
+  assert.deepEqual(checkValue(s, [{ upTo: 1000, percent: 2 }, { upTo: "5000", percent: "1.5" }, { upTo: null, percent: "0" }]),
+    { ok: true, value: [{ upTo: "1000", percent: "2" }, { upTo: "5000", percent: "1.5" }, { upTo: null, percent: "0" }] });
+  assert.equal(code([{ upTo: null, percent: "1" }]), "SCHEDULE_REQUIRED");
+  assert.equal(code("fixed"), "SCHEDULE_REQUIRED");
+  assert.equal(code([{ upTo: "1000", percent: "1" }, { upTo: "2000", percent: "1" }]), "LAST_TIER_BOUNDED");
+  assert.equal(code([{ upTo: "2000", percent: "1" }, { upTo: "2000", percent: "1" }, { upTo: null, percent: "1" }]), "TIER_BOUNDS_NOT_ASCENDING");
+  assert.equal(code([{ upTo: "10.5", percent: "1" }, { upTo: null, percent: "1" }]), "TIER_BOUND_INVALID");
+  assert.equal(code([{ upTo: null, percent: "1" }, { upTo: null, percent: "1" }]), "TIER_BOUND_INVALID");
+  assert.equal(code([{ upTo: "1000" }, { upTo: null, percent: "1" }]), "TIER_RATE_INVALID");
+  assert.equal(code([{ upTo: "1000", percent: "101" }, { upTo: null, percent: "1" }]), "TIER_RATE_INVALID");
+  assert.equal(code([{ upTo: "1000", percent: "-1" }, { upTo: null, percent: "1" }]), "TIER_RATE_INVALID");
+});
+
+test("snapshot rules: duration range, automatic-bid range and a complete tariff model", () => {
+  const codes = (entries: Record<string, unknown>) => snapshotProblems(new Map(Object.entries(entries))).map((p) => p.code);
+  assert.deepEqual(codes({ "policy.min_duration_minutes": 240, "policy.max_duration_minutes": 1440 }), []);
+  assert.deepEqual(codes({ "policy.min_duration_minutes": 240, "policy.max_duration_minutes": 240 }), []);
+  assert.deepEqual(codes({ "policy.min_duration_minutes": 241, "policy.max_duration_minutes": 240 }), ["DURATION_RANGE_INVALID"]);
+  assert.deepEqual(codes({ "autobid.default_interval_seconds": 120, "autobid.min_interval_seconds": 60 }), []);
+  assert.deepEqual(codes({ "autobid.default_interval_seconds": 59, "autobid.min_interval_seconds": 60 }), ["AUTOBID_DEFAULT_BELOW_MINIMUM"]);
+  assert.deepEqual(codes({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" }), []);
+  assert.deepEqual(codes({ "fees.tariff_model": "fixed" }), ["FIXED_RATE_MISSING"]);
+  // Fixed values present do not complete a Tiered selection.
+  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.fixed_percent": "1.0" }), ["TIERED_SCHEDULE_MISSING"]);
+  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.tiered_schedule": [], "fees.tiered_window_days": 30 }), []);
 });
 
 test("registry: documented values pass their own validation", () => {
@@ -67,7 +125,7 @@ test("values: enum, time zone and currency list", () => {
   assert.equal(checkValue(S("fees.tariff_model"), "Fixed").ok, false);
   assert.equal(checkValue(S("publishing.platform_timezone"), "Not/AZone").ok, false);
   const list = S("publishing.currency_allowlist");
-  assert.equal(checkValue(list, ["IRR", "USD"]).ok, true);
+  assert.equal(checkValue(list, ["IRR"]).ok, true);
   for (const bad of [["USD"], [], ["IRR", "IRR"], ["IRR", "usd"], "IRR"]) assert.equal(checkValue(list, bad).ok, false, JSON.stringify(bad));
 });
 

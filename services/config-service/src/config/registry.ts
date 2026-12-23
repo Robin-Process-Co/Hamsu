@@ -7,10 +7,11 @@
  *
  * `status: "open"` marks a setting whose value still needs an owner decision. Such a
  * setting cannot be published; a recorded decision and a change to this file open it.
+ * Since Decision D-158 no setting is open; the status stays for settings added later.
  * `documented` repeats a value that an owning document already states, with its source,
  * so the first publication can be drafted from documented values. It is never applied by code.
  */
-export type SettingType = "integer" | "decimal" | "enum" | "string" | "string_list";
+export type SettingType = "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule";
 export type ConsumerService = "opportunity-service" | "competition-service";
 
 export type Setting = {
@@ -18,13 +19,15 @@ export type Setting = {
   category: "publishing" | "competition" | "allocation" | "fees" | "documents";
   type: SettingType;
   /** Unit of the stored value, or null when it has none. */
-  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | null;
+  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | null;
   labelEn: string;
   labelFa: string;
   /** Structural limits only. No commercial threshold is defined here. */
   min?: number;
   allowed?: readonly string[];
   mustInclude?: readonly string[];
+  /** The only entries a list may hold in this phase. */
+  onlyEntries?: readonly string[];
   /** Settings that must be present in the same published snapshot. */
   requires?: readonly string[];
   consumers: readonly ConsumerService[];
@@ -57,28 +60,37 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: "publishing.currency_allowlist", category: "publishing", type: "string_list", unit: null, mustInclude: ["IRR"],
+    // Decision D-158: IRR only until the FX and financial infrastructure is operational.
+    onlyEntries: ["IRR"],
     labelEn: "Enabled transaction currencies", labelFa: "ارزهای مجاز معامله",
-    consumers: ["opportunity-service"], decisions: ["D-016", "D-036"], status: "open",
+    consumers: ["opportunity-service"], decisions: ["D-016", "D-036", "D-158"], status: "approved",
+    documented: { value: ["IRR"], source: "D-158" },
   },
   {
     key: "publishing.platform_timezone", category: "publishing", type: "string", unit: null,
     labelEn: "Platform business time zone", labelFa: "منطقهٔ زمانی کاری سکو",
-    consumers: ["opportunity-service"], decisions: ["D-020"], status: "open",
+    consumers: ["opportunity-service"], decisions: ["D-020", "D-158"], status: "approved",
+    documented: { value: "Asia/Tehran", source: "D-158" },
   },
   {
     key: "policy.min_duration_minutes", category: "publishing", type: "integer", unit: "minutes", min: 1,
     labelEn: "Minimum competition duration", labelFa: "حداقل مدت رقابت",
-    consumers: ["opportunity-service"], decisions: [], status: "open",
+    requires: ["policy.max_duration_minutes"],
+    consumers: ["opportunity-service"], decisions: ["D-158"], status: "approved",
+    documented: { value: 240, source: "D-158" },
   },
   {
     key: "policy.max_duration_minutes", category: "publishing", type: "integer", unit: "minutes", min: 1,
     labelEn: "Maximum competition duration", labelFa: "حداکثر مدت رقابت",
-    consumers: ["opportunity-service"], decisions: [], status: "open",
+    requires: ["policy.min_duration_minutes"],
+    consumers: ["opportunity-service"], decisions: ["D-158"], status: "approved",
+    documented: { value: 1440, source: "D-158" },
   },
   {
     key: "remainder.start_delay_minutes", category: "publishing", type: "integer", unit: "minutes", min: 0,
     labelEn: "Delay before a remainder opportunity starts", labelFa: "تأخیر شروع فرصت باقی‌مانده",
-    consumers: ["opportunity-service"], decisions: ["D-009", "D-010"], status: "open",
+    consumers: ["opportunity-service"], decisions: ["D-009", "D-010", "D-158"], status: "approved",
+    documented: { value: 60, source: "D-158" },
   },
   {
     key: "cancellation.self_cancel_penalty_points", category: "publishing", type: "integer", unit: "points",
@@ -89,7 +101,8 @@ export const SETTINGS: readonly Setting[] = [
   {
     key: "competition.rule_version", category: "competition", type: "string", unit: null,
     labelEn: "Competition rules version", labelFa: "شناسهٔ نسخهٔ قواعد رقابت",
-    consumers: ["opportunity-service"], decisions: ["D-069"], status: "open",
+    consumers: ["opportunity-service"], decisions: ["D-069", "D-158"], status: "approved",
+    documented: { value: "competition-v1", source: "D-158" },
   },
   {
     key: "autobid.default_interval_seconds", category: "competition", type: "integer", unit: "seconds", min: 1,
@@ -100,33 +113,51 @@ export const SETTINGS: readonly Setting[] = [
   {
     key: "autobid.min_interval_seconds", category: "competition", type: "integer", unit: "seconds", min: 1,
     labelEn: "Minimum automatic-bid checking interval", labelFa: "حداقل فاصلهٔ بررسی پیشنهاد خودکار",
-    consumers: ["competition-service"], decisions: ["D-004"], status: "open",
+    requires: ["autobid.default_interval_seconds"],
+    consumers: ["competition-service"], decisions: ["D-004", "D-158"], status: "approved",
+    documented: { value: 60, source: "D-158" },
   },
   {
     key: "allocation.response_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
     labelEn: "Deadline to answer a selection", labelFa: "مهلت پاسخ به انتخاب",
-    consumers: ["competition-service"], decisions: ["D-038"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
   },
   {
     key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
     labelEn: "Deadline to complete the signature", labelFa: "مهلت تکمیل امضا",
-    consumers: ["competition-service"], decisions: ["D-038"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
   },
   {
     key: "fees.tariff_model", category: "fees", type: "enum", unit: null, allowed: ["fixed", "tiered"],
     labelEn: "Active tariff model", labelFa: "مدل فعال تعرفه",
-    consumers: ["competition-service"], decisions: ["D-027", "D-048"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-027", "D-048", "D-155"], status: "approved",
     documented: { value: "fixed", source: "D-048" },
   },
   {
     key: "fees.fixed_percent", category: "fees", type: "decimal", unit: "percent", min: 0,
     labelEn: "Fixed fee percentage", labelFa: "درصد کارمزد ثابت",
     requires: ["fees.tariff_model"],
-    consumers: ["competition-service"], decisions: ["D-042", "D-046"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-042", "D-046", "D-155"], status: "approved",
     documented: { value: "1.0", source: "D-046" },
   },
+  {
+    // Decision D-027: the rolling window over which a party's settled volume is counted.
+    key: "fees.tiered_window_days", category: "fees", type: "integer", unit: "days", min: 1,
+    labelEn: "Tiered tariff: volume window", labelFa: "تعرفهٔ پلکانی: بازهٔ محاسبهٔ حجم",
+    consumers: ["opportunity-service"], decisions: ["D-027", "D-159"], status: "approved",
+  },
+  {
+    // Decisions D-027, D-041, D-046: one schedule for both sides. Tiers are ordered by volume in IRR;
+    // a tier covers volumes above the previous upper bound up to and including its own, and the last
+    // tier has no upper bound. No rate or bound is stated here: they are published values only.
+    key: "fees.tiered_schedule", category: "fees", type: "tariff_schedule", unit: null,
+    labelEn: "Tiered tariff: volume tiers and rates", labelFa: "تعرفهٔ پلکانی: پله‌های حجم و نرخ‌ها",
+    requires: ["fees.tiered_window_days"],
+    consumers: ["opportunity-service"], decisions: ["D-027", "D-041", "D-159"], status: "approved",
+  },
+
   {
     key: "documents.max_file_bytes", category: "documents", type: "integer", unit: "bytes", min: 1,
     labelEn: "Largest single attachment", labelFa: "حداکثر حجم هر پیوست",
@@ -210,9 +241,58 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
       if (new Set(items).size !== items.length) return bad("DUPLICATE_ENTRY", "An entry is repeated");
       const missing = (setting.mustInclude || []).filter((m) => !items.includes(m));
       if (missing.length) return bad("REQUIRED_ENTRY_MISSING", `The list must include ${missing.join(", ")}`);
+      if (setting.onlyEntries && items.some((v) => !setting.onlyEntries!.includes(v))) {
+        return bad("ENTRY_NOT_ENABLED", `Only ${setting.onlyEntries.join(", ")} can be enabled in this phase`);
+      }
       return { ok: true, value: items };
     }
+    case "tariff_schedule": {
+      if (!Array.isArray(value) || value.length < 2 || value.length > 20) return bad("SCHEDULE_REQUIRED", "A schedule of 2 to 20 tiers is required");
+      const tiers: Array<{ upTo: string | null; percent: string }> = [];
+      let previous: number | null = null;
+      for (let i = 0; i < value.length; i++) {
+        const tier = value[i] as { upTo?: unknown; percent?: unknown } | null;
+        const last = i === value.length - 1;
+        const percent = typeof tier?.percent === "string" ? tier.percent.trim() : typeof tier?.percent === "number" ? String(tier.percent) : "";
+        if (!DECIMAL_RE.test(percent) || Number(percent) < 0 || Number(percent) > 100) return bad("TIER_RATE_INVALID", "Every tier needs a rate from 0 to 100 percent");
+        if (last) {
+          if (tier?.upTo !== null && tier?.upTo !== undefined) return bad("LAST_TIER_BOUNDED", "The last tier has no upper bound");
+          tiers.push({ upTo: null, percent });
+          continue;
+        }
+        const upTo = typeof tier?.upTo === "string" ? tier.upTo.trim() : typeof tier?.upTo === "number" ? String(tier.upTo) : "";
+        if (!/^\d{1,18}$/.test(upTo) || Number(upTo) <= 0) return bad("TIER_BOUND_INVALID", "Every tier but the last needs an upper bound in whole IRR");
+        if (previous !== null && Number(upTo) <= previous) return bad("TIER_BOUNDS_NOT_ASCENDING", "Tier upper bounds must increase");
+        previous = Number(upTo);
+        tiers.push({ upTo, percent });
+      }
+      return { ok: true, value: tiers };
+    }
   }
+}
+
+/**
+ * Rules that hold between settings of one snapshot. Each is refused at publication, so a
+ * consumer never receives a snapshot it would have to interpret.
+ */
+export function snapshotProblems(snapshot: ReadonlyMap<string, unknown>): Array<{ code: string; keys: string[] }> {
+  const out: Array<{ code: string; keys: string[] }> = [];
+  const num = (key: string) => (snapshot.has(key) ? Number(snapshot.get(key)) : null);
+  const min = num("policy.min_duration_minutes");
+  const max = num("policy.max_duration_minutes");
+  if (min !== null && max !== null && min > max) out.push({ code: "DURATION_RANGE_INVALID", keys: ["policy.min_duration_minutes", "policy.max_duration_minutes"] });
+  const autoDefault = num("autobid.default_interval_seconds");
+  const autoMin = num("autobid.min_interval_seconds");
+  if (autoDefault !== null && autoMin !== null && autoDefault < autoMin) {
+    out.push({ code: "AUTOBID_DEFAULT_BELOW_MINIMUM", keys: ["autobid.default_interval_seconds", "autobid.min_interval_seconds"] });
+  }
+  // Decisions D-027, D-159: the selected model must be complete. Fixed is never assumed for Tiered.
+  const model = snapshot.get("fees.tariff_model");
+  if (model === "fixed" && !snapshot.has("fees.fixed_percent")) out.push({ code: "FIXED_RATE_MISSING", keys: ["fees.tariff_model", "fees.fixed_percent"] });
+  if (model === "tiered" && !(snapshot.has("fees.tiered_schedule") && snapshot.has("fees.tiered_window_days"))) {
+    out.push({ code: "TIERED_SCHEDULE_MISSING", keys: ["fees.tariff_model", "fees.tiered_schedule", "fees.tiered_window_days"] });
+  }
+  return out;
 }
 
 /** Dependencies of the settings in `snapshot` that the snapshot does not hold. */

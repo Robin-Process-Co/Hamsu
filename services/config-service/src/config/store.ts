@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound, requireUuid, unprocessable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
-import { checkValue, findSetting, missingDependencies, SETTINGS, type ConsumerService } from "./registry";
+import { checkValue, findSetting, missingDependencies, SETTINGS, snapshotProblems, type ConsumerService } from "./registry";
 
 export const CONFIG_PUBLISHED = "config.published";
 /** One publication at a time: version numbers are assigned inside this lock. */
@@ -68,12 +68,39 @@ export type PublicationChange = {
   draftId?: unknown;
   authorId?: unknown;
   approverId?: unknown;
+  /** Everyone who wrote or edited the draft, the original author included (Decision D-160). */
+  contributorIds?: unknown;
+  /** The draft revision the approval was given for. */
+  draftRevision?: unknown;
+  approvedAt?: unknown;
+  /** Every action on the draft in order: who, when, which revision, which value. */
+  history?: unknown;
 };
 export type PublicationInput = {
   publicationId?: unknown;
   expectedVersionNo?: unknown;
   changes?: unknown;
 };
+
+type HistoryEntry = { action: string; actorId: string; at: string; revision: number; value?: unknown; previous?: unknown; note?: string };
+
+/** The draft's action history as the Admin backend states it. Stored unchanged with the version; never interpreted. */
+function historyOf(value: unknown): HistoryEntry[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 200) throw badRequest("VALIDATION_FAILED", "history must hold at most 200 entries");
+  return value.map((raw) => {
+    const e = raw as Partial<HistoryEntry> | null;
+    const at = typeof e?.at === "string" && !Number.isNaN(Date.parse(e.at)) ? new Date(e.at).toISOString() : null;
+    if (!e || typeof e.action !== "string" || !/^[a-z_.]{1,40}$/.test(e.action) || !at || !Number.isSafeInteger(e.revision)) {
+      throw badRequest("VALIDATION_FAILED", "A history entry is not valid");
+    }
+    const out: HistoryEntry = { action: e.action, actorId: actorId(e.actorId, "history.actorId"), at, revision: e.revision as number };
+    if (e.value !== undefined) out.value = e.value;
+    if (e.previous !== undefined) out.previous = e.previous;
+    if (typeof e.note === "string" && e.note) out.note = e.note.slice(0, 500);
+    return out;
+  });
+}
 
 function actorId(value: unknown, field: string): string {
   const text = typeof value === "string" ? value.trim() : "";
@@ -111,8 +138,17 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
     if (!checked.ok) throw unprocessable("CONFIG_VALUE_INVALID", checked.problem.message, { settingKey: setting.key, reason: checked.problem.code });
     const authorId = actorId(c.authorId, "authorId");
     const approverId = actorId(c.approverId, "approverId");
-    if (authorId === approverId) throw forbidden("SELF_APPROVAL_REJECTED", "The author of a change cannot be its approver");
-    return { settingKey: setting.key, value: checked.value, draftId: requireUuid(c.draftId, "draftId"), authorId, approverId };
+    const listed = c.contributorIds === undefined ? [] : c.contributorIds;
+    if (!Array.isArray(listed) || listed.length > 50) throw badRequest("VALIDATION_FAILED", "contributorIds must be a list");
+    const contributorIds = [...new Set([authorId, ...listed.map((id) => actorId(id, "contributorIds"))])];
+    if (contributorIds.includes(approverId)) throw forbidden("SELF_APPROVAL_REJECTED", "An author or editor of a change cannot be its approver");
+    const draftRevision = c.draftRevision === undefined ? null : Number(c.draftRevision);
+    if (draftRevision !== null && (!Number.isSafeInteger(draftRevision) || draftRevision < 1)) throw badRequest("VALIDATION_FAILED", "draftRevision must be a positive whole number");
+    const approvedAt = typeof c.approvedAt === "string" && !Number.isNaN(Date.parse(c.approvedAt)) ? new Date(c.approvedAt).toISOString() : null;
+    return {
+      settingKey: setting.key, value: checked.value, draftId: requireUuid(c.draftId, "draftId"), authorId, approverId,
+      contributorIds, draftRevision, approvedAt, history: historyOf(c.history),
+    };
   });
   if (new Set(changes.map((c) => c.settingKey)).size !== changes.length) {
     throw unprocessable("DUPLICATE_SETTING", "A setting appears in more than one change");
@@ -147,6 +183,8 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
     }
     const missing = missingDependencies(snapshot);
     if (missing.length) throw unprocessable("CONFIG_DEPENDENCY_MISSING", "A setting needs another setting that is not published", { missing });
+    const problems = snapshotProblems(snapshot);
+    if (problems.length) throw unprocessable("CONFIG_SNAPSHOT_INVALID", "The resulting configuration is not consistent", { problems });
 
     const versionId = randomUUID();
     const versionNo = currentNo + 1;
@@ -159,7 +197,11 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
        RETURNING published_at`,
       [
         versionId, versionNo, operatorId, JSON.stringify(changes.map((c) => c.draftId)), publicationId,
-        JSON.stringify(changes.map((c) => ({ settingKey: c.settingKey, draftId: c.draftId, authorId: c.authorId, approverId: c.approverId }))),
+        JSON.stringify(changes.map((c) => ({
+          settingKey: c.settingKey, draftId: c.draftId, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
+          draftRevision: c.draftRevision, approvedAt: c.approvedAt, publisherId: operatorId,
+          previous: changedKeys.find((k) => k.settingKey === c.settingKey)?.previous ?? null, value: c.value, history: c.history,
+        }))),
         JSON.stringify(changedKeys),
       ],
       db,
@@ -184,7 +226,7 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
 }
 
 /** Checks proposed values against the registry and the current snapshot. Writes nothing. */
-export async function validateChanges(changes: unknown): Promise<{ results: Array<{ settingKey: string; ok: boolean; code?: string; message?: string; value?: unknown; published?: unknown }>; missingDependencies: Array<{ key: string; requires: string }>; currentVersionNo: number }> {
+export async function validateChanges(changes: unknown): Promise<{ results: Array<{ settingKey: string; ok: boolean; code?: string; message?: string; value?: unknown; published?: unknown }>; missingDependencies: Array<{ key: string; requires: string }>; snapshotProblems: Array<{ code: string; keys: string[] }>; currentVersionNo: number }> {
   if (!Array.isArray(changes) || changes.length === 0 || changes.length > SETTINGS.length) {
     throw badRequest("VALIDATION_FAILED", "changes must hold at least one change");
   }
@@ -201,7 +243,7 @@ export async function validateChanges(changes: unknown): Promise<{ results: Arra
     snapshot.set(setting.key, checked.value);
     return { settingKey, ok: true, value: checked.value, published };
   });
-  return { results, missingDependencies: missingDependencies(snapshot), currentVersionNo: current.versionNo };
+  return { results, missingDependencies: missingDependencies(snapshot), snapshotProblems: snapshotProblems(snapshot), currentVersionNo: current.versionNo };
 }
 
 export async function listVersions(limit: number, beforeVersionNo?: number): Promise<Array<VersionHead & { changedKeys: ChangedKey[]; isCurrent: boolean }>> {
