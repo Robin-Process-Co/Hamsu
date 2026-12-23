@@ -25,6 +25,7 @@ type VersionRow = {
   published_by_admin_actor_id: string;
   source_draft_ids: string[] | null;
   approval_evidence: unknown;
+  publication_auth: unknown;
   changed_keys: ChangedKey[];
   publication_id: string;
 };
@@ -38,7 +39,7 @@ const head = (r: VersionRow): VersionHead => ({
 });
 
 const VERSION_COLUMNS =
-  "config_version_id, version_no, published_at, published_by_admin_actor_id, source_draft_ids, approval_evidence, changed_keys, publication_id";
+  "config_version_id, version_no, published_at, published_by_admin_actor_id, source_draft_ids, approval_evidence, changed_keys, publication_id, publication_auth";
 
 async function currentRow(db: Db): Promise<VersionRow | null> {
   return (await query<VersionRow>(`SELECT ${VERSION_COLUMNS} FROM published_config_version WHERE is_current`, [], db))[0] ?? null;
@@ -121,7 +122,13 @@ function actorId(value: unknown, field: string): string {
  * stated author and approver are the same person, a setting that is unknown or not yet
  * open for publication, an invalid value, and a snapshot with a missing dependency.
  */
-export async function publish(input: PublicationInput, operatorId: string): Promise<VersionHead & { replayed: boolean; changedKeys: ChangedKey[] }> {
+/**
+ * How the publisher was authenticated (Decision D-161). `tokenId` makes the operator token
+ * single use; the rest is stored with the version as evidence. No token is stored.
+ */
+export type PublicationAuth = { tokenId: string; tokenExpiresAt: number; sessionId: string; clientId: string; permission: string; requestId: string | null };
+
+export async function publish(input: PublicationInput, operatorId: string, auth?: PublicationAuth): Promise<VersionHead & { replayed: boolean; changedKeys: ChangedKey[] }> {
   const publicationId = requireUuid(input.publicationId, "publicationId");
   const expected = Number(input.expectedVersionNo);
   if (!Number.isSafeInteger(expected) || expected < 0) throw badRequest("VALIDATION_FAILED", "expectedVersionNo must be a whole number");
@@ -156,6 +163,15 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
 
   return withTransaction(async (db: PoolClient) => {
     await db.query("SELECT pg_advisory_xact_lock($1)", [PUBLISH_LOCK]);
+    if (auth) {
+      // Single use, decided in this transaction: a token seen before publishes nothing.
+      await db.query("DELETE FROM operator_token_use WHERE expires_at < clock_timestamp() - interval '30 seconds'");
+      const used = await db.query(
+        "INSERT INTO operator_token_use (token_id, expires_at) VALUES ($1, to_timestamp($2::double precision / 1000)) ON CONFLICT DO NOTHING",
+        [auth.tokenId, auth.tokenExpiresAt],
+      );
+      if (used.rowCount !== 1) throw conflict("OPERATOR_TOKEN_REPLAYED", "This operator token was already used");
+    }
     const again = (await query<VersionRow>(`SELECT ${VERSION_COLUMNS} FROM published_config_version WHERE publication_id = $1`, [publicationId], db))[0];
     if (again) {
       const same =
@@ -192,8 +208,8 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
     const inserted = await query<{ published_at: Date }>(
       `INSERT INTO published_config_version
          (config_version_id, version_no, published_at, published_by_admin_actor_id, source_draft_ids, is_current,
-          publication_id, approval_evidence, changed_keys)
-       VALUES ($1, $2, clock_timestamp(), $3, $4::jsonb, TRUE, $5, $6::jsonb, $7::jsonb)
+          publication_id, approval_evidence, changed_keys, publication_auth)
+       VALUES ($1, $2, clock_timestamp(), $3, $4::jsonb, TRUE, $5, $6::jsonb, $7::jsonb, $8::jsonb)
        RETURNING published_at`,
       [
         versionId, versionNo, operatorId, JSON.stringify(changes.map((c) => c.draftId)), publicationId,
@@ -203,6 +219,7 @@ export async function publish(input: PublicationInput, operatorId: string): Prom
           previous: changedKeys.find((k) => k.settingKey === c.settingKey)?.previous ?? null, value: c.value, history: c.history,
         }))),
         JSON.stringify(changedKeys),
+        auth ? JSON.stringify({ clientId: auth.clientId, operatorId, sessionId: auth.sessionId, permission: auth.permission, requestId: auth.requestId }) : null,
       ],
       db,
     );
@@ -267,6 +284,7 @@ export async function getVersion(versionNo: number) {
     changedKeys: row.changed_keys,
     sourceDraftIds: row.source_draft_ids ?? [],
     approvalEvidence: row.approval_evidence,
+    publicationAuth: row.publication_auth ?? null,
     entries: await entriesOf(getPool(), row.config_version_id),
   };
 }

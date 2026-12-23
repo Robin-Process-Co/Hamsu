@@ -6,7 +6,7 @@ import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions,
 
 async function reset(): Promise<void> {
   // TRUNCATE is not a row delete, so the immutability triggers do not block test cleanup.
-  await query("TRUNCATE consumer_sync_status, published_config_entry, published_config_version, outbox_message CASCADE");
+  await query("TRUNCATE consumer_sync_status, published_config_entry, published_config_version, outbox_message, operator_token_use CASCADE");
 }
 const change = (settingKey: string, value: unknown, extra: Record<string, unknown> = {}) => ({ settingKey, value, draftId: randomUUID(), authorId: "author-1", approverId: "approver-1", ...extra });
 const code = async (p: Promise<unknown>) => p.then(() => "ok", (e) => (typeof e.getStatus === "function" ? `${e.getStatus()} ${e.code}` : `ERR ${e.message}`));
@@ -217,4 +217,31 @@ test("publish D-158: the approved initial values form one consistent first versi
   const v2 = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("remainder.start_delay_minutes", 90)] }, "publisher-1");
   assert.equal(v2.versionNo, 2);
   assert.equal((await currentSnapshot()).entries.find((e) => e.settingKey === "competition.rule_version")!.value, "competition-v1");
+});
+
+test("publish D-161: an operator token is used once; a replay publishes nothing; the version records how its publisher was authenticated", async () => {
+  await reset();
+  const auth = (tokenId: string, expiresIn = 60_000) => ({ tokenId, tokenExpiresAt: Date.now() + expiresIn, sessionId: "sess-9", clientId: "hamsu-admin-config-command", permission: "config:publish", requestId: "req-1" });
+  const body = (value: string, expectedVersionNo: number) => ({ publicationId: randomUUID(), expectedVersionNo, changes: [change("publishing.min_start_lead_hours", value)] });
+  const v1 = await publish(body("4", 0), "operator-1", auth("jti-a"));
+  assert.equal(v1.versionNo, 1);
+  // The same token again, for another publication: refused, nothing written.
+  assert.equal(await code(publish(body("6", 1), "operator-1", auth("jti-a"))), "409 OPERATOR_TOKEN_REPLAYED");
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
+  assert.equal((await query("SELECT 1 FROM outbox_message")).length, 1);
+  // A refused command does not consume its token: the conflict is rolled back with the token use.
+  assert.equal(await code(publish(body("6", 0), "operator-1", auth("jti-b"))), "409 CONFIG_VERSION_CONFLICT");
+  assert.equal((await publish(body("6", 1), "operator-1", auth("jti-b"))).versionNo, 2);
+  // Two requests with one token at the same time: exactly one publishes.
+  const both = await Promise.all([code(publish(body("8", 2), "operator-1", auth("jti-c"))), code(publish(body("9", 2), "operator-1", auth("jti-c")))]);
+  assert.deepEqual(both.sort(), ["409 OPERATOR_TOKEN_REPLAYED", "ok"]);
+  const stored = await getVersion(1);
+  assert.deepEqual(stored!.publicationAuth, { clientId: "hamsu-admin-config-command", operatorId: "operator-1", sessionId: "sess-9", permission: "config:publish", requestId: "req-1" });
+  assert.equal(stored!.publishedBy, "operator-1");
+  assert.equal(JSON.stringify(stored).includes("jti-a"), false, "no token id is exposed with the version");
+  await assert.rejects(query("UPDATE published_config_version SET publication_auth = '{}'::jsonb WHERE version_no = 1"));
+  // Expired token ids are removed by a later command; live ones stay.
+  await query("UPDATE operator_token_use SET expires_at = clock_timestamp() - interval '5 minutes' WHERE token_id = 'jti-a'");
+  await publish(body("10", 3), "operator-1", auth("jti-d"));
+  assert.deepEqual((await query<{ token_id: string }>("SELECT token_id FROM operator_token_use ORDER BY token_id")).map((r) => r.token_id), ["jti-b", "jti-c", "jti-d"]);
 });

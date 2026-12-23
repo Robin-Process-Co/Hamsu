@@ -13,7 +13,11 @@ const one = (headers: HeaderBag, name: string) => {
 const VIEW = ["config:view"] as const;
 const admin = (headers: HeaderBag, accepted: readonly ConfigPermission[]) =>
   requireAdminCaller(
-    { authorization: one(headers, "authorization"), operatorId: one(headers, "x-admin-operator-id"), permission: one(headers, "x-admin-permission") },
+    {
+      authorization: one(headers, "authorization"), operatorToken: one(headers, "x-admin-operator-token"),
+      // Not an input (Decision D-161). Read only to refuse a request that states another operator.
+      statedOperatorId: one(headers, "x-admin-operator-id"), permission: one(headers, "x-admin-permission"),
+    },
     accepted,
   );
 
@@ -23,15 +27,17 @@ function object(body: unknown): Record<string, unknown> {
 }
 
 /**
- * Admin commands of config-service (Decision D-153). Internal network only: Kong routes
- * nothing under `/internal`. The Admin backend authenticates the operator, checks the
- * `config:*` permission and states both; this service checks the dedicated client token
- * and that the stated permission is the one the route needs. No key implies another: a read
- * needs `config:view`, validation a working key, publication `config:publish` (Decision D-154).
+ * Admin commands of config-service (Decisions D-153, D-161). Internal network only: Kong
+ * routes nothing under `/internal`. Every command carries the command client's service token
+ * and the operator's own token; the operator is that token's subject and is never stated by
+ * the caller. The Admin backend checks the `config:*` permission and names it; this service
+ * checks that it is the one the route needs. No key implies another: a read needs
+ * `config:view`, validation a working key, publication `config:publish` (Decision D-154).
+ * Publication is a sensitive command: its operator token is accepted once.
  */
 @ApiTags("internal-config-admin")
 @ApiBearerAuth("bearer")
-@ApiHeader({ name: "x-admin-operator-id", required: true })
+@ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from token exchange (D-161). The operator is its subject." })
 @ApiHeader({ name: "x-admin-permission", required: true })
 @Controller("internal/config")
 export class AdminConfigController {
@@ -88,7 +94,10 @@ export class AdminConfigController {
   @ApiOperation({ summary: "Publishes approved changes as a new immutable version (needs config:publish)" })
   async publish(@Headers() headers: HeaderBag, @Body() body: unknown) {
     const caller = await admin(headers, ["config:publish"]);
-    return publish(object(body), caller.operatorId);
+    return publish(object(body), caller.operatorId, {
+      tokenId: caller.tokenId, tokenExpiresAt: caller.tokenExpiresAt, sessionId: caller.sessionId, clientId: caller.clientId,
+      permission: caller.permission, requestId: one(headers, "x-request-id") ?? null,
+    });
   }
 }
 
