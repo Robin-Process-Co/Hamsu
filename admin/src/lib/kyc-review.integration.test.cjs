@@ -447,6 +447,23 @@ async function run() {
     assert.equal(res.statusCode, 404);
   }
 
+  // The support queue uses only the session's own token; a pasted bearer is ignored (TASK 13B).
+  {
+    const before = identityCalls.length;
+    const res = mockRes();
+    await supportProxy(
+      mockReq({
+        sessionId: opSession,
+        method: "GET",
+        query: { path: ["tickets"] },
+        headers: { authorization: "Bearer pasted-synthetic-token" },
+      }),
+      res,
+    );
+    const forwarded = identityCalls.slice(before).map((c) => c.init?.headers?.Authorization);
+    assert.ok(!forwarded.includes("Bearer pasted-synthetic-token"), "a pasted bearer must never be forwarded");
+  }
+
   globalThis.fetch = realFetch;
   await getAdminPool().end();
   await closeIdentityReadPoolForTests();

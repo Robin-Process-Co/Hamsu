@@ -3,7 +3,8 @@
  *
  * Consumed by the desktop sidebar, mobile drawer, landing shortcuts,
  * breadcrumbs, header context, active-route matching, icons, and order.
- * Group labels follow the accepted eight-group baseline in Docs/admin-menu.md §3.1.
+ * Group ids follow the accepted eight-group baseline in Docs/admin-menu.md §3.1; the live sidebar
+ * shows the shorter display labels recorded there (2026-12-21 amendment).
  * Empty groups are omitted. Filtering is presentation only — server routes stay authoritative.
  *
  * `/security/permissions` is the implemented grant screen for catalog keys
@@ -81,21 +82,21 @@ export type AdminGroupDef = {
 /** Accepted IA group order. Rendering still drops groups with no visible destinations. */
 export const ADMIN_GROUPS: readonly AdminGroupDef[] = [
   { id: "overview", label: "نمای کلی و هوش تجاری" },
-  { id: "identity", label: "هویت، احراز و پشتیبانی" },
+  { id: "identity", label: "کاربران و احراز هویت" },
   { id: "marketplace", label: "بازار و کاتالوگ" },
   { id: "finance", label: "مالی و ارز" },
   { id: "commitments", label: "تعهدات و قراردادها" },
-  { id: "communications", label: "ارتباطات و ارائه‌دهندگان" },
-  { id: "security", label: "امنیت، RBAC و ممیزی" },
-  { id: "system", label: "پیکربندی سامانه" },
+  { id: "communications", label: "ارتباطات" },
+  { id: "security", label: "امنیت و دسترسی" },
+  { id: "system", label: "تنظیمات سامانه" },
 ];
 
 export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "home",
     href: "/",
-    label: "صفحه اصلی پنل",
-    description: "ورود به بخش‌های مجاز پس از تکمیل راه‌اندازی.",
+    label: "داشبورد",
+    description: "بخش‌های در دسترس حساب شما.",
     icon: "home",
     groupId: null,
     access: { type: "activeSession" },
@@ -104,7 +105,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     id: "parties",
     href: "/identity/parties",
     label: "کاربران و شرکت‌ها",
-    description: "فهرست فقط‌خواندنی حساب‌های کاربری و شرکت‌ها را بررسی کنید.",
+    description: "جست‌وجو و مشاهدهٔ حساب‌های کاربری و شرکت‌ها.",
     icon: "parties",
     groupId: "identity",
     access: {
@@ -117,8 +118,8 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     // Case workspaces (/identity/kyc/cases/:id) open from the queue only.
     id: "kyc-queues",
     href: "/identity/kyc/queues",
-    label: "صف‌های احراز هویت",
-    description: "پرونده‌های احراز هویت و شرکت را بررسی کنید.",
+    label: "بررسی پرونده‌ها",
+    description: "پرونده‌های احراز هویت در انتظار بررسی یا اصلاح.",
     icon: "review",
     groupId: "identity",
     access: { type: "permission", key: "kyc:queue:view" },
@@ -127,8 +128,8 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "registration-email-delivery",
     href: "/communications/registration-email-delivery",
-    label: "گزارش تحویل ایمیل ثبت‌نام",
-    description: "وضعیت ارسال ایمیل‌های تأیید ثبت‌نام را بررسی کنید.",
+    label: "گزارش ارسال ایمیل",
+    description: "وضعیت ارسال ایمیل‌های تأیید ثبت‌نام.",
     icon: "mail",
     groupId: "communications",
     access: { type: "permission", key: "registration_email_delivery:view" },
@@ -136,8 +137,8 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "smtp",
     href: "/communications/providers/smtp",
-    label: "پیکربندی SMTP",
-    description: "تنظیمات اتصال سرویس ارسال ایمیل را مدیریت کنید.",
+    label: "تنظیمات ایمیل",
+    description: "اتصال سرویس ارسال ایمیل.",
     icon: "smtp",
     groupId: "communications",
     access: { type: "permission", key: "smtp:manage" },
@@ -145,8 +146,8 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "permission-grants",
     href: "/security/permissions",
-    label: "تنظیمات مجوزها",
-    description: "مجوزهای قابل مدیریت را بررسی کنید.",
+    label: "مدیریت مجوزها",
+    description: "اعطا و لغو مجوزهای حساب‌های ادمین.",
     icon: "permissions",
     groupId: "security",
     access: { type: "singletonSuperAdmin" },
@@ -154,12 +155,11 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "finnotech",
     href: "/system/external-services/finnotech",
-    label: "تنظیمات فین‌تک",
-    description: "شناسه کلاینت، محیط و جایگزینی رمز فین‌تک را مدیریت کنید.",
+    label: "سرویس‌های فین‌تک",
+    description: "اطلاعات اتصال و سرویس‌های فین‌تک.",
     icon: "services",
     groupId: "system",
     access: { type: "permission", key: "finnotech:manage" },
-    crumbTrail: ["سرویس‌های خارجی"],
   },
 ];
 
@@ -282,7 +282,9 @@ export function buildBreadcrumbs(
     const current = group.items.find((item) => destinationMatches(path, item));
     if (current) {
       const trail = (current.crumbTrail || []).map((label) => ({ label }));
-      return [home, { label: group.label }, ...trail, { label: current.label, current: true }];
+      // On the destination's own page the crumb names the page; the sidebar label may be shorter.
+      const label = path === normalizePath(current.href) && pageTitle ? pageTitle : current.label;
+      return [home, { label: group.label }, ...trail, { label, current: true }];
     }
   }
   return [home, { label: pageTitle, current: true }];

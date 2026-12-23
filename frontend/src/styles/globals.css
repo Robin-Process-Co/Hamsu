@@ -91,3 +91,14 @@ img {
     scroll-behavior: auto !important;
   }
 }
+
+/* Direction-bearing icons (arrows, chevrons, send, sign out) follow the reading direction. */
+html[dir="rtl"] .hamsu-directional {
+  transform: scaleX(-1);
+}
+
+/* Choice controls keep their size in any flex row; long labels wrap instead (TASK 13 acceptance). */
+input[type="checkbox"],
+input[type="radio"] {
+  flex-shrink: 0;
+}

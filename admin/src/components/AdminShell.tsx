@@ -350,15 +350,17 @@ export function AdminShellView(props: {
         >
           <CloseIcon />
         </button>
-        <Link href="/" className={styles.brandLink} aria-label="صفحه اصلی پنل">
+        <Link href="/" className={styles.brandLink} aria-label="داشبورد پنل مدیریت همسو">
           <span className={styles.brandArea}>
             <img
               className={styles.brandLogo}
-              src="/brand/Hamsu-H-Logo-FA-8192.png"
+              src="/brand/Hamsu-H-Logo-FA-480.png"
               alt=""
               width={168}
               height={58}
             />
+            {/* The compact rail shows the supplied H mark; the wordmark is unreadable at rail width. */}
+            <img className={styles.brandMark} src="/brand/Hamsu-H-Mark-48.png" alt="" width={32} height={32} />
           </span>
         </Link>
         <nav ref={navRef} className={styles.nav} aria-label="بخش‌های پنل">
@@ -387,6 +389,25 @@ export function AdminShellView(props: {
                       itemId={`${baseId}-${item.id}`}
                     />
                   ))}
+                </div>
+              );
+            }
+            // A one-destination group is a labelled section, not an accordion: a toggle that
+            // only hides a single link adds a click without adding structure.
+            if (group.items.length === 1) {
+              const [item] = group.items;
+              return (
+                <div key={group.id} className={styles.navGroup} role="group" aria-labelledby={`${panelId}-label`}>
+                  <p id={`${panelId}-label`} className={styles.groupHeading}>
+                    {group.label}
+                  </p>
+                  <NavAnchor
+                    href={item.href}
+                    label={item.label}
+                    icon={item.icon}
+                    active={destinationMatches(path, item)}
+                    itemId={`${baseId}-${item.id}`}
+                  />
                 </div>
               );
             }
@@ -432,7 +453,6 @@ export function AdminShellView(props: {
             {collapsed ? "باز کردن ناوبری" : "جمع کردن ناوبری"}
           </span>
         </button>
-        <p className={styles.planeNote}>صفحهٔ هویت ادمین جدا از پلتفرم اصلی</p>
       </aside>
 
       <div className={styles.workspace} ref={workspaceRef}>

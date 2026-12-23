@@ -95,6 +95,7 @@ export class StartRegistrationDto {
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
   )
+  @Transform(latinDigitsTransform)
   @IsIranianNationalId()
   nationalId?: string;
 
@@ -106,6 +107,7 @@ export class StartRegistrationDto {
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "iranian",
   )
+  @Transform(latinDigitsTransform)
   @IsIranianMobile()
   mobile?: string;
 

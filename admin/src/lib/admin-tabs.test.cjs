@@ -1,0 +1,70 @@
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+
+const { register } = require("ts-node");
+register({
+  transpileOnly: true,
+  compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+
+const { nextTabIndex, parseTabParam, tabIds } = require("./admin-tabs.ts");
+
+// RTL: ArrowLeft moves to the next tab (visual order), ArrowRight to the previous; both wrap.
+assert.equal(nextTabIndex("ArrowLeft", 0, 5, true), 1);
+assert.equal(nextTabIndex("ArrowRight", 0, 5, true), 4);
+assert.equal(nextTabIndex("ArrowLeft", 4, 5, true), 0);
+// LTR mirrors it.
+assert.equal(nextTabIndex("ArrowRight", 0, 5, false), 1);
+assert.equal(nextTabIndex("ArrowLeft", 0, 5, false), 4);
+assert.equal(nextTabIndex("Home", 3, 5, true), 0);
+assert.equal(nextTabIndex("End", 1, 5, true), 4);
+assert.equal(nextTabIndex("Enter", 1, 5, true), null);
+assert.equal(nextTabIndex("ArrowDown", 1, 5, true), null);
+assert.equal(nextTabIndex("Home", 0, 0, true), null);
+
+// URL state accepts only the page's own tab ids.
+const ids = ["connection", "tokens", "services", "sms", "history"];
+assert.equal(parseTabParam("tokens", ids, "connection"), "tokens");
+assert.equal(parseTabParam("secret", ids, "connection"), "connection");
+assert.equal(parseTabParam(["tokens"], ids, "connection"), "connection");
+assert.equal(parseTabParam(undefined, ids, "connection"), "connection");
+assert.equal(parseTabParam("__proto__", ids, "connection"), "connection");
+
+assert.deepEqual(tabIds("finnotech", "sms"), { tab: "finnotech-tab-sms", panel: "finnotech-panel-sms" });
+
+// The URL hook writes the tab id and nothing else.
+const hook = fs.readFileSync(path.join(__dirname, "use-page-tab.ts"), "utf8");
+assert.equal(/query\.[a-zA-Z]+\s*=/.test(hook.replace("query.tab = next", "")), false);
+assert.equal(hook.includes("localStorage") || hook.includes("sessionStorage"), false);
+
+// Pages using the URL hook never place form state in the router.
+const finnotech = fs.readFileSync(path.join(__dirname, "../pages/system/external-services/finnotech.tsx"), "utf8");
+assert.equal(/router\.(push|replace)\(\s*\{/.test(finnotech), false);
+assert.equal(finnotech.includes('role="tab"'), false, "use the shared Tabs component");
+assert.ok(finnotech.includes("useUnsavedChangesGuard(dirty)"));
+for (const label of ["اتصال", "توکن‌ها", "سرویس‌ها", "پیامک", "تاریخچه"]) {
+  assert.ok(finnotech.includes(`"${label}"`), label);
+}
+assert.equal(finnotech.includes("اسکوپ بررسی اتصال"), false);
+assert.ok(finnotech.includes("سرویس مورد بررسی"));
+assert.ok(finnotech.includes('support="مدیریت اطلاعات اتصال و سرویس‌های فین‌تک"'));
+// Audit rows never fall back to the raw action or reason code.
+assert.equal(finnotech.includes("?? row.action"), false);
+assert.equal(finnotech.includes("?? row.reason"), false);
+
+// No hand-rolled tablists remain in Admin pages.
+function walk(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (entry.name.endsWith(".tsx")) out.push(full);
+  }
+  return out;
+}
+for (const file of walk(path.join(__dirname, "../pages"))) {
+  assert.equal(fs.readFileSync(file, "utf8").includes('role="tablist"'), false, file);
+}
+
+console.log("admin-tabs.test.cjs: ok");

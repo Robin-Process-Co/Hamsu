@@ -201,6 +201,28 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 **Not in sidebar (Auth layout only):** `/login`, `/setup/password`, `/setup/totp` (**D-130**).  
 **Not in panel UI:** server-operated Super Admin recovery (**D-131** / runbook) — **Excluded**.
 
+**Live sidebar display labels (amendment, 2026-12-21, TASK 12B, owner direction).** The group ids, routes, permission keys and ownership above are unchanged. The live Admin sidebar, breadcrumbs and page titles use shorter Persian display labels for the groups and destinations that are live today. The §4 catalog keeps its full proposal titles for traceability.
+
+| Registry id | Kind | Live display label | Route |
+|---|---|---|---|
+| `home` | destination | «داشبورد» | `/` |
+| `identity` | group (B) | «کاربران و احراز هویت» | — |
+| `parties` | destination | «کاربران و شرکت‌ها» (unchanged) | `/identity/parties` |
+| `kyc-queues` | destination | «بررسی پرونده‌ها» | `/identity/kyc/queues` |
+| `communications` | group (F) | «ارتباطات» | — |
+| `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
+| `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
+| `security` | group (G) | «امنیت و دسترسی» | — |
+| `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
+| `system` | group (H) | «تنظیمات سامانه» | — |
+| `finnotech` | destination | «سرویس‌های فین‌تک»; page title stays «تنظیمات فین‌تک» | `/system/external-services/finnotech` |
+
+Presentation rules that follow from this amendment:
+- A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
+- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فین‌تک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
+- The sidebar carries no explanatory or technical text. The former note about the separate Admin identity plane is removed from the UI; the boundary itself is unchanged (§1.4, **D-130**).
+- No Proposed destination becomes live through this amendment, and no permission key is added.
+
 ### 3.2 Prior ten-group map (retained for cross-reference)
 
 Previous proposal groups 1–10 map as: Overview→A; Identity→B; Marketplace→C; Financial→D; Commitments→E; Communications→F; Support→B; Security→G; System→H; Audit→G.

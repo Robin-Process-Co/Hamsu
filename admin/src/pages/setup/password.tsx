@@ -69,6 +69,7 @@ export default function SetupPasswordPage() {
         <TextInput
           label="کلمه عبور فعلی"
           type="password"
+          ltr
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
           required
@@ -77,6 +78,7 @@ export default function SetupPasswordPage() {
         <TextInput
           label="کلمه عبور جدید"
           type="password"
+          ltr
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           required
@@ -86,6 +88,7 @@ export default function SetupPasswordPage() {
         <TextInput
           label="تکرار کلمه عبور جدید"
           type="password"
+          ltr
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           required

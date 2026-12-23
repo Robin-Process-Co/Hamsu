@@ -1,4 +1,9 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "next-i18next/pages";
+import { IconWarning } from "@/components/icons/MaterialIcon";
+import { EmptyState } from "./EmptyState";
+import { LoadingState } from "./LoadingState";
+import type { SectionState } from "./dashboardModel";
 import styles from "./dashboard.module.css";
 
 type DashboardSectionProps = {
@@ -15,9 +20,8 @@ type DashboardSectionProps = {
 /**
  * Presentation boundary for one dashboard section (D-137 §5).
  *
- * Future sections such as Marketplace, My offers or Notifications compose through this
- * component once their route, data contract and access are approved. A section is rendered
- * only when it has real content; callers omit it entirely otherwise (main-menu.md §5.3).
+ * A section is rendered only when it has an approved data source and the capability is
+ * visible; callers omit it entirely otherwise (main-menu.md §5.3).
  */
 export function DashboardSection({ id, title, description, action, className, children }: DashboardSectionProps) {
   const titleId = `${id}-title`;
@@ -33,4 +37,30 @@ export function DashboardSection({ id, title, description, action, className, ch
       {children}
     </section>
   );
+}
+
+type SectionContentProps<T> = {
+  state: SectionState<T>;
+  emptyTitle: string;
+  emptyBody?: string;
+  children: (items: T[]) => ReactNode;
+};
+
+/**
+ * Loading, failure, confirmed-empty and ready states for one section. A failure is described
+ * as a temporary service problem, never as a restriction, and does not hide other sections.
+ */
+export function SectionContent<T>({ state, emptyTitle, emptyBody, children }: SectionContentProps<T>) {
+  const { t } = useTranslation(["dashboard", "common"]);
+  if (state.status === "loading") return <LoadingState label={t("common:loading")} />;
+  if (state.status === "error") {
+    return (
+      <div className={styles.sectionError} role="status">
+        <IconWarning decorative />
+        <span>{t("dashboard:sectionError")}</span>
+      </div>
+    );
+  }
+  if (state.items.length === 0) return <EmptyState title={emptyTitle} body={emptyBody} />;
+  return <>{children(state.items)}</>;
 }

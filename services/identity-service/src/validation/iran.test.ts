@@ -4,11 +4,17 @@ import {
   isValidIranianNationalId,
   isValidPasswordPolicy,
   normalizeIranianMobile,
+  toLatinDigits,
 } from "./iran";
 
 /** Lightweight CI checks — no local Windows runtime required (runs in GitHub Actions). */
 function run() {
   assert.equal(isValidIranianNationalId("0013542419"), true);
+  // Persian and Arabic-Indic entry maps to Latin digits; leading zeros and "+" stay (TASK 13E).
+  assert.equal(toLatinDigits("۰۰۱۳۵۴۲۴۱۹"), "0013542419");
+  assert.equal(toLatinDigits("٠٠١٣٥٤٢٤١٩"), "0013542419");
+  assert.equal(toLatinDigits("+۹۸۹۱۲۳۴۵۶۷۸۹"), "+989123456789");
+  assert.equal(normalizeIranianMobile(toLatinDigits("۰۹۱۲۳۴۵۶۷۸۹")), "+989123456789");
   assert.equal(isValidIranianNationalId("0000000000"), false);
   assert.equal(isValidIranianNationalId("123"), false);
 

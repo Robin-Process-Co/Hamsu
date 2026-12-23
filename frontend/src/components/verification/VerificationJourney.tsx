@@ -26,6 +26,7 @@ import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/Mat
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
+import { toAsciiDigits } from "@/lib/auth/otpInput";
 
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
@@ -636,7 +637,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
             label={t("verification:company.nationalId")}
             helpText={t("verification:company.nationalIdHelp")}
             value={companyNationalId}
-            onChange={(e) => setCompanyNationalId(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
             inputMode="numeric"
             maxLength={11}
             autoComplete="off"
@@ -650,7 +651,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
             label={t("verification:company.ceoNationalCode")}
             helpText={t("verification:company.ceoNationalCodeHelp")}
             value={ceoNationalCode}
-            onChange={(e) => setCeoNationalCode(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
             inputMode="numeric"
             maxLength={10}
             autoComplete="off"

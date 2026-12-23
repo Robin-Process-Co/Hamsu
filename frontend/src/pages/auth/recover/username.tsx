@@ -11,6 +11,7 @@ import {
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
+import { toLatinDigits } from "@/lib/validation/iran";
 
 export default function RecoverUsernamePage() {
   const { t } = useTranslation(["auth", "common"]);
@@ -88,7 +89,7 @@ export default function RecoverUsernamePage() {
               id="recover-username-mobile"
               label={t("auth:recoverUsernameMobile")}
               value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
+              onChange={(e) => setMobile(toLatinDigits(e.target.value))}
               required
               requiredLabel={t("common:required")}
               error={fieldError ?? undefined}

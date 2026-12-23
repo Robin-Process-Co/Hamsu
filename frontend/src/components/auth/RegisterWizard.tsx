@@ -579,7 +579,7 @@ export function RegisterWizard() {
                   id="reg-national-id"
                   label={t("auth:nationalId")}
                   value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
+                  onChange={(e) => setNationalId(toLatinDigits(e.target.value))}
                   required
                   requiredLabel={requiredLabel}
                   error={fieldErrors.nationalId}
@@ -591,7 +591,7 @@ export function RegisterWizard() {
                   id="reg-mobile"
                   label={t("auth:mobile")}
                   value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
+                  onChange={(e) => setMobile(toLatinDigits(e.target.value))}
                   required
                   requiredLabel={requiredLabel}
                   helpText={t("auth:mobileHelp")}

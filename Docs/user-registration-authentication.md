@@ -739,6 +739,24 @@ Security reauthentication shall not replace verification of a newly selected aut
 
 Sign-out shall immediately invalidate the current session server-side. Users shall be able to view active sessions and revoke a selected session or all other sessions.
 
+**Session list and revocation (2026-12-22, owner-approved implementation, TASK 13D).**
+- `GET /api/v1/auth/sessions` lists the account's live `auth_session` rows from PostgreSQL. A row is live when it is not revoked and is within the absolute lifetime and the idle window. For each row the response gives:
+  - the start time;
+  - the last activity;
+  - the earlier of the idle and absolute limits;
+  - a current-session marker.
+- Reading the list is not genuine activity and does not move the idle clock.
+- Each row is named by a one-way handle derived from the session id. The response never contains a session id, cookie value, access token or refresh token.
+- `POST /api/v1/auth/sessions/{handle}/revoke` ends one other session.
+- `POST /api/v1/auth/sessions/revoke-others` ends every other session. The current session stays signed in.
+- Both commands require the D-136 mutation proof: an allowed Origin, the session cookie and the bound CSRF token.
+- CSRF token binding (2026-12-22, TASK 13D review): the double-submit CSRF cookie is readable by page script, so the token carries a keyed one-way binding of the session, never the session id itself (format `v2`). Legacy tokens that embedded the session id are rejected; `GET /api/v1/auth/session` re-issues the cookie so live sessions migrate without signing in again.
+- The current session cannot be revoked by handle (`CURRENT_SESSION`). It ends only through sign-out, so the user cannot sign themselves out by mistake.
+- PostgreSQL is updated first and is authoritative. Provider refresh tokens are then revoked on a best-effort basis; a provider failure does not undo the revocation.
+- A database failure answers unavailable and changes nothing.
+- No device, browser or network metadata is collected for this list; none is specified.
+- Concurrent sessions: neither this document nor the code limits how many sessions an account may hold. This change neither adds nor relaxes a limit. A limit or a policy permitting several sessions requires an owner decision.
+
 Password resets and authentication-method resets shall revoke all existing sessions.
 
 Settings-based method changes shall revoke other sessions; the session performing the change may remain active.

@@ -6,13 +6,15 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { TabPanel, Tabs } from "../../../components/ui/Tabs";
+import { usePageTab } from "../../../lib/use-page-tab";
 import {
   KYC_KIND_LABELS,
   KYC_STATUS_LABELS,
   formatAdminTs,
   label,
 } from "../../../lib/kyc-labels";
-import styles from "../parties/parties.module.css";
+import styles from "../../../components/ui/Collection.module.css";
 
 type QueueItem = {
   verificationCaseId: string;
@@ -24,14 +26,17 @@ type QueueItem = {
   updatedAt: string;
 };
 
-const KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"];
+const KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"] as const;
+const KIND_TABS = ["all", ...KINDS] as const;
+type KindTab = (typeof KIND_TABS)[number];
 const PAGE_SIZES = [25, 50, 100];
 
 export default function KycQueuesPage() {
-  const [kind, setKind] = useState("");
+  const [kindTab, selectKindTab] = usePageTab<KindTab>(KIND_TABS, "all");
+  const kind = kindTab === "all" ? "" : kindTab;
   const [status, setStatus] = useState("");
   const [caseId, setCaseId] = useState("");
-  const [applied, setApplied] = useState({ kind: "", status: "", caseId: "" });
+  const [applied, setApplied] = useState({ status: "", caseId: "" });
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<QueueItem[]>([]);
@@ -45,7 +50,7 @@ export default function KycQueuesPage() {
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    if (applied.kind) params.set("kind", applied.kind);
+    if (kind) params.set("kind", kind);
     if (applied.status) params.set("status", applied.status);
     if (applied.caseId) params.set("caseId", applied.caseId);
     try {
@@ -73,7 +78,7 @@ export default function KycQueuesPage() {
     } finally {
       setLoading(false);
     }
-  }, [applied, limit, offset]);
+  }, [applied, kind, limit, offset]);
 
   useEffect(() => {
     void load();
@@ -82,7 +87,7 @@ export default function KycQueuesPage() {
   function onApply(event: FormEvent) {
     event.preventDefault();
     setOffset(0);
-    setApplied({ kind, status, caseId: caseId.trim() });
+    setApplied({ status, caseId: caseId.trim() });
   }
 
   const pageEnd = Math.min(offset + items.length, total);
@@ -90,47 +95,31 @@ export default function KycQueuesPage() {
   return (
     <>
       <Head>
-        <title>صف‌های احراز هویت · همسو ادمین</title>
+        <title>بررسی پرونده‌ها · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="صف‌های احراز هویت"
-        support="پرونده‌های در انتظار بررسی یا اصلاح. تأیید هویت به‌معنای صلاحیت مشارکت نیست."
+        title="بررسی پرونده‌ها"
+        support="پرونده‌های احراز هویت در انتظار بررسی یا اصلاح."
       >
         {denied ? <StatusBanner tone="error">مجوز دسترسی به صف‌های بررسی موجود نیست.</StatusBanner> : null}
         {error && !denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {!denied ? (
           <>
-            <div className={styles.tabs} role="tablist" aria-label="صف">
-              <button
-                type="button"
-                role="tab"
-                className={styles.tab}
-                aria-selected={applied.kind === ""}
-                onClick={() => {
-                  setKind("");
-                  setOffset(0);
-                  setApplied((a) => ({ ...a, kind: "" }));
-                }}
-              >
-                همه
-              </button>
-              {KINDS.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="tab"
-                  className={styles.tab}
-                  aria-selected={applied.kind === k}
-                  onClick={() => {
-                    setKind(k);
-                    setOffset(0);
-                    setApplied((a) => ({ ...a, kind: k }));
-                  }}
-                >
-                  {KYC_KIND_LABELS[k]} ({(counts[k] ?? 0).toLocaleString("fa-IR")})
-                </button>
-              ))}
-            </div>
+            <Tabs
+              items={KIND_TABS.map((id) => ({
+                id,
+                label: id === "all" ? "همه" : KYC_KIND_LABELS[id],
+                count: id === "all" ? null : counts[id] ?? null,
+              }))}
+              value={kindTab}
+              onChange={(next) => {
+                setOffset(0);
+                selectKindTab(next);
+              }}
+              label="نوع پرونده"
+              idBase="kyc-queue"
+            />
+            <TabPanel idBase="kyc-queue" id={kindTab} active className={styles.tabPanel}>
             <Panel title="پرونده‌ها">
               <form className={styles.toolbar} onSubmit={onApply}>
                 <div className={styles.filters}>
@@ -160,7 +149,7 @@ export default function KycQueuesPage() {
                     >
                       {PAGE_SIZES.map((size) => (
                         <option key={size} value={size}>
-                          {size}
+                          {size.toLocaleString("fa-IR")}
                         </option>
                       ))}
                     </select>
@@ -175,7 +164,7 @@ export default function KycQueuesPage() {
               ) : items.length === 0 ? (
                 <p className={panelStyles.body}>پرونده‌ای در این صف نیست.</p>
               ) : (
-                <div className={styles.tableWrap}>
+                <div className={styles.tableWrap} role="region" aria-label="جدول پرونده‌های صف" tabIndex={0}>
                   <table className={styles.table}>
                     <thead>
                       <tr>
@@ -222,6 +211,7 @@ export default function KycQueuesPage() {
                 </Button>
               </div>
             </Panel>
+            </TabPanel>
           </>
         ) : null}
       </AdminShell>

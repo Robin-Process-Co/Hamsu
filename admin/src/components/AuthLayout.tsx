@@ -37,7 +37,7 @@ export function AuthLayout(props: {
           <div className={styles.logoWrap}>
             <img
               className={styles.logo}
-              src="/brand/Hamsu-H-Logo-FA-8192.png"
+              src="/brand/Hamsu-H-Logo-FA-480.png"
               alt="همسو"
               width={220}
               height={76}

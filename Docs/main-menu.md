@@ -77,8 +77,9 @@ The ten destinations below are accepted navigation categories. Their IDs are doc
 
 #### M09 — Account · Partial
 
-- **Existing child:** Verification status, `/verification`. Show it directly while it is the only implemented child. Do not create an empty account root.
-- **Future placement:** Account details, contact details, organization information, representatives and authority, security and sign-in methods, personal preferences and, only after policy approval, active sessions.
+- **Existing children:** Verification status, `/verification`, and Security and sign-in, `/account/security` (current session, active sessions, ending one or all other sessions; owner-approved integration 2026-12-23, TASK 13D). With two implemented children the account root groups them. Do not create an empty account root.
+- **Future placement:** Account details, contact details, organization information, representatives and authority, sign-in method management and personal preferences.
+- **Active sessions (2026-12-22, owner approval in TASK 13D):** The owner approved session visibility and revocation under [registration and authentication §14.1](user-registration-authentication.md). The page is `/account/security` and is the first M09 security child. Add the M09 security navigation entry when the PR #27 navigation registry is on `main`; until then the page is reachable directly and from that registry, not from a second menu. Sign-in methods on that page remain future work.
 - **Boundary:** Organization and representative controls require valid context and authority. Never construct a person's name from email. A future display name requires an approved contract. See [registration and authentication](user-registration-authentication.md) and [user journeys](user-journeys.md).
 
 #### M10 — Help and Support · Deferred
@@ -149,5 +150,7 @@ Review limited, pending review, mixed correction/review, operational and restric
 ## 8. Promotion and maintenance
 
 Before changing an entry to live, record the domain owner and approval, actual route or action, access evidence, data contract where needed, localized states and test evidence. Update this inventory alongside the implementation through [documentation governance](documentation-governance.md). Keep [implementation readiness](implementation-readiness.md) distinct from product intent.
+
+Implementation note (2026-12-21, TASK 12; not a new decision): the Main PWA renders navigation from one typed registry of this inventory (`frontend/src/lib/navigation/registry.ts`). Production filters it by readiness and the existing authenticated access policy, so the live tree stays Dashboard, Verification status and Sign out. Command search, breadcrumbs, the sidebar and the drawer read the same filtered tree. `frontend/src/lib/access/capabilities.ts` holds the D-138 capability vocabulary and independent access facets as a typed container for a future server answer; missing decisions are denied and nothing is evaluated client-side. The dashboard is composed from presentation components whose commercial sections are omitted until a contract and capability exist. The isolated design review (§7) lives in `frontend/design-review/`. It is built only by `design-review/build.sh` into a separate static export, and production pages, chunks and configuration never include it. Display name, aggregates, organization name, workspace switching and every Deferred destination remain open dependencies.
 
 Open dependencies include the authoritative capability evaluation, verification vocabulary mapping, permission catalog (D-124), identity contract review (D-125), display-name policy, signed-in support implementation and exact aggregate definitions. None is resolved by this document. Session activity and cookie versus local-marker behavior require separate authentication review, not a navigation patch.

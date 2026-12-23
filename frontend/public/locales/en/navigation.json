@@ -1,0 +1,52 @@
+{
+  "group": {
+    "commercial": "Commercial activity",
+    "commitments": "Commitments and finance",
+    "account": "Account and communication"
+  },
+  "item": {
+    "dashboard": "Dashboard",
+    "marketplace": "Marketplace",
+    "myOpportunities": "My opportunities",
+    "myOffers": "My offers",
+    "myTransactions": "My transactions",
+    "contracts": "Contracts and commitments",
+    "finance": "Financial affairs",
+    "notifications": "Notifications",
+    "account": "Account",
+    "verification": "Verification status",
+    "accountDetails": "Account details",
+    "organization": "Organization",
+    "representatives": "Representatives and authority",
+    "security": "Security and sign-in",
+    "support": "Help and support"
+  },
+  "readOnly": "View only",
+  "unread": "unread",
+  "workspace": {
+    "label": "Active account",
+    "personal": "Personal account",
+    "organization": "Organization account"
+  },
+  "shell": {
+    "navLabel": "Main menu",
+    "openNav": "Open menu",
+    "closeNav": "Close menu",
+    "collapseNav": "Collapse menu",
+    "expandNav": "Expand menu",
+    "breadcrumbs": "Breadcrumb",
+    "accountMenu": "Account menu",
+    "signOut": "Sign out",
+    "signOutFailed": "Sign-out did not finish and your session is still open. Check your connection and try again.",
+    "skipToContent": "Skip to main content"
+  },
+  "search": {
+    "trigger": "Search sections",
+    "title": "Search Hamsu sections",
+    "placeholder": "Type a section name",
+    "results": "Available sections",
+    "empty": "No section with this name is available to you.",
+    "hint": "Use the up and down keys to move and Enter to open.",
+    "close": "Close search"
+  }
+}
