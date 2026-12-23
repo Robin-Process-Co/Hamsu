@@ -11,6 +11,7 @@ import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { usePageTab } from "../../../lib/use-page-tab";
 import styles from "../../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../../lib/admin-date";
+import { ACCOUNT_CATEGORY_LABELS, ACCOUNT_STATUS_LABELS, KYC_CASE_STATUS_FILTER_LABELS, ORGANIZATION_STATUS_LABELS, REGISTRATION_LIFECYCLE_LABELS, adminLabel } from "../../../lib/admin-labels";
 
 type UserRow = {
   userAccountId: string;
@@ -345,19 +346,17 @@ export default function PartiesDirectoryPage() {
                               </Link>
                             </td>
                             <td>
-                              {row.accountCategory === "legal_entity_operator"
-                                ? "اپراتور شخص حقوقی"
-                                : row.accountCategory}
+                              {adminLabel(ACCOUNT_CATEGORY_LABELS, row.accountCategory)}
                             </td>
                             <td>{row.displayName || "ثبت نشده"}</td>
                             <td className="ltr-isolate" dir="ltr">
                               {row.emailMasked}
                             </td>
-                            <td>{row.registrationLifecycle}</td>
-                            <td>{row.status}</td>
+                            <td>{adminLabel(REGISTRATION_LIFECYCLE_LABELS, row.registrationLifecycle)}</td>
+                            <td>{adminLabel(ACCOUNT_STATUS_LABELS, row.status)}</td>
                             <td>{row.emailVerified ? "بله" : "خیر"}</td>
                             <td>{row.passwordConfigured ? "تنظیم شده" : "تنظیم نشده"}</td>
-                            <td>{row.kycCaseStatus === "no_case" ? "بدون پرونده" : row.kycCaseStatus}</td>
+                            <td>{adminLabel(KYC_CASE_STATUS_FILTER_LABELS, row.kycCaseStatus)}</td>
                             <td>{formatAdminDateTime(row.createdAt)}</td>
                           </tr>
                         ))}
@@ -394,9 +393,9 @@ export default function PartiesDirectoryPage() {
                           <td>{row.legalName}</td>
                           <td>{row.countryOfIncorporation}</td>
                           <td>{row.registrationNumber || "ثبت نشده"}</td>
-                          <td>{row.status}</td>
+                          <td>{adminLabel(ORGANIZATION_STATUS_LABELS, row.status)}</td>
                           <td>{row.isForeign ? "بله" : "خیر"}</td>
-                          <td>{row.kybStatus}</td>
+                          <td>{adminLabel(ORGANIZATION_STATUS_LABELS, row.kybStatus)}</td>
                           <td className="ltr-isolate" dir="ltr">
                             {row.registeringOperatorId || "ثبت نشده"}
                             {row.registeringOperatorEmailMasked

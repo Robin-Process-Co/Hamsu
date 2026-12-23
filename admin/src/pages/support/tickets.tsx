@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { SUPPORT_TICKET_STATUS_LABELS, SUPPORT_TICKET_TYPE_LABELS, adminLabel } from "../../lib/admin-labels";
 
 type Ticket = {
   support_ticket_id: string;
@@ -110,8 +111,8 @@ export default function SupportTicketsPage() {
                 <tbody>
                   {tickets.map((t) => (
                     <tr key={t.support_ticket_id}>
-                      <td>{t.ticket_type}</td>
-                      <td>{t.status}</td>
+                      <td>{adminLabel(SUPPORT_TICKET_TYPE_LABELS, t.ticket_type)}</td>
+                      <td>{adminLabel(SUPPORT_TICKET_STATUS_LABELS, t.status)}</td>
                       <td>
                         <span className="ltr-isolate" dir="ltr">
                           {t.support_ticket_id}
