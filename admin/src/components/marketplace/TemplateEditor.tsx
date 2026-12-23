@@ -209,6 +209,36 @@ function AttributeForm(props: { value: AttributeDraft; index: number; onChange: 
  * Editor of a category's draft template. Saving never touches the published version; the
  * draft takes effect only when it is published, and only for opportunities submitted later.
  */
+/**
+ * Publication by the second operator (Decision D-150): the draft is shown read-only and can be
+ * published by an operator who did not write it. The service decides; a refusal is shown here.
+ */
+export function TemplatePublisher(props: { categoryId: string; draft: CatalogTemplate; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function publish() {
+    if (!window.confirm("این نسخه منتشر شود؟ پس از انتشار تغییرناپذیر است و فرصت‌های تازه با آن ثبت می‌شوند.")) return;
+    setBusy(true);
+    setError(null);
+    const result = await marketFetch(`/catalog/categories/${props.categoryId}/publish`, { method: "POST", body: { rowVersion: props.draft.rowVersion } });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    props.onChanged();
+  }
+  return (
+    <div className={styles.stack}>
+      {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+      <div className={styles.actions}>
+        <Button disabled={busy} onClick={() => void publish()}>انتشار این نسخه</Button>
+      </div>
+      <p className={styles.muted}>پیش از انتشار، ویژگی‌ها و سندهای بالا را بازبینی کنید. نویسنده یا ویرایشگر این نسخه نمی‌تواند آن را منتشر کند.</p>
+    </div>
+  );
+}
+
 export function TemplateEditor(props: {
   categoryId: string;
   catalog: Catalog;
@@ -358,6 +388,7 @@ export function TemplateEditor(props: {
       </div>
       {props.mayPublish && props.hasDraft && dirty ? <p className={styles.muted}>برای انتشار، ابتدا تغییرات را ذخیره کنید.</p> : null}
       {!props.mayPublish ? <p className={styles.muted}>انتشار قالب به مجوز جداگانه نیاز دارد.</p> : null}
+      <p className={styles.muted}>نویسنده یا ویرایشگر یک نسخه نمی‌تواند همان نسخه را منتشر کند؛ انتشار را کاربر دیگری انجام می‌دهد.</p>
     </div>
   );
 }

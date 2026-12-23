@@ -229,6 +229,12 @@
  * sideways. The explicit table roles in the markup keep the table structure for screen readers.
  */
 @media (max-width: 720px) {
+  /* admin-design-system.md: a touch-oriented control is at least 44px tall. The shared
+     controls are sized for the desktop (40-42px), so the marketplace screens raise them here. */
+  :is(.stack, .actions, .pager, .formGrid, .filters, .toolbar, .disclosureBody) :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
+    min-height: 44px;
+  }
+
   .tabs {
     width: 100%;
     flex-wrap: wrap;
@@ -292,6 +298,40 @@
 
   .cards td.wrap {
     min-width: 0;
+  }
+
+  /* A name-and-value list on a phone: one line per fact instead of one card of four lines.
+     A unit or a visibility that says nothing ("—", "public") is left out; a confidential mark stays. */
+  .factRows tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    margin-block-end: 0;
+    padding: var(--space-2) 0;
+    border: 0;
+    border-block-end: 1px solid var(--border-subtle, #d5dde3);
+    border-radius: 0;
+  }
+
+  .factRows td,
+  .factRows td.cardTitle {
+    display: block;
+    padding: 0;
+    font-size: 0.9375rem;
+  }
+
+  .factRows td.cardTitle {
+    flex: 1 1 9rem;
+    font-weight: 600;
+  }
+
+  .factRows td::before {
+    content: none;
+  }
+
+  .factRows td.factEmpty {
+    display: none;
   }
 
   .select,

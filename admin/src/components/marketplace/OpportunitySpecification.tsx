@@ -101,7 +101,7 @@ export function SpecificationReview(props: { specification: Specification | null
       )}
       {spec && spec.attributes.length > 0 ? (
         <div className={styles.tableWrap} role="region" aria-label="مشخصات فنی" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards}`} role="table">
+          <table className={`${styles.table} ${styles.cards} ${styles.factRows}`} role="table">
             <caption>مشخصات فنی کالا</caption>
             <thead role="rowgroup">
               <tr role="row">
@@ -116,8 +116,8 @@ export function SpecificationReview(props: { specification: Specification | null
                 <tr role="row" key={a.key}>
                   <td role="cell" className={styles.cardTitle}>{a.labelFa}</td>
                   <td role="cell" data-label="مقدار" className={styles.wrap}>{specificationValue(a)}</td>
-                  <td role="cell" data-label="واحد">{a.unitLabel ? <span dir="ltr">{a.unitLabel}</span> : "—"}</td>
-                  <td role="cell" data-label="نمایش">{a.visibility === "public" ? "عمومی" : <StatusTag tone="warn">محرمانه</StatusTag>}</td>
+                  <td role="cell" data-label="واحد" className={a.unitLabel ? undefined : styles.factEmpty}>{a.unitLabel ? <span dir="ltr">{a.unitLabel}</span> : "—"}</td>
+                  <td role="cell" data-label="نمایش" className={a.visibility === "public" ? styles.factEmpty : undefined}>{a.visibility === "public" ? "عمومی" : <StatusTag tone="warn">محرمانه</StatusTag>}</td>
                 </tr>
               ))}
             </tbody>

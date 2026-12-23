@@ -18,9 +18,10 @@ const {
   marketListQuery,
 } = require("./market-admin-policy.ts");
 
-// Only the catalogued key is usable; every other command has no key and stays refused.
+// Only catalogued keys are usable (D-075, D-149); every other command has no key and stays refused.
 assert.equal(marketPermissionKey("opportunity.cancel", {}), "opportunity:cancel");
-for (const command of MARKET_COMMANDS.filter((c) => c !== "opportunity.cancel")) {
+const CATALOGUED = ["opportunity.cancel", "catalog.read", "catalog.manage", "catalog.publish_template", "document.review"];
+for (const command of MARKET_COMMANDS.filter((c) => !CATALOGUED.includes(c))) {
   assert.equal(marketPermissionKey(command, {}), null, command);
 }
 // An approved key arrives as configuration and must look like a catalog key.
@@ -34,11 +35,26 @@ assert.equal(marketPermissionKey("opportunity.cancel", { MARKET_COMMAND_KEY_OPPO
 assert.equal(marketCommandService("opportunity.reject"), "opportunity");
 assert.equal(marketCommandService("offer.invalidate"), "competition");
 assert.equal(marketCommandService("competition.view"), "competition");
-for (const command of ["catalog.read", "catalog.manage", "catalog.publish_template", "document.review"]) {
+// Decision D-149: four independent keys; configuration cannot replace them.
+const d149 = {
+  "catalog.read": "catalog:view", "catalog.manage": "catalog:manage",
+  "catalog.publish_template": "catalog:publish", "document.review": "opportunity_document:review",
+};
+for (const [command, key] of Object.entries(d149)) {
   assert.ok(MARKET_COMMANDS.includes(command));
   assert.equal(marketCommandService(command), "opportunity");
-  assert.equal(marketPermissionKey(command, {}), null, `${command} has no approved key`);
+  assert.equal(marketPermissionKey(command, {}), key);
+  assert.equal(marketPermissionKey(command, { [`MARKET_COMMAND_KEY_${command.toUpperCase().replace(/\./g, "_")}`]: "opportunity:cancel" }), key);
 }
+assert.equal(new Set(Object.values(d149)).size, 4);
+// The keys can be granted one by one, and no role receives them without a grant.
+const rbac = fs.readFileSync(path.join(__dirname, "admin-rbac.ts"), "utf8");
+const block = (name) => rbac.slice(rbac.indexOf(name), rbac.indexOf("];", rbac.indexOf(name)));
+for (const constant of ["CATALOG_VIEW", "CATALOG_MANAGE", "CATALOG_PUBLISH", "OPPORTUNITY_DOCUMENT_REVIEW"]) {
+  assert.ok(block("GRANTABLE_PERMISSION_KEYS").includes(constant), `${constant} must be grantable`);
+  assert.ok(!block("SUPER_ADMIN_DAY_ONE_PERMISSIONS").includes(constant), `${constant} must not be a day-one default`);
+}
+for (const key of Object.values(d149)) assert.ok(rbac.includes(`"${key}"`), `${key} missing from the permission catalog`);
 
 assert.equal(isMarketUuid("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), true);
 for (const bad of ["", "x", "../cancel", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/approve", ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"], undefined]) {

@@ -5,10 +5,11 @@
  * writes marketplace tables. A command is dispatched only when rbac.md §15 defines its
  * permission key and the operator holds that key right now.
  *
- * Catalog and document commands (Decisions D-146, D-148) follow the same rule.
- * Only `opportunity:cancel` (Decision D-075) exists today. The other commands have no
- * approved key: they stay refused for everyone, including the Super Admin, until the owner
- * records one and it is supplied as `MARKET_COMMAND_KEY_<COMMAND>`.
+ * Approved keys: `opportunity:cancel` (Decision D-075) and the four catalog and document keys
+ * of Decision D-149. No role holds the D-149 keys by default, the Super Admin included: each
+ * operator needs an explicit grant. The remaining commands have no approved key and stay
+ * refused for everyone until the owner records one and it is supplied as
+ * `MARKET_COMMAND_KEY_<COMMAND>`.
  */
 
 export type MarketCommand =
@@ -30,6 +31,10 @@ export const MARKET_COMMANDS: readonly MarketCommand[] = [
 
 const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
   "opportunity.cancel": "opportunity:cancel",
+  "catalog.read": "catalog:view",
+  "catalog.manage": "catalog:manage",
+  "catalog.publish_template": "catalog:publish",
+  "document.review": "opportunity_document:review",
 };
 
 const KEY_RE = /^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)+$/;

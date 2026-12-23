@@ -55,6 +55,7 @@ export const INVOICE_STATUS_LABELS: Record<string, string> = {
 const ERROR_LABELS: Record<string, string> = {
   PERMISSION_KEY_NOT_APPROVED: "برای این عملیات هنوز مجوزی در کاتالوگ دسترسی تصویب نشده است. تا زمان تصویب، برای همه غیرفعال می‌ماند.",
   FORBIDDEN: "مجوز این عملیات برای حساب شما ثبت نشده است.",
+  TEMPLATE_AUTHOR_CANNOT_PUBLISH: "شما این نسخه را ایجاد یا ویرایش کرده‌اید. انتشار آن باید به دست کاربر دیگری با مجوز انتشار انجام شود.",
   PERMISSION_LOOKUP_FAILED: "بررسی مجوز ممکن نشد. تغییری انجام نشد.",
   MARKET_COMMAND_UNAVAILABLE: "ارتباط با سرویس بازار برقرار نیست. تغییری انجام نشد.",
   MARKET_COMMAND_UNCONFIGURED: "سرویس بازار برای دریافت فرمان مدیریتی پیکربندی نشده است. تغییری انجام نشد.",

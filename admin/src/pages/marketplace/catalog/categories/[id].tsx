@@ -6,7 +6,7 @@ import { AdminShell } from "../../../../components/AdminShell";
 import { CheckField, SelectField, StatusTag } from "../../../../components/marketplace/CatalogControls";
 import { MarketGate, canRun } from "../../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../../components/marketplace/MarketSectionLinks";
-import { TemplateEditor, TemplateSummary } from "../../../../components/marketplace/TemplateEditor";
+import { TemplateEditor, TemplatePublisher, TemplateSummary } from "../../../../components/marketplace/TemplateEditor";
 import styles from "../../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../../components/ui/Field";
@@ -233,6 +233,7 @@ function CategoryView(props: { id: string; capabilities: MarketCapabilities | nu
       ) : draft ? (
         <Panel title={`پیش‌نویس نسخه‌ی ${marketNumber(draft.versionNo)}`}>
           <TemplateSummary template={draft} catalog={catalog.data} />
+          {mayPublish ? <TemplatePublisher key={draft.rowVersion} categoryId={category.categoryId} draft={draft} onChanged={reload} /> : null}
         </Panel>
       ) : null}
       {retired.length > 0 ? (
