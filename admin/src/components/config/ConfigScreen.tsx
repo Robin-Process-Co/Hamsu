@@ -120,10 +120,15 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
   const { ctx, target } = props;
   const { setting, draft } = target;
   const start = draft ? draft.value : target.preset;
-  const [text, setText] = useState(() => editorText(setting, start ?? null));
+  const [text, setTextValue] = useState(() => editorText(setting, start ?? null));
   const [note, setNote] = useState(draft?.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A message about the previous value must not stay next to a corrected one.
+  const setText = (next: string) => {
+    setTextValue(next);
+    setError(null);
+  };
   const box = useRef<HTMLFormElement>(null);
   useEffect(() => {
     box.current?.focus();
