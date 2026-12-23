@@ -44,7 +44,7 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Residual risk | Whether the flaw is reachable from Keycloak's runtime has not been established; it is treated as applicable. |
 | Compensating controls | None specific. Trivy stays mandatory. These rows carry their own expiry; any other fixable finding, version, path, digest change or expiry fails CI. |
 | Removal | Remove these rows when a corrected hardened image is published and pinned. |
-| Activated / expires | 2026-12-23 / **2027-01-13T00:00:00Z**, no automatic renewal. No general review period is defined in D-132. This date equals the image's other active exception and is shorter than the earlier 30-day precedent; **owner confirmation of the date is requested.** |
+| Activated / expires | 2026-12-23 / **2027-01-13T00:00:00Z**, the maximum expiry confirmed by the owner on 2026-12-23. Remove earlier when a corrected image is available. No automatic extension is authorized. |
 
 ## Superseded exceptions
 

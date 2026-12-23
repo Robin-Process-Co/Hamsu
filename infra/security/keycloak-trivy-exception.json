@@ -125,7 +125,8 @@
       "evidence": {
         "captured_at": "2026-12-23",
         "policy": "trivy 0.77.0 on the VPS against the upstream base quay.io/keycloak/keycloak:26.8.4@sha256:7cc5baee…, which the hardened image patches for sqlite-libs only"
-      }
+      },
+      "expiry_confirmation": "Owner confirmed 2027-01-13 as the maximum expiry on 2026-12-23; remove earlier if a corrected image is available; no automatic extension."
     }
   ]
 }
