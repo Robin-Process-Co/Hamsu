@@ -844,6 +844,14 @@ The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring for
 
 Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
 
+**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane resolves effective permissions only from this catalog (`admin/src/lib/admin-rbac.ts`, `APPROVED_PERMISSION_KEYS`, which must stay a subset of the keys in this section). Storage alone never makes a key valid:
+- The singleton `super_admin` receives its day-one defaults.
+- An active row in `admin_permission_grant` is effective only when its key is one that the Admin grant path may grant (`GRANTABLE_PERMISSION_KEYS`).
+- Every other stored key grants nothing. This covers unknown, misspelled or malformed keys, internal command names, marketplace command boundaries without a catalogued key, and catalog keys for which the Admin Panel has no grant path yet. A permission check for a key outside the catalog is refused before any lookup.
+- Ignored rows are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id only: the stored text is not copied into the audit trail.
+- The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
+- No marketplace key becomes effective implicitly.
+
 ### `audit:view`
 
 - **Description:** Read and search the administrative Audit Log.

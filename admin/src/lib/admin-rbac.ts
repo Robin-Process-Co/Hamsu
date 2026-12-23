@@ -56,8 +56,74 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   KYC_PRELIMINARY_REVIEW,
 ];
 
-export function isGrantablePermission(key: string): boolean {
-  return GRANTABLE_PERMISSION_KEYS.includes(key);
+
+/**
+ * Authoritative approved Permission Catalog of the Admin plane (`Docs/rbac.md`): the `super_admin` day-one
+ * defaults and the explicitly grantable keys. A key is never valid merely because it is stored in the database.
+ */
+export const APPROVED_PERMISSION_KEYS: readonly string[] = [
+  ...new Set([...SUPER_ADMIN_DAY_ONE_PERMISSIONS, ...GRANTABLE_PERMISSION_KEYS]),
+];
+
+export function isGrantablePermission(key: unknown): key is string {
+  return typeof key === "string" && GRANTABLE_PERMISSION_KEYS.includes(key);
+}
+
+export function isApprovedPermission(key: unknown): key is string {
+  return typeof key === "string" && APPROVED_PERMISSION_KEYS.includes(key);
+}
+
+/** A persisted grant row, as far as permission resolution needs it. */
+export type PersistedGrant = { grantId: string; permissionKey: unknown };
+
+/**
+ * Pure effective-permission rule (fail closed):
+ * - the singleton Super Admin receives the day-one defaults;
+ * - an active explicit grant counts only when its key is a grantable catalog key, which is the only kind
+ *   `grantPermission` writes. Unknown, unapproved (including uncatalogued marketplace command keys) or
+ *   malformed keys, and catalog keys reserved to the Super Admin defaults, never become effective.
+ * Ignored rows are returned by grant id so they can be audited and revoked; nothing is deleted.
+ */
+export function effectivePermissions(input: {
+  isSuperAdminSingleton: boolean;
+  grants: readonly PersistedGrant[];
+}): { permissions: string[]; ineffectiveGrantIds: string[] } {
+  const granted = new Set<string>();
+  if (input.isSuperAdminSingleton) {
+    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) granted.add(p);
+  }
+  const ineffectiveGrantIds: string[] = [];
+  for (const g of input.grants) {
+    if (isGrantablePermission(g.permissionKey)) granted.add(g.permissionKey);
+    else ineffectiveGrantIds.push(g.grantId);
+  }
+  return { permissions: [...granted], ineffectiveGrantIds };
+}
+
+/** Grant ids already audited by this process, so a stale row is recorded once, not on every request. */
+const auditedIneffectiveGrants = new Set<string>();
+
+/**
+ * Records that persisted grants were ignored. Only the grant id is written: the stored key is free text
+ * of unknown origin and is not copied into the audit trail or logs. An audit failure never widens access;
+ * the row is retried on a later request.
+ */
+async function auditIneffectiveGrants(session: AdminSession, grantIds: readonly string[]): Promise<void> {
+  for (const grantId of grantIds) {
+    if (auditedIneffectiveGrants.has(grantId)) continue;
+    try {
+      await writeAdminAudit({
+        adminActorId: session.keycloakUserId,
+        action: "admin.permission.grant_ineffective",
+        status: "denied",
+        targetResourceId: grantId,
+        detail: { grantId, reason: "permission_key_not_in_approved_catalog" },
+      });
+      auditedIneffectiveGrants.add(grantId);
+    } catch {
+      // Access is already denied for this row; the audit is retried on a later request.
+    }
+  }
 }
 
 /**
@@ -68,34 +134,33 @@ export function isGrantablePermission(key: string): boolean {
 export async function resolveAdminPermissions(
   session: AdminSession,
 ): Promise<string[]> {
-  const granted = new Set<string>();
-
   const singleton = await query<{ keycloak_user_id: string }>(
     `SELECT keycloak_user_id FROM admin_super_admin_singleton
      WHERE singleton_key = 'super_admin' AND keycloak_user_id = $1`,
     [session.keycloakUserId],
   );
-  if (singleton.rows[0]) {
-    for (const p of SUPER_ADMIN_DAY_ONE_PERMISSIONS) granted.add(p);
-  }
 
-  const { rows } = await query<{ permission_key: string }>(
-    `SELECT permission_key FROM admin_permission_grant
+  const { rows } = await query<{ grant_id: string; permission_key: unknown }>(
+    `SELECT grant_id, permission_key FROM admin_permission_grant
      WHERE grantee_keycloak_user_id = $1
        AND revoked_at IS NULL`,
     [session.keycloakUserId],
   );
-  for (const row of rows) {
-    if (row.permission_key) granted.add(row.permission_key);
+  const result = effectivePermissions({
+    isSuperAdminSingleton: Boolean(singleton.rows[0]),
+    grants: rows.map((r) => ({ grantId: r.grant_id, permissionKey: r.permission_key })),
+  });
+  if (result.ineffectiveGrantIds.length > 0) {
+    await auditIneffectiveGrants(session, result.ineffectiveGrantIds);
   }
-
-  return [...granted];
+  return result.permissions;
 }
 
 export async function sessionHasPermission(
   session: AdminSession,
   permission: string,
 ): Promise<boolean> {
+  if (!isApprovedPermission(permission)) return false;
   const perms = await resolveAdminPermissions(session);
   return perms.includes(permission);
 }
@@ -118,6 +183,8 @@ export type PermissionGrantRow = {
   permissionKey: string;
   grantedByKeycloakUserId: string;
   grantedAt: string;
+  /** False when the stored key is not a grantable catalog key: the row grants nothing and can be revoked. */
+  effective: boolean;
 };
 
 export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]> {
@@ -141,6 +208,7 @@ export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]
     permissionKey: r.permission_key,
     grantedByKeycloakUserId: r.granted_by_keycloak_user_id,
     grantedAt: new Date(r.granted_at).toISOString(),
+    effective: isGrantablePermission(r.permission_key),
   }));
 }
 
@@ -201,6 +269,7 @@ export async function grantPermission(input: {
     permissionKey: input.permissionKey,
     grantedByKeycloakUserId: input.actor.keycloakUserId,
     grantedAt: new Date().toISOString(),
+    effective: true,
   };
 }
 

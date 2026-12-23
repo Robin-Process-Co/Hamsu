@@ -15,6 +15,8 @@ type Grant = {
   permissionKey: string;
   grantedByKeycloakUserId: string;
   grantedAt: string;
+  /** False when the stored key is not an approved grantable key; such a row grants nothing. */
+  effective?: boolean;
 };
 
 /** Persian names for the grantable catalog keys; the key itself stays visible as secondary text. */
@@ -221,6 +223,14 @@ export default function PermissionsPage() {
                             <bdi className={`ltr-isolate ${panelStyles.muted}`} dir="ltr">
                               {g.permissionKey}
                             </bdi>
+                            {g.effective === false ? (
+                              <>
+                                <br />
+                                <span className={panelStyles.muted}>
+                                  این مجوز در فهرست مجوزهای تأییدشده نیست و اعمال نمی‌شود. می‌توانید آن را لغو کنید.
+                                </span>
+                              </>
+                            ) : null}
                           </td>
                           <td>
                             <bdi className="ltr-isolate" dir="ltr">
