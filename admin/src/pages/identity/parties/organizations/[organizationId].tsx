@@ -6,7 +6,20 @@ import { AdminShell } from "../../../../components/AdminShell";
 import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import styles from "../../../../components/ui/Collection.module.css";
+import { formatAdminDate } from "../../../../lib/admin-date";
 import { ACCOUNT_CATEGORY_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_ACTION_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, ORGANIZATION_STATUS_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel } from "../../../../lib/admin-labels";
+
+/** Iranian Commercial Code legal forms (identity-service `COMPANY_TYPES`, TASK 13C). */
+const COMPANY_TYPE_LABELS: Record<string, string> = {
+  private_joint_stock: "سهامی خاص",
+  public_joint_stock: "سهامی عام",
+  limited_liability: "با مسئولیت محدود",
+  general_partnership: "تضامنی",
+  mixed_non_joint_stock: "مختلط غیرسهامی",
+  mixed_joint_stock: "مختلط سهامی",
+  proportional_liability: "نسبی",
+  cooperative: "تعاونی",
+};
 
 function missing(value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";
@@ -87,7 +100,20 @@ export default function OrganizationPartyDetailPage() {
                 <li>شناسه: <span className="ltr-isolate" dir="ltr">{missing(detail.organizationId)}</span></li>
                 <li>نام حقوقی: {missing(detail.legalName)}</li>
                 <li>کشور محل ثبت: {missing(detail.countryOfIncorporation)}</li>
-                <li>شماره ثبت: {missing(detail.registrationNumber)}</li>
+                <li>شماره ثبت: <span className="ltr-isolate" dir="ltr">{missing(detail.registrationNumber)}</span></li>
+                <li>
+                  نوع شرکت:{" "}
+                  {detail.companyType === "other"
+                    ? `سایر — ${missing(detail.companyTypeOther)}`
+                    : COMPANY_TYPE_LABELS[String(detail.companyType)] ?? missing(detail.companyType)}
+                </li>
+                <li>تاریخ ثبت: {detail.registrationDate ? formatAdminDate(String(detail.registrationDate)) : missing(detail.registrationDate)}</li>
+                <li>
+                  قالب اطلاعات ثبت:{" "}
+                  {detail.registrationDataFormat === "structured"
+                    ? "ساخت‌یافته"
+                    : "متن آزاد پیش از ثبت‌نام ساخت‌یافته (نمایش داده نمی‌شود)"}
+                </li>
                 <li>وضعیت شرکت: {adminLabel(ORGANIZATION_STATUS_LABELS, detail.status)}</li>
                 <li>خارجی: {missing(detail.isForeign)}</li>
                 <li>وضعیت ذخیره‌شده KYB: {adminLabel(ORGANIZATION_STATUS_LABELS, detail.kybStatus)}</li>

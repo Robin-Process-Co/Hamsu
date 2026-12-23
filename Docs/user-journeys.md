@@ -102,7 +102,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Happy path:**
 
-1. Collect MVP minimum only (**D-123** / auth §2.4): legal name, country of incorporation, company registration info, CEO identity info, email; terms; duplicate checks. Do not add unapproved jurisdiction checklist fields.
+1. Collect MVP minimum only (**D-123** / auth §2.4, structured since the 2026-12-22 amendment): legal name, country of incorporation, company type, registration number, optional registration date, CEO first and last name and nationality, email; terms; duplicate checks. Do not add unapproved jurisdiction checklist fields.
 2. Email OTP → password → limited dashboard (CEO KYC / KYB / authority **not** required for this step).
 3. From dashboard: CEO KYC (individual identity process) → company KYB (e.g. Finnotech companyInfo as registration evidence only) → CEO/company relationship + representative/signing authority as separate checks.
 4. Participation, offers, commitments, contracts remain blocked until all applicable verification, authority, and eligibility conditions succeed (`kyc-eligibility.md` + this sequence).

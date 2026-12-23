@@ -64,9 +64,13 @@ export type RegistrationDraft = {
   nationality?: string;
   legalName?: string;
   countryOfIncorporation?: string;
-  companyRegistrationInfo?: string;
-  ceoFullName?: string;
-  ceoIdentityInfo?: string;
+  companyType?: string;
+  companyTypeOther?: string;
+  registrationNumber?: string;
+  registrationDate?: string;
+  ceoFirstName?: string;
+  ceoLastName?: string;
+  ceoNationality?: string;
   termsAccepted: boolean;
 };
 

@@ -326,7 +326,7 @@ Legal-entity party id for other services = this PK (D-114).
 
 Indexes: `(registration_number)` where not null; `(status)`.
 
-Jurisdiction-specific corporate field checklists remain **OPEN** (Decision D-123). MVP initial legal-entity attributes follow only the §2.4 minimum named in `user-registration-authentication.md` (legal name, country of incorporation, company registration information, CEO identity information, email)—do not invent extra columns from an unapproved checklist.
+Jurisdiction-specific corporate field checklists remain **OPEN** (Decision D-123). Structured registration (D-123 amendment 2026-12-22, identity migration V10): `organization` adds `registration_data_format` (`legacy_text` | `structured`), `company_type`, `company_type_other`, `registration_date` and nullable progressive contact columns (`official_phone`, `postal_code`, `province`, `city`, `registered_address`), and reuses `registration_number` (V7) and `company_national_id` (V9). `organization_operator` adds `ceo_first_name`, `ceo_last_name`, `ceo_nationality_country_code` and nullable `ceo_foreign_identifier`, `ceo_birth_date`, `ceo_mobile_e164`, and reuses `ceo_national_code` (V9). The legacy `company_registration_info` and `ceo_identity_info` columns are kept for existing rows and are nullable for structured rows; check constraints require one complete shape. MVP initial legal-entity attributes follow only the §2.4 minimum named in `user-registration-authentication.md` (legal name, country of incorporation, company registration information, CEO identity information, email)—do not invent extra columns from an unapproved checklist.
 
 ### 2.2A `organization_ceo_link`
 

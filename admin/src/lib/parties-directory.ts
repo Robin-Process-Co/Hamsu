@@ -604,6 +604,10 @@ export async function getOrganizationDetail(
     legal_name: string;
     country_of_incorporation: string;
     registration_number: string | null;
+    registration_data_format: string;
+    company_type: string | null;
+    company_type_other: string | null;
+    registration_date: string | null;
     status: string;
     is_foreign: boolean;
     kyb_status: string;
@@ -611,6 +615,8 @@ export async function getOrganizationDetail(
     updated_at: Date;
   }>(
     `SELECT organization_id, legal_name, country_of_incorporation, registration_number,
+            registration_data_format, company_type, company_type_other,
+            to_char(registration_date, 'YYYY-MM-DD') AS registration_date,
             status, is_foreign, kyb_status, created_at, updated_at
      FROM organization
      WHERE organization_id = $1`,
@@ -700,6 +706,12 @@ export async function getOrganizationDetail(
     legalName: row.legal_name,
     countryOfIncorporation: row.country_of_incorporation,
     registrationNumber: row.registration_number,
+    // Structured registration (TASK 13C). Legacy rows keep their free text, which is not shown
+    // here and never parsed into these fields.
+    registrationDataFormat: row.registration_data_format,
+    companyType: row.company_type,
+    companyTypeOther: row.company_type_other,
+    registrationDate: row.registration_date,
     status: row.status,
     isForeign: Boolean(row.is_foreign),
     kybStatus: row.kyb_status,

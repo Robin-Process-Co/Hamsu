@@ -233,8 +233,9 @@ Final field-level numeral policy remains subject to domain verification.
 
 - Preserve the established server timestamp and UTC-storage rules.
 - Present local time using `Asia/Tehran` where required by the governing documents.
-- Proposed Persian interface convention: Jalali calendar for ordinary localized date presentation.
-- Proposed English interface convention: Gregorian calendar.
+- Persian interfaces use the Jalali calendar for every date input and ordinary date presentation (owner-approved 2026-12-23, TASK 13).
+- English interfaces use the Gregorian calendar (owner-approved 2026-12-23).
+- Main, Admin and the applicable authentication pages present dates and times the same way; §11.5 defines the shared input.
 - Label the calendar when ambiguity matters.
 - Preserve required legal or source-document dates and provide an equivalent representation only where permitted.
 - Show absolute timestamps for deadlines and consequential events; relative time alone is insufficient.
@@ -512,6 +513,16 @@ Use accessible selection controls appropriate to list length and search needs.
 
 Date inputs must identify the active calendar, allow understandable keyboard entry, and make invalid dates clear without silently changing the submitted value.
 
+**Shared date input (2026-12-23, TASK 13; owner-approved calendar policy).** Every date-only input uses the shared `DateField` (Main: `frontend/src/components/ui/DateField.tsx`, conversions in `frontend/src/lib/date/calendar.ts`). Native `type="date"` inputs are not used, because they follow the browser's calendar and locale instead of the page's.
+
+- **Calendar.** Jalali on Persian pages, Gregorian on English pages, for every date input including the visual-KYC birth date (owner decision 2026-12-23). When a provider or document contract needs another calendar, the field still collects the locale's calendar and the page converts the canonical ISO date at the API boundary, for example the visual-KYC birth date sent to the provider as Jalali `yyyy/mm/dd` through `isoToJalaliText`. The `calendar` prop override stays available but no screen uses it.
+- **Canonical value.** The field emits an ISO `YYYY-MM-DD` Gregorian string; `""` when empty; otherwise the person's text unchanged, which never matches the ISO form, so the existing ISO validators reject it. Database and API formats do not change. Where an external contract needs another form (Finnotech's Jalali `yyyy/mm/dd`), convert at submission.
+- **Date only.** Conversions use day numbers and never a local-time `Date`, so a value cannot move by a day across time zones. Reading forms of a Gregorian date are formatted in UTC. "Today" is the person's local calendar date.
+- **Typing.** Year first, separated by `/`, `-`, `.` or spaces, in Persian, Arabic-Indic or Latin digits. The text is shown left-to-right and isolated, in Persian digits on Persian pages. Impossible dates, including 30 Esfand in a common year and 29 February in a common year, are invalid; leap years follow the official Jalali calendar and the Gregorian rules.
+- **Calendar popover.** A trailing calendar button opens a non-modal dialog with previous/next month buttons, month and year selects, and a day grid whose week starts on Saturday (Jalali) or Monday (Gregorian). Arrow keys move by day and week (mirrored in RTL), Page Up/Down by month, Shift+Page Up/Down by year, Home/End to the week's ends; Enter or Space picks; Escape closes and returns focus to the button. `min` and `max` disable days outside the range.
+- **Visible format hint.** The field always shows the format and calendar under the control; the placeholder is only an example.
+- **Integration contract for other features.** Pass `value`, `onChange`, `locale` (`router.locale`), `labels` (use `dateFieldLabels(t)` from `common:date.*`), and optional `min`, `max`, `calendar`, `required`, `helpText` and `error`. Validate the emitted value with the ISO validator of the owning feature. Do not copy the conversion code.
+
 ### 11.6 Cards and Status Badges
 
 Cards group related information. Avoid unnecessary nested cards.
@@ -753,7 +764,7 @@ Applies to every new or materially changed Main, public, authentication and Keyc
 | Component library and styling tooling | Unselected in this document | Inspect repository and record a technical decision |
 | WCAG 2.2 AA target | Proposed | Confirm scope and acceptance process |
 | Persian numeral policy | Proposed | Confirm field-level exceptions |
-| Jalali display policy | Proposed | Confirm legal and workflow exceptions |
+| Jalali display policy | Approved 2026-12-23 (owner, TASK 13) | §7.5 and §11.5; source-document dates keep their own calendar |
 | Reversed logo | Not confirmed available | Obtain an approved asset if required |
 | Browser and assistive-technology matrix | Not finalized | Define supported combinations |
 | Detailed caching policy | Not finalized here | Define an explicit safe resource allowlist |

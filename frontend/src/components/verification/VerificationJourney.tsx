@@ -18,6 +18,10 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { TextField } from "@/components/ui/TextField";
+import { DateField } from "@/components/ui/DateField";
+import { FileField, fileFieldLabels } from "@/components/ui/FileField";
+import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
+import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
@@ -475,8 +479,14 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         setVideoError(t("verification:error.VIDEO_INVALID"));
         return;
       }
+      if (!isoToParts(birthDate)) {
+        setFieldError({ field: "birthDate", text: t("verification:visual.birthDateInvalid") });
+        return;
+      }
       void run("visual", async () => {
-        await submitVisualKyc({ video, birthDate: birthDate.trim(), serialNumber: serial.trim() });
+        // Finnotech and the national card use the Jalali yyyy/mm/dd form.
+        // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
+        await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() });
         setVideo(null);
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
@@ -489,18 +499,16 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         {feedback}
         {step.actionable ? (
           <form onSubmit={onVisual} className={styles.form} noValidate>
-            <TextField
+            <DateField
               id="birth-date"
               label={t("verification:visual.birthDate")}
               helpText={t("verification:visual.birthDateHelp")}
               value={birthDate}
-              onChange={(e) => setBirthDate(e.target.value)}
-              inputMode="numeric"
-              pattern="\d{4}/\d{2}/\d{2}"
-              placeholder="1371/06/18"
-              autoComplete="off"
+              onChange={setBirthDate}
+              locale={router.locale ?? "fa"}
+              labels={dateFieldLabels(t)}
+              max={todayIso()}
               required
-              isolateLtr
               disabled={disabled}
               error={fieldError?.field === "birthDate" ? fieldError.text : undefined}
             />
@@ -516,14 +524,15 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               disabled={disabled}
               error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
             />
-            <TextField
+            <FileField
               id="selfie-video"
-              type="file"
               accept="video/*"
               capture="user"
               label={t("verification:visual.video")}
+              labels={fileFieldLabels(t)}
+              file={video}
               helpText={t("verification:visual.videoHelp")}
-              onChange={(e) => onVideo(e.target.files?.[0] ?? null)}
+              onChange={onVideo}
               required
               disabled={disabled}
               error={videoError}

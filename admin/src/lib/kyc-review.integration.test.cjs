@@ -96,12 +96,21 @@ globalThis.fetch = async (url, init = {}) => {
   return new Response(JSON.stringify(identityReply.body), { status: identityReply.status });
 };
 
+/** Identity Flyway files in numeric version order (V10 after V9), as schema-bootstrap.ts applies them. */
+function identityFlywayFiles(dir) {
+  const version = (name) => Number(/^V(\d+)__/i.exec(name)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  return fs
+    .readdirSync(dir)
+    .filter((name) => /^V\d+__.*\.sql$/i.test(name))
+    .sort((a, b) => version(a) - version(b) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 async function seedIdentity() {
   const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
   try {
     const dir = path.join(__dirname, "../../../services/identity-service/flyway/sql");
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const file of identityFlywayFiles(dir)) {
       await pool.query(fs.readFileSync(path.join(dir, file), "utf8"));
     }
     for (const table of [

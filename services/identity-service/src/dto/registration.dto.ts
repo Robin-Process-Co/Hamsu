@@ -15,7 +15,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
-import { IsIranianMobile, IsIranianNationalId, IsPasswordPolicy } from "../validation/validators";
+import { IsCountryCode, IsIranianMobile, IsIranianNationalId, IsPasswordPolicy, IsPastIsoDate } from "../validation/validators";
+import { COMPANY_TYPES, REGISTRATION_NUMBER_PATTERN, type CompanyType } from "../validation/legal-entity";
 
 /**
  * Start registration body — dual-validated with PWA Zod/Formik.
@@ -110,50 +111,72 @@ export class StartRegistrationDto {
   @IsIranianMobile()
   mobile?: string;
 
-  @ApiPropertyOptional({ maxLength: 100 })
+  @ApiPropertyOptional({
+    description: "Non-Iranian individual nationality, ISO 3166-1 alpha-2 (not IR)",
+    example: "AE",
+  })
   @ValidateIf(
     (o: StartRegistrationDto) =>
       o.category === "individual" && o.individualOrigin === "non_iranian",
   )
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
+  @IsCountryCode({ exclude: ["IR"] })
   nationality?: string;
 
-  @ApiPropertyOptional({ maxLength: 200 })
+  /* Legal entity: structured registration minimum (D-123 amendment 2026-12-22, TASK 13C). */
+
+  @ApiPropertyOptional({ maxLength: 200, description: "Registered legal name" })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   legalName?: string;
 
+  @ApiPropertyOptional({ description: "Country of incorporation, ISO 3166-1 alpha-2", example: "IR" })
+  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
+  @IsCountryCode()
+  countryOfIncorporation?: string;
+
+  @ApiPropertyOptional({ enum: COMPANY_TYPES, description: "Legal form; `other` needs companyTypeOther" })
+  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
+  @IsIn(COMPANY_TYPES as unknown as string[])
+  companyType?: CompanyType;
+
+  @ApiPropertyOptional({ maxLength: 100, description: "Required when companyType is `other`" })
+  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity" && o.companyType === "other")
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  companyTypeOther?: string;
+
+  @ApiPropertyOptional({ maxLength: 50, description: "Registration number as printed; Persian digits are accepted" })
+  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
+  @Transform(latinDigitsTransform)
+  @Matches(REGISTRATION_NUMBER_PATTERN)
+  registrationNumber?: string;
+
+  @ApiPropertyOptional({ format: "date", description: "Registration date (Gregorian YYYY-MM-DD), optional" })
+  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity" && o.registrationDate !== undefined && o.registrationDate !== "")
+  @IsPastIsoDate()
+  registrationDate?: string;
+
   @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
   @MaxLength(100)
-  countryOfIncorporation?: string;
+  ceoFirstName?: string;
 
-  @ApiPropertyOptional({ maxLength: 500 })
+  @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsString()
   @MinLength(1)
-  @MaxLength(500)
-  companyRegistrationInfo?: string;
+  @MaxLength(100)
+  ceoLastName?: string;
 
-  @ApiPropertyOptional({ maxLength: 200 })
+  @ApiPropertyOptional({ description: "CEO nationality, ISO 3166-1 alpha-2; independent of the company's country", example: "IR" })
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
-  @IsString()
-  @MinLength(1)
-  @MaxLength(200)
-  ceoFullName?: string;
-
-  @ApiPropertyOptional({ maxLength: 500 })
-  @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
-  @IsString()
-  @MinLength(1)
-  @MaxLength(500)
-  ceoIdentityInfo?: string;
+  @IsCountryCode()
+  ceoNationality?: string;
 }
 
 export class StartRegistrationResponseDto {

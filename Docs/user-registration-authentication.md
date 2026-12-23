@@ -82,6 +82,24 @@ Authorized support shall review and approve identity and mobile verification und
 - CEO identity information.
 - Email.
 
+**Structured collection (D-123 amendment 2026-12-22, TASK 13C):** company registration information and CEO identity information are collected as structured fields, not free text.
+
+| Field | Stage | Rule at registration |
+|---|---|---|
+| Registered legal name | Registration | Required, 1–200 characters |
+| Country of incorporation | Registration | Required, ISO 3166-1 alpha-2 selection |
+| Company type | Registration | Required: Iranian Commercial Code form, or `other` with a short name (1–100) |
+| Registration number | Registration | Required; Latin letters, digits and `/ - .`; Persian digits are normalized |
+| Registration date | Registration | Optional; a real past date |
+| CEO first name, last name | Registration | Required, 1–100 each |
+| CEO nationality | Registration | Required, ISO code; independent of the company's country |
+| Company national identifier | KYB (existing V9 column) | Not collected at registration |
+| Official telephone, postal code, province, city, registered address | Progressive profile | Not collected at registration; columns prepared, OPEN |
+| CEO national or foreign identifier, birth date, mobile | KYB / progressive profile | Not collected at registration; OPEN |
+| Representative identity, position, authority relationship, evidence | KYB | OPEN |
+
+Only the selected category's fields are sent and stored; data typed in an abandoned category is discarded. Accounts registered before this change keep their free-text values verbatim and are never parsed into structured fields. Jurisdiction-specific formats, mandatory progressive fields and evidence rules remain **OPEN** (D-123).
+
 Do **not** infer or add fields, documents, or validation rules beyond this stated minimum for MVP initial registration. The detailed jurisdiction-specific corporate/CEO checklist remains **OPEN** until an approved source is provided and recorded. Unconfirmed fields or provider capabilities shall not be treated as approved requirements. Decisions D-118–D-122 are unchanged by D-123.
 
 Email verification and password creation shall precede access to a limited dashboard.

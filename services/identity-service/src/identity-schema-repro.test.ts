@@ -185,8 +185,13 @@ async function run() {
   const before = await survivingCounts();
   const upgrade = await applyIdentitySchemaBootstrap(SQL_DIR);
   // Historical filenames are already recorded; only forward migrations newer than the shared
-  // fixture apply (V9 typed provider evidence, D-144 amendment).
-  assert.deepEqual(upgrade.applied, ["V9__kyc_kyb_provider_evidence.sql"], "only newer forward migrations apply");
+  // fixture apply (V9 typed provider evidence, D-144 amendment; V10 structured legal-entity
+  // registration, D-123 amendment), in numeric order.
+  assert.deepEqual(
+    upgrade.applied,
+    ["V9__kyc_kyb_provider_evidence.sql", "V10__structured_legal_entity_registration.sql"],
+    "only newer forward migrations apply",
+  );
   const after = await survivingCounts();
   assert.deepEqual(after, before);
   const { rows: underReview } = await query<{ result: string }>(

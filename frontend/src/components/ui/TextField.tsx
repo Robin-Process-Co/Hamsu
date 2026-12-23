@@ -169,3 +169,71 @@ export function CheckboxField({
     </div>
   );
 }
+
+type SelectFieldProps = SharedProps &
+  Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "id" | "className"> & {
+    options: ReadonlyArray<{ value: string; label: string }>;
+    placeholder: string;
+  };
+
+/** Labelled native select with the same help, error and required semantics as TextField. */
+export function SelectField({
+  id,
+  label,
+  required,
+  optionalLabel,
+  requiredLabel,
+  helpText,
+  error,
+  className,
+  options,
+  placeholder,
+  ...selectProps
+}: SelectFieldProps) {
+  const describedBy = [
+    helpText ? `${id}-help` : null,
+    error ? `${id}-error` : null,
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
+
+  return (
+    <div className={`${styles.field} ${className ?? ""}`}>
+      <div className={styles.labelRow}>
+        <label className={styles.label} htmlFor={id}>
+          {label}
+        </label>
+        {required ? (
+          <span className={styles.required}>{requiredLabel}</span>
+        ) : optionalLabel ? (
+          <span className={styles.required}>{optionalLabel}</span>
+        ) : null}
+      </div>
+      <select
+        id={id}
+        className={`${styles.select} ${error ? styles.invalid : ""}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        required={required}
+        {...selectProps}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {helpText ? (
+        <p id={`${id}-help`} className={styles.help}>
+          {helpText}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={`${id}-error`} className={styles.error} role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
