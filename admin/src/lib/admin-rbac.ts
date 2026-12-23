@@ -24,6 +24,18 @@ export const KYC_QUEUE_VIEW = "kyc:queue:view";
 /** Permission Catalog key — preliminary review: request missing information (D-144 amendment). */
 export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
 
+/** Permission Catalog key — view the product catalog, templates and catalog audit (D-149). */
+export const CATALOG_VIEW = "catalog:view";
+
+/** Permission Catalog key — edit categories, products, reference lists and draft templates (D-149). */
+export const CATALOG_MANAGE = "catalog:manage";
+
+/** Permission Catalog key — publish a draft specification template written by someone else (D-149, D-150). */
+export const CATALOG_PUBLISH = "catalog:publish";
+
+/** Permission Catalog key — review opportunity documents before publication (D-149). */
+export const OPPORTUNITY_DOCUMENT_REVIEW = "opportunity_document:review";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
@@ -36,6 +48,11 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   IDENTITY_ORGANIZATIONS_VIEW,
   KYC_QUEUE_VIEW,
   KYC_PRELIMINARY_REVIEW,
+  // D-149: grant-only. They are deliberately absent from the day-one defaults below.
+  CATALOG_VIEW,
+  CATALOG_MANAGE,
+  CATALOG_PUBLISH,
+  OPPORTUNITY_DOCUMENT_REVIEW,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */

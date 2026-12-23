@@ -1,0 +1,260 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { createSign, generateKeyPairSync, randomUUID } from "crypto";
+import { createServer, type Server } from "http";
+import type { AddressInfo } from "net";
+import { ValidationPipe, type INestApplication } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "../../src/app.module";
+import { resetJwksCache } from "../../src/infra/admin-command";
+import { approveOpportunity } from "../../src/opportunity/review";
+import { DomainError } from "../../src/infra/errors";
+import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
+import { test } from "../harness";
+import { count, DEFAULT_CONFIG, draftInput, events, resetDb, setConfig, state } from "./helpers";
+
+const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
+const sessionName = (cookie?: string) => /(?:^|;\s*)s=([a-z0-9]+)/.exec(cookie ?? "")?.[1];
+function account(name: string, organizerAllowed = true): void {
+  accounts.set(name, {
+    accountId: randomUUID(),
+    context: {
+      partyId: randomUUID(), partyType: "legal_entity",
+      organizer: { allowed: organizerAllowed, reasons: organizerAllowed ? [] : ["under_review"] },
+      participant: { allowed: true, reasons: [] },
+    },
+  });
+}
+setIdentityPort({
+  async resolveSession(headers) {
+    const found = accounts.get(sessionName(headers.cookie) ?? "");
+    if (!found) throw new DomainError("UNAUTHORIZED", "Session required", 401);
+    return { userAccountId: found.accountId };
+  },
+  async participationContext(userAccountId) {
+    for (const a of accounts.values()) if (a.accountId === userAccountId) return a.context;
+    throw new Error("unknown account");
+  },
+  async sessionCsrfToken(cookie) {
+    return `csrf-${sessionName(cookie)}`;
+  },
+});
+
+// Admin IdP double: one RSA key served as JWKS; tokens are signed per test.
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const ISSUER = "https://admin-idp.test/realms/hamsu-admin";
+function token(claims: Record<string, unknown> = {}, key = privateKey): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const body = `${part({ alg: "RS256", kid: "k1", typ: "JWT" })}.${part({
+    iss: ISSUER, exp: Math.floor(Date.now() / 1000) + 300, azp: "market-command", aud: "hamsu-market-command", ...claims,
+  })}`;
+  const signer = createSign("RSA-SHA256");
+  signer.update(body);
+  return `${body}.${signer.sign(key).toString("base64url")}`;
+}
+
+let app: INestApplication | null = null;
+let jwks: Server | null = null;
+let base = "";
+async function start(): Promise<void> {
+  if (app) return;
+  jwks = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }] }));
+  });
+  await new Promise<void>((resolve) => jwks!.listen(0, "127.0.0.1", resolve));
+  process.env.ADMIN_OIDC_ISSUER = ISSUER;
+  process.env.ADMIN_OIDC_JWKS_URL = `http://127.0.0.1:${(jwks.address() as AddressInfo).port}/jwks`;
+  process.env.MARKET_COMMAND_CLIENT_ID = "market-command";
+  process.env.MARKET_COMMAND_AUDIENCE = "hamsu-market-command";
+  process.env.IDEMPOTENCY_TTL_OPPORTUNITY_CREATE_SECONDS = "600";
+  resetJwksCache();
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+  await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+}
+
+type CallOptions = { method?: string; session?: string; csrf?: string | null; key?: string | null; body?: unknown; headers?: Record<string, string> };
+async function call(path: string, o: CallOptions = {}) {
+  const method = o.method ?? "GET";
+  const headers: Record<string, string> = { ...(o.headers ?? {}) };
+  if (o.session) headers.cookie = `s=${o.session}`;
+  if (o.session && method !== "GET" && o.csrf !== null) headers["x-hamsu-csrf"] = o.csrf ?? `csrf-${o.session}`;
+  if (o.key) headers["idempotency-key"] = o.key;
+  if (o.body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(base + path, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as Record<string, any> };
+}
+const admin = (permission: string, extra: Record<string, string> = {}) => ({
+  authorization: `Bearer ${token()}`, "x-admin-permission": permission, "x-admin-operator-id": "operator-7", ...extra,
+});
+async function fresh(): Promise<void> {
+  await start();
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  accounts.clear();
+}
+
+test("http: session, CSRF, Idempotency-Key and If-Match are all enforced", async () => {
+  await fresh();
+  account("org");
+  account("other");
+  assert.equal((await call("/api/v1/opportunities")).status, 401);
+  assert.equal((await call("/api/v1/opportunities", { method: "POST", body: draftInput() })).status, 401);
+  const noCsrf = await call("/api/v1/opportunities", { method: "POST", session: "org", csrf: null, key: randomUUID(), body: draftInput() });
+  assert.deepEqual([noCsrf.status, noCsrf.body.code], [403, "CSRF_TOKEN_INVALID"]);
+  const stolen = await call("/api/v1/opportunities", { method: "POST", session: "org", csrf: "csrf-other", key: randomUUID(), body: draftInput() });
+  assert.equal(stolen.status, 403);
+  const noKey = await call("/api/v1/opportunities", { method: "POST", session: "org", body: draftInput() });
+  assert.deepEqual([noKey.status, noKey.body.code], [400, "IDEMPOTENCY_KEY_REQUIRED"]);
+  assert.equal(await count("opportunity"), 0);
+
+  const key = randomUUID();
+  const input = draftInput();
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key, body: input });
+  assert.equal(created.status, 201);
+  const replay = await call("/api/v1/opportunities", { method: "POST", session: "org", key, body: input });
+  assert.deepEqual([replay.status, replay.headers.get("idempotency-replayed"), replay.body.opportunityId], [201, "true", created.body.opportunityId]);
+  assert.equal(await count("opportunity"), 1);
+  const changed = await call("/api/v1/opportunities", { method: "POST", session: "org", key, body: { ...input, title: "Other" } });
+  assert.deepEqual([changed.status, changed.body.code], [409, "IDEMPOTENCY_KEY_REUSED"]);
+
+  const id = created.body.opportunityId;
+  const noMatch = await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", body: { title: "x" } });
+  assert.deepEqual([noMatch.status, noMatch.body.code], [400, "IF_MATCH_REQUIRED"]);
+  const stale = await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", body: { title: "x" }, headers: { "if-match": "9" } });
+  assert.deepEqual([stale.status, stale.body.code], [409, "VERSION_CONFLICT"]);
+  const unknown = await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", body: { organizerPartyId: randomUUID() }, headers: { "if-match": "1" } });
+  assert.equal(unknown.status, 400);
+  // Another account cannot see or change the draft.
+  assert.equal((await call(`/api/v1/opportunities/${id}`, { session: "other" })).status, 404);
+  assert.equal((await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "other", headers: { "if-match": "1" } })).status, 404);
+});
+
+test("http: an organizer under review cannot create or submit, and the reason is not leaked", async () => {
+  await fresh();
+  account("held", false);
+  const res = await call("/api/v1/opportunities", { method: "POST", session: "held", key: randomUUID(), body: draftInput() });
+  assert.equal(res.status, 403);
+  assert.equal(JSON.stringify(res.body).includes("under_review"), false);
+  assert.equal(await count("opportunity"), 0);
+});
+
+test("http internal: no token, a forged token, a wrong audience or a wrong client are refused", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const path = `/internal/marketplace/opportunities/${created.body.opportunityId}/cancel`;
+  const body = { reason: "Regulatory hold" };
+  const headers = { "x-admin-permission": "opportunity:cancel", "x-admin-operator-id": "operator-7" };
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const attempts: Array<[string | undefined, number]> = [
+    [undefined, 401],
+    ["Bearer not-a-jwt", 401],
+    [`Bearer ${token({}, other)}`, 401],
+    [`Bearer ${token({ exp: Math.floor(Date.now() / 1000) - 5 })}`, 401],
+    [`Bearer ${token({ iss: "https://main-idp.test/realms/hamsu" })}`, 401],
+    [`Bearer ${token({ aud: "hamsu-kyc-command" })}`, 403],
+    [`Bearer ${token({ azp: "kyc-command" })}`, 403],
+  ];
+  for (const [authorization, expected] of attempts) {
+    const res = await call(path, { method: "POST", body, headers: { ...headers, ...(authorization ? { authorization } : {}) } });
+    assert.equal(res.status, expected, String(authorization).slice(0, 30));
+  }
+  // A Main session is not a command credential.
+  assert.equal((await call(path, { method: "POST", session: "org", body, headers })).status, 401);
+  assert.equal(await state(created.body.opportunityId), "Draft");
+});
+
+test("http internal: commands without an approved permission key are refused for every caller", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", headers: { "if-match": "1" } });
+  assert.equal(await state(id), "Pending approval");
+  const refused: Array<[string, string, unknown?]> = [
+    ["GET", "/internal/marketplace/opportunities"],
+    ["GET", `/internal/marketplace/opportunities/${id}`],
+    ["POST", `/internal/marketplace/opportunities/${id}/approve`],
+    ["POST", `/internal/marketplace/opportunities/${id}/reject`, { reason: "Not acceptable" }],
+  ];
+  for (const [method, path, body] of refused) {
+    for (const permission of ["opportunity:cancel", "opportunity:approve", "*", "super_admin"]) {
+      const res = await call(path, { method, body, headers: admin(permission) });
+      assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+    }
+  }
+  assert.equal(await state(id), "Pending approval");
+
+  // Configuration cannot activate an unresolved command over HTTP either (TASK 14N).
+  const names = ["MARKET_COMMAND_KEY_OPPORTUNITY_REVIEW", "MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE", "MARKET_COMMAND_KEY_OPPORTUNITY_REJECT"];
+  for (const name of names) process.env[name] = "opportunity:approve";
+  try {
+    for (const [method, path, body] of refused) {
+      for (const permission of ["opportunity:approve", "opportunity:cancel"]) {
+        const res = await call(path, { method, body, headers: admin(permission) });
+        assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `configured ${path} ${permission}`);
+      }
+    }
+  } finally {
+    for (const name of names) delete process.env[name];
+  }
+  assert.equal(await state(id), "Pending approval");
+  // The caller is authenticated before the permission is looked at: no bearer, no answer about keys.
+  const anonymous = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: { "x-admin-permission": "opportunity:approve", "x-admin-operator-id": "operator-7" } });
+  assert.equal(anonymous.status, 401);
+});
+
+test("http internal: administrative cancellation works with the approved key and needs a reason (D-075)", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  const path = `/internal/marketplace/opportunities/${id}/cancel`;
+  const early = await call(path, { method: "POST", body: { reason: "Too early" }, headers: admin("opportunity:cancel") });
+  assert.deepEqual([early.status, early.body.code], [409, "NOT_CANCELLABLE"]); // a draft is the organizer's to discard
+  await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", headers: { "if-match": "1" } });
+  // Approval has no approved permission key, so no HTTP caller can perform it. The test moves the
+  // opportunity with the domain function directly: simulated authorization, test code only.
+  await approveOpportunity(id, "operator-7", null);
+  assert.equal(await state(id), "Published");
+  const noReason = await call(path, { method: "POST", body: {}, headers: admin("opportunity:cancel") });
+  assert.equal(noReason.status, 400);
+  const done = await call(path, { method: "POST", body: { reason: "Regulatory hold on the product" }, headers: admin("opportunity:cancel") });
+  assert.deepEqual([done.status, done.body.state], [200, "Cancelled"]);
+  const audit = await call(path, { method: "POST", body: { reason: "again" }, headers: admin("opportunity:cancel") });
+  assert.equal(audit.status, 409);
+  assert.deepEqual((await events("opportunity.cancelled", id)).map((e) => e.cancelled_by), ["admin"]);
+  assert.equal(await count("opportunity_cancellation WHERE cancelled_by_actor_id = 'admin:operator-7'"), 1);
+});
+
+test("http internal: the four catalog and document keys are independent and no wildcard stands for them (D-149)", async () => {
+  await fresh();
+  const routes: Array<[string, string]> = [
+    ["/internal/marketplace/catalog", "catalog:view"],
+    ["/internal/marketplace/documents?opportunityId=" + randomUUID(), "opportunity_document:review"],
+  ];
+  const keys = ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review", "opportunity:cancel", "*", "super_admin"];
+  for (const [path, own] of routes) {
+    for (const key of keys) {
+      const res = await call(path, { method: "GET", headers: admin(key) });
+      if (key === own) assert.equal(res.status, 200, `${path} ${key}`);
+      else assert.deepEqual([res.status, res.body.code], [403, "COMMAND_PERMISSION_REJECTED"], `${path} ${key}`);
+    }
+    // Configuration cannot move an approved command to another key.
+    process.env.MARKET_COMMAND_KEY_CATALOG_READ = "opportunity:cancel";
+    process.env.MARKET_COMMAND_KEY_DOCUMENT_REVIEW = "opportunity:cancel";
+    const moved = await call(path, { method: "GET", headers: admin("opportunity:cancel") });
+    delete process.env.MARKET_COMMAND_KEY_CATALOG_READ;
+    delete process.env.MARKET_COMMAND_KEY_DOCUMENT_REVIEW;
+    assert.equal(moved.status, 403, `${path} configured override`);
+  }
+});
+
+test("http: shutdown", async () => {
+  await app?.close();
+  await new Promise<void>((resolve) => jwks?.close(() => resolve()) ?? resolve());
+});

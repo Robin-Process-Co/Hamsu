@@ -430,7 +430,9 @@ The baseline requires:
 - Private object storage.
 - Upload type and size limits, antivirus scanning, and expiring signed URLs rather than direct public URLs.
 
-Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the documented database-password rule, and signed-URL lifetimes are not specified.
+Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the documented database-password rule, and signed-URL lifetimes are not specified, except for opportunity and offer attachments.
+
+**Opportunity and offer attachments (Decision D-148):** PDF, JPG/JPEG and PNG; 10 MB per file, 50 MB of organizer attachments per opportunity and 50 MB of evidence per participant per opportunity; five-minute signed download URLs. The limits are published configuration values. `opportunity-service` stores files through the S3 API under random keys, checks content type, extension and file signature, quarantines every file until an antivirus scan (clamd `INSTREAM` port) reports it clean, serves downloads itself as attachments after re-authorization, and logs every authorized request. No storage URL reaches a browser. Without storage (`DOCUMENT_S3_*`), a scanner (`CLAMAV_HOST`) or the URL signing key (`DOCUMENT_URL_SIGNING_KEY`) the feature refuses uploads and downloads. The production antivirus image and its D-132 evaluation, and the upload size limit at the public edge, are open deployment items.
 
 ### 8.3 Application controls
 

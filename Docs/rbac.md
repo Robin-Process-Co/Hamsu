@@ -1052,3 +1052,18 @@ Possession of a general support role, ticket access, or document view does **not
 - Delivery process success ≠ email verification; verification requires accepted OTP in the main application.
 - Retention: **180-day** automatic deletion from original attempt timestamp (**D-133**).
 - Export, advanced filtering, provider guarantees, and per-row view audit remain **OPEN**.
+
+### Marketplace catalog and document permissions (Decisions D-124, D-146, D-148, D-149, D-150)
+
+The capability boundaries below exist in `opportunity-service` as internal Admin commands. No Permission Catalog key is created for them here, no role holds them by default, and `super_admin` gains nothing implicitly. Each command is refused for every caller until the owner records its key in this section.
+
+| Internal command | Capability boundary | Permission Catalog key (D-149) |
+|---|---|---|
+| `catalog.read` | View the product catalog, templates, their versions and the catalog audit history | `catalog:view` |
+| `catalog.manage` | Create and edit categories, products, units, packaging types, delivery bases and draft templates | `catalog:manage` |
+| `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
+| `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
+
+**Decision D-149:** the four keys above are catalogued and independent. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant, and the mapping to operational roles is not decided. **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`.
+
+Still OPEN: the role mapping for these keys; whether Admin access to participant evidence is a capability separate from organizer-document review; the keys for opportunity review, approval and rejection, competition monitoring and offer invalidation, which stay refused for everyone. No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are recorded here.

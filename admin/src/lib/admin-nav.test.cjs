@@ -138,6 +138,13 @@ assert.deepEqual(all, [
   "/system/external-services/finnotech",
 ]);
 
+// D-149: the catalog appears only with its own key, in the marketplace group, and not for a
+// Super Admin without the grant. The other marketplace screens have no approved key and no entry.
+assert.deepEqual(hrefs(ready(["catalog:view"], false)), ["/", "/marketplace/catalog"]);
+assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/security/permissions"]);
+assert.equal(buildNavTree(ready(["catalog:view"], false)).groups.find((group) => group.items.some((item) => item.href === "/marketplace/catalog")).id, "marketplace");
+assert.equal(ADMIN_DESTINATIONS.some((item) => /^\/marketplace\/(opportunities|competitions)/.test(item.href)), false);
+
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
 

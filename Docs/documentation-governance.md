@@ -2086,3 +2086,132 @@ This section records explicit product-owner decisions that amend documentation a
   5. Items 6 and 7 stand: non-Iranian review stays Proposed, and D-138 stays inactive.
 - **Affected documents:** `admin-menu.md` §3.2.2 and §3.2.3; `rbac.md` §10.3 and §15; `admin-kyc-permission-matrix.md`; `data-models.md` §2.5A–§2.5C; `admin/review/admin-menu-inventory.md`; this Decision Log.
 - **Effect:** Implements the Iranian KYC case workspace with final decisions through D-141 for current `kyc:decide` holders. Queue access and preliminary review stay closed until D-124 keys exist. Does not create permission keys, grant implicit Super Admin privileges, enable non-Iranian or manual KYB review, change participation eligibility, or call Finnotech KYB services.
+
+### D-145 — Persistence for approved opportunity and competition rules
+
+- **Date:** 2026-12-22
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14 instruction: "Option A approved. Extend data-models.md within the same TASK 14 PR to support all previously approved business rules… This approval covers missing persistence structures for existing approved rules only"; identifier confirmed: "D-145 is approved for the structured persistence amendment covering previously approved rules only")
+- **Decision:**
+  1. `data-models.md` §3 and §4 are extended with the typed columns, tables and constraints listed in its §3.4–§3.6 and §4.9–§4.12. Each one stores a rule that its cited owner already approves (`competition-rules.md`, `opportunity-publishing.md`, `state-machines.md`, and Decisions D-004, D-008–D-010, D-016, D-020, D-022, D-024, D-038, D-039, D-042, D-050, D-061, D-069, D-070, D-075).
+  2. Business-critical values are typed relational columns with database constraints. `published_parameters` JSONB stays the immutable snapshot written at `Active` and is not used as a substitute for those columns.
+  3. `offer_version` holds accepted versions only. A rejected submission is stored in `offer_submission_rejection`; it takes no version number and no registration number and cannot replace the effective version (`competition-rules.md` §5.6).
+  4. `competition-service` keeps a local copy of the published competition parameters (`competition_opportunity`), built from events. It does not read `PG-opportunity` (D-061).
+  5. The amendment is delivered by forward-only Flyway migrations (D-084): `V2` in `opportunity-service` and `V2` in `competition-service`. `V1` files are unchanged.
+- **Explicitly unresolved (not settled here):** the field sets for product specifications, delivery and commercial terms, and attachments; Permission Catalog keys for publication approval, competition configuration and exceptional invalidation; the withdrawal-window value and other Admin policy ranges with no documented value; non-`IRR` fee FX inputs; the post-lock exceptional amendment procedure (IR-02).
+- **Affected documents:** `data-models.md` §3.1, §3.4–§3.6, §4.9–§4.12, §12; this Decision Log.
+- **Effect:** Lets Flyway implement the approved opportunity and competition rules without inventing structure at coding time. Creates no business rule, default value, permission, state or event meaning.
+- **Amendment (2026-12-23, product owner, TASK 14K: "Record the three TASK 14J display columns as an amendment to D-145 where appropriate"):** `competition_opportunity` also carries `title`, `price_unit` and `quantity_unit` (TEXT NULL), copied from `opportunity.published` by forward-only migration `V3` of `competition-service`. They are display labels only: fixed at publication, written by no one but the event consumer, and never an input to validation, scoring or allocation. Rows created before `V3` keep NULL and every view must work without them (`data-models.md` §4.10).
+
+### D-146 — Admin-managed product catalog, technical attribute engine and specification binding
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14K instruction, §§1–3: "Implement an Admin-managed dynamic product catalog… New categories and attributes must be configurable without application redevelopment… Bind the applicable catalog and template version when submitted for approval. Preserve immutable published specifications… Use new available decision identifiers for the newly approved business rules")
+- **Decision:**
+  1. `opportunity-service` owns an Admin-managed product catalog: hierarchical categories, products with commercial grades, Persian and English labels and descriptions, quantity and pricing units, packaging types, standard and specification references, and an active flag on every entry. The ten initial categories (base oils, lubricants, bitumen, fuel oil, diesel, petroleum solvents, paraffin and wax, petrochemical products, additives, other petroleum products) are editable data delivered by migration, not constants in code.
+  2. Each category has one specification template in numbered versions (`draft`, `published`, `retired`). A template lists the approved quantity units, pricing units and packaging types, the technical attributes and the document requirements. A published version is immutable; a change is drafted as the next version and takes effect when it is published.
+  3. Attribute types: short text, long text, integer, decimal, numeric range, single selection, multiple selection, boolean, date, document reference. Each attribute configures required/optional, unit, minimum and maximum, length, display order, help text, applicability and visibility. Applicability separates an **organizer product specification** from a **participant compliance requirement**. Visibility `organizer_and_admin` keeps a value from participants.
+  4. The example templates for base oils, bitumen and diesel are configuration examples. They set no required attribute, no minimum and no maximum, and state no quality standard or regulatory requirement.
+  5. A draft may be saved incomplete. On submission for approval the category's published template version is bound to the opportunity and a snapshot of the category, product, units, packaging, attribute definitions and values is stored with it. A draft returned by a reviewer is unbound and binds again on its next submission.
+  6. From `Published` onward the product, the bound template version, the specification snapshot and the values cannot change. A later catalog or template change never alters an existing submitted or published opportunity, an accepted offer or a historical record. A remainder opportunity (D-009, D-010) inherits the parent's bound specification unchanged.
+  7. A category is required to submit an opportunity, because the template version is bound through it. The quantity and pricing units of a submitted opportunity must be active catalog units approved by the bound template.
+  8. Every catalog change is recorded with its operator, time, and before and after values. Concurrent edits use optimistic concurrency: a stale version is refused, never merged.
+  9. Catalog management runs as internal Admin commands of `opportunity-service` outside the public gateway. Their Permission Catalog keys are not created here (D-124); until the owner records them the commands are refused for every caller.
+- **Explicitly unresolved (not settled here):** the Permission Catalog keys for catalog read, catalog management, template publication; whether product catalog changes need a second approver; any mandatory technical threshold or standard per product; search and filtering of the marketplace by category or attribute.
+- **Affected documents:** `data-models.md` §3.7–§3.9, §12; `opportunity-publishing.md`; `admin-panel.md` §4; `rbac.md` §15; `Docs/proposals/T14J-opportunity-product-delivery-attachments.md`; this Decision Log.
+- **Effect:** Replaces the free-text product description with a configurable catalog and typed specifications. Changes no competition rule, score, allocation rule, state or event meaning.
+
+### D-147 — Delivery and commercial terms of an opportunity (informational in MVP)
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14K instruction, §4: "Implement configurable delivery terms… Delivery terms are informational in MVP. Do not introduce additional bidding restrictions or change allocation mathematics. Defer quantity tolerance… Lock essential commercial terms upon publication")
+- **Decision:**
+  1. An opportunity may state: delivery scope (domestic or international) and delivery basis from an Admin-managed list per scope; delivery country, province, city and precise location; delivery start and end dates; whether partial delivery is allowed; packaging; inspection requirements; quality certificates; and goods-payment terms.
+  2. These terms are informational in MVP. None is mandatory, none restricts who may offer, and none is an input to offer validation, scoring, ranking or allocation.
+  3. The precise delivery location and the producer can identify an anonymous party (D-113). They are shown only to the organizer and to authorized Admin users. Participants see country, province and city.
+  4. The terms are locked at publication together with the product specification (D-146 item 6) and are inherited unchanged by a remainder opportunity.
+  5. Quantity tolerance is deferred and is not modelled.
+- **Explicitly unresolved (not settled here):** when and to whom the precise location and producer are disclosed after allocation; quantity tolerance; any rule that makes a delivery or payment term binding; the Permission Catalog key for delivery-list management (it follows the catalog keys of D-146).
+- **Affected documents:** `data-models.md` §3.7, §3.9; `opportunity-publishing.md`; this Decision Log.
+- **Effect:** Adds descriptive commercial terms to an opportunity. Creates no bidding restriction and leaves allocation mathematics unchanged.
+
+### D-148 — Opportunity and offer attachments
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14K instruction, §5: "Implement according to D-086 and architecture.md. Approved initial limits: PDF, JPG, JPEG, PNG; Maximum 10 MB per file; Maximum 50 MB total opportunity attachments; Five-minute signed download URL lifetime; Audit every authorized download request… If secure storage or antivirus infrastructure is unavailable, complete isolated implementation and fail closed operationally")
+- **Decision:**
+  1. Accepted file types are PDF, JPG/JPEG and PNG. The declared content type, the file extension and the file signature must all agree; a mismatch is refused.
+  2. Initial limits, held as published configuration values and not as code constants: 10 MB per file (`documents.max_file_bytes`), 50 MB for the attachments of one opportunity (`documents.max_total_bytes`), and a signed download URL lifetime of five minutes (`documents.download_url_ttl_seconds`). The same total applies to one participant's evidence on one opportunity.
+  3. Files are kept in private object storage (D-086) under random identifiers that carry no file name. No permanent or public URL exists. A download is a signed URL of the owning service, bound to the requesting party and the document, re-authorized when it is used, and sent as an attachment with headers that prevent rendering, sniffing, caching and script execution.
+  4. Every file is quarantined until an antivirus scan reports it clean. `clean` and `infected` are final. If storage, the scanner or the signing key is unavailable, uploads and downloads are refused and nothing is released (fail closed).
+  5. Every authorized download request is recorded in an append-only log before content is released. File names are never written to logs.
+  6. Document requirements are configured per category template and per opportunity, for the organizer and for participants. An opportunity is submitted only when every required organizer document is attached and every attached document is clean.
+  7. Automated validation and human content review are separate. The organizer is responsible for anonymizing its documents. An authorized Admin reviewer checks each organizer document for identifying content, and an opportunity is not approved while any attached document is unreviewed or rejected (D-113).
+  8. Participants see only organizer documents that are clean and approved, on a published opportunity, without the original file name. A participant's evidence is readable only by that participant and by authorized Admin users; it is never shown to the organizer or to a competing participant.
+  9. When an opportunity asks participants for a required declaration or document, an offer is accepted only while that participant's compliance is complete. `competition-service` learns this through events and refuses otherwise (fail closed); it never reads `PG-opportunity` (D-061).
+  10. Documents of a submitted or published opportunity cannot be added, replaced or removed. A remainder opportunity links the parent's approved document versions; nothing is copied.
+- **Explicitly unresolved (not settled here):** the Permission Catalog key for document review and Admin document access; retention period and deletion of stored files; disclosure of participant evidence to the organizer after allocation; the shared attachment platform for other domains (KYC/KYB documents and contract files keep their own owners); the production antivirus engine, its image and signature-update process (D-132 evaluation pending); upload size limits at the public edge.
+- **Affected documents:** `data-models.md` §3.7, §3.10–§3.12, §4.10, §4.13, §12; `opportunity-publishing.md`; `architecture.md` §6; `rbac.md` §15; this Decision Log.
+- **Effect:** Adds private, scanned and audited attachments to opportunities and offers. Publishes nothing, and exposes no participant identity or document to an unauthorized party.
+- **Amendment (2026-12-23, product owner, TASK 14L §1.B: "Maximum 50 MB of organizer attachments per opportunity. Maximum 50 MB of evidence per participant per opportunity… Keep limits configurable… Enforce limits server-side, including concurrent uploads and replacement scenarios"):** the participant total is its own published configuration value, `documents.max_participant_total_bytes` (approved value 50 MB), separate from the organizer total `documents.max_total_bytes`. Each participant has its own total per opportunity. Both totals are checked inside the transaction that holds the opportunity row, so concurrent uploads cannot pass a limit together; a replacement is a removal followed by an upload and frees room only once the removal is committed. A missing value refuses uploads (fail closed).
+
+### D-149 — Permission keys for the marketplace catalog and for opportunity document review
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.A: "Approve these independent permission keys: catalog:view, catalog:manage, catalog:publish, opportunity_document:review… Do not automatically grant these permissions to existing operational roles without an approved mapping")
+- **Decision:**
+  1. Four Permission Catalog keys exist: `catalog:view` (view the catalog, templates, their versions and the catalog audit history), `catalog:manage` (create and edit categories, products, units, packaging types, delivery bases and draft templates), `catalog:publish` (publish a draft specification template, subject to D-150) and `opportunity_document:review` (list an opportunity's documents, open clean files, approve or reject organizer documents).
+  2. The keys are independent. None implies another, and no role name or wildcard stands for a key.
+  3. No role holds any of them by default, `super_admin` included. An operator needs an explicit grant through the existing permission-management path (D-124); grant and revocation are audited there.
+  4. The Admin backend checks the operator's current grant on every request and states the checked key to `opportunity-service`, which accepts a command only with the exact key of that command.
+- **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; the keys for opportunity review, approval and rejection, competition monitoring and exceptional offer invalidation (still OPEN, still refused for everyone); whether Admin access to participant evidence becomes a capability separate from organizer-document review.
+- **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
+- **Effect:** Turns the four proposed keys of TASK 14K into catalogued, grant-only permissions. Grants nothing to anyone.
+
+### D-150 — Maker-checker separation for specification template publication
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.E: "Approve maker-checker separation for publication of product specification templates… The author cannot approve their own version. Record the complete audit history. Preserve previously published versions")
+- **Decision:**
+  1. A draft template version is created and modified by operators holding `catalog:manage` and is published by an operator holding `catalog:publish`.
+  2. An operator who created or modified a draft version cannot publish that version. This holds when the operator has both keys, and for every editor of the version, not only its first author. The catalog audit history is the record of authorship.
+  3. A refused publication changes nothing: the draft stays a draft and the published version stays in force.
+  4. D-146 is otherwise unchanged: published versions are immutable, earlier versions stay readable, and opportunities stay bound to the version they were submitted with.
+- **Explicitly unresolved (not settled here):** whether other catalog changes (categories, products, reference lists) need a second approver.
+- **Affected documents:** `data-models.md` §3.8; `admin-panel.md`; `rbac.md` §15; this Decision Log.
+- **Effect:** One operator alone can no longer change the specification template that new opportunities are bound to.
+
+### D-151 — Disclosure of delivery details after final allocation
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.C: "Keep participant identities, exact delivery addresses, producer identities and confidential information protected during competition. After final allocation, disclose only the operationally necessary information to authorized counterparties, subject to existing contractual rules. Preserve D-148 participant-document confidentiality")
+- **Decision:**
+  1. During the competition D-113 and D-147 item 3 stand unchanged: participant identities, the exact delivery location and the producer are not shown to participants.
+  2. When an allocation is finalized (commitment signatures complete, D-111, D-112), the participant holding that allocation is shown the producer and the exact delivery location of that opportunity. No other participant is, and the marketplace list never carries them.
+  3. `opportunity-service` learns the fact from the `allocation.finalized` event, which names the participant party, and keeps it as an append-only record; it does not read `PG-competition` (D-061).
+  4. A participant's evidence stays readable only by that participant and by authorized Admin users (D-148 item 8). It is not disclosed to the organizer after allocation.
+  5. Disclosure of party identities between counterparties follows the commitment and contract rules (D-111, D-112) and belongs to the services that own them. Exchange of contract-specific documents needs its own approved authorization model and is not provided here.
+- **Explicitly unresolved (not settled here):** the authorization model for contract-specific document exchange; any disclosure to a participant whose allocation is confirmed but not yet finalized.
+- **Affected documents:** `data-models.md` §3.13; `opportunity-publishing.md`; `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
+- **Effect:** Closes the post-allocation disclosure question left open by D-147 for the delivery details the marketplace holds. Discloses nothing before finalization.
+
+### D-152 — Automatic bidding obeys the participation and compliance requirements of a manual offer
+
+- **Date:** 2026-12-23
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 14L instruction, §1.D: "Manual and automatic bidding must obey identical participation and compliance requirements… Suspend automatic submissions. Explain the reason to the affected participant. Preserve existing valid offers… Revalidate eligibility before every automatic submission. Respect the approved automatic-bidding schedule. Do not silently submit missed offers")
+- **Decision:**
+  1. Before every automatic submission the same requirements as for a manual offer are checked again: the participant's compliance for the opportunity (D-148 item 9) and the participation eligibility decision of identity for the account that configured the instruction.
+  2. While a requirement is unmet, or eligibility cannot be verified, the check submits nothing (fail closed). The instruction stays active, its checks keep their schedule (D-004), and the reason is kept and shown to that participant only.
+  3. The participant's existing valid offer is not withdrawn or changed by a hold.
+  4. The first check that finds the requirements met submits at most one revision, as any check does. Checks that were held are not made up for.
+  5. `offer.autobid_suspended` and `offer.autobid_resumed` are emitted once per change of the hold reason, for notification.
+- **Explicitly unresolved (not settled here):** the wording and channel of the notification (notifications.md); the identity participation-context contract itself, which is still a DRAFT owned by TASK 13 — until it exists every automatic check is held as "eligibility unverified".
+- **Affected documents:** `data-models.md` §4.8; `competition-rules.md` §6 (reference); `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
+- **Effect:** Removes the difference between the manual and the automatic path. Adds no new eligibility rule.

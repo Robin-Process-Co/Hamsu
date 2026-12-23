@@ -1,0 +1,165 @@
+import { forbidden, unauthorized, unavailable } from "./errors";
+
+export type Session = { userAccountId: string };
+
+export type RoleDecision = { allowed: boolean; reasons: string[] };
+
+/**
+ * Who the signed-in account acts for, and whether it may organize or participate now.
+ * `partyId` follows Decisions D-114 / D-115: the user account for a natural person, the
+ * organization for a legal entity acting through a verified representative.
+ */
+export type ParticipationContext = {
+  partyId: string;
+  partyType: "natural_person" | "legal_entity";
+  organizer: RoleDecision;
+  participant: RoleDecision;
+};
+
+export type IdentityPort = {
+  /** Resolves the opaque Main session through identity-service. */
+  resolveSession(headers: { cookie?: string; sessionId?: string }): Promise<Session>;
+  /** Eligibility, representative authority, restrictions and fee debt (kyc-eligibility.md). */
+  participationContext(userAccountId: string): Promise<ParticipationContext>;
+  /** CSRF token identity-service issued for the session behind this cookie. */
+  sessionCsrfToken(cookie: string): Promise<string>;
+};
+
+const TIMEOUT_MS = 5000; // architecture.md §3.1
+
+async function getJson(url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  return { status: res.status, body };
+}
+
+/**
+ * HTTP adapter. Session resolution uses the existing identity endpoint.
+ *
+ * The participation-context endpoint is a DRAFT contract that identity-service does not
+ * serve yet. Until it does, every organizer and participant command is refused here: a
+ * missing or failing answer is never treated as eligible.
+ */
+export const httpIdentityPort: IdentityPort = {
+  async resolveSession(headers) {
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw unavailable("IDENTITY_UNAVAILABLE", "Identity service is not configured");
+    if (!headers.cookie && !headers.sessionId) throw unauthorized();
+    let result: { status: number; body: unknown };
+    try {
+      result = await getJson(`${base}/api/v1/auth/session/me`, {
+        ...(headers.cookie ? { cookie: headers.cookie } : {}),
+        ...(headers.sessionId ? { "x-session-id": headers.sessionId } : {}),
+      });
+    } catch {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    if (result.status === 401 || result.status === 403) throw unauthorized("Session invalid");
+    const id = (result.body as { userAccountId?: unknown } | null)?.userAccountId;
+    if (result.status !== 200 || typeof id !== "string" || !id) {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    return { userAccountId: id };
+  },
+
+  async sessionCsrfToken(cookie) {
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw unavailable("IDENTITY_UNAVAILABLE", "Identity service is not configured");
+    let result: { status: number; body: unknown };
+    try {
+      result = await getJson(`${base}/api/v1/auth/session`, { cookie });
+    } catch {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    if (result.status === 401 || result.status === 403) throw unauthorized("Session invalid");
+    const token = (result.body as { csrfToken?: unknown } | null)?.csrfToken;
+    if (result.status !== 200 || typeof token !== "string" || !token) {
+      throw unavailable("IDENTITY_UNAVAILABLE", "Session could not be verified");
+    }
+    return token;
+  },
+
+  async participationContext(userAccountId) {
+    const base = process.env.IDENTITY_INTERNAL_URL;
+    if (!base) throw unavailable("PARTICIPATION_CONTEXT_UNAVAILABLE", "Eligibility cannot be verified");
+    let result: { status: number; body: unknown };
+    try {
+      result = await getJson(
+        `${base}/internal/identity/participation-context/${encodeURIComponent(userAccountId)}`,
+        { "x-hamsu-caller": "opportunity-service" },
+      );
+    } catch {
+      throw unavailable("PARTICIPATION_CONTEXT_UNAVAILABLE", "Eligibility cannot be verified");
+    }
+    const body = result.body as Partial<ParticipationContext> | null;
+    if (
+      result.status !== 200 || !body || typeof body.partyId !== "string" ||
+      (body.partyType !== "natural_person" && body.partyType !== "legal_entity") ||
+      typeof body.organizer?.allowed !== "boolean" || typeof body.participant?.allowed !== "boolean"
+    ) {
+      throw unavailable("PARTICIPATION_CONTEXT_UNAVAILABLE", "Eligibility cannot be verified");
+    }
+    return {
+      partyId: body.partyId.toLowerCase(),
+      partyType: body.partyType,
+      organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons ?? [] },
+      participant: { allowed: body.participant.allowed, reasons: body.participant.reasons ?? [] },
+    };
+  },
+};
+
+let port: IdentityPort = httpIdentityPort;
+
+export function identityPort(): IdentityPort {
+  return port;
+}
+
+/** Replaces the adapter in tests. */
+export function setIdentityPort(next: IdentityPort): void {
+  port = next;
+}
+
+export type Actor = { accountId: string; partyId: string; correlationId: string | null };
+
+type HeaderBag = Record<string, string | string[] | undefined>;
+
+function header(headers: HeaderBag, name: string): string | undefined {
+  const value = headers[name];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export async function requireSession(headers: HeaderBag): Promise<Session> {
+  return identityPort().resolveSession({
+    cookie: header(headers, "cookie"),
+    sessionId: header(headers, "x-session-id")?.trim() || undefined,
+  });
+}
+
+/** Session plus party context; does not yet decide whether a role is allowed. */
+export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
+  const session = await requireSession(headers);
+  const context = await identityPort().participationContext(session.userAccountId);
+  return {
+    actor: {
+      accountId: session.userAccountId,
+      partyId: context.partyId,
+      correlationId: header(headers, "x-request-id") ?? null,
+    },
+    context,
+  };
+}
+
+
+/** Organizer command gate (kyc-eligibility.md; Decision D-049 Under Review). Fails closed. */
+export async function requireOrganizer(headers: HeaderBag): Promise<Actor> {
+  const { actor, context } = await requireParty(headers);
+  if (!context.organizer.allowed) {
+    throw forbidden("ORGANIZER_NOT_ALLOWED", "This account cannot create or publish opportunities now");
+  }
+  return actor;
+}

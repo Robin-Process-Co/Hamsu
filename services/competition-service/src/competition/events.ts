@@ -1,0 +1,173 @@
+import { parseDecimal } from "../domain/decimal";
+import { query, withTransaction } from "../infra/db";
+import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
+import type { EventHandler } from "../infra/amqp";
+import type { Envelope } from "../infra/outbox";
+import { AUTOBID_JOB, stopInstructions } from "./offers";
+import { END_JOB, finalizeAllocation } from "./closure";
+import { bumpLock, lockCompetition } from "./store";
+
+function text(payload: Record<string, unknown>, key: string): string {
+  const value = payload[key];
+  if (typeof value !== "string" || !value) throw new Error(`Event payload field ${key} is missing`);
+  return value;
+}
+
+/** Display-only text copied for labelling; absent or blank stays NULL and never blocks the event. */
+function label(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function decimal(payload: Record<string, unknown>, key: string, optional = false): string | null {
+  const value = payload[key];
+  if (value === null || value === undefined) {
+    if (optional) return null;
+    throw new Error(`Event payload field ${key} is missing`);
+  }
+  const parsed = parseDecimal(String(value));
+  if (!parsed || !parsed.isPositive()) throw new Error(`Event payload field ${key} is not a positive decimal`);
+  return parsed.toDecimal();
+}
+
+/**
+ * Builds the competition-local copy of a published opportunity (architecture.md §2.8).
+ * competition-service never reads PG-opportunity (Decision D-061); everything it enforces
+ * comes from this event. Repeated delivery changes nothing.
+ */
+export const onOpportunityPublished: EventHandler = async (envelope: Envelope) => {
+  const p = envelope.payload;
+  const opportunityId = text(p, "opportunity_id");
+  await withTransaction(async (db) => {
+    await query(
+      `INSERT INTO competition_lock (opportunity_id, lock_version, updated_at)
+       VALUES ($1, 0, clock_timestamp()) ON CONFLICT (opportunity_id) DO NOTHING`,
+      [opportunityId],
+      db,
+    );
+    const inserted = await query(
+      `INSERT INTO competition_opportunity
+         (opportunity_id, organizer_party_id, competition_mode, divisible, transaction_currency, base_price, price_step,
+          max_price_step, qcap, qmin, quantity_step, price_weight, quantity_weight, min_allocation_quantity,
+          min_total_allocation, max_winner_count, full_completion_required, automatic_extension_enabled, is_remainder,
+          start_time, end_time, withdrawal_deadline, rule_version, phase, source_event_id, created_at, updated_at,
+          title, price_unit, quantity_unit, participant_compliance_required)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
+               'open', $24, clock_timestamp(), clock_timestamp(), $25, $26, $27, $28)
+       ON CONFLICT (opportunity_id) DO NOTHING
+       RETURNING opportunity_id`,
+      [
+        opportunityId,
+        text(p, "organizer_party_id"),
+        text(p, "competition_mode"),
+        p.divisible === true,
+        text(p, "transaction_currency"),
+        decimal(p, "base_price"),
+        decimal(p, "price_step"),
+        decimal(p, "max_price_step", true),
+        decimal(p, "qcap"),
+        decimal(p, "qmin"),
+        decimal(p, "quantity_step"),
+        decimal(p, "price_weight"),
+        decimal(p, "quantity_weight"),
+        decimal(p, "min_allocation_quantity", true),
+        decimal(p, "min_total_allocation", true),
+        p.max_winner_count ?? null,
+        p.full_completion_required === true,
+        p.automatic_extension_enabled === true,
+        p.is_remainder === true,
+        text(p, "start_time"),
+        text(p, "end_time"),
+        p.withdrawal_deadline ?? null,
+        text(p, "rule_version"),
+        envelope.event_id,
+        label(p, "title"),
+        label(p, "price_unit"),
+        label(p, "quantity_unit"),
+        // Absent on events published before Decision D-148: nothing is asked of participants.
+        p.participant_compliance_required === true,
+      ],
+      db,
+    );
+    if (inserted.length === 1) {
+      // The scheduled end is the actual end (Decision D-025).
+      await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: text(p, "end_time") });
+    }
+  });
+};
+
+/**
+ * Activation binds the rule version in force at the start (Decision D-069). The parameters
+ * themselves were fixed at publication and are not rewritten here.
+ */
+export const onOpportunityActivated: EventHandler = async (envelope) => {
+  const opportunityId = text(envelope.payload, "opportunity_id");
+  const ruleVersion = text(envelope.payload, "rule_version");
+  await withTransaction(async (db) => {
+    if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
+    await query(
+      `UPDATE competition_opportunity SET rule_version = $2, updated_at = clock_timestamp()
+        WHERE opportunity_id = $1 AND phase = 'open' AND rule_version <> $2`,
+      [opportunityId, ruleVersion],
+      db,
+    );
+  });
+};
+
+/** Cancellation stops the competition; offer history stays as evidence. */
+export const onOpportunityCancelled: EventHandler = async (envelope) => {
+  const opportunityId = text(envelope.payload, "opportunity_id");
+  await withTransaction(async (db) => {
+    if (!(await lockCompetition(db, opportunityId))) return;
+    const changed = await query(
+      `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()
+        WHERE opportunity_id = $1 AND phase = 'open' RETURNING opportunity_id`,
+      [opportunityId],
+      db,
+    );
+    if (changed.length === 0) return;
+    await stopInstructions(db, opportunityId, null, "stopped", "opportunity_cancelled");
+    await cancelPendingJobs(db, END_JOB, opportunityId);
+    await cancelPendingJobs(db, AUTOBID_JOB, opportunityId);
+    await bumpLock(db, opportunityId);
+  });
+};
+
+/**
+ * DRAFT consumer contract. `commitment.signed` is a baseline event of contract-service,
+ * whose payload is not specified yet. The reservation is finalized only when the event
+ * states that every required signature for the allocation is complete.
+ */
+export const onCommitmentSigned: EventHandler = async (envelope) => {
+  const p = envelope.payload;
+  if (p.all_required_signatures_complete !== true) return;
+  await finalizeAllocation(text(p, "opportunity_id"), text(p, "allocation_id"));
+};
+
+/**
+ * Keeps the latest compliance answer of one participant (Decision D-148). Events may arrive
+ * out of order or twice; only a newer event changes the row.
+ */
+export const onParticipantComplianceChanged: EventHandler = async (envelope) => {
+  const p = envelope.payload;
+  if (typeof p.complete !== "boolean") throw new Error("Event payload field complete is missing");
+  await query(
+    `INSERT INTO participant_compliance (opportunity_id, party_id, complete, event_time, source_event_id)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (opportunity_id, party_id) DO UPDATE
+       SET complete = EXCLUDED.complete, event_time = EXCLUDED.event_time, source_event_id = EXCLUDED.source_event_id,
+           updated_at = clock_timestamp()
+     WHERE participant_compliance.event_time < EXCLUDED.event_time`,
+    [text(p, "opportunity_id"), text(p, "party_id"), p.complete, envelope.timestamp, envelope.event_id],
+  );
+};
+
+export const EVENT_HANDLERS: Record<string, EventHandler> = {
+  "opportunity.participant_compliance_changed": onParticipantComplianceChanged,
+  "opportunity.published": onOpportunityPublished,
+  "opportunity.activated": onOpportunityActivated,
+  "opportunity.cancelled": onOpportunityCancelled,
+  "commitment.signed": onCommitmentSigned,
+};
+
+export const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);

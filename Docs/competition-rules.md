@@ -403,6 +403,8 @@ Stopping automatic bidding prevents future automated submissions. It does not wi
 
 The current offer remains subject to the ordinary competition, amendment, withdrawal, and ranking rules.
 
+**Decision D-152:** before every automatic submission the participation eligibility and the participant's compliance for the opportunity are checked again, exactly as for a manual offer. While either is unmet or cannot be verified, the check submits nothing, the instruction stays enabled on its schedule, the current offer is untouched, and the participant is told the reason. A held check is not made up for later. This is a hold, not a stop under this section.
+
 ### 6.7 Scheduling After Enable, Interval Change, and Re-Enable
 
 The independent periodic checks, next-price strategy, price-only revision scope, automatic stopping rule, sequential processing of automatic checks, and immediate notification to the participant when the system stops an automatic-bidding instruction because no valid overtaking price is available are approved business decisions.

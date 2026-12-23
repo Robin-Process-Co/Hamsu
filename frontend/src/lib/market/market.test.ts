@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  addDecimal, compareDecimal, formatDecimal, formatScore, isOnGrid, multiplyDecimal, normalizeDigits, parseDecimal, roundDecimal, subtractDecimal,
+} from "./decimal.ts";
+import { instantToParts, partsToInstant } from "./calendar.ts";
+import {
+  allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
+} from "./catalog.ts";
+import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
+import { offerGroup } from "./offers.ts";
+import { nextPrice, offerHints } from "./rules.ts";
+import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
+import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+test("decimal: Persian and Arabic digits and separators are read as plain decimals", () => {
+  assert.equal(normalizeDigits("۱۲٬۳۴۵٫۵۰"), "12345.50");
+  assert.equal(parseDecimal("۱۲٬۳۴۵٫۵۰"), "12345.5");
+  assert.equal(parseDecimal("٠٠١٢"), "12");
+  assert.equal(parseDecimal("1,250,000"), "1250000");
+  assert.equal(parseDecimal("0.000"), "0");
+  for (const bad of ["", "1e3", "-5", "1.2.3", "abc", ".5", "5.", "1.1234567890123456789"]) {
+    assert.equal(parseDecimal(bad), null, bad);
+  }
+});
+
+test("decimal: arithmetic is exact where binary floating point is not", () => {
+  assert.equal(addDecimal("0.1", "0.2"), "0.3");
+  assert.equal(subtractDecimal("1", "0.9"), "0.1");
+  assert.equal(subtractDecimal("0.9", "1"), "-0.1");
+  assert.equal(multiplyDecimal("1234567890123456789.123", "1000.001"), "1234569124691346912579.789123");
+  assert.equal(compareDecimal("10", "9.999999999999999999"), 1);
+  assert.equal(compareDecimal("1.50", "1.5"), 0);
+  assert.equal(isOnGrid("1000.3", "1000", "0.1"), true);
+  assert.equal(isOnGrid("1000.35", "1000", "0.1"), false);
+  assert.equal(isOnGrid("900", "1000", "50"), true);
+});
+
+test("decimal: presentation groups digits and never rounds", () => {
+  assert.equal(formatDecimal("1234567.891", "en"), "1,234,567.891");
+  assert.equal(formatDecimal("1234567.891", "fa"), "۱٬۲۳۴٬۵۶۷٫۸۹۱");
+  assert.equal(formatDecimal("0.000000000000000001", "en"), "0.000000000000000001");
+  assert.equal(formatDecimal(null, "fa"), "—");
+});
+
+const auction = {
+  mode: "auction" as const, divisible: true, basePrice: "1000", priceStep: "50", maxPriceStep: "200",
+  quantityCap: "100", minimumQuantity: "10", quantityStep: "5",
+};
+const tender = { ...auction, mode: "tender" as const, maxPriceStep: null };
+
+test("offer hints use the server's own rejection codes", () => {
+  assert.deepEqual(offerHints(auction, null, "1050", "20"), []);
+  assert.deepEqual(offerHints(auction, null, "1000", "20"), ["PRICE_WRONG_DIRECTION"]);
+  assert.deepEqual(offerHints(auction, null, "1075", "20"), ["PRICE_OFF_GRID"]);
+  assert.deepEqual(offerHints(auction, null, "1050", "22"), ["QUANTITY_OFF_GRID"]);
+  assert.deepEqual(offerHints(auction, null, "1050", "5"), ["QUANTITY_BELOW_MINIMUM"]);
+  assert.deepEqual(offerHints(auction, null, "1050", "105"), ["QUANTITY_ABOVE_CAP"]);
+  assert.deepEqual(offerHints({ ...auction, divisible: false }, null, "1050", "50"), ["QUANTITY_MUST_COVER_WHOLE"]);
+  const current = { unitPrice: "1100", quantity: "20" };
+  assert.deepEqual(offerHints(auction, current, "1100", "20"), ["REVISION_WITHOUT_CHANGE"]);
+  assert.deepEqual(offerHints(auction, current, "1050", "20"), ["PRICE_WRONG_DIRECTION"]);
+  assert.deepEqual(offerHints(auction, current, "1350", "20"), ["PRICE_STEP_ABOVE_MAXIMUM"]);
+  assert.deepEqual(offerHints(auction, current, "1150", "15"), ["QUANTITY_DECREASE"]);
+  assert.deepEqual(offerHints(auction, current, "1100", "25"), []);
+  assert.deepEqual(offerHints(tender, null, "950", "20"), []);
+  assert.deepEqual(offerHints(tender, null, "1050", "20"), ["PRICE_WRONG_DIRECTION"]);
+  assert.deepEqual(offerHints(tender, { unitPrice: "900", quantity: "20" }, "950", "20"), ["PRICE_WRONG_DIRECTION"]);
+});
+
+test("next valid price moves one step in the competitive direction", () => {
+  assert.equal(nextPrice(auction, null), "1050");
+  assert.equal(nextPrice(auction, { unitPrice: "1200", quantity: "20" }), "1250");
+  assert.equal(nextPrice(tender, null), "950");
+  assert.equal(nextPrice({ ...tender, basePrice: "50" }, null), null);
+});
+
+test("time: countdown uses the server clock and platform time is Tehran", () => {
+  const offset = serverOffsetMs("2027-01-01T10:00:05.000Z", Date.parse("2027-01-01T10:00:00.000Z"));
+  assert.equal(offset, 5000);
+  const left = remaining("2027-01-02T11:01:02.000Z", Date.parse("2027-01-01T10:00:00.000Z"));
+  assert.deepEqual([left.days, left.hours, left.minutes, left.seconds], [1, 1, 1, 2]);
+  assert.equal(remaining("2027-01-01T09:00:00.000Z", Date.parse("2027-01-01T10:00:00.000Z")).totalMs, 0);
+  assert.equal(fromPlatformInput("2027-01-01T13:30"), "2027-01-01T10:00:00.000Z");
+  assert.equal(toPlatformInput("2027-01-01T10:00:00.000Z"), "2027-01-01T13:30");
+  assert.equal(fromPlatformInput("not a date"), null);
+  assert.match(formatInstant("2027-01-01T10:00:00.000Z", "en"), /1 Jan 2027.*13:30/);
+  assert.match(formatInstant("2027-01-01T10:00:00.000Z", "fa"), /۱۴۰۵/);
+});
+
+function keys(value: unknown, prefix = ""): string[] {
+  if (value === null || typeof value !== "object") return [prefix];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => keys(v, prefix ? `${prefix}.${k}` : k));
+}
+
+test("locales: Persian and English market texts have the same keys and no empty text", () => {
+  const load = (locale: string) => JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+  const fa = load("fa");
+  const en = load("en");
+  assert.deepEqual(keys(fa).sort(), keys(en).sort());
+  for (const [locale, data] of [["fa", fa], ["en", en]] as const) {
+    const flat = JSON.stringify(data);
+    assert.equal(/":\s*""/.test(flat), false, `${locale} has empty text`);
+  }
+  // Persian texts are written in Persian.
+  const latinOnly = keys(fa).filter((key) => {
+    const text = key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], fa) as string;
+    return !/[\u0600-\u06FF]/.test(text);
+  });
+  assert.deepEqual(latinOnly, []);
+});
+
+test("every text key used by the market components exists in both locales", () => {
+  const fa = JSON.parse(readFileSync(join(root, "public/locales/fa/market.json"), "utf8"));
+  const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], fa) !== undefined;
+  const dir = join(root, "src/components/market");
+  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "CompetitionWorkspace.tsx"];
+  const missing: string[] = [];
+  for (const file of files) {
+    const source = readFileSync(join(dir, file), "utf8");
+    for (const match of source.matchAll(/"market:([A-Za-z0-9_.]+)"/g)) {
+      if (!has(match[1])) missing.push(`${file}: ${match[1]}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("market pages are gated by the preview flag and never added to the shell navigation", () => {
+  const shell = readFileSync(join(root, "src/components/shell/AuthenticatedAppShell.tsx"), "utf8");
+  assert.equal(/\/market|\/opportunities|\/offers/.test(shell), false);
+  for (const page of ["market/index.tsx", "market/[id]/index.tsx", "market/[id]/compete.tsx", "opportunities/index.tsx", "opportunities/new.tsx", "opportunities/[id].tsx", "offers/index.tsx"]) {
+    const source = readFileSync(join(root, "src/pages", page), "utf8");
+    assert.match(source, /market(Static|Id)Props/, page);
+  }
+  const props = readFileSync(join(root, "src/lib/market/pageProps.ts"), "utf8");
+  assert.equal((props.match(/MARKET_PREVIEW_ENABLED/g) ?? []).length >= 3, true);
+});
+
+test("score: shown to two places, rounded half up from the exact string, never by floating point", () => {
+  assert.equal(roundDecimal("94.166666666666", 2), "94.17");
+  assert.equal(roundDecimal("94.164999", 2), "94.16");
+  assert.equal(roundDecimal("0.005", 2), "0.01");
+  assert.equal(roundDecimal("99.995", 2), "100");
+  assert.equal(roundDecimal("1.005", 2), "1.01");
+  assert.equal(roundDecimal("100", 2), "100");
+  assert.equal(roundDecimal("70.5", 2), "70.5");
+  assert.equal(roundDecimal("12345678901234567890.125", 2), "12345678901234567890.13");
+  assert.equal(formatScore("94.166666666666", "en"), "94.17");
+  assert.equal(formatScore(null, "en"), "—");
+});
+
+test("calendar: a platform-time day and time are stored as one UTC instant", () => {
+  const iso = "2026-12-23T10:00:00.000Z";
+  assert.deepEqual(instantToParts(iso), { day: "2026-12-23", hour: 13, minute: 30 });
+  assert.equal(partsToInstant({ day: "2026-12-23", hour: 13, minute: 30 }), iso);
+  // Just after midnight in Tehran is still the previous day in UTC.
+  assert.equal(partsToInstant({ day: "2026-03-21", hour: 0, minute: 15 }), "2026-03-20T20:45:00.000Z");
+  assert.deepEqual(instantToParts("2026-03-20T20:45:00.000Z"), { day: "2026-03-21", hour: 0, minute: 15 });
+  assert.equal(partsToInstant({ day: "2027-02-30", hour: 10, minute: 0 }), null);
+  assert.equal(partsToInstant({ day: "۱۴۰۵/۱۰/۰۲", hour: 10, minute: 0 }), null);
+  assert.equal(partsToInstant({ day: "2026-12-23", hour: 24, minute: 0 }), null);
+  assert.equal(instantToParts("not a date"), null);
+});
+
+test("draft stages: problems use the server's codes, belong to one stage, and decide where a draft reopens", () => {
+  const empty = initialValues(null);
+  assert.equal(canStore(empty), false);
+  assert.equal(canStore({ ...empty, quantityCap: "۱۰۰" }), true);
+  assert.equal(resumeStep(empty), 0);
+  const complete = {
+    ...empty, title: "SN-150", mode: "auction" as const, categoryId: "c-base", quantityCap: "100", quantityUnit: "kg", minimumQuantity: "10", quantityStep: "5",
+    priceUnit: "IRR/kg", basePrice: "1000", priceStep: "50", priceWeight: "70", quantityWeight: "30",
+    startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z",
+  };
+  assert.deepEqual(draftProblems(complete), {});
+  assert.equal(resumeStep(complete), STEPS.length - 1);
+  // A product category is required at submission (Decision D-146) and belongs to the first stage.
+  assert.deepEqual(draftProblems({ ...complete, categoryId: "" }), { categoryId: "REQUIRED" });
+  assert.equal(resumeStep({ ...complete, categoryId: "" }), 0);
+  const flawed = draftProblems({ ...complete, quantityWeight: "40", endTime: "2027-01-01T09:00:00.000Z", basePrice: "abc", maxPriceStep: "75" });
+  assert.deepEqual(flawed, {
+    basePrice: "INVALID", maxPriceStep: "NOT_A_MULTIPLE_OF_PRICE_STEP", priceWeight: "WEIGHTS_MUST_TOTAL_100", endTime: "END_NOT_AFTER_START",
+  });
+  assert.deepEqual(Object.keys(stepProblems(flawed, 2)).sort(), ["basePrice", "maxPriceStep"]);
+  assert.equal(resumeStep({ ...complete, quantityWeight: "40" }), 3);
+  // A field that does not apply to the chosen type is neither required nor sent.
+  assert.deepEqual(draftProblems({ ...complete, mode: "tender", maxPriceStep: "75" }), {});
+  assert.deepEqual(draftProblems({ ...complete, divisible: false, minimumQuantity: "30", quantityStep: "40" }), { quantityCap: "CAP_OFF_QUANTITY_GRID" });
+  assert.deepEqual(draftProblems({ ...complete, mode: "tender", basePrice: "50" }), { priceStep: "NO_VALID_PRICE_BELOW_BASE" });
+});
+
+test("my offers: each offer falls in exactly one documented group", () => {
+  const base: MyOfferRow = {
+    offerId: "o", opportunityId: "p", title: "T", priceUnit: null, quantityUnit: null, withdrawalDeadline: null, status: "active", mode: "auction",
+    transactionCurrency: "IRR", unitPrice: "1", quantity: "1", versionNo: 1, rank: 1, startTime: "2027-01-01T10:00:00.000Z",
+    endTime: "2027-01-01T11:00:00.000Z", competitionPhase: "open", competitionOutcome: null, allocation: null, updatedAt: "2027-01-01T10:00:00.000Z",
+  };
+  const during = Date.parse("2027-01-01T10:30:00.000Z");
+  const after = Date.parse("2027-01-01T11:30:00.000Z");
+  const allocation = { allocationId: "a", quantity: "1", reserveInvitation: false, reservationExpiresAt: null, confirmedAt: null };
+  assert.equal(offerGroup(base, during), "active");
+  assert.equal(offerGroup(base, after), "pending");
+  assert.equal(offerGroup({ ...base, competitionPhase: "closed", competitionOutcome: "allocating" }, after), "pending");
+  assert.equal(offerGroup({ ...base, competitionPhase: "closed", competitionOutcome: "closed_no_winner" }, after), "unsuccessful");
+  assert.equal(offerGroup({ ...base, competitionPhase: "cancelled" }, during), "unsuccessful");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "provisional" } }, after), "provisional");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "provisional", reserveInvitation: true } }, after), "reserve");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "finalized" } }, after), "confirmed");
+  assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "released" } }, after), "unsuccessful");
+  assert.equal(offerGroup({ ...base, status: "withdrawn" }, during), "withdrawn");
+  assert.equal(offerGroup({ ...base, status: "invalidated", allocation: { ...allocation, status: "finalized" } }, after), "invalidated");
+});
+
+const attribute = (over: Partial<SpecificationAttribute>): SpecificationAttribute => ({
+  key: "k", labelFa: "ک", labelEn: "K", dataType: "decimal", required: false, unitCode: null, unitLabel: null, minValue: null, maxValue: null,
+  maxLength: null, options: null, helpFa: null, helpEn: null, displayOrder: 0, applicability: "organizer_specification", visibility: "public",
+  ...over,
+} as SpecificationAttribute);
+
+const catalog: Catalog = {
+  categories: [
+    { categoryId: "c-oil", parentCategoryId: null, code: "oil", labelFa: "روغن", labelEn: "Oil", descriptionFa: null, descriptionEn: null, template: null },
+    {
+      categoryId: "c-base", parentCategoryId: "c-oil", code: "base", labelFa: "روغن پایه", labelEn: "Base oil", descriptionFa: null, descriptionEn: null,
+      template: {
+        templateVersionId: "t1", versionNo: 2, quantityUnits: ["kg"], priceUnits: [], packagingCodes: ["bulk"],
+        attributes: [
+          attribute({ key: "viscosity", required: true, minValue: "1", maxValue: "500" }),
+          attribute({ key: "grade", dataType: "single_select", options: [{ value: "g1", labelFa: "گروه ۱", labelEn: "Group I" }] }),
+          attribute({ key: "licence", dataType: "boolean", required: true, applicability: "participant_requirement" }),
+        ],
+        documentRequirements: [
+          { key: "coa", labelFa: "برگهٔ آنالیز", labelEn: "Certificate of analysis", party: "organizer", required: true },
+          { key: "permit", labelFa: "مجوز", labelEn: "Permit", party: "participant", required: true },
+        ],
+      },
+    },
+  ],
+  products: [{ productId: "p1", categoryId: "c-base", nameFa: "اس‌ان ۱۵۰", nameEn: "SN-150", grade: null, descriptionFa: null, descriptionEn: null, standardReference: null }],
+  units: [
+    { code: "kg", kind: "quantity", labelFa: "کیلوگرم", labelEn: "Kilogram" }, { code: "bbl", kind: "quantity", labelFa: "بشکه", labelEn: "Barrel" },
+    { code: "IRR/kg", kind: "price", labelFa: "ریال بر کیلوگرم", labelEn: "IRR per kg" },
+  ],
+  packaging: [{ code: "bulk", labelFa: "فله", labelEn: "Bulk" }, { code: "drum", labelFa: "بشکه", labelEn: "Drum" }],
+  deliveryBases: [{ code: "exw", scope: "domestic", labelFa: "تحویل درب کارخانه", labelEn: "Ex works" }],
+} as unknown as Catalog;
+
+test("catalog: the template of the chosen category decides units, attributes and documents", () => {
+  assert.deepEqual(categoryTree(catalog).map((row) => [row.category.code, row.depth]), [["oil", 0], ["base", 1]]);
+  const template = catalog.categories[1].template;
+  assert.deepEqual(allowedUnits(catalog, template, "quantity").map((u) => u.code), ["kg"]);
+  // An empty approved list means every active unit of that kind.
+  assert.deepEqual(allowedUnits(catalog, template, "price").map((u) => u.code), ["IRR/kg"]);
+  assert.deepEqual(requirementsFor(template, [{ key: "coa", labelFa: "", labelEn: "", party: "organizer", required: false }], "organizer").length, 1);
+  assert.deepEqual(requirementsFor(template, [{ key: "x", labelFa: "", labelEn: "", party: "participant", required: false }], "participant").map((d) => d.key), ["permit", "x"]);
+});
+
+test("catalog: typed values use exact decimals and the server's problem codes", () => {
+  const attributes = catalog.categories[1].template!.attributes;
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), { viscosity: "۳۲٫۵", grade: "g1" }, true), { problems: {}, values: { viscosity: "32.5", grade: "g1" } });
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), { viscosity: "500.0001", grade: "g9" }, true).problems, { viscosity: "ABOVE_MAXIMUM", grade: "NOT_AN_OPTION" });
+  // A draft may be saved with gaps; only a complete check reports a missing required value.
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), {}, false).problems, {});
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), {}, true).problems, { viscosity: "REQUIRED" });
+  // A required participant confirmation is not satisfied by "no".
+  assert.deepEqual(attributeProblems(attributes.slice(2), { licence: false }, true).problems, { licence: "REQUIRED" });
+  assert.equal(specificationText({ ...attributes[1], value: "g1" }, "en", "Yes", "No", "to"), "Group I");
+  assert.equal(specificationText(attribute({ dataType: "numeric_range", value: { min: "1", max: "2.5" } }), "en", "Yes", "No", "to"), "1 to 2.5");
+  assert.equal(formatDay("2027-03-21", "fa"), "۱۴۰۶/۰۱/۰۱");
+  assert.equal(formatDay("2027-03-21", "en"), "2027/03/21");
+});
+
+test("catalog: a draft is checked against the catalog as it stands now, not as it stood when saved", () => {
+  const base = {
+    ...initialValues(null), title: "SN-150", mode: "auction" as const, categoryId: "c-base", productId: "p1", quantityCap: "100", quantityUnit: "kg",
+    minimumQuantity: "10", quantityStep: "5", priceUnit: "IRR/kg", basePrice: "1000", priceStep: "50", priceWeight: "70", quantityWeight: "30",
+    startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z", specifications: { viscosity: "32" },
+  };
+  assert.deepEqual(draftProblems(base, catalog), {});
+  assert.deepEqual(toDraftInput(base, catalog).input.specifications, { viscosity: "32" });
+  assert.deepEqual(draftProblems({ ...base, specifications: {} }, catalog), { specifications: "SPECIFICATION_INCOMPLETE" });
+  // Continuing a draft after the catalog changed: the stale choices are named, in their own stage.
+  const changed = draftProblems({ ...base, quantityUnit: "bbl", packagingCode: "drum", productId: "gone" }, catalog);
+  assert.deepEqual(changed, { productId: "PRODUCT_NOT_AVAILABLE", quantityUnit: "UNIT_NOT_APPROVED", packagingCode: "PACKAGING_NOT_APPROVED" });
+  assert.equal(resumeStep({ ...base, quantityUnit: "bbl" }, catalog), 1);
+  assert.deepEqual(draftProblems({ ...base, categoryId: "c-removed" }, catalog).categoryId, "CATEGORY_NOT_AVAILABLE");
+  assert.deepEqual(draftProblems({ ...base, categoryId: "c-oil", productId: "" }, catalog).categoryId, "TEMPLATE_NOT_PUBLISHED");
+  assert.deepEqual(
+    draftProblems({ ...base, deliveryScope: "domestic", deliveryBasisCode: "fob", deliveryStart: "2027-02-10", deliveryEnd: "2027-02-01" }, catalog),
+    { deliveryEnd: "DELIVERY_END_BEFORE_START", deliveryBasisCode: "DELIVERY_BASIS_NOT_AVAILABLE" },
+  );
+});
+
+test("documents: only an accepted type is sent, and submission waits for required clean documents", () => {
+  assert.equal(uploadContentType("Analysis.PDF"), "application/pdf");
+  assert.equal(uploadContentType("photo.jpeg"), "image/jpeg");
+  assert.equal(uploadContentType("macro.docm"), null);
+  assert.equal(uploadContentType("noextension"), null);
+  const required = requirementsFor(catalog.categories[1].template, [], "organizer");
+  const doc = (over: Partial<MarketDocument>) => ({ documentId: "d", kind: "opportunity", requirementKey: "coa", scanStatus: "clean", ...over } as MarketDocument);
+  assert.deepEqual(documentGaps(required, []), { missing: ["coa"], unclean: 0 });
+  assert.deepEqual(documentGaps(required, [doc({ scanStatus: "pending" })]), { missing: ["coa"], unclean: 1 });
+  assert.deepEqual(documentGaps(required, [doc({}), doc({ documentId: "e", requirementKey: null, scanStatus: "infected" })]), { missing: [], unclean: 1 });
+  // A participant's own evidence never counts towards the organizer's documents.
+  assert.deepEqual(documentGaps(required, [doc({ kind: "offer" })]), { missing: ["coa"], unclean: 0 });
+});

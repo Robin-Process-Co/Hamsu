@@ -1,0 +1,134 @@
+import { randomUUID } from "crypto";
+import { onOpportunityPublished } from "../../src/competition/events";
+import type { Clock, ClockFn } from "../../src/competition/store";
+import { query } from "../../src/infra/db";
+import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
+import type { Job } from "../../src/infra/jobs";
+
+export const START = Date.parse("2027-01-01T10:00:00.000Z");
+export const END = Date.parse("2027-01-01T11:00:00.000Z");
+
+export const at = (ms: number): ClockFn => async (): Promise<Clock> => ({ ms: BigInt(ms), iso: new Date(ms).toISOString() });
+
+/** Accounts created by `actor()`, and whether identity currently lets each one take part. */
+const accounts = new Map<string, { partyId: string; allowed: boolean }>();
+export const actor = (partyId: string = randomUUID()): Actor => {
+  const made: Actor = { accountId: randomUUID(), partyId, correlationId: null };
+  accounts.set(made.accountId, { partyId, allowed: true });
+  return made;
+};
+/** Changes what the identity double answers for one account; `null` makes identity unreachable for it. */
+export const setEligible = (who: Actor, allowed: boolean | null): void => {
+  if (allowed === null) accounts.delete(who.accountId);
+  else accounts.set(who.accountId, { partyId: who.partyId, allowed });
+};
+const directIdentity: IdentityPort = {
+  async resolveSession() { throw new Error("no session in direct tests"); },
+  async participationContext(userAccountId) {
+    const found = accounts.get(userAccountId);
+    if (!found) throw new Error("identity unavailable");
+    const decision = { allowed: found.allowed, reasons: [] };
+    return { partyId: found.partyId, partyType: "legal_entity", organizer: decision, participant: decision };
+  },
+  async sessionCsrfToken() { throw new Error("no session in direct tests"); },
+};
+
+/**
+ * Every test file is loaded before the first test runs, so a double installed at load time is
+ * replaced by whichever file loads last. Each reset installs the direct double again; the HTTP
+ * tests install their own after their reset.
+ */
+export async function resetDb(): Promise<void> {
+  setIdentityPort(directIdentity);
+  await query(
+    `TRUNCATE invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
+              offer_version, offer, opportunity_participant_alias, competition_closure_record,
+              competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model
+     RESTART IDENTITY CASCADE`,
+  );
+  await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");
+  await query("ALTER SEQUENCE autobid_queue_entry_seq RESTART WITH 1");
+}
+
+export async function setConfig(values: Record<string, unknown>): Promise<void> {
+  for (const [key, value] of Object.entries(values)) {
+    await query(
+      `INSERT INTO config_local_read_model (setting_key, config_version_id, value, updated_at)
+       VALUES ($1, $2, $3::jsonb, clock_timestamp())
+       ON CONFLICT (setting_key) DO UPDATE SET value = EXCLUDED.value, config_version_id = EXCLUDED.config_version_id`,
+      [key, randomUUID(), JSON.stringify(value)],
+    );
+  }
+}
+
+/** Documented defaults, supplied here as published configuration (never as code constants). */
+export const DEFAULT_CONFIG = {
+  "allocation.response_deadline_hours": 24,
+  "allocation.signature_deadline_hours": 24,
+  "fees.tariff_model": "fixed",
+  "fees.fixed_percent": "1.0",
+};
+
+export type Published = { opportunityId: string; organizerPartyId: string };
+
+export async function publish(overrides: Record<string, unknown> = {}): Promise<Published> {
+  const opportunityId = randomUUID();
+  const organizerPartyId = randomUUID();
+  await onOpportunityPublished({
+    event_id: randomUUID(),
+    event_type: "opportunity.published",
+    timestamp: new Date().toISOString(),
+    aggregate_id: opportunityId,
+    actor_id: "system",
+    anonymous_alias: null,
+    correlation_id: null,
+    schema_version: 1,
+    payload: {
+      opportunity_id: opportunityId, organizer_party_id: organizerPartyId, competition_mode: "auction",
+      divisible: true, transaction_currency: "IRR", base_price: "1000", price_step: "50", max_price_step: null,
+      qcap: "100", qmin: "10", quantity_step: "5", price_weight: "70", quantity_weight: "30",
+      min_allocation_quantity: null, min_total_allocation: null, max_winner_count: null,
+      full_completion_required: false, automatic_extension_enabled: false, is_remainder: false,
+      start_time: new Date(START).toISOString(), end_time: new Date(END).toISOString(),
+      withdrawal_deadline: null, rule_version: "rules-1", ...overrides,
+    },
+  });
+  return { opportunityId, organizerPartyId };
+}
+
+export const offerBody = (opportunityId: string, unitPrice: string, quantity: string, extra: Record<string, unknown> = {}) => ({
+  opportunityId, unitPrice, quantity, acceptedRuleVersion: "rules-1", ...extra,
+});
+
+/** Claims one pending job for `workerId` regardless of its due time and returns it. */
+export async function lease(jobType: string, aggregateId: string, workerId = "w1", match: Record<string, unknown> = {}): Promise<Job> {
+  const rows = await query<{ job_id: string; payload: Record<string, unknown>; run_at: Date; attempt_count: number }>(
+    `UPDATE scheduled_job
+        SET status = 'leased', lease_owner = $3, lease_expires_at = clock_timestamp() + interval '60 seconds',
+            attempt_count = attempt_count + 1
+      WHERE job_id = (
+        SELECT job_id FROM scheduled_job
+         WHERE job_type = $1 AND aggregate_id = $2 AND status = 'pending' AND COALESCE(payload, '{}'::jsonb) @> $4::jsonb
+         ORDER BY run_at LIMIT 1)
+      RETURNING job_id, payload, run_at, attempt_count`,
+    [jobType, aggregateId, workerId, JSON.stringify(match)],
+  );
+  if (!rows[0]) throw new Error(`no pending ${jobType} job`);
+  return {
+    jobId: rows[0].job_id, jobType, aggregateId, payload: rows[0].payload ?? {},
+    runAt: rows[0].run_at, attemptCount: rows[0].attempt_count,
+  };
+}
+
+export async function count(sql: string, params: unknown[] = []): Promise<number> {
+  const rows = await query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params);
+  return Number(rows[0].n);
+}
+
+export async function events(type: string, aggregateId?: string): Promise<Array<Record<string, unknown>>> {
+  const rows = await query<{ payload: Record<string, unknown> }>(
+    "SELECT payload FROM outbox_message WHERE event_type = $1 AND ($2::uuid IS NULL OR aggregate_id = $2) ORDER BY created_at",
+    [type, aggregateId ?? null],
+  );
+  return rows.map((r) => r.payload);
+}

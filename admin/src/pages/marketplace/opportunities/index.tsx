@@ -1,0 +1,139 @@
+import Head from "next/head";
+import Link from "next/link";
+import { useRouter } from "next/router";
+import { useState } from "react";
+import { AdminShell } from "../../../components/AdminShell";
+import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
+import { MarketGate } from "../../../components/marketplace/MarketGate";
+import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
+import styles from "../../../components/marketplace/marketplace.module.css";
+import { Button } from "../../../components/ui/Button";
+import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
+import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
+
+type Item = {
+  opportunityId: string;
+  title: string | null;
+  state: string;
+  mode: string;
+  transactionCurrency: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  organizerPartyId: string;
+  isRemainder: boolean;
+};
+
+type Page = { items: Item[]; nextCursor: string | null };
+
+const QUEUE = "Pending approval";
+const VIEWS = [{ value: QUEUE, label: "صف تأیید" }, { value: "", label: "همه‌ی فرصت‌ها" }];
+
+function OpportunityTable() {
+  const router = useRouter();
+  // The view lives in the address, so a reload or the back button keeps it. The queue is the default.
+  const raw = router.query.state;
+  const state = raw === "all" ? "" : typeof raw === "string" && (OPPORTUNITY_STATES as readonly string[]).includes(raw) ? raw : QUEUE;
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors[cursors.length - 1];
+  const params = new URLSearchParams();
+  if (state) params.set("state", state);
+  if (cursor) params.set("cursor", cursor);
+  const query = params.toString();
+  const { data, loading, error } = useMarketLoad<Page>(`/opportunities${query ? `?${query}` : ""}`);
+  const view = state === QUEUE ? QUEUE : "";
+
+  function choose(next: string) {
+    setCursors([]);
+    void router.replace({ pathname: router.pathname, query: next === QUEUE ? {} : { state: next || "all" } }, undefined, { shallow: true });
+  }
+
+  return (
+    <>
+      <div className={styles.toolbar}>
+        <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} idPrefix="view" />
+        <label className={styles.select}>
+          <span>وضعیت فرصت</span>
+          <select value={state} onChange={(event) => choose(event.target.value)}>
+            <option value="">همه‌ی وضعیت‌ها</option>
+            {OPPORTUNITY_STATES.map((s) => <option key={s} value={s}>{OPPORTUNITY_STATE_LABELS[s]}</option>)}
+          </select>
+        </label>
+      </div>
+      <div {...marketTabPanel("view", VIEWS, view)} className={styles.tabPanel}>
+      {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+      {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
+      {!loading && !error && data && data.items.length === 0 ? (
+        <p className={styles.muted}>{state === QUEUE ? "فرصتی در انتظار تأیید نیست." : "موردی با این وضعیت وجود ندارد."}</p>
+      ) : null}
+      {data && data.items.length > 0 ? (
+        <div className={styles.tableWrap} role="region" aria-label="فهرست فرصت‌ها" tabIndex={0}>
+          <table className={`${styles.table} ${styles.cards}`} role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">عنوان</th>
+                <th role="columnheader" scope="col">وضعیت</th>
+                <th role="columnheader" scope="col">نوع</th>
+                <th role="columnheader" scope="col">ارز</th>
+                <th role="columnheader" scope="col">شروع</th>
+                <th role="columnheader" scope="col">پایان</th>
+                <th role="columnheader" scope="col">شناسه‌ی برگزارکننده</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {data.items.map((item) => (
+                <tr role="row" key={item.opportunityId}>
+                  <td role="cell" className={`${styles.wrap} ${styles.cardTitle}`}>
+                    <Link href={`/marketplace/opportunities/${item.opportunityId}`}><bdi>{item.title || "بدون عنوان"}</bdi></Link>
+                    {item.isRemainder ? <span className={styles.muted}> (باقی‌مانده)</span> : null}
+                  </td>
+                  <td role="cell" data-label="وضعیت">{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</td>
+                  <td role="cell" data-label="نوع">{labelOf(MODE_LABELS, item.mode)}</td>
+                  <td role="cell" data-label="ارز">{item.transactionCurrency ?? "—"}</td>
+                  <td role="cell" data-label="شروع">{marketTs(item.startTime)}</td>
+                  <td role="cell" data-label="پایان">{marketTs(item.endTime)}</td>
+                  <td role="cell" data-label="شناسه‌ی برگزارکننده" className={styles.mono} title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      </div>
+      {cursors.length > 0 || data?.nextCursor ? (
+      <div className={styles.actions}>
+        <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
+          صفحه‌ی قبل
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={!data?.nextCursor || loading}
+          onClick={() => data?.nextCursor && setCursors((c) => [...c, data.nextCursor as string])}
+        >
+          صفحه‌ی بعد
+        </Button>
+      </div>
+      ) : null}
+    </>
+  );
+}
+
+export default function MarketOpportunitiesPage() {
+  const { capabilities, error } = useMarketCapabilities();
+  return (
+    <>
+      <Head>
+        <title>فرصت‌های بازار · همسو ادمین</title>
+      </Head>
+      <AdminShell
+        title="فرصت‌های بازار"
+        support="نظارت بر فرصت‌ها و صف تأیید انتشار. هر تغییر از طریق سرویس بازار و با ثبت در گزارش ممیزی انجام می‌شود."
+      >
+        <MarketSectionLinks current="opportunities" />
+        <MarketGate command="opportunity.review" capabilities={capabilities} error={error}>
+          <OpportunityTable />
+        </MarketGate>
+      </AdminShell>
+    </>
+  );
+}

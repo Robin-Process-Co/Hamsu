@@ -1,0 +1,268 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "crypto";
+import type { AddressInfo } from "net";
+import { ValidationPipe, type INestApplication } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "../../src/app.module";
+import { rankingHub } from "../../src/competition/ranking-hub";
+import { query } from "../../src/infra/db";
+import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
+import { test } from "../harness";
+import { DEFAULT_CONFIG, publish, resetDb, setConfig } from "./helpers";
+
+/** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
+const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
+const sessionName = (cookie?: string) => /(?:^|;\s*)s=([a-z0-9]+)/.exec(cookie ?? "")?.[1];
+function account(name: string, allowed = true): string {
+  const partyId = randomUUID();
+  accounts.set(name, {
+    accountId: randomUUID(),
+    context: {
+      partyId, partyType: "legal_entity",
+      organizer: { allowed, reasons: [] }, participant: { allowed, reasons: allowed ? [] : ["fee_debt"] },
+    },
+  });
+  return partyId;
+}
+const httpIdentity: IdentityPort = {
+  async resolveSession(headers) {
+    const found = accounts.get(sessionName(headers.cookie) ?? "");
+    if (!found) throw new (require("../../src/infra/errors").DomainError)("UNAUTHORIZED", "Session required", 401);
+    return { userAccountId: found.accountId };
+  },
+  async participationContext(userAccountId) {
+    for (const a of accounts.values()) if (a.accountId === userAccountId) return a.context;
+    throw new Error("unknown account");
+  },
+  async sessionCsrfToken(cookie) {
+    return `csrf-${sessionName(cookie)}`;
+  },
+};
+
+let app: INestApplication | null = null;
+let base = "";
+async function start(): Promise<void> {
+  if (app) return;
+  process.env.IDEMPOTENCY_TTL_OFFER_SUBMIT_SECONDS = "600";
+  process.env.IDEMPOTENCY_TTL_OFFER_WITHDRAW_SECONDS = "600";
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+  await rankingHub.start();
+  await app.listen(0, "127.0.0.1");
+  base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+}
+
+type CallOptions = { method?: string; session?: string; csrf?: string | null; key?: string | null; body?: unknown; headers?: Record<string, string> };
+async function call(path: string, o: CallOptions = {}) {
+  const method = o.method ?? "GET";
+  const headers: Record<string, string> = { ...(o.headers ?? {}) };
+  if (o.session) headers.cookie = `s=${o.session}`;
+  if (o.session && method !== "GET" && o.csrf !== null) headers["x-hamsu-csrf"] = o.csrf ?? `csrf-${o.session}`;
+  if (o.key !== null && method === "POST") headers["idempotency-key"] = o.key ?? randomUUID();
+  if (o.body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(base + path, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as Record<string, any> };
+}
+
+async function openCompetition(): Promise<string> {
+  await resetDb();
+  setIdentityPort(httpIdentity);
+  await setConfig(DEFAULT_CONFIG);
+  accounts.clear();
+  const now = Date.now();
+  const { opportunityId } = await publish({
+    start_time: new Date(now - 60_000).toISOString(), end_time: new Date(now + 3_600_000).toISOString(),
+  });
+  return opportunityId;
+}
+const offer = (opportunityId: string, unitPrice = "1100", quantity = "20") => ({ opportunityId, unitPrice, quantity, acceptedRuleVersion: "rules-1" });
+
+test("http: every public route requires a session", async () => {
+  await start();
+  const id = await openCompetition();
+  for (const path of ["/api/v1/offers", `/api/v1/competitions/${id}`, `/api/v1/competitions/${id}/ranking`, `/api/v1/competitions/${id}/ranking/stream`, `/api/v1/competitions/${id}/my-offer`, `/api/v1/competitions/${id}/allocations`, "/api/v1/invoices"]) {
+    assert.equal((await call(path)).status, 401, path);
+  }
+  assert.equal((await call("/api/v1/offers", { method: "POST", body: offer(id) })).status, 401);
+  assert.equal((await call("/api/v1/offers", { method: "POST", session: "ghost", body: offer(id) })).status, 401);
+});
+
+test("http: cookie commands need the session's CSRF token", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  account("bob");
+  for (const csrf of [null, "csrf-bob", "x"]) {
+    const res = await call("/api/v1/offers", { method: "POST", session: "alice", csrf, body: offer(id) });
+    assert.deepEqual([res.status, res.body.code], [403, "CSRF_TOKEN_INVALID"]);
+  }
+  const put = await call("/api/v1/offers/automatic-bidding", { method: "PUT", session: "alice", csrf: null, body: { opportunityId: id, limitPrice: "2000" } });
+  assert.equal(put.status, 403);
+  assert.equal(await query("SELECT 1 FROM offer").then((r) => r.length), 0);
+  assert.equal((await call(`/api/v1/competitions/${id}`, { session: "alice" })).status, 200); // reads need no token
+});
+
+test("http: bodies are validated; decimals must be strings; unknown fields are refused", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  const bad = [
+    { ...offer(id), unitPrice: 1100 },
+    { ...offer(id), unitPrice: "1e3" },
+    { ...offer(id), quantity: "-5" },
+    { ...offer(id), opportunityId: "not-a-uuid" },
+    { ...offer(id), participantPartyId: randomUUID() },
+    { opportunityId: id, unitPrice: "1100", quantity: "20" },
+  ];
+  for (const body of bad) assert.equal((await call("/api/v1/offers", { method: "POST", session: "alice", body })).status, 400, JSON.stringify(body));
+  const noKey = await call("/api/v1/offers", { method: "POST", session: "alice", key: null, body: offer(id) });
+  assert.deepEqual([noKey.status, noKey.body.code], [400, "IDEMPOTENCY_KEY_REQUIRED"]);
+  assert.equal((await call("/api/v1/competitions/nope", { session: "alice" })).status, 400);
+  assert.equal((await call(`/api/v1/competitions/${randomUUID()}`, { session: "alice" })).status, 404);
+});
+
+test("http: an ineligible participant is refused; identity decides, not the browser", async () => {
+  await start();
+  const id = await openCompetition();
+  account("blocked", false);
+  const res = await call("/api/v1/offers", { method: "POST", session: "blocked", body: offer(id), headers: { "x-party-id": randomUUID(), "x-roles": "participant" } });
+  assert.deepEqual([res.status, res.body.code], [403, "PARTICIPATION_NOT_ALLOWED"]);
+  assert.equal(JSON.stringify(res.body).includes("fee_debt"), false);
+});
+
+test("http idempotency D-062: replay returns the original answer; a changed body conflicts", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  const key = randomUUID();
+  const first = await call("/api/v1/offers", { method: "POST", session: "alice", key, body: offer(id) });
+  assert.equal(first.status, 201);
+  const replay = await call("/api/v1/offers", { method: "POST", session: "alice", key, body: offer(id) });
+  assert.equal(replay.status, 201);
+  assert.equal(replay.headers.get("idempotency-replayed"), "true");
+  assert.deepEqual(replay.body, first.body);
+  const changed = await call("/api/v1/offers", { method: "POST", session: "alice", key, body: offer(id, "1150") });
+  assert.deepEqual([changed.status, changed.body.code], [409, "IDEMPOTENCY_KEY_REUSED"]);
+  assert.equal((await query("SELECT 1 FROM offer_version")).length, 1);
+
+  // A rule rejection is a 422 with a stable code and is replayed the same way.
+  const rejectKey = randomUUID();
+  const rejected = await call("/api/v1/offers", { method: "POST", session: "alice", key: rejectKey, body: offer(id, "1050") });
+  assert.deepEqual([rejected.status, rejected.body.reason], [422, "PRICE_WRONG_DIRECTION"]);
+  const again = await call("/api/v1/offers", { method: "POST", session: "alice", key: rejectKey, body: offer(id, "1050") });
+  assert.deepEqual([again.status, again.body], [422, rejected.body]);
+  assert.equal((await query("SELECT 1 FROM offer_submission_rejection")).length, 1);
+});
+
+test("http: responses never carry a party or account identifier", async () => {
+  await start();
+  const id = await openCompetition();
+  const alice = account("alice");
+  const bob = account("bob");
+  await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) });
+  await call("/api/v1/offers", { method: "POST", session: "bob", body: offer(id, "1200") });
+  const secrets = [alice, bob, ...[...accounts.values()].map((a) => a.accountId)];
+  for (const path of [`/api/v1/competitions/${id}`, `/api/v1/competitions/${id}/ranking`, `/api/v1/competitions/${id}/my-offer`, `/api/v1/competitions/${id}/allocations`, "/api/v1/offers"]) {
+    const text = JSON.stringify((await call(path, { session: "alice" })).body);
+    for (const secret of secrets) assert.equal(text.includes(secret), false, path);
+  }
+  const ranking = await call(`/api/v1/competitions/${id}/ranking`, { session: "alice" });
+  assert.deepEqual(ranking.body.entries.map((e: any) => [e.rank, e.alias, e.mine]), [[1, "P-002", false], [2, "P-001", true]]);
+});
+
+test("http SSE D-074: snapshot on connect, a new snapshot after each committed change", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  account("bob");
+  await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) });
+  const controller = new AbortController();
+  const res = await fetch(`${base}/api/v1/competitions/${id}/ranking/stream`, { headers: { cookie: "s=alice" }, signal: controller.signal });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/);
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const nextSnapshot = async (): Promise<any> => {
+    for (;;) {
+      const end = buffer.indexOf("\n\n");
+      if (end >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (/^event: snapshot$/m.test(frame)) return JSON.parse(/^data: (.*)$/m.exec(frame)![1]);
+        continue;
+      }
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("stream ended");
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+  };
+  const first = await nextSnapshot();
+  assert.equal(first.entries.length, 1);
+  await call("/api/v1/offers", { method: "POST", session: "bob", body: offer(id, "1200") });
+  const second = await nextSnapshot();
+  assert.deepEqual(second.entries.map((e: any) => e.mine), [false, true]);
+  assert.ok(BigInt(second.version) > BigInt(first.version));
+  controller.abort();
+});
+
+test("http internal commands: no bearer, a Main session or an unapproved key never gets through", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  const paths: Array<[string, string]> = [
+    ["GET", "/internal/marketplace/competitions"],
+    ["GET", `/internal/marketplace/competitions/${id}`],
+  ];
+  for (const [method, path] of paths) {
+    const plain = await call(path, { method });
+    assert.ok([401, 503].includes(plain.status), `${path} ${plain.status}`);
+    const withSession = await call(path, { method, session: "alice", headers: { "x-admin-permission": "competition:view", "x-admin-operator-id": "op" } });
+    assert.ok([401, 503].includes(withSession.status), `${path} ${withSession.status}`);
+  }
+});
+
+test("http: viewerCanParticipate follows the identity decision, and offer commands enforce it again", async () => {
+  await start();
+  await resetDb();
+  setIdentityPort(httpIdentity);
+  await setConfig(DEFAULT_CONFIG);
+  accounts.clear();
+  const now = Date.now();
+  const { opportunityId, organizerPartyId } = await publish({
+    start_time: new Date(now - 60_000).toISOString(), end_time: new Date(now + 3_600_000).toISOString(),
+  });
+  account("alice");
+  account("debtor", false);
+  accounts.set("org", {
+    accountId: randomUUID(),
+    context: {
+      partyId: organizerPartyId, partyType: "legal_entity",
+      organizer: { allowed: true, reasons: [] }, participant: { allowed: true, reasons: [] },
+    },
+  });
+  const view = async (session: string) => (await call(`/api/v1/competitions/${opportunityId}`, { session })).body;
+
+  const [alice, debtor, organizer] = [await view("alice"), await view("debtor"), await view("org")];
+  assert.deepEqual([alice.viewerCanParticipate, alice.viewerIsOrganizer], [true, false]);
+  assert.deepEqual([debtor.viewerCanParticipate, debtor.viewerIsOrganizer], [false, false]);
+  // Allowed as a participant elsewhere, never on its own opportunity (competition-rules.md §2.5).
+  assert.deepEqual([organizer.viewerCanParticipate, organizer.viewerIsOrganizer], [false, true]);
+  for (const body of [alice, debtor, organizer]) assert.ok(!JSON.stringify(body).includes(organizerPartyId));
+
+  // The flag is feedback only: the server decides again on every command.
+  const refused = await call("/api/v1/offers", { method: "POST", session: "debtor", body: offer(opportunityId) });
+  assert.equal(refused.status, 403);
+  const own = await call("/api/v1/offers", { method: "POST", session: "org", body: offer(opportunityId) });
+  assert.deepEqual([own.status, own.body.code], [403, "ORGANIZER_CANNOT_PARTICIPATE"]);
+  assert.equal((await query("SELECT 1 FROM offer")).length, 0);
+  const accepted = await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(opportunityId) });
+  assert.equal(accepted.body.status, "accepted");
+});
+
+test("http: shutdown", async () => {
+  await rankingHub.stop();
+  await app?.close();
+});

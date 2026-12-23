@@ -140,7 +140,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "the singleton keeps fx:resolve_hold");
     // Grant-interface keys are a subset of the delegable keys.
     for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.hasGrantInterface(k) && C(k) === "delegable", `${k} has a grant interface`);
-    // D-149 catalogue and document keys (TASK 14, not on this revision): never granted implicitly, also not
+    // D-149 catalogue and document keys (TASK 14; checked here against a synthetic catalog): never granted implicitly, also not
     // to the Super Admin, and refused until their decision adds them to the catalog.
     const d149 = ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review"];
     const sa = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] });
@@ -165,7 +165,13 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     for (const k of ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor", "competition:view", "offer:invalidate"]) {
       assert.strictEqual(C(k), "unresolved", `${k} is an unresolved marketplace boundary`);
     }
-    for (const k of ["superuser", "kyc:queue:veiw", "opportunity.review", "catalog.read", "catalog:view", " kyc:queue:view", "KYC:QUEUE:VIEW", "kyc:queue:view\u200c", "", null, 7, {}]) {
+    // D-149 (TASK 14): the four catalog and document keys are approved, delegable and never a default.
+    for (const k of ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review"]) {
+      assert.strictEqual(C(k), "delegable", `${k} is delegable`);
+      assert.ok(rbac.hasGrantInterface(k), `${k} has a grant interface`);
+      assert.ok(!rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions.includes(k), `${k} is not a Super Admin default`);
+    }
+    for (const k of ["superuser", "kyc:queue:veiw", "opportunity.review", "catalog.read", "catalog:veiw", " kyc:queue:view", "KYC:QUEUE:VIEW", "kyc:queue:view\u200c", "", null, 7, {}]) {
       assert.strictEqual(C(k), "unknown", `${JSON.stringify(k)} is unknown`);
     }
     const cat = rbac.PERMISSION_CATALOG;

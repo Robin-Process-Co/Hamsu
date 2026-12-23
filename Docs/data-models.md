@@ -577,8 +577,9 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
 - `state` TEXT NOT NULL
-  - Allowed labels per `state-machines.md`: `Draft`, `Pending approval`, `Published`, `Active`, `Ended`, `Allocating`, `Closed, allocated`, `Closed, no winner`
+  - Allowed labels per `state-machines.md`: `Draft`, `Pending approval`, `Published`, `Active`, `Ended`, `Allocating`, `Closed, allocated`, `Closed, no winner`, `Cancelled` (`state-machines.md` §4.12; listed here under Decision D-145)
   - Do not persist bidding-extension `Extended` as utilized (D-025)
+  - Only the transitions in `state-machines.md` §4 are accepted by the database; rows are never deleted (`opportunity-publishing.md` "Record retention")
 - `title` TEXT NULL
 - `transaction_currency` TEXT NOT NULL
 - `qcap` NUMERIC NOT NULL
@@ -623,6 +624,130 @@ Indexes: `(opportunity_id, decided_at)`.
 Indexes: `(opportunity_id)`.
 
 Also: `outbox_message`, `scheduled_job` (e.g. activation), optional `config_local_read_model`.
+
+### 3.4 Decision D-145 amendment — persistence for already approved opportunity rules
+
+Decision D-145 adds storage only. Each field below persists a rule that its cited owner already approves; none creates a rule, a default or a permission. `published_parameters` keeps its purpose: the immutable snapshot written at `Active`.
+
+**Added to `opportunity`:**
+
+| Field | Type | Persists |
+|---|---|---|
+| `created_by_account_id` | UUID NOT NULL | Acting account, kept apart from the organizer party (`competition-rules.md` §2.5; D-114/D-115) |
+| `price_unit`, `quantity_unit` | TEXT NULL | Published price unit and quantity unit (`competition-rules.md` §3.1; D-016) |
+| `price_weight`, `quantity_weight` | NUMERIC NULL | `Wp`, `Wq`; both positive and summing to 100 (`competition-rules.md` §10.1) |
+| `max_price_step` | NUMERIC NULL | Auction maximum upward step; never set for a tender (`competition-rules.md` §5.5) |
+| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1) |
+| `min_total_allocation` | NUMERIC NULL | Minimum acceptable total allocation (§3.3, §13.4) |
+| `max_winner_count` | INT NULL | Maximum winner count (§3.3) |
+| `full_completion_required` | BOOLEAN NOT NULL DEFAULT FALSE | Full-quantity completion condition (§3.3) |
+| `withdrawal_deadline` | TIMESTAMPTZ NULL | End of the announced penalty-free withdrawal window (§15.1). No default exists |
+| `submitted_at` | TIMESTAMPTZ NULL | Draft-submission moment that anchors the minimum start lead time (D-022) |
+| `published_at` | TIMESTAMPTZ NULL | Publication moment; the platform calendar day counted for the daily limit (D-020) |
+| `parent_opportunity_id` | UUID NULL, UNIQUE, FK → `opportunity` | Parent of an Automatic Extension remainder; unique so one parent has at most one remainder (D-009) |
+| `is_remainder` | BOOLEAN NOT NULL DEFAULT FALSE | True exactly when `parent_opportunity_id` is set. A remainder can never have `automatic_extension_enabled` (D-009 once-per-chain) |
+| `closure_reason` | TEXT NULL | Recorded reason for `Closed, no winner` (`opportunity-publishing.md` §2) |
+| `row_version` | BIGINT NOT NULL DEFAULT 1 | Optimistic concurrency for draft edits (`architecture.md` §4) |
+
+Database rules: positive amounts; `end_time > start_time`; currency, price unit and quantity unit cannot change once the row has left `Draft` / `Pending approval` (D-016); competition parameters, `published_parameters` and `bound_config_version_id` cannot change once `parameters_locked_at` is set (D-069).
+
+**Added to `opportunity_approval`:** `submitted_at` TIMESTAMPTZ NOT NULL — the submission round the decision belongs to, so a resubmission after rejection starts a new round (D-020). UNIQUE (`opportunity_id`, `submitted_at`, `approver_actor_id`).
+
+**Added to `opportunity_cancellation`:** `cancelled_by_actor_id` TEXT NULL (administrative actor, D-075); `penalty_points` NUMERIC NULL (the penalty applied to an organizer self-cancel, D-050, with the value in force at that moment); `config_version_id` UUID NULL. UNIQUE (`opportunity_id`).
+
+### 3.5 `opportunity_state_history` (D-145)
+
+Every status change (`opportunity-publishing.md` "Audit logging"). Append-only.
+
+- `history_id` UUID PK
+- `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
+- `from_state` TEXT NULL, `to_state` TEXT NOT NULL
+- `actor_type` TEXT NOT NULL CHECK (`organizer` | `admin` | `system`)
+- `actor_id` TEXT NULL
+- `reason` TEXT NULL
+- `correlation_id` TEXT NULL
+- `occurred_at` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id, occurred_at)`.
+
+### 3.6 `organizer_publication_day` (D-145)
+
+Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010).
+
+- `organizer_party_id` UUID NOT NULL
+- `platform_day` DATE NOT NULL (platform calendar day, `Asia/Tehran`)
+- `published_count` INT NOT NULL CHECK (≥ 0)
+
+PRIMARY KEY (`organizer_party_id`, `platform_day`).
+
+### 3.7 Decisions D-146, D-147, D-148 — product, specification, delivery terms and documents
+
+Delivered by forward-only migrations `V3` (structure) and `V4` (initial, editable catalog data) of `opportunity-service`. `opportunity-service` is the only writer of every table in §3.7–§3.12.
+
+**Added to `opportunity`:**
+
+| Field | Type | Persists |
+|---|---|---|
+| `category_id` | UUID NULL → `catalog_category` | Product category; required to submit (D-146) |
+| `product_id` | UUID NULL → `catalog_product` | Product or commercial grade of that category (D-146) |
+| `template_version_id` | UUID NULL → `catalog_template_version` | Template version bound at submission; NULL on a draft (D-146) |
+| `specification_values` | JSONB NOT NULL DEFAULT `{}` | Organizer's attribute values while drafting, keyed by attribute key |
+| `specification_snapshot` | JSONB NULL | Written at submission: category and its path, product, packaging, delivery basis, units, attribute definitions with values, participant requirements and document requirements, with the labels in force at that moment (D-146) |
+| `document_requirements` | JSONB NOT NULL DEFAULT `[]` | Documents this opportunity asks for besides the template's (D-148) |
+| `packaging_code` | TEXT NULL → `catalog_packaging` | Packaging type (D-146, D-147) |
+| `standard_reference` | TEXT NULL | Standard or specification reference stated by the organizer |
+| `producer` | TEXT NULL | Organizer- and Admin-only (D-147, D-113) |
+| `delivery_scope` | TEXT NULL (`domestic`, `international`) | D-147 |
+| `delivery_basis_code` | TEXT NULL → `catalog_delivery_basis` | Delivery basis of that scope (D-147) |
+| `delivery_country`, `delivery_province`, `delivery_city` | TEXT NULL | Shown to participants (D-147) |
+| `delivery_location` | TEXT NULL | Precise location; organizer- and Admin-only (D-147, D-113) |
+| `delivery_start`, `delivery_end` | DATE NULL, CHECK end ≥ start | Delivery window (D-147) |
+| `partial_delivery_allowed` | BOOLEAN NULL | D-147 |
+| `inspection_requirements`, `quality_certificates`, `goods_payment_terms` | TEXT NULL | Informational text (D-147) |
+
+**Constraint:** a trigger refuses any change to these columns once the state is past `Pending approval` (D-146 item 6, D-147 item 4). None of them is read by offer validation, scoring, ranking or allocation.
+
+### 3.8 Catalog reference lists (D-146, D-147)
+
+`catalog_unit` (`unit_code` PK, `kind` `quantity`|`price`), `catalog_packaging` (`packaging_code` PK) and `catalog_delivery_basis` (`basis_code` PK, `scope` `domestic`|`international`). Each row also has `label_fa`, `label_en`, `active`, `row_version`, `created_at`, `updated_at`. A code and its kind or scope never change; labels and the active flag do.
+
+### 3.9 `catalog_category`, `catalog_product`, `catalog_template_version`, `catalog_attribute`, `catalog_document_requirement`, `catalog_audit` (D-146)
+
+- `catalog_category`: `category_id` UUID PK; `parent_category_id` UUID NULL (self reference, no cycles); `code` TEXT UNIQUE; `label_fa`, `label_en`; `description_fa`, `description_en` NULL; `display_order`; `active`; `row_version`; timestamps.
+- `catalog_product`: `product_id` UUID PK; `category_id` FK; `name_fa`, `name_en`; `grade` NULL; descriptions NULL; `standard_reference` NULL; `active`; `row_version`; timestamps.
+- `catalog_template_version`: `template_version_id` UUID PK; `category_id` FK; `version_no` INT (UNIQUE with the category); `status` (`draft`, `published`, `retired`); `quantity_units`, `price_units`, `packaging_codes` TEXT[] (an empty list means every active entry); `row_version`; `created_by`, `created_at`; `published_by`, `published_at`. At most one `draft` and one `published` version per category. A trigger makes a non-draft version immutable except for `published` → `retired`.
+- `catalog_attribute`: `attribute_id` UUID PK; `template_version_id` FK; `attribute_key` (UNIQUE in the version); `data_type` (`short_text`, `long_text`, `integer`, `decimal`, `numeric_range`, `single_select`, `multi_select`, `boolean`, `date`, `document_reference`); labels; `help_fa`, `help_en`; `unit_label`; `required`; `min_value`, `max_value` NUMERIC NULL; `max_length`; `options` JSONB (selection types only); `display_order`; `applicability` (`organizer_specification`, `participant_requirement`); `visibility` (`public`, `organizer_and_admin`). Rows of a non-draft version cannot be inserted, changed or deleted.
+- `catalog_document_requirement`: `requirement_id` UUID PK; `template_version_id` FK; `requirement_key`; labels and help; `party` (`organizer`, `participant`); `required`; `display_order`. Same immutability as attributes.
+- `catalog_audit`: append-only; `audit_id` UUID PK; `entity_type`; `entity_id`; `action`; `operator_id`; `correlation_id`; `before_value`, `after_value` JSONB; `occurred_at`.
+
+### 3.10 `document` (D-148, D-086)
+
+One stored file version. Never updated except for its scan result, never deleted by the application.
+
+- `document_id` UUID PK
+- `storage_key` TEXT UNIQUE — random object key; carries no file name
+- `original_filename` TEXT — data only; never logged and never part of a path
+- `content_type` TEXT (`application/pdf`, `image/jpeg`, `image/png`)
+- `size_bytes` BIGINT; `sha256` TEXT
+- `scan_status` (`pending`, `clean`, `infected`, `failed`) — `pending` and `failed` are quarantine; `clean` and `infected` are final
+- `scan_attempts` INT; `scanned_at` TIMESTAMPTZ NULL
+- `uploaded_by_account_id`, `uploaded_by_party_id` UUID; `uploaded_at`
+
+### 3.11 `opportunity_document` and `document_access_log` (D-148)
+
+- `opportunity_document`: `opportunity_document_id` UUID PK; `opportunity_id` FK; `document_id` FK; `kind` (`opportunity` = organizer document, `offer` = one participant's evidence); `requirement_key` NULL; `title` NULL; `owner_party_id`; `review_status` (`pending`, `approved`, `rejected`), `review_reason`, `reviewed_by`, `reviewed_at` — human content review, separate from the scan; `inherited_from` NULL (remainder link to the parent's row); `removed_at` NULL; `created_at`.
+- `document_access_log`: append-only; `access_id` UUID PK; `opportunity_document_id` FK; `actor_type` (`party`, `admin`); `actor_id`; `correlation_id`; `expires_at` NULL (signed URL expiry); `occurred_at`. One row per authorized download request (D-117 audit fields apply).
+
+### 3.12 `participant_compliance` (D-146, D-148)
+
+`opportunity_id`, `party_id` (PRIMARY KEY together); `declared` JSONB — the participant's answers to the bound participant requirements; `complete` BOOLEAN — every required declaration given and every required document attached and clean; `updated_at`. A change of `complete` emits `opportunity.participant_compliance_changed` through the outbox.
+
+### 3.13 `opportunity_counterparty` (D-151)
+
+Append-only record of who holds a finalized allocation, built from `allocation.finalized` (migration `V5`). `opportunity-service` never reads `PG-competition` (D-061). The holder alone is shown the producer and the exact delivery location.
+
+- `opportunity_id` UUID FK → `opportunity`; `party_id` UUID; `allocation_id` UUID — PRIMARY KEY together
+- `finalized_at` TIMESTAMPTZ NOT NULL; `source_event_id` UUID NOT NULL; `recorded_at` TIMESTAMPTZ NOT NULL
 
 ---
 
@@ -755,6 +880,87 @@ Payment-confirmation SoR is **not** here (D-063 / D-110); `settled` reflects eve
 UNIQUE (`opportunity_id`, `participant_party_id`).
 
 Also: `outbox_message`, `scheduled_job` (competition-end, auto-bid checks), optional `config_local_read_model`.
+
+### 4.9 Decision D-145 amendment — persistence for already approved competition rules
+
+Storage only, as in §3.4.
+
+**`offer_version` holds accepted versions only.** `accepted` stays and is always `TRUE`. A rejected submission is never an offer version: it takes no `version_no` and no `registration_number`, and cannot become the current version (`competition-rules.md` §5.6). Rejections are kept in `offer_submission_rejection` below.
+
+**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set.
+
+**Added to `offer`:** `exit_reason` TEXT NULL, `exited_at` TIMESTAMPTZ NULL, `exited_by_actor_id` TEXT NULL — withdrawal or exceptional invalidation evidence (§15, §17).
+
+**Added to `automatic_bid_instruction`:** `next_check_at` TIMESTAMPTZ NULL (one interval after the triggering event, D-004); `stop_reason` TEXT NULL; `configured_by_account_id` UUID NULL; `created_at` TIMESTAMPTZ NOT NULL. The queue-entry number of a pending check (§6.7) is taken from sequence `autobid_queue_entry_seq` and carried in the `scheduled_job.payload` of that check.
+
+**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response or signature deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
+
+**Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
+
+**Added by D-152 (migration `V5`):** `hold_reason` TEXT NULL — `compliance_incomplete`, `participation_not_allowed` or `eligibility_unverified`; set only while `status = 'active'`. An active instruction with a hold reason keeps its schedule and submits nothing.
+
+### 4.10 `competition_opportunity` (D-145)
+
+Competition-local copy of the published competition parameters. `competition-service` may not read `PG-opportunity` (D-061; `architecture.md` §2.8); it builds this row from the `opportunity.published` event. It is not a second system of record for the opportunity lifecycle.
+
+- `opportunity_id` UUID PK
+- `organizer_party_id` UUID NOT NULL
+- `competition_mode` TEXT NOT NULL CHECK (`auction` | `tender`)
+- `divisible` BOOLEAN NOT NULL
+- `transaction_currency` TEXT NOT NULL
+- `title`, `price_unit`, `quantity_unit` TEXT NULL — display labels copied from the same event (owner instruction, TASK 14J, 2026-12-23) (recorded as the D-145 amendment of 2026-12-23) so offer, workspace and monitoring views can name the opportunity and its units without a cross-service read. Read-only copies: the opportunity stays the only writer, the values are fixed at publication, and they are never an input to validation, scoring or allocation. NULL only for rows created before the columns existed
+- `participant_compliance_required` BOOLEAN NOT NULL DEFAULT FALSE — copied from `opportunity.published` (D-148 item 9): the opportunity asks participants for a required declaration or document. FALSE for rows published before the column existed
+- `base_price`, `price_step`, `qcap`, `qmin`, `quantity_step`, `price_weight`, `quantity_weight` NUMERIC NOT NULL
+- `max_price_step`, `min_allocation_quantity`, `min_total_allocation` NUMERIC NULL
+- `max_winner_count` INT NULL
+- `full_completion_required`, `automatic_extension_enabled`, `is_remainder` BOOLEAN NOT NULL
+- `start_time`, `end_time` TIMESTAMPTZ NOT NULL; `withdrawal_deadline` TIMESTAMPTZ NULL
+- `rule_version` TEXT NOT NULL
+- `phase` TEXT NOT NULL CHECK (`open` | `closed` | `cancelled`) — `open` means not yet closed; offers are still accepted only inside `[start_time, end_time)`
+- `closed_at` TIMESTAMPTZ NULL
+- `outcome` TEXT NULL CHECK (`allocating` | `closed_allocated` | `closed_no_winner`)
+- `outcome_reason` TEXT NULL
+- `finalization_hold_reason` TEXT NULL (fee inputs unavailable; results are kept and allocation waits — `fx-rate-policy.md`, `competition-rules.md` §16)
+- `remainder_requested_quantity` NUMERIC NULL (set at most once, D-009)
+- `source_event_id` UUID NOT NULL
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+
+### 4.11 `offer_submission_rejection` (D-145)
+
+Rejected submissions and their reasons (`competition-rules.md` §4.2, §17). Append-only. Never read by scoring.
+
+- `rejection_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL
+- `offer_id` UUID NULL FK → `offer.offer_id`
+- `attempted_unit_price` TEXT NULL, `attempted_quantity` TEXT NULL (as received)
+- `reason_code` TEXT NOT NULL
+- `is_automatic` BOOLEAN NOT NULL DEFAULT FALSE
+- `submitted_by_account_id` UUID NULL
+- `submission_time` TIMESTAMPTZ NOT NULL
+
+Indexes: `(opportunity_id, participant_party_id, submission_time)`.
+
+### 4.12 `competition_closure_record` (D-145)
+
+The end-of-competition record of `competition-rules.md` §9.3 and §17. Written once when the competition closes; never updated or deleted.
+
+- `opportunity_id` UUID PK
+- `closed_at` TIMESTAMPTZ NOT NULL
+- `rule_version` TEXT NOT NULL
+- `record` JSONB NOT NULL — effective offers and versions, prices, quantities, `Pmin`, `Pmax`, `Qcap`, `Wp`, `Wq`, exact component and final scores, submission times, registration numbers, rank order, rejected submissions with reasons, allocation constraints
+- `created_at` TIMESTAMPTZ NOT NULL
+
+### 4.13 `participant_compliance` (D-148)
+
+Latest compliance answer of one participant for one opportunity, built from `opportunity.participant_compliance_changed` (migration `V4`). `competition-service` never reads `PG-opportunity` (D-061).
+
+- `opportunity_id`, `party_id` UUID — PRIMARY KEY together
+- `complete` BOOLEAN NOT NULL
+- `event_time` TIMESTAMPTZ NOT NULL — time of the event that set the row; an older event never overwrites a newer one
+- `source_event_id` UUID NOT NULL; `updated_at` TIMESTAMPTZ NOT NULL
+
+An offer on an opportunity with `participant_compliance_required` is accepted only when this row says `complete`; a missing row refuses the offer with reason `COMPLIANCE_INCOMPLETE`. A refused offer is recorded in `offer_submission_rejection` and changes nothing else (§4.11).
 
 ---
 
@@ -1037,3 +1243,10 @@ Coverage of registration/authentication durable shape for currently specified fl
 - Commitment / disclosure: D-111; D-112
 - Identity parties: D-114; D-115; D-116
 - Gate artifact: D-102
+- Opportunity and competition persistence for approved rules: D-145 (§3.4–§3.6, §4.9–§4.12)
+- Product catalog, attribute engine and specification binding: D-146 (§3.7–§3.9)
+- Delivery and commercial terms: D-147 (§3.7, §3.8)
+- Attachments and participant compliance: D-148 (§3.7, §3.10–§3.12, §4.10, §4.13)
+- Template publication by a second operator: D-150 (§3.8, read from `catalog_audit`; no new column)
+- Delivery details after final allocation: D-151 (§3.13)
+- Automatic-bidding hold: D-152 (§4.8)

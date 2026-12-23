@@ -1,0 +1,502 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.sectionLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-block-end: var(--space-4);
+}
+
+.sectionLinks a[aria-current="page"] {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.filter {
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--border-subtle, #d5dde3);
+  border-radius: 8px;
+  background: var(--surface-default, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.filter[aria-pressed="true"] {
+  background: var(--action-primary, #006b64);
+  color: #fff;
+  border-color: transparent;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  max-width: 100%;
+  /* A grid item is otherwise as wide as its table, which pushes the page wider than the screen. */
+  min-width: 0;
+}
+
+.tabPanel {
+  min-width: 0;
+}
+
+.table button {
+  min-height: 44px;
+}
+
+.tableWrap:focus-visible {
+  outline: 2px solid var(--action-primary, #006b64);
+  outline-offset: 2px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--border-subtle, #d5dde3);
+  text-align: start;
+  vertical-align: top;
+  /* Cells never wrap: a narrow screen scrolls the labelled region instead of squashing columns. */
+  white-space: nowrap;
+}
+
+.table th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted, #5b6b75);
+}
+
+.table td.wrap {
+  white-space: normal;
+  min-width: 14rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.table caption {
+  text-align: start;
+  font-weight: 600;
+  padding-block-end: var(--space-2);
+}
+
+.mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.terms dt {
+  font-size: 13px;
+  color: var(--text-muted, #5b6b75);
+}
+
+.terms dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-block-start: var(--space-3);
+}
+
+.muted {
+  color: var(--text-muted, #5b6b75);
+}
+
+/* List views as tabs. The row scrolls sideways on a narrow screen instead of wrapping into a cluster. */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  margin-block-end: var(--space-4);
+  min-width: 0;
+}
+
+
+.select select:focus-visible,
+.textButton:focus-visible {
+  outline: 2px solid var(--action-primary, #006b64);
+  outline-offset: -2px;
+}
+
+.select {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted, #5b6b75);
+}
+
+.select select {
+  min-height: 44px;
+  min-width: 12rem;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--border-subtle, #d5dde3);
+  border-radius: 8px;
+  background: var(--surface-default, #fff);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.subject {
+  margin: 0 0 var(--space-2);
+  font-size: 1.25rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.textButton {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--border-subtle, #d5dde3);
+  border-radius: 8px;
+  background: var(--surface-default, #fff);
+  color: var(--action-primary, #006b64);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textButton[aria-pressed="true"] {
+  background: var(--action-primary, #006b64);
+  color: #fff;
+}
+
+/*
+ * On a phone each row becomes a labelled card, so nothing has to be read by scrolling
+ * sideways. The explicit table roles in the markup keep the table structure for screen readers.
+ */
+@media (max-width: 720px) {
+  /* admin-design-system.md: a touch-oriented control is at least 44px tall. The shared
+     controls are sized for the desktop (40-42px), so the marketplace screens raise them here. */
+  :is(.stack, .actions, .pager, .formGrid, .filters, .toolbar, .disclosureBody) :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
+    min-height: 44px;
+  }
+
+  .cards,
+  .cards tbody,
+  .cards tr,
+  .cards td {
+    display: block;
+  }
+
+  .cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cards tr {
+    margin-block-end: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border-subtle, #d5dde3);
+    border-radius: 8px;
+    background: var(--surface-default, #fff);
+  }
+
+  .cards td {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 38%) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cards td::before {
+    content: attr(data-label);
+    color: var(--text-muted, #5b6b75);
+    font-size: 13px;
+  }
+
+  .cards td.cardTitle {
+    display: block;
+    padding-block-end: var(--space-2);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .cards td.cardTitle::before {
+    content: none;
+  }
+
+  .cards td.wrap {
+    min-width: 0;
+  }
+
+  /* A name-and-value list on a phone: one line per fact instead of one card of four lines.
+     A unit or a visibility that says nothing ("—", "public") is left out; a confidential mark stays. */
+  .factRows tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    margin-block-end: 0;
+    padding: var(--space-2) 0;
+    border: 0;
+    border-block-end: 1px solid var(--border-subtle, #d5dde3);
+    border-radius: 0;
+  }
+
+  .factRows td,
+  .factRows td.cardTitle {
+    display: block;
+    padding: 0;
+    font-size: 0.9375rem;
+  }
+
+  .factRows td.cardTitle {
+    flex: 1 1 9rem;
+    font-weight: 600;
+  }
+
+  .factRows td::before {
+    content: none;
+  }
+
+  .factRows td.factEmpty {
+    display: none;
+  }
+
+  .select,
+  .select select {
+    width: 100%;
+  }
+}
+
+/* Catalog management and document review (Decisions D-146, D-148). */
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+
+.formGrid .wide {
+  grid-column: 1 / -1;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--action-primary, #006b64);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checks legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+  font-weight: 600;
+}
+
+.disclosure {
+  border: 1px solid var(--border-subtle, #d5dde3);
+  border-radius: 8px;
+  background: var(--surface-default, #fff);
+}
+
+.disclosure + .disclosure {
+  margin-block-start: var(--space-2);
+}
+
+.disclosure > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.disclosure > summary:focus-visible {
+  outline: 2px solid var(--action-primary, #006b64);
+  outline-offset: -2px;
+}
+
+.disclosure > summary small {
+  font-weight: 400;
+  color: var(--text-muted, #5b6b75);
+}
+
+.disclosureBody {
+  padding: var(--space-3);
+  border-block-start: 1px solid var(--border-subtle, #d5dde3);
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--surface-subtle, #eef2f4);
+  color: var(--text-primary, #16232b);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tagOk {
+  background: #e3f3ec;
+  color: #14553a;
+}
+
+.tagWarn {
+  background: #fbefd5;
+  color: #6b4a00;
+}
+
+.tagBad {
+  background: #fbe3e1;
+  color: #8a1c13;
+}
+
+.sectionTitle {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.sectionTitle:first-child {
+  margin-block-start: 0;
+}
+
+.pre {
+  max-height: 16rem;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-subtle, #eef2f4);
+  direction: ltr;
+  text-align: left;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.summaryGrid div {
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle, #d5dde3);
+  border-radius: 8px;
+}
+
+.summaryGrid dt {
+  font-size: 13px;
+  color: var(--text-muted, #5b6b75);
+}
+
+.summaryGrid dd {
+  margin: var(--space-1) 0 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.toggleCell {
+  display: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .sectionLinks {
+    flex-wrap: wrap;
+  }
+
+  /* Secondary cells fold away on a phone until the row is opened. */
+  .cards td.extra {
+    display: none;
+  }
+
+  .cards tr[data-open="true"] td.extra {
+    display: grid;
+  }
+
+  .cards td.toggleCell {
+    display: block;
+    padding-block-start: var(--space-2);
+  }
+
+  .cards td.toggleCell::before {
+    content: none;
+  }
+
+  .cards td.toggleCell button {
+    width: 100%;
+  }
+}
