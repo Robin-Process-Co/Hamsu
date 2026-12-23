@@ -266,6 +266,40 @@ TASK 13 being on `main` does not supply the contracts in Part A. What was checke
 
 Shared interface parts adopted from `main` in this task: the application shell and its navigation registry (M02–M04, flag-gated), `ui/DateField` for every marketplace date, `ui/Tabs` in the Admin marketplace lists, and the Admin sidebar entry for the catalog.
 
+## Part E — State after TASK 14 reached `main` (PR #33, merge `2eed3fd`, 2026-12-23)
+
+The merge is a code merge only. Nothing was deployed, D-138 stays inactive and M02–M04 stay Deferred. Isolated acceptance is not operational readiness.
+
+### E.1 Items that stay OPEN
+
+1. Identity participation-context contract (A.1, A.4).
+2. Organizer and bidder eligibility.
+3. Identity consumer of the cancellation event (A.2).
+4. Shared private object storage and antivirus deployment (Part C).
+5. Operational grant and revoke workflow limitations (E.2).
+6. Activation of the marketplace navigation in production.
+7. Quantity tolerance, tariff and FX rules.
+8. Document retention and contract document exchange (C.7).
+
+### E.2 Limitations found in the integrated acceptance
+
+- **Document review screen.** `opportunity_document:review` is approved (D-149), but its screen is part of the Admin opportunity page. That page needs the review command, which has no approved key. The document review is reachable through the Admin API only.
+- **No grant interface for some approved keys.** The Admin permission interface refuses `opportunity:cancel` (`PERMISSION_NOT_GRANTABLE`), as it does for the other approved keys without a grant interface. Only the Super Admin can cancel administratively today. A direct database insert is not an authorized grant mechanism.
+- **Explicit cancellation grant.** An explicit `opportunity:cancel` grant, and denial after its revocation, are covered by resolver tests only. No end-to-end run exists.
+- **Admin permission page.** The shared page `/security/permissions` has three touch targets of 42 px at 320 and 390 px widths. The page belongs to TASK 13F and was not changed.
+
+### E.3 What the acceptance evidence covers (tested SHA `3e31ebf`)
+
+| Label | Scope |
+|---|---|
+| REAL | Marketplace services, Kong routing, Main and Admin builds, the Admin permission resolver, D-149 grant and revocation through the Admin interface, administrative cancellation by the Super Admin (D-075) |
+| MOCK | Identity sessions and participation context, Admin IdP, antivirus, object storage, the bench Super Admin row and Admin sessions |
+| SIMULATED | Publication and rejection of opportunities, by a bench-only call of the domain function. No approved Admin key exists for them |
+| NOT TESTED | Admin review, approval, monitoring and invalidation screens with data (the five commands are refused with `PERMISSION_KEY_NOT_APPROVED`); an explicit `opportunity:cancel` grant end to end |
+| BLOCKED | Identity integration; shared storage and antivirus infrastructure |
+
+Results: 108 harness checks, 42 of 42 browser steps, 203 responsive checks at seven widths. The supplementary archive holds 53 screenshots and is kept outside Git. Evidence for `ec8ede3` (TASK 14L) keeps its own SHA.
+
 ## Inbound contract the marketplace still waits for
 
 `competition-service` consumes `commitment.signed` (contract-service, baseline identifier, payload unspecified) and finalizes an allocation only when the payload carries `opportunity_id`, `allocation_id` and `all_required_signatures_complete: true`. Until contract-service emits it, an allocation stays `provisional` and expires at its deadline; `Closed, allocated` is reachable only with a test double.
