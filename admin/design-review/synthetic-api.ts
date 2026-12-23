@@ -59,7 +59,7 @@ function caseDetail(id: string) {
         ? [
             { checkPurpose: "company_registration", providerOperation: "company_info", result: "passed", recordedAt: at(-49), visual: null, kyb: { companyTitle: "شرکت نمونه پالایش آرین", registrationNo: "000001", registrationStatus: "فعال", registrationDate: "1394/02/20", subjectListed: true, subjectRoles: ["مدیرعامل"], signatureCategories: ["اسناد تعهدآور"], newspaperDate: "1402/05/10" } },
             { checkPurpose: "ceo_board_listing", providerOperation: "board_members", result: "passed", recordedAt: at(-49), visual: null, kyb: null },
-            { checkPurpose: "authorized_signatory_listing", providerOperation: "authorized_signatories", result: "inconclusive", recordedAt: at(-48), visual: null, kyb: null },
+            { checkPurpose: "authorized_signatory_listing", providerOperation: "authorized_signatories", result: "indeterminate", recordedAt: at(-48), visual: null, kyb: null },
           ]
         : [
             { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
@@ -218,8 +218,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     /^support\/tickets$/,
     () => [200, {
       tickets: [
-        { support_ticket_id: "00000000-0000-4000-8000-000000000401", ticket_type: "identity_conflict", status: "open", user_account_id: USERS[1].userAccountId, summary: "شماره همراه با کد ملی دیگری ثبت شده است (مصنوعی)." },
-        { support_ticket_id: "00000000-0000-4000-8000-000000000402", ticket_type: "non_iranian_identity", status: "under_review", user_account_id: USERS[3].userAccountId, summary: "بررسی گذرنامه کاربر غیرایرانی (مصنوعی)." },
+        { support_ticket_id: "00000000-0000-4000-8000-000000000401", ticket_type: "duplicate_identifier_conflict", status: "open", user_account_id: USERS[1].userAccountId, summary: "شماره همراه با کد ملی دیگری ثبت شده است (مصنوعی)." },
+        { support_ticket_id: "00000000-0000-4000-8000-000000000402", ticket_type: "foreign_verification", status: "under_review", user_account_id: USERS[3].userAccountId, summary: "بررسی گذرنامه کاربر غیرایرانی (مصنوعی)." },
       ],
     }],
   ],
