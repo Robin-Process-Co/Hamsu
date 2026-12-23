@@ -1020,3 +1020,16 @@ Possession of a general support role, ticket access, or document view does **not
 - Delivery process success ≠ email verification; verification requires accepted OTP in the main application.
 - Retention: **180-day** automatic deletion from original attempt timestamp (**D-133**).
 - Export, advanced filtering, provider guarantees, and per-row view audit remain **OPEN**.
+
+### Marketplace catalog and document capabilities (exact keys OPEN — Decisions D-124, D-146, D-148)
+
+The capability boundaries below exist in `opportunity-service` as internal Admin commands. No Permission Catalog key is created for them here, no role holds them by default, and `super_admin` gains nothing implicitly. Each command is refused for every caller until the owner records its key in this section.
+
+| Internal command | Capability boundary | Key proposed for owner approval (not in force) |
+|---|---|---|
+| `catalog.read` | View the product catalog, templates, their versions and the catalog audit history | `catalog:view` |
+| `catalog.manage` | Create and edit categories, products, units, packaging types, delivery bases and draft templates | `catalog:manage` |
+| `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
+| `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
+
+Open with these keys: whether template publication needs a second approver; whether Admin access to participant evidence is a separate capability from organizer-document review.

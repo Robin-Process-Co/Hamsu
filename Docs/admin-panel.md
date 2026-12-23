@@ -156,7 +156,9 @@ Provide management of product categories, technical characteristics, measurement
 
 These interfaces configure the product model within approved policy. They do not authorize changing an active opportunity's competitive conditions through a catalog or template update.
 
-The sources do not define complete schema-validation rules or propagation behavior for changes to templates already used by opportunities.
+**Decisions D-146, D-147, D-148 (2026-12-23):** the catalog is managed here as categories (hierarchical), products and grades, units, packaging types, delivery bases, and one versioned specification template per category (attributes and document requirements). A published template version is immutable; an edit is a new draft version that takes effect on publication. A template change never propagates to an opportunity that was already submitted or published: each keeps the version bound at its submission. Reviewers see the bound specification and review each attached document for identifying content before approving publication. Every catalog change is audited with before and after values.
+
+Catalog screens call internal commands of `opportunity-service` (`catalog.read`, `catalog.manage`, `catalog.publish_template`, `document.review`). Their Permission Catalog keys are **OPEN** (D-124); the commands are refused for every caller until the owner records them. Navigation entries are integrated by the Admin shell owner.
 
 ### Publication and approval oversight
 

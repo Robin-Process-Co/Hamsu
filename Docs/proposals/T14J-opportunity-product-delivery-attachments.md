@@ -1,7 +1,7 @@
 # TASK 14J — opportunity product, delivery and attachment fields: business proposal
 
 **Date:** 2026-12-23
-**Status:** `DRAFT` — a proposal for the owner. Nothing here is an approved requirement, a ratified field catalog or a new decision. No field in this file is implemented, and none is mandatory until the owner decides it.
+**Status:** `RESOLVED` on 2026-12-23 — the owner answered the twelve questions in TASK 14K; the decisions are recorded as D-146 (catalog, attributes, version binding), D-147 (delivery and commercial terms) and D-148 (attachments) in `documentation-governance.md`. This file is kept as the record of the proposal and is not a requirement source. Original status: `DRAFT` — a proposal for the owner. Nothing here is an approved requirement, a ratified field catalog or a new decision. No field in this file is implemented, and none is mandatory until the owner decides it.
 **Requested by:** TASK 14J §2 ("Prepare a consolidated business proposal for missing product, delivery and attachment fields").
 
 ## 1. What the authoritative documents settle today

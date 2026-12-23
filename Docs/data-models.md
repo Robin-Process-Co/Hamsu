@@ -680,6 +680,68 @@ Counter row for the organizer daily publication limit (D-020 / D-051). The appro
 
 PRIMARY KEY (`organizer_party_id`, `platform_day`).
 
+### 3.7 Decisions D-146, D-147, D-148 — product, specification, delivery terms and documents
+
+Delivered by forward-only migrations `V3` (structure) and `V4` (initial, editable catalog data) of `opportunity-service`. `opportunity-service` is the only writer of every table in §3.7–§3.12.
+
+**Added to `opportunity`:**
+
+| Field | Type | Persists |
+|---|---|---|
+| `category_id` | UUID NULL → `catalog_category` | Product category; required to submit (D-146) |
+| `product_id` | UUID NULL → `catalog_product` | Product or commercial grade of that category (D-146) |
+| `template_version_id` | UUID NULL → `catalog_template_version` | Template version bound at submission; NULL on a draft (D-146) |
+| `specification_values` | JSONB NOT NULL DEFAULT `{}` | Organizer's attribute values while drafting, keyed by attribute key |
+| `specification_snapshot` | JSONB NULL | Written at submission: category and its path, product, packaging, delivery basis, units, attribute definitions with values, participant requirements and document requirements, with the labels in force at that moment (D-146) |
+| `document_requirements` | JSONB NOT NULL DEFAULT `[]` | Documents this opportunity asks for besides the template's (D-148) |
+| `packaging_code` | TEXT NULL → `catalog_packaging` | Packaging type (D-146, D-147) |
+| `standard_reference` | TEXT NULL | Standard or specification reference stated by the organizer |
+| `producer` | TEXT NULL | Organizer- and Admin-only (D-147, D-113) |
+| `delivery_scope` | TEXT NULL (`domestic`, `international`) | D-147 |
+| `delivery_basis_code` | TEXT NULL → `catalog_delivery_basis` | Delivery basis of that scope (D-147) |
+| `delivery_country`, `delivery_province`, `delivery_city` | TEXT NULL | Shown to participants (D-147) |
+| `delivery_location` | TEXT NULL | Precise location; organizer- and Admin-only (D-147, D-113) |
+| `delivery_start`, `delivery_end` | DATE NULL, CHECK end ≥ start | Delivery window (D-147) |
+| `partial_delivery_allowed` | BOOLEAN NULL | D-147 |
+| `inspection_requirements`, `quality_certificates`, `goods_payment_terms` | TEXT NULL | Informational text (D-147) |
+
+**Constraint:** a trigger refuses any change to these columns once the state is past `Pending approval` (D-146 item 6, D-147 item 4). None of them is read by offer validation, scoring, ranking or allocation.
+
+### 3.8 Catalog reference lists (D-146, D-147)
+
+`catalog_unit` (`unit_code` PK, `kind` `quantity`|`price`), `catalog_packaging` (`packaging_code` PK) and `catalog_delivery_basis` (`basis_code` PK, `scope` `domestic`|`international`). Each row also has `label_fa`, `label_en`, `active`, `row_version`, `created_at`, `updated_at`. A code and its kind or scope never change; labels and the active flag do.
+
+### 3.9 `catalog_category`, `catalog_product`, `catalog_template_version`, `catalog_attribute`, `catalog_document_requirement`, `catalog_audit` (D-146)
+
+- `catalog_category`: `category_id` UUID PK; `parent_category_id` UUID NULL (self reference, no cycles); `code` TEXT UNIQUE; `label_fa`, `label_en`; `description_fa`, `description_en` NULL; `display_order`; `active`; `row_version`; timestamps.
+- `catalog_product`: `product_id` UUID PK; `category_id` FK; `name_fa`, `name_en`; `grade` NULL; descriptions NULL; `standard_reference` NULL; `active`; `row_version`; timestamps.
+- `catalog_template_version`: `template_version_id` UUID PK; `category_id` FK; `version_no` INT (UNIQUE with the category); `status` (`draft`, `published`, `retired`); `quantity_units`, `price_units`, `packaging_codes` TEXT[] (an empty list means every active entry); `row_version`; `created_by`, `created_at`; `published_by`, `published_at`. At most one `draft` and one `published` version per category. A trigger makes a non-draft version immutable except for `published` → `retired`.
+- `catalog_attribute`: `attribute_id` UUID PK; `template_version_id` FK; `attribute_key` (UNIQUE in the version); `data_type` (`short_text`, `long_text`, `integer`, `decimal`, `numeric_range`, `single_select`, `multi_select`, `boolean`, `date`, `document_reference`); labels; `help_fa`, `help_en`; `unit_label`; `required`; `min_value`, `max_value` NUMERIC NULL; `max_length`; `options` JSONB (selection types only); `display_order`; `applicability` (`organizer_specification`, `participant_requirement`); `visibility` (`public`, `organizer_and_admin`). Rows of a non-draft version cannot be inserted, changed or deleted.
+- `catalog_document_requirement`: `requirement_id` UUID PK; `template_version_id` FK; `requirement_key`; labels and help; `party` (`organizer`, `participant`); `required`; `display_order`. Same immutability as attributes.
+- `catalog_audit`: append-only; `audit_id` UUID PK; `entity_type`; `entity_id`; `action`; `operator_id`; `correlation_id`; `before_value`, `after_value` JSONB; `occurred_at`.
+
+### 3.10 `document` (D-148, D-086)
+
+One stored file version. Never updated except for its scan result, never deleted by the application.
+
+- `document_id` UUID PK
+- `storage_key` TEXT UNIQUE — random object key; carries no file name
+- `original_filename` TEXT — data only; never logged and never part of a path
+- `content_type` TEXT (`application/pdf`, `image/jpeg`, `image/png`)
+- `size_bytes` BIGINT; `sha256` TEXT
+- `scan_status` (`pending`, `clean`, `infected`, `failed`) — `pending` and `failed` are quarantine; `clean` and `infected` are final
+- `scan_attempts` INT; `scanned_at` TIMESTAMPTZ NULL
+- `uploaded_by_account_id`, `uploaded_by_party_id` UUID; `uploaded_at`
+
+### 3.11 `opportunity_document` and `document_access_log` (D-148)
+
+- `opportunity_document`: `opportunity_document_id` UUID PK; `opportunity_id` FK; `document_id` FK; `kind` (`opportunity` = organizer document, `offer` = one participant's evidence); `requirement_key` NULL; `title` NULL; `owner_party_id`; `review_status` (`pending`, `approved`, `rejected`), `review_reason`, `reviewed_by`, `reviewed_at` — human content review, separate from the scan; `inherited_from` NULL (remainder link to the parent's row); `removed_at` NULL; `created_at`.
+- `document_access_log`: append-only; `access_id` UUID PK; `opportunity_document_id` FK; `actor_type` (`party`, `admin`); `actor_id`; `correlation_id`; `expires_at` NULL (signed URL expiry); `occurred_at`. One row per authorized download request (D-117 audit fields apply).
+
+### 3.12 `participant_compliance` (D-146, D-148)
+
+`opportunity_id`, `party_id` (PRIMARY KEY together); `declared` JSONB — the participant's answers to the bound participant requirements; `complete` BOOLEAN — every required declaration given and every required document attached and clean; `updated_at`. A change of `complete` emits `opportunity.participant_compliance_changed` through the outbox.
+
 ---
 
 ## 4. `PG-competition` (`competition-service`, including billing)
@@ -837,7 +899,8 @@ Competition-local copy of the published competition parameters. `competition-ser
 - `competition_mode` TEXT NOT NULL CHECK (`auction` | `tender`)
 - `divisible` BOOLEAN NOT NULL
 - `transaction_currency` TEXT NOT NULL
-- `title`, `price_unit`, `quantity_unit` TEXT NULL — display labels copied from the same event (owner instruction, TASK 14J, 2026-12-23) so offer, workspace and monitoring views can name the opportunity and its units without a cross-service read. Read-only copies: the opportunity stays the only writer, the values are fixed at publication, and they are never an input to validation, scoring or allocation. NULL only for rows created before the columns existed
+- `title`, `price_unit`, `quantity_unit` TEXT NULL — display labels copied from the same event (owner instruction, TASK 14J, 2026-12-23) (recorded as the D-145 amendment of 2026-12-23) so offer, workspace and monitoring views can name the opportunity and its units without a cross-service read. Read-only copies: the opportunity stays the only writer, the values are fixed at publication, and they are never an input to validation, scoring or allocation. NULL only for rows created before the columns existed
+- `participant_compliance_required` BOOLEAN NOT NULL DEFAULT FALSE — copied from `opportunity.published` (D-148 item 9): the opportunity asks participants for a required declaration or document. FALSE for rows published before the column existed
 - `base_price`, `price_step`, `qcap`, `qmin`, `quantity_step`, `price_weight`, `quantity_weight` NUMERIC NOT NULL
 - `max_price_step`, `min_allocation_quantity`, `min_total_allocation` NUMERIC NULL
 - `max_winner_count` INT NULL
@@ -878,6 +941,17 @@ The end-of-competition record of `competition-rules.md` §9.3 and §17. Written 
 - `rule_version` TEXT NOT NULL
 - `record` JSONB NOT NULL — effective offers and versions, prices, quantities, `Pmin`, `Pmax`, `Qcap`, `Wp`, `Wq`, exact component and final scores, submission times, registration numbers, rank order, rejected submissions with reasons, allocation constraints
 - `created_at` TIMESTAMPTZ NOT NULL
+
+### 4.13 `participant_compliance` (D-148)
+
+Latest compliance answer of one participant for one opportunity, built from `opportunity.participant_compliance_changed` (migration `V4`). `competition-service` never reads `PG-opportunity` (D-061).
+
+- `opportunity_id`, `party_id` UUID — PRIMARY KEY together
+- `complete` BOOLEAN NOT NULL
+- `event_time` TIMESTAMPTZ NOT NULL — time of the event that set the row; an older event never overwrites a newer one
+- `source_event_id` UUID NOT NULL; `updated_at` TIMESTAMPTZ NOT NULL
+
+An offer on an opportunity with `participant_compliance_required` is accepted only when this row says `complete`; a missing row refuses the offer with reason `COMPLIANCE_INCOMPLETE`. A refused offer is recorded in `offer_submission_rejection` and changes nothing else (§4.11).
 
 ---
 
@@ -1161,3 +1235,6 @@ Coverage of registration/authentication durable shape for currently specified fl
 - Identity parties: D-114; D-115; D-116
 - Gate artifact: D-102
 - Opportunity and competition persistence for approved rules: D-145 (§3.4–§3.6, §4.9–§4.12)
+- Product catalog, attribute engine and specification binding: D-146 (§3.7–§3.9)
+- Delivery and commercial terms: D-147 (§3.7, §3.8)
+- Attachments and participant compliance: D-148 (§3.7, §3.10–§3.12, §4.10, §4.13)
