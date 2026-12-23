@@ -7,10 +7,13 @@ import {
   addDecimal, compareDecimal, formatDecimal, formatScore, isOnGrid, multiplyDecimal, normalizeDigits, parseDecimal, roundDecimal, subtractDecimal,
 } from "./decimal.ts";
 import { daysInMonth, instantToParts, partsToInstant, toGregorian, toJalali } from "./calendar.ts";
-import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS } from "./draft.ts";
+import {
+  allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
+} from "./catalog.ts";
+import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
-import type { MyOfferRow } from "./types.ts";
+import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -188,12 +191,15 @@ test("draft stages: problems use the server's codes, belong to one stage, and de
   assert.equal(canStore({ ...empty, quantityCap: "۱۰۰" }), true);
   assert.equal(resumeStep(empty), 0);
   const complete = {
-    ...empty, title: "SN-150", mode: "auction" as const, quantityCap: "100", quantityUnit: "kg", minimumQuantity: "10", quantityStep: "5",
+    ...empty, title: "SN-150", mode: "auction" as const, categoryId: "c-base", quantityCap: "100", quantityUnit: "kg", minimumQuantity: "10", quantityStep: "5",
     priceUnit: "IRR/kg", basePrice: "1000", priceStep: "50", priceWeight: "70", quantityWeight: "30",
     startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z",
   };
   assert.deepEqual(draftProblems(complete), {});
   assert.equal(resumeStep(complete), STEPS.length - 1);
+  // A product category is required at submission (Decision D-146) and belongs to the first stage.
+  assert.deepEqual(draftProblems({ ...complete, categoryId: "" }), { categoryId: "REQUIRED" });
+  assert.equal(resumeStep({ ...complete, categoryId: "" }), 0);
   const flawed = draftProblems({ ...complete, quantityWeight: "40", endTime: "2027-01-01T09:00:00.000Z", basePrice: "abc", maxPriceStep: "75" });
   assert.deepEqual(flawed, {
     basePrice: "INVALID", maxPriceStep: "NOT_A_MULTIPLE_OF_PRICE_STEP", priceWeight: "WEIGHTS_MUST_TOTAL_100", endTime: "END_NOT_AFTER_START",
@@ -226,4 +232,98 @@ test("my offers: each offer falls in exactly one documented group", () => {
   assert.equal(offerGroup({ ...base, allocation: { ...allocation, status: "released" } }, after), "unsuccessful");
   assert.equal(offerGroup({ ...base, status: "withdrawn" }, during), "withdrawn");
   assert.equal(offerGroup({ ...base, status: "invalidated", allocation: { ...allocation, status: "finalized" } }, after), "invalidated");
+});
+
+const attribute = (over: Partial<SpecificationAttribute>): SpecificationAttribute => ({
+  key: "k", labelFa: "ک", labelEn: "K", dataType: "decimal", required: false, unitCode: null, unitLabel: null, minValue: null, maxValue: null,
+  maxLength: null, options: null, helpFa: null, helpEn: null, displayOrder: 0, applicability: "organizer_specification", visibility: "public",
+  ...over,
+} as SpecificationAttribute);
+
+const catalog: Catalog = {
+  categories: [
+    { categoryId: "c-oil", parentCategoryId: null, code: "oil", labelFa: "روغن", labelEn: "Oil", descriptionFa: null, descriptionEn: null, template: null },
+    {
+      categoryId: "c-base", parentCategoryId: "c-oil", code: "base", labelFa: "روغن پایه", labelEn: "Base oil", descriptionFa: null, descriptionEn: null,
+      template: {
+        templateVersionId: "t1", versionNo: 2, quantityUnits: ["kg"], priceUnits: [], packagingCodes: ["bulk"],
+        attributes: [
+          attribute({ key: "viscosity", required: true, minValue: "1", maxValue: "500" }),
+          attribute({ key: "grade", dataType: "single_select", options: [{ value: "g1", labelFa: "گروه ۱", labelEn: "Group I" }] }),
+          attribute({ key: "licence", dataType: "boolean", required: true, applicability: "participant_requirement" }),
+        ],
+        documentRequirements: [
+          { key: "coa", labelFa: "برگهٔ آنالیز", labelEn: "Certificate of analysis", party: "organizer", required: true },
+          { key: "permit", labelFa: "مجوز", labelEn: "Permit", party: "participant", required: true },
+        ],
+      },
+    },
+  ],
+  products: [{ productId: "p1", categoryId: "c-base", nameFa: "اس‌ان ۱۵۰", nameEn: "SN-150", grade: null, descriptionFa: null, descriptionEn: null, standardReference: null }],
+  units: [
+    { code: "kg", kind: "quantity", labelFa: "کیلوگرم", labelEn: "Kilogram" }, { code: "bbl", kind: "quantity", labelFa: "بشکه", labelEn: "Barrel" },
+    { code: "IRR/kg", kind: "price", labelFa: "ریال بر کیلوگرم", labelEn: "IRR per kg" },
+  ],
+  packaging: [{ code: "bulk", labelFa: "فله", labelEn: "Bulk" }, { code: "drum", labelFa: "بشکه", labelEn: "Drum" }],
+  deliveryBases: [{ code: "exw", scope: "domestic", labelFa: "تحویل درب کارخانه", labelEn: "Ex works" }],
+} as unknown as Catalog;
+
+test("catalog: the template of the chosen category decides units, attributes and documents", () => {
+  assert.deepEqual(categoryTree(catalog).map((row) => [row.category.code, row.depth]), [["oil", 0], ["base", 1]]);
+  const template = catalog.categories[1].template;
+  assert.deepEqual(allowedUnits(catalog, template, "quantity").map((u) => u.code), ["kg"]);
+  // An empty approved list means every active unit of that kind.
+  assert.deepEqual(allowedUnits(catalog, template, "price").map((u) => u.code), ["IRR/kg"]);
+  assert.deepEqual(requirementsFor(template, [{ key: "coa", labelFa: "", labelEn: "", party: "organizer", required: false }], "organizer").length, 1);
+  assert.deepEqual(requirementsFor(template, [{ key: "x", labelFa: "", labelEn: "", party: "participant", required: false }], "participant").map((d) => d.key), ["permit", "x"]);
+});
+
+test("catalog: typed values use exact decimals and the server's problem codes", () => {
+  const attributes = catalog.categories[1].template!.attributes;
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), { viscosity: "۳۲٫۵", grade: "g1" }, true), { problems: {}, values: { viscosity: "32.5", grade: "g1" } });
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), { viscosity: "500.0001", grade: "g9" }, true).problems, { viscosity: "ABOVE_MAXIMUM", grade: "NOT_AN_OPTION" });
+  // A draft may be saved with gaps; only a complete check reports a missing required value.
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), {}, false).problems, {});
+  assert.deepEqual(attributeProblems(attributes.slice(0, 2), {}, true).problems, { viscosity: "REQUIRED" });
+  // A required participant confirmation is not satisfied by "no".
+  assert.deepEqual(attributeProblems(attributes.slice(2), { licence: false }, true).problems, { licence: "REQUIRED" });
+  assert.equal(specificationText({ ...attributes[1], value: "g1" }, "en", "Yes", "No", "to"), "Group I");
+  assert.equal(specificationText(attribute({ dataType: "numeric_range", value: { min: "1", max: "2.5" } }), "en", "Yes", "No", "to"), "1 to 2.5");
+  assert.equal(formatDay("2027-03-21", "fa"), "۱۴۰۶/۰۱/۰۱");
+  assert.equal(formatDay("2027-03-21", "en"), "2027/03/21");
+});
+
+test("catalog: a draft is checked against the catalog as it stands now, not as it stood when saved", () => {
+  const base = {
+    ...initialValues(null), title: "SN-150", mode: "auction" as const, categoryId: "c-base", productId: "p1", quantityCap: "100", quantityUnit: "kg",
+    minimumQuantity: "10", quantityStep: "5", priceUnit: "IRR/kg", basePrice: "1000", priceStep: "50", priceWeight: "70", quantityWeight: "30",
+    startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z", specifications: { viscosity: "32" },
+  };
+  assert.deepEqual(draftProblems(base, catalog), {});
+  assert.deepEqual(toDraftInput(base, catalog).input.specifications, { viscosity: "32" });
+  assert.deepEqual(draftProblems({ ...base, specifications: {} }, catalog), { specifications: "SPECIFICATION_INCOMPLETE" });
+  // Continuing a draft after the catalog changed: the stale choices are named, in their own stage.
+  const changed = draftProblems({ ...base, quantityUnit: "bbl", packagingCode: "drum", productId: "gone" }, catalog);
+  assert.deepEqual(changed, { productId: "PRODUCT_NOT_AVAILABLE", quantityUnit: "UNIT_NOT_APPROVED", packagingCode: "PACKAGING_NOT_APPROVED" });
+  assert.equal(resumeStep({ ...base, quantityUnit: "bbl" }, catalog), 1);
+  assert.deepEqual(draftProblems({ ...base, categoryId: "c-removed" }, catalog).categoryId, "CATEGORY_NOT_AVAILABLE");
+  assert.deepEqual(draftProblems({ ...base, categoryId: "c-oil", productId: "" }, catalog).categoryId, "TEMPLATE_NOT_PUBLISHED");
+  assert.deepEqual(
+    draftProblems({ ...base, deliveryScope: "domestic", deliveryBasisCode: "fob", deliveryStart: "2027-02-10", deliveryEnd: "2027-02-01" }, catalog),
+    { deliveryEnd: "DELIVERY_END_BEFORE_START", deliveryBasisCode: "DELIVERY_BASIS_NOT_AVAILABLE" },
+  );
+});
+
+test("documents: only an accepted type is sent, and submission waits for required clean documents", () => {
+  assert.equal(uploadContentType("Analysis.PDF"), "application/pdf");
+  assert.equal(uploadContentType("photo.jpeg"), "image/jpeg");
+  assert.equal(uploadContentType("macro.docm"), null);
+  assert.equal(uploadContentType("noextension"), null);
+  const required = requirementsFor(catalog.categories[1].template, [], "organizer");
+  const doc = (over: Partial<MarketDocument>) => ({ documentId: "d", kind: "opportunity", requirementKey: "coa", scanStatus: "clean", ...over } as MarketDocument);
+  assert.deepEqual(documentGaps(required, []), { missing: ["coa"], unclean: 0 });
+  assert.deepEqual(documentGaps(required, [doc({ scanStatus: "pending" })]), { missing: ["coa"], unclean: 1 });
+  assert.deepEqual(documentGaps(required, [doc({}), doc({ documentId: "e", requirementKey: null, scanStatus: "infected" })]), { missing: [], unclean: 1 });
+  // A participant's own evidence never counts towards the organizer's documents.
+  assert.deepEqual(documentGaps(required, [doc({ kind: "offer" })]), { missing: ["coa"], unclean: 0 });
 });

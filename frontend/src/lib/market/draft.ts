@@ -1,10 +1,11 @@
+import { allowedPackaging, allowedUnits, attributeProblems, findCategory, organizerAttributes } from "./catalog";
 import { addDecimal, compareDecimal, isOnGrid, parseDecimal } from "./decimal";
-import type { DraftInput, Opportunity } from "./types";
+import type { Catalog, DraftInput, Opportunity, OpportunityDocumentRequirement } from "./types";
 
 /**
  * Staged entry of an opportunity draft. The stages contain only fields the documents define
- * (competition-rules.md §3; opportunity-publishing.md §2). Product specification, delivery
- * and attachment fields are not defined yet, so they have no stage.
+ * (competition-rules.md §3; opportunity-publishing.md §2; Decisions D-146 to D-148). Product,
+ * specification and delivery fields live inside the existing six stages, not in new ones.
  */
 
 export const DECIMAL_FIELDS = [
@@ -26,28 +27,58 @@ export type FormValues = Record<DecimalField | TimeField, string> & {
   maxWinnerCount: string;
   fullCompletionRequired: boolean;
   automaticExtensionEnabled: boolean;
+  categoryId: string;
+  productId: string;
+  packagingCode: string;
+  standardReference: string;
+  producer: string;
+  /** Attribute values as typed, keyed by attribute key. */
+  specifications: Record<string, unknown>;
+  /** Documents this opportunity asks for besides the category template's. */
+  documentRequirements: OpportunityDocumentRequirement[];
+  deliveryScope: "" | "domestic" | "international";
+  deliveryBasisCode: string;
+  deliveryCountry: string;
+  deliveryProvince: string;
+  deliveryCity: string;
+  deliveryLocation: string;
+  /** Calendar dates as `YYYY-MM-DD`, or an empty string. */
+  deliveryStart: string;
+  deliveryEnd: string;
+  partialDeliveryAllowed: "" | "yes" | "no";
+  inspectionRequirements: string;
+  qualityCertificates: string;
+  goodsPaymentTerms: string;
 };
 export type FieldName = keyof FormValues;
 
 export const STEPS = [
-  { key: "opportunity", fields: ["title", "mode", "divisible"] },
+  { key: "opportunity", fields: ["title", "mode", "divisible", "categoryId", "productId", "packagingCode", "standardReference", "producer", "specifications"] },
   { key: "quantity", fields: ["quantityCap", "quantityUnit", "minimumQuantity", "quantityStep"] },
   { key: "pricing", fields: ["transactionCurrency", "priceUnit", "basePrice", "priceStep", "maxPriceStep"] },
   { key: "rules", fields: ["priceWeight", "quantityWeight", "minAllocationQuantity", "minTotalAllocation", "maxWinnerCount", "fullCompletionRequired", "automaticExtensionEnabled"] },
-  { key: "schedule", fields: ["startTime", "endTime", "withdrawalDeadline"] },
+  {
+    key: "schedule",
+    fields: [
+      "startTime", "endTime", "withdrawalDeadline", "deliveryScope", "deliveryBasisCode", "deliveryCountry", "deliveryProvince",
+      "deliveryCity", "deliveryLocation", "deliveryStart", "deliveryEnd", "partialDeliveryAllowed", "inspectionRequirements",
+      "qualityCertificates", "goodsPaymentTerms",
+    ],
+  },
   { key: "review", fields: [] },
 ] as const satisfies ReadonlyArray<{ key: string; fields: readonly FieldName[] }>;
 export type StepKey = (typeof STEPS)[number]["key"];
 
 /** Fields the server requires before a draft can be submitted for approval. */
 const REQUIRED: readonly FieldName[] = [
-  "title", "mode", "quantityCap", "quantityUnit", "minimumQuantity", "quantityStep", "transactionCurrency", "priceUnit",
+  "title", "mode", "categoryId", "quantityCap", "quantityUnit", "minimumQuantity", "quantityStep", "transactionCurrency", "priceUnit",
   "basePrice", "priceStep", "priceWeight", "quantityWeight", "startTime", "endTime",
 ];
 export const isRequired = (field: FieldName) => REQUIRED.includes(field);
 
 /** A field that does not apply to the chosen type is hidden and sent as empty. */
-export function applies(field: FieldName, values: Pick<FormValues, "mode" | "divisible">): boolean {
+export function applies(field: FieldName, values: Pick<FormValues, "mode" | "divisible"> & Partial<Pick<FormValues, "deliveryScope">>): boolean {
+  if (field === "deliveryBasisCode") return Boolean(values.deliveryScope);
   if (field === "maxPriceStep") return values.mode === "auction";
   if (field === "minAllocationQuantity" || field === "minTotalAllocation" || field === "maxWinnerCount" || field === "fullCompletionRequired") {
     return values.divisible;
@@ -80,11 +111,36 @@ export function initialValues(item: Opportunity | null): FormValues {
     startTime: text(item?.startTime),
     endTime: text(item?.endTime),
     withdrawalDeadline: text(item?.withdrawalDeadline),
+    categoryId: text(item?.categoryId),
+    productId: text(item?.productId),
+    packagingCode: text(item?.packagingCode),
+    standardReference: text(item?.standardReference),
+    producer: text(item?.producer),
+    specifications: { ...(item?.specifications ?? {}) },
+    documentRequirements: [...(item?.documentRequirements ?? [])],
+    deliveryScope: item?.deliveryScope ?? "",
+    deliveryBasisCode: text(item?.deliveryBasisCode),
+    deliveryCountry: text(item?.deliveryCountry),
+    deliveryProvince: text(item?.deliveryProvince),
+    deliveryCity: text(item?.deliveryCity),
+    deliveryLocation: text(item?.deliveryLocation),
+    deliveryStart: text(item?.deliveryStart),
+    deliveryEnd: text(item?.deliveryEnd),
+    partialDeliveryAllowed: item?.partialDeliveryAllowed === true ? "yes" : item?.partialDeliveryAllowed === false ? "no" : "",
+    inspectionRequirements: text(item?.inspectionRequirements),
+    qualityCertificates: text(item?.qualityCertificates),
+    goodsPaymentTerms: text(item?.goodsPaymentTerms),
   };
 }
 
+const TERM_TEXT = [
+  "standardReference", "producer", "deliveryCountry", "deliveryProvince", "deliveryCity", "deliveryLocation",
+  "inspectionRequirements", "qualityCertificates", "goodsPaymentTerms",
+] as const;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** Turns the form into the API payload, or returns the fields whose text is not a valid value. */
-export function toDraftInput(values: FormValues): { input: DraftInput; invalid: string[] } {
+export function toDraftInput(values: FormValues, catalog: Catalog | null = null): { input: DraftInput; invalid: string[] } {
   const invalid: string[] = [];
   const input: DraftInput = {
     title: values.title.trim() || null,
@@ -95,7 +151,29 @@ export function toDraftInput(values: FormValues): { input: DraftInput; invalid: 
     quantityUnit: values.quantityUnit.trim() || null,
     fullCompletionRequired: applies("fullCompletionRequired", values) && values.fullCompletionRequired,
     automaticExtensionEnabled: values.automaticExtensionEnabled,
+    categoryId: values.categoryId || null,
+    productId: values.productId || null,
+    packagingCode: values.packagingCode || null,
+    deliveryScope: values.deliveryScope || null,
+    deliveryBasisCode: values.deliveryScope ? values.deliveryBasisCode || null : null,
+    partialDeliveryAllowed: values.partialDeliveryAllowed === "" ? null : values.partialDeliveryAllowed === "yes",
+    documentRequirements: values.documentRequirements,
   };
+  for (const field of TERM_TEXT) input[field] = values[field].trim() || null;
+  for (const field of ["deliveryStart", "deliveryEnd"] as const) {
+    if (!values[field]) input[field] = null;
+    else if (DAY.test(values[field])) input[field] = values[field];
+    else invalid.push(field);
+  }
+  // Attribute values are sent only when the category's template is known, so a draft opened
+  // while the catalog is unavailable keeps what it already stores.
+  const category = findCategory(catalog, values.categoryId);
+  if (!values.categoryId) input.specifications = {};
+  else if (category?.template) {
+    const checked = attributeProblems(organizerAttributes(category.template), values.specifications, false);
+    if (Object.keys(checked.problems).length > 0) invalid.push("specifications");
+    else input.specifications = checked.values;
+  }
   if (!/^[A-Z]{3}$/.test(input.transactionCurrency ?? "")) invalid.push("transactionCurrency");
   for (const field of DECIMAL_FIELDS) {
     const raw = applies(field, values) ? values[field].trim() : "";
@@ -128,12 +206,12 @@ export type Problems = Partial<Record<FieldName, string>>;
  * (opportunity-service `submissionProblems`) plus INVALID for text that is not a value.
  * It lets each stage explain itself before a round trip; the server still decides.
  */
-export function draftProblems(values: FormValues): Problems {
+export function draftProblems(values: FormValues, catalog: Catalog | null = null): Problems {
   const problems: Problems = {};
-  const { input, invalid } = toDraftInput(values);
+  const { input, invalid } = toDraftInput(values, catalog);
   for (const field of invalid) problems[field as FieldName] = "INVALID";
   for (const field of REQUIRED) {
-    const value = values[field];
+    const value = values[field] as string | boolean;
     if (!problems[field] && applies(field, values) && (typeof value === "string" ? value.trim() === "" : false)) problems[field] = "REQUIRED";
   }
   const set = (field: FieldName, code: string) => {
@@ -149,6 +227,24 @@ export function draftProblems(values: FormValues): Problems {
   if (cap && input.minTotalAllocation && compareDecimal(input.minTotalAllocation, cap) > 0) set("minTotalAllocation", "ABOVE_QUANTITY_CAP");
   if (input.startTime && input.endTime && Date.parse(input.endTime) <= Date.parse(input.startTime)) set("endTime", "END_NOT_AFTER_START");
   if (input.withdrawalDeadline && input.endTime && Date.parse(input.withdrawalDeadline) > Date.parse(input.endTime)) set("withdrawalDeadline", "AFTER_END");
+  if (input.deliveryStart && input.deliveryEnd && input.deliveryEnd < input.deliveryStart) set("deliveryEnd", "DELIVERY_END_BEFORE_START");
+  // Catalog checks mirror the binding at submission (opportunity-service `bindSpecification`).
+  if (catalog && values.categoryId) {
+    const category = findCategory(catalog, values.categoryId);
+    const template = category?.template ?? null;
+    if (!category) set("categoryId", "CATEGORY_NOT_AVAILABLE");
+    else if (!template) set("categoryId", "TEMPLATE_NOT_PUBLISHED");
+    else {
+      if (values.productId && !catalog.products.some((p) => p.productId === values.productId && p.categoryId === values.categoryId)) set("productId", "PRODUCT_NOT_AVAILABLE");
+      if (values.quantityUnit && !allowedUnits(catalog, template, "quantity").some((u) => u.code === values.quantityUnit)) set("quantityUnit", "UNIT_NOT_APPROVED");
+      if (values.priceUnit && !allowedUnits(catalog, template, "price").some((u) => u.code === values.priceUnit)) set("priceUnit", "UNIT_NOT_APPROVED");
+      if (values.packagingCode && !allowedPackaging(catalog, template).some((p) => p.code === values.packagingCode)) set("packagingCode", "PACKAGING_NOT_APPROVED");
+      if (Object.keys(attributeProblems(organizerAttributes(template), values.specifications, true).problems).length > 0) set("specifications", "SPECIFICATION_INCOMPLETE");
+    }
+    if (values.deliveryScope && values.deliveryBasisCode && !catalog.deliveryBases.some((b) => b.code === values.deliveryBasisCode && b.scope === values.deliveryScope)) {
+      set("deliveryBasisCode", "DELIVERY_BASIS_NOT_AVAILABLE");
+    }
+  }
   return problems;
 }
 
@@ -165,8 +261,8 @@ export function stepProblems(problems: Problems, step: number): Problems {
 }
 
 /** Where to reopen a saved draft: its first stage that still has a problem, else the review. */
-export function resumeStep(values: FormValues): number {
-  const problems = draftProblems(values);
+export function resumeStep(values: FormValues, catalog: Catalog | null = null): number {
+  const problems = draftProblems(values, catalog);
   const index = STEPS.findIndex((_, i) => Object.keys(stepProblems(problems, i)).length > 0);
   return index === -1 ? STEPS.length - 1 : index;
 }

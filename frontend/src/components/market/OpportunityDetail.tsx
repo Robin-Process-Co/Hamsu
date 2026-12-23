@@ -1,14 +1,20 @@
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
-import type { Opportunity } from "@/lib/market/types";
+import { labelOf } from "@/lib/market/catalog";
+import type { MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
+import { DocumentManager } from "./DocumentManager";
 import { OpportunityTerms } from "./OpportunityTerms";
+import {
+  DeliveryTerms, ParticipantRequirements, ProductTerms, PublishedDocuments, SpecificationTable, hasDeliveryTerms,
+} from "./SpecificationView";
 import styles from "./market.module.css";
 
 const CANCELLABLE = new Set(["Draft", "Published", "Active"]);
@@ -22,7 +28,9 @@ type Props = {
 
 export function OpportunityDetail({ opportunityId, manage }: Props) {
   const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
   const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
+  const documentLoad = useLoad<{ items: MarketDocument[] }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
   const [busy, setBusy] = useState<"submit" | "cancel" | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [problems, setProblems] = useState<Array<{ field: string; code: string }>>([]);
@@ -68,6 +76,16 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
   }
 
   const needsReason = item.state !== "Draft";
+  const spec = item.specification ?? null;
+  const documents = documentLoad.data?.items ?? [];
+  const organizerDocuments = (spec?.documentRequirements ?? []).filter((d) => d.party === "organizer");
+  const asksParticipants = Boolean(spec && (spec.participantRequirements.length > 0 || spec.documentRequirements.some((d) => d.party === "participant")));
+  const problemSubject = (field: string): string => {
+    const [group, name] = field.split(".");
+    if (group === "specifications" && name) return t("market:fields.specifications");
+    if (group === "documents" || group === "documentRequirements") return t("market:documents.title");
+    return t(`market:fields.${field}`, { defaultValue: field });
+  };
 
   return (
     <div className={styles.stack}>
@@ -122,6 +140,57 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       ) : null}
       {owner && item.state === "Pending approval" ? <Alert tone="info">{t("market:manage.pending")}</Alert> : null}
 
+      {spec ? (
+        <Panel id="product" title={t("market:detail.product")}>
+          <div className={styles.stack}>
+            <ProductTerms item={item} />
+            <SpecificationTable attributes={spec.attributes} caption={t("market:spec.title")} />
+            <p className={styles.note}>{t("market:spec.locked")}</p>
+          </div>
+        </Panel>
+      ) : owner && item.state === "Draft" ? (
+        <Alert tone="info">{t("market:detail.specificationOnSubmit")}</Alert>
+      ) : null}
+
+      {hasDeliveryTerms(item) ? (
+        <Panel id="delivery" title={t("market:delivery.title")}>
+          <DeliveryTerms item={item} />
+        </Panel>
+      ) : null}
+
+      {owner || documents.some((d) => d.kind === "opportunity") ? (
+        <Panel id="documents" title={t("market:documents.title")}>
+          {owner ? (
+            <DocumentManager
+              opportunityId={item.opportunityId}
+              kind="opportunity"
+              requirements={organizerDocuments}
+              documents={documents}
+              editable={false}
+              onChanged={() => void documentLoad.reload()}
+            />
+          ) : (
+            <PublishedDocuments documents={documents} />
+          )}
+          {owner && item.state === "Draft" && !item.isRemainder ? <p className={styles.note}>{t("market:documents.editInDraft")}</p> : null}
+        </Panel>
+      ) : null}
+
+      {asksParticipants && spec ? (
+        <Panel id="requirements" title={t("market:compliance.title")}>
+          {item.viewerIsOrganizer ? (
+            <ul className={styles.problemList}>
+              {spec.participantRequirements.map((r) => <li key={r.key}>{labelOf(r, locale)} — {t(r.required ? "market:required" : "market:optional")}</li>)}
+              {spec.documentRequirements.filter((d) => d.party === "participant").map((d) => (
+                <li key={d.key}>{t("market:compliance.document")}: {labelOf(d, locale)} — {t(d.required ? "market:required" : "market:optional")}</li>
+              ))}
+            </ul>
+          ) : (
+            <ParticipantRequirements opportunityId={item.opportunityId} open={item.state === "Published" || item.state === "Active"} />
+          )}
+        </Panel>
+      ) : null}
+
       <Panel id="terms" title={t("market:detail.terms")}>
         <OpportunityTerms item={item} />
         {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
@@ -136,7 +205,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
               <ul className={styles.problemList}>
                 {problems.map((p) => (
                   <li key={`${p.field}-${p.code}`}>
-                    {t(`market:fields.${p.field}`, { defaultValue: p.field })}: {t(`market:problems.${p.code}`, { defaultValue: p.code })}
+                    {problemSubject(p.field)}: {t(`market:problems.${p.code}`, { defaultValue: p.code })}
                   </li>
                 ))}
               </ul>

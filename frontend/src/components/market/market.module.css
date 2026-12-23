@@ -1175,3 +1175,195 @@
     transition: none;
   }
 }
+
+/* Product specification, delivery terms and documents (TASK 14K) */
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.rangeField {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rangeField legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.rangeField small {
+  color: var(--color-text-secondary);
+}
+
+.rangeRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.checkRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.disclosure {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-default);
+}
+
+.disclosure > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-4);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.disclosure > summary small {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.disclosure > summary:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+.disclosureBody {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.specTable th[scope="row"] {
+  font-weight: 600;
+  text-align: start;
+}
+
+.specTable th[scope="row"] .badge {
+  margin-inline-start: var(--space-2);
+}
+
+.specTable td {
+  overflow-wrap: anywhere;
+}
+
+.cardProduct {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.longTerm h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.longTerm p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.documentSlot {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.documentSlot h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.documentList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documentRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+}
+
+.documentRow > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.documentName {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documentName small {
+  color: var(--color-text-secondary);
+}
+
+.documentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.requirementRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .documentRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .requirementRow {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-end: var(--space-3);
+    border-block-end: 1px solid var(--color-border-subtle);
+  }
+}
+
+/* Every section link stays readable on a phone: the row wraps instead of cutting a label. */
+@media (max-width: 480px) {
+  .sectionNav {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 0 var(--space-1);
+  }
+
+  .sectionLink {
+    padding-inline: var(--space-3);
+    font-size: 0.875rem;
+  }
+
+  .rangeRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

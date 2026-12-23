@@ -37,7 +37,30 @@ export type Opportunity = {
   parentOpportunityId: string | null;
   closureReason: string | null;
   viewerIsOrganizer: boolean;
+  /** Product, bound specification and informational delivery terms (D-146, D-147). */
+  categoryId?: string | null;
+  productId?: string | null;
+  templateVersionId?: string | null;
+  /** Written when the draft is submitted; null on a draft. Participants receive public attributes only. */
+  specification?: SpecificationSnapshot | null;
+  packagingCode?: string | null;
+  standardReference?: string | null;
+  deliveryScope?: "domestic" | "international" | null;
+  deliveryBasisCode?: string | null;
+  deliveryCountry?: string | null;
+  deliveryProvince?: string | null;
+  deliveryCity?: string | null;
+  deliveryStart?: string | null;
+  deliveryEnd?: string | null;
+  partialDeliveryAllowed?: boolean | null;
+  inspectionRequirements?: string | null;
+  qualityCertificates?: string | null;
+  goodsPaymentTerms?: string | null;
   /** Organizer-only. */
+  specifications?: Record<string, unknown>;
+  documentRequirements?: OpportunityDocumentRequirement[];
+  producer?: string | null;
+  deliveryLocation?: string | null;
   rowVersion?: string;
   submittedAt?: string | null;
   lastRejection?: { reason: string; decidedAt: string } | null;
@@ -69,7 +92,135 @@ export type DraftInput = Partial<{
   startTime: string | null;
   endTime: string | null;
   withdrawalDeadline: string | null;
+  categoryId: string | null;
+  productId: string | null;
+  packagingCode: string | null;
+  standardReference: string | null;
+  producer: string | null;
+  specifications: Record<string, unknown>;
+  documentRequirements: OpportunityDocumentRequirement[];
+  deliveryScope: "domestic" | "international" | null;
+  deliveryBasisCode: string | null;
+  deliveryCountry: string | null;
+  deliveryProvince: string | null;
+  deliveryCity: string | null;
+  deliveryLocation: string | null;
+  deliveryStart: string | null;
+  deliveryEnd: string | null;
+  partialDeliveryAllowed: boolean | null;
+  inspectionRequirements: string | null;
+  qualityCertificates: string | null;
+  goodsPaymentTerms: string | null;
 }>;
+
+export type Labelled = { labelFa: string; labelEn: string };
+
+export type AttributeDataType =
+  | "short_text" | "long_text" | "integer" | "decimal" | "numeric_range"
+  | "single_select" | "multi_select" | "boolean" | "date" | "document_reference";
+
+/** One technical attribute of a category template, or of a bound specification (then with `value`). */
+export type SpecificationAttribute = Labelled & {
+  key: string;
+  dataType: AttributeDataType;
+  unitLabel: string | null;
+  helpFa: string | null;
+  helpEn: string | null;
+  required: boolean;
+  minValue: string | null;
+  maxValue: string | null;
+  maxLength: number | null;
+  options: Array<Labelled & { value: string }> | null;
+  visibility: "public" | "organizer_and_admin";
+  applicability?: "organizer_specification" | "participant_requirement";
+  value?: unknown;
+};
+
+export type OpportunityDocumentRequirement = Labelled & {
+  key: string;
+  party: "organizer" | "participant";
+  required: boolean;
+  helpFa?: string | null;
+  helpEn?: string | null;
+  source?: "template" | "opportunity";
+};
+
+export type SpecificationSnapshot = {
+  templateVersionId: string;
+  templateVersionNo: number;
+  category: Labelled & { categoryId: string; code: string; path: Labelled[] };
+  product: { productId: string; nameFa: string; nameEn: string; grade: string | null; standardReference: string | null } | null;
+  packaging: (Labelled & { code: string }) | null;
+  deliveryBasis: (Labelled & { code: string; scope: string }) | null;
+  quantityUnit: (Labelled & { code: string }) | null;
+  priceUnit: (Labelled & { code: string }) | null;
+  attributes: SpecificationAttribute[];
+  participantRequirements: SpecificationAttribute[];
+  documentRequirements: OpportunityDocumentRequirement[];
+};
+
+export type CatalogEntry = Labelled & { code: string; kind?: "quantity" | "price"; scope?: "domestic" | "international" };
+
+export type CatalogTemplate = {
+  templateVersionId: string;
+  versionNo: number;
+  quantityUnits: string[];
+  priceUnits: string[];
+  packagingCodes: string[];
+  attributes: SpecificationAttribute[];
+  documentRequirements: OpportunityDocumentRequirement[];
+};
+
+export type CatalogCategory = Labelled & {
+  categoryId: string;
+  parentCategoryId: string | null;
+  code: string;
+  descriptionFa: string | null;
+  descriptionEn: string | null;
+  template: CatalogTemplate | null;
+};
+
+export type CatalogProduct = {
+  productId: string;
+  categoryId: string;
+  nameFa: string;
+  nameEn: string;
+  grade: string | null;
+  standardReference: string | null;
+};
+
+/** The active catalog an organizer chooses from (D-146). */
+export type Catalog = {
+  categories: CatalogCategory[];
+  products: CatalogProduct[];
+  units: CatalogEntry[];
+  packaging: CatalogEntry[];
+  deliveryBases: CatalogEntry[];
+};
+
+/** A document as its viewer may see it. Scan and review status are sent only to the uploader. */
+export type MarketDocument = {
+  documentId: string;
+  kind: "opportunity" | "offer";
+  requirementKey: string | null;
+  title: string | null;
+  contentType: string;
+  sizeBytes: number;
+  filename?: string;
+  scanStatus?: "pending" | "clean" | "infected" | "failed";
+  reviewStatus?: "pending" | "approved" | "rejected";
+  reviewReason?: string | null;
+  inherited?: boolean;
+  uploadedAt?: string;
+};
+
+export type ParticipantCompliance = {
+  required: boolean;
+  complete: boolean;
+  declared: Record<string, unknown>;
+  requirements: SpecificationAttribute[];
+  documentRequirements: OpportunityDocumentRequirement[];
+};
 
 export type CompetitionStatus =
   | "scheduled" | "open" | "ended" | "allocating" | "closed_allocated" | "closed_no_winner" | "cancelled";
@@ -105,6 +256,10 @@ export type CompetitionState = {
   viewerIsOrganizer: boolean;
   /** Whether this account may submit offers here now. Guidance only; the server decides per offer. */
   viewerCanParticipate: boolean;
+  /** True when the opportunity asks declarations or documents of each participant (Decision D-146). */
+  complianceRequired?: boolean;
+  /** Whether this participant's declarations and documents are complete; null for other viewers. */
+  viewerComplianceComplete?: boolean | null;
   /** The only clock the countdown may use (competition-rules.md §4.5). */
   serverTime: string;
 };

@@ -62,7 +62,25 @@
     "score": "Score",
     "allocatedQuantity": "Allocated quantity",
     "responseDeadline": "Respond by",
-    "signatureDeadline": "Sign by"
+    "signatureDeadline": "Sign by",
+    "categoryId": "Product category",
+    "productId": "Product",
+    "packagingCode": "Packaging",
+    "standardReference": "Standard or specification reference",
+    "producer": "Producer",
+    "specifications": "Technical specifications",
+    "deliveryScope": "Delivery type",
+    "deliveryBasisCode": "Delivery basis",
+    "deliveryCountry": "Delivery country",
+    "deliveryProvince": "Delivery province",
+    "deliveryCity": "Delivery city",
+    "deliveryLocation": "Exact delivery location",
+    "deliveryStart": "Delivery window start",
+    "deliveryEnd": "Delivery window end",
+    "partialDeliveryAllowed": "Partial delivery",
+    "inspectionRequirements": "Inspection requirements",
+    "qualityCertificates": "Quality certificates",
+    "goodsPaymentTerms": "Payment terms for the goods"
   },
   "help": {
     "quantityCap": "The most that can be allocated in this opportunity.",
@@ -82,7 +100,12 @@
     "divisible_no": "Each offer must cover the whole quantity.",
     "title": "The name participants see in the marketplace.",
     "quantityUnit": "The unit quantities are stated in.",
-    "priceUnit": "The unit the unit price is stated in."
+    "priceUnit": "The unit the unit price is stated in.",
+    "categoryId": "The category sets the units and technical specifications you can record.",
+    "productId": "If the product is not listed, leave this empty and describe it in the title.",
+    "producer": "Confidential. Participants do not see it.",
+    "deliveryLocation": "Confidential. Participants do not see it.",
+    "standardReference": "For information only. It adds no requirement for offers."
   },
   "filters": {
     "label": "Filter opportunities",
@@ -149,7 +172,9 @@
     "notStarted": "This opportunity has not started. Offers are accepted from the start time.",
     "cancelled": "This opportunity was cancelled. No offers are accepted.",
     "noWinner": "This opportunity closed without a winner.",
-    "locked": "These terms were locked when the competition started and cannot change."
+    "locked": "These terms were locked when the competition started and cannot change.",
+    "product": "Product and technical specifications",
+    "specificationOnSubmit": "Product specifications are recorded with the current category template version when you submit for approval."
   },
   "closure": {
     "no_valid_offer": "No valid offer was submitted.",
@@ -176,7 +201,25 @@
     "NO_VALID_PRICE_BELOW_BASE": "leaves no valid price below the base price",
     "ABOVE_QUANTITY_CAP": "cannot be more than the total quantity",
     "END_NOT_AFTER_START": "must be after the start",
-    "AFTER_END": "must be before the end"
+    "AFTER_END": "must be before the end",
+    "INVALID": "The value is not valid.",
+    "TOO_LONG": "The text is too long.",
+    "BELOW_MINIMUM": "Below the allowed minimum.",
+    "ABOVE_MAXIMUM": "Above the allowed maximum.",
+    "NOT_AN_OPTION": "Not one of the allowed options.",
+    "UNKNOWN_ATTRIBUTE": "This attribute is not in the category template.",
+    "DOCUMENT_NOT_ATTACHED": "The chosen document is not attached to this opportunity.",
+    "DELIVERY_END_BEFORE_START": "The delivery window ends before it starts.",
+    "CATEGORY_NOT_AVAILABLE": "This category is no longer active. Choose another.",
+    "TEMPLATE_NOT_PUBLISHED": "No specification template is published for this category yet.",
+    "PRODUCT_NOT_AVAILABLE": "This product is no longer active in this category.",
+    "UNIT_NOT_APPROVED": "This unit is not approved for the chosen category.",
+    "PACKAGING_NOT_APPROVED": "This packaging is not approved for the chosen category.",
+    "SPECIFICATION_INCOMPLETE": "Required technical specifications are incomplete.",
+    "DELIVERY_BASIS_NOT_AVAILABLE": "This delivery basis is not available.",
+    "DUPLICATE_REQUIREMENT": "This requested document is a duplicate.",
+    "DOCUMENT_SCAN_PENDING": "The document's safety check has not finished.",
+    "DOCUMENT_INFECTED": "The document is unsafe. Remove it."
   },
   "form": {
     "newTitle": "New opportunity",
@@ -196,23 +239,23 @@
     "progress": "Opportunity creation stages",
     "stepOf": "Stage {{current}} of {{total}}",
     "steps": {
-      "opportunity": "Opportunity",
+      "opportunity": "Opportunity and product",
       "quantity": "Quantity",
       "pricing": "Price and currency",
       "rules": "Competition and allocation rules",
-      "schedule": "Schedule",
-      "review": "Review and submit"
+      "schedule": "Schedule and delivery",
+      "review": "Documents and review"
     },
     "intro": {
-      "opportunity": "Name the opportunity and choose its type. The type sets the direction of price competition.",
+      "opportunity": "Set the title, the opportunity type and the product. The category decides which technical specifications apply.",
       "quantity": "Set the total quantity and the range each offer may request.",
       "pricing": "Set the transaction currency, base price and price step.",
       "rules": "Set the scoring weights and allocation conditions.",
-      "schedule": "Set when the competition starts and ends, in Tehran time.",
-      "review": "Check every value. After you submit, a Hamsu reviewer examines the opportunity."
+      "schedule": "Set the competition start and end in Tehran time. Delivery terms are optional.",
+      "review": "Attach documents and review every value. After submission a Hamsu reviewer checks the opportunity."
     },
     "back": "Previous stage",
-    "next": "Save and continue",
+    "next": "Continue",
     "edit": "Edit",
     "notSet": "Not set",
     "needsAttention": "needs attention",
@@ -225,7 +268,14 @@
     "unsaved": "You have unsaved changes",
     "saveNeeds": "A draft can be saved once it has a total quantity and a transaction currency. Until then your values stay on this page.",
     "earliestStart": "Earliest permitted start:",
-    "indivisibleRules": "This opportunity is not divided, so multi-winner allocation conditions do not apply."
+    "indivisibleRules": "This opportunity is not divided, so multi-winner allocation conditions do not apply.",
+    "saveAndNext": "Save and continue",
+    "unitNeedsCategory": "Choose a product category in the first step.",
+    "unavailable": "no longer available",
+    "catalogUnavailable": "The product catalog is unavailable. Category and unit cannot be chosen until it returns.",
+    "notSpecified": "Not specified",
+    "productDetails": "Packaging, standard and producer",
+    "lockSpecification": "Technical specifications, delivery terms and approved documents do not change after publication."
   },
   "myOpportunities": {
     "title": "My opportunities",
@@ -276,7 +326,9 @@
     "unavailable": "The ranking could not be loaded. It will be retried.",
     "anonymous": "Participants are shown by a code. Names are not shown.",
     "exactScores": "Show exact scores",
-    "scoreNote": "Scores are shown to two decimal places. Ranking uses the exact score."
+    "scoreNote": "Scores are shown to two decimal places. Ranking uses the exact score.",
+    "showAll": "Show all {{n}} rows",
+    "showLess": "Show fewer"
   },
   "workspace": {
     "title": "Competition",
@@ -340,7 +392,8 @@
     "QUANTITY_LOCKED": "The quantity cannot be changed in this opportunity.",
     "QUANTITY_DECREASE": "The quantity cannot be reduced.",
     "ACCEPTANCE_CONDITION_INVALID": "The partial-quantity condition is not valid.",
-    "REVISION_WITHOUT_CHANGE": "The revision must improve the price or raise the quantity."
+    "REVISION_WITHOUT_CHANGE": "The revision must improve the price or raise the quantity.",
+    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
   },
   "autobid": {
     "title": "Automatic bidding",
@@ -381,7 +434,8 @@
     "effective": "Current",
     "replaced": "Replaced",
     "automatic": "Automatic",
-    "rejected": "Rejected"
+    "rejected": "Rejected",
+    "showAll": "Show all {{n}} entries"
   },
   "errors": {
     "UNEXPECTED": "Something went wrong on our side. Nothing was changed. Try again.",
@@ -414,7 +468,16 @@
     "RESERVATION_EXPIRED": "The time to respond has passed.",
     "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
     "ALLOCATION_ALREADY_CONFIRMED": "You already confirmed this allocation.",
-    "STATE_CHANGED": "The status changed in the meantime. Reload the page."
+    "STATE_CHANGED": "The status changed in the meantime. Reload the page.",
+    "DOCUMENT_TYPE_NOT_ALLOWED": "Only PDF, JPG and PNG files are accepted, and the content must match the file type.",
+    "DOCUMENT_TOO_LARGE": "The file is larger than 10 MB.",
+    "DOCUMENT_TOTAL_TOO_LARGE": "The documents would exceed 50 MB in total.",
+    "DOCUMENT_NOT_REQUESTED": "This document is not requested for this opportunity.",
+    "DOCUMENT_QUARANTINED": "The document cannot be downloaded until its safety check ends.",
+    "DOCUMENT_SCAN_PENDING": "The document's safety check has not finished.",
+    "DOCUMENT_INFECTED": "The document is unsafe and was not accepted.",
+    "DOCUMENT_STORAGE_UNAVAILABLE": "Document storage is unavailable. Try again shortly.",
+    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
   },
   "yours": "Your opportunity",
   "modeHint": {
@@ -553,5 +616,85 @@
     "fullCompletion": "A winner is announced only if the whole quantity is allocated.",
     "provisional": "Selection after the end is provisional and becomes final after confirmation and signature within the announced deadline.",
     "anonymous": "Participants are shown by code only."
+  },
+  "spec": {
+    "title": "Technical specifications",
+    "count": "{{n}} attributes",
+    "intro": "Enter the values you declare for this lot. They stay fixed after publication.",
+    "bounds": "Allowed range: {{min}} to {{max}}.",
+    "from": "From",
+    "to": "to",
+    "notStated": "Not stated",
+    "documentFirst": "Upload the document in the last step first. It appears here after the safety check.",
+    "none": "No technical specification was recorded.",
+    "attribute": "Attribute",
+    "value": "Value",
+    "unit": "Unit",
+    "confidential": "Confidential",
+    "locked": "These specifications were recorded with the category template version at submission. Later catalog changes do not alter them."
+  },
+  "delivery": {
+    "title": "Delivery and commercial terms",
+    "informational": "These terms inform participants. They do not change offer or allocation rules.",
+    "scope": {
+      "domestic": "Domestic",
+      "international": "International"
+    },
+    "partialYes": "Allowed",
+    "partialNo": "Not allowed",
+    "place": "Delivery place",
+    "window": "Delivery window"
+  },
+  "documents": {
+    "title": "Documents",
+    "download": "Download",
+    "unnamed": "Unnamed document",
+    "image": "Image",
+    "scan": {
+      "pending": "Awaiting safety check",
+      "failed": "Safety check did not run",
+      "clean": "Safety check passed",
+      "infected": "Unsafe, not accepted"
+    },
+    "review": {
+      "pending": "Awaiting Hamsu review",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "inherited": "From the original opportunity",
+    "remove": "Remove",
+    "rejectedBecause": "Reason:",
+    "choose": "Choose file",
+    "limits": "PDF, JPG or PNG. Up to 10 MB per file and 50 MB in total.",
+    "scanning": "A file stays in quarantine until its safety check ends.",
+    "refresh": "Check status again",
+    "none": "No document attached.",
+    "other": "Other documents",
+    "anonymity": "Before uploading, remove names and marks that reveal your identity. A Hamsu reviewer also checks the content before publication.",
+    "private": "Only you and authorized Hamsu staff see these documents. Other participants and the organizer cannot open them.",
+    "nonePublished": "No document was published for this opportunity.",
+    "numbered": "Document {{n}}",
+    "needsDraft": "You can attach documents once the draft is saved.",
+    "askParticipants": "Documents requested from participants",
+    "askIntro": "Name the documents each participant must upload before submitting an offer.",
+    "fromCategory": "Requested by the product category:",
+    "nameFa": "Document name (Persian)",
+    "nameEn": "Document name (English)",
+    "mandatory": "Required",
+    "addRequest": "Add a requested document",
+    "missingRequired": "Required documents are not attached yet.",
+    "notClean": "The safety check of some documents has not finished or has failed.",
+    "editInDraft": "Edit the draft to add or remove documents."
+  },
+  "compliance": {
+    "title": "Participant requirements",
+    "complete": "You have completed the requirements of this opportunity.",
+    "incomplete": "Complete the required items below before submitting an offer.",
+    "optional": "These items are optional.",
+    "save": "Save declarations",
+    "saved": "Saved",
+    "document": "Document",
+    "beforeOffer": "This opportunity has required declarations or documents. Offers are not accepted until they are complete.",
+    "complete_link": "Complete requirements"
   }
 }

@@ -7,6 +7,7 @@ import { RankingTable } from "./CompetitionWorkspace";
 import { MarketNav, StateBadge } from "./MarketParts";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
+import { initialValues } from "@/lib/market/draft";
 import { toDraftInput } from "./OpportunityForm";
 import { OpportunityTerms } from "./OpportunityTerms";
 
@@ -79,6 +80,7 @@ test("section links and state badges render every documented state", () => {
 
 test("draft form values become exact decimal strings and UTC instants, or are reported as invalid", () => {
   const base = {
+    ...initialValues(null),
     title: "  SN-150 ", mode: "auction" as const, divisible: true, transactionCurrency: "irr", priceUnit: "", quantityUnit: "kg",
     quantityCap: "۱٬۰۰۰", minimumQuantity: "10.50", quantityStep: "", basePrice: "1250000", priceStep: "500", maxPriceStep: "",
     priceWeight: "70", quantityWeight: "30", minAllocationQuantity: "", minTotalAllocation: "", maxWinnerCount: "۳",

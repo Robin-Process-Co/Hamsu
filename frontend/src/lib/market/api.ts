@@ -9,8 +9,8 @@
 import { fetchBrowserSession } from "@/lib/auth/api";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import type {
-  AllocationList, AutomaticBidding, CompetitionState, DraftInput, MyOffer, MyOfferRow, OfferAck, OfferInput,
-  Opportunity, Page, RankingSnapshot,
+  AllocationList, AutomaticBidding, Catalog, CompetitionState, DraftInput, MarketDocument, MyOffer, MyOfferRow, OfferAck,
+  OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot,
 } from "./types";
 
 export class MarketApiError extends Error {
@@ -51,6 +51,8 @@ type RequestOptions = {
   ifMatch?: string;
   /** Statuses whose JSON body is a normal answer (for example a 422 offer rejection). */
   accept?: number[];
+  /** A file sent as the request body itself, with its own content type. */
+  file?: { blob: Blob; contentType: string; headers: Record<string, string> };
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -68,6 +70,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers["X-Hamsu-CSRF"] = csrf;
   }
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.file) Object.assign(headers, options.file.headers, { "Content-Type": options.file.contentType });
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
   if (options.ifMatch) headers["If-Match"] = options.ifMatch;
 
@@ -77,7 +80,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       method,
       headers,
       credentials: "include",
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.file ? options.file.blob : options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
     throw new MarketApiError("NETWORK", 0);
@@ -129,6 +132,26 @@ export const marketApi = {
       method: "POST",
       body: reason ? { reason } : {},
     }),
+
+  getCatalog: () => request<Catalog>("/api/v1/opportunities/catalog"),
+  listDocuments: (id: string) => request<{ items: MarketDocument[] }>(`/api/v1/opportunities/${id}/documents`),
+  /**
+   * Sends one file as the request body. The name travels percent-encoded in a header, never in
+   * the address, so it does not reach access logs.
+   */
+  uploadDocument: (id: string, kind: "opportunity" | "offer", file: File, contentType: string, requirementKey?: string | null) =>
+    request<MarketDocument>(`/api/v1/opportunities/${id}/documents${queryString({ kind, requirementKey })}`, {
+      method: "POST",
+      file: { blob: file, contentType, headers: { "X-Filename": encodeURIComponent(file.name) } },
+    }),
+  removeDocument: (documentId: string) =>
+    request<{ removed: boolean }>(`/api/v1/opportunities/documents/${documentId}`, { method: "DELETE" }),
+  /** A short-lived signed address for one file; the request itself is recorded by the server. */
+  requestDownload: (documentId: string) =>
+    request<{ url: string; expiresAt: string }>(`/api/v1/opportunities/documents/${documentId}/download`, { method: "POST" }),
+  getCompliance: (id: string) => request<ParticipantCompliance>(`/api/v1/opportunities/${id}/compliance`),
+  saveCompliance: (id: string, declared: Record<string, unknown>) =>
+    request<ParticipantCompliance>(`/api/v1/opportunities/${id}/compliance`, { method: "PUT", body: { declared } }),
 
   getCompetition: (id: string) => request<CompetitionState>(`/api/v1/competitions/${id}`),
   getRanking: (id: string) => request<RankingSnapshot>(`/api/v1/competitions/${id}/ranking`),

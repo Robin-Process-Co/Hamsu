@@ -17,6 +17,8 @@ import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingB
 import styles from "./market.module.css";
 
 const STATE_REFRESH_MS = 30_000;
+const RANKING_PREVIEW = 10;
+const HISTORY_PREVIEW = 5;
 
 /**
  * Anonymous ranking. Scores are shown to two decimal places for reading; the order comes from
@@ -26,7 +28,10 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
   const { t } = useTranslation("market");
   const { locale = "fa" } = useRouter();
   const [exact, setExact] = useState(false);
+  const [all, setAll] = useState(false);
   if (entries.length === 0) return <EmptyBlock title={t("market:ranking.empty")} />;
+  // A long ranking stays one screen: the leaders and the viewer's own row, the rest on request.
+  const shown = all ? entries : entries.filter((entry, index) => index < RANKING_PREVIEW || entry.mine);
   return (
     <div className={styles.stack}>
     <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={t("market:ranking.title")}>
@@ -43,7 +48,7 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
           </tr>
         </thead>
         <tbody>
-          {entries.map((entry) => (
+          {shown.map((entry) => (
             <tr key={entry.alias} className={entry.mine ? styles.rowMine : undefined}>
               <td><Amount value={String(entry.rank)} /></td>
               <td>
@@ -62,6 +67,11 @@ export function RankingTable({ entries, currency }: { entries: RankingEntry[]; c
       </table>
     </div>
       <div className={styles.tableTools}>
+        {entries.length > shown.length || all ? (
+          <button type="button" className={styles.textButton} aria-expanded={all} onClick={() => setAll((on) => !on)}>
+            {all ? t("market:ranking.showLess") : t("market:ranking.showAll", { n: formatDecimal(String(entries.length), locale) })}
+          </button>
+        ) : null}
         <button type="button" className={styles.textButton} aria-pressed={exact} onClick={() => setExact((on) => !on)}>
           {t("market:ranking.exactScores")}
         </button>
@@ -449,6 +459,7 @@ function AllocationPanel({ competition, list, onChanged }: { competition: Compet
  */
 export function CompetitionWorkspace({ opportunityId }: { opportunityId: string }) {
   const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
   const competition = useLoad<CompetitionState>(() => marketApi.getCompetition(opportunityId), [opportunityId]);
   const state = competition.data;
   const participant = state ? !state.viewerIsOrganizer : false;
@@ -458,6 +469,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   const stream = useRankingStream(opportunityId, Boolean(state) && state?.status !== "cancelled");
   const [stateOffset, setStateOffset] = useState<number | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [fullHistory, setFullHistory] = useState(false);
   const [withdrawError, setWithdrawError] = useState<unknown>(null);
   const withdrawKey = useRef<string | null>(null);
 
@@ -623,6 +635,12 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       ) : null}
       {state.viewerIsOrganizer ? <Alert tone="info">{t("market:workspace.organizerView")}</Alert> : null}
       {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{t("market:errors.PARTICIPATION_NOT_ALLOWED")}</Alert> : null}
+      {participant && !blocked && state.complianceRequired && state.viewerComplianceComplete === false && (state.status === "open" || state.status === "scheduled") ? (
+        <Alert tone="warning" title={t("market:compliance.title")}>
+          {t("market:compliance.beforeOffer")}{" "}
+          <Link href={`/market/${opportunityId}#requirements`}>{t("market:compliance.complete_link")}</Link>
+        </Alert>
+      ) : null}
 
       <div className={styles.workspaceGrid}>
         <div className={styles.stack}>
@@ -697,7 +715,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
             {showHistory && mine.data ? (
               <Panel id="history" title={t("market:history.title")}>
                 <ol className={styles.timeline}>
-                  {mine.data.versions.map((v) => (
+                  {(fullHistory ? mine.data.versions : mine.data.versions.slice(0, HISTORY_PREVIEW)).map((v) => (
                     <li key={v.versionId}>
                       <span className={`${styles.badge} ${styles[v.effective ? "tone_success" : "tone_neutral"]}`}>
                         {t(v.effective ? "market:history.effective" : "market:history.replaced")}
@@ -707,7 +725,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                       <Instant iso={v.submissionTime} />
                     </li>
                   ))}
-                  {mine.data.rejections.map((r, index) => (
+                  {(fullHistory ? mine.data.rejections : mine.data.rejections.slice(0, Math.max(0, HISTORY_PREVIEW - mine.data.versions.length))).map((r, index) => (
                     <li key={`r-${r.submissionTime}-${index}`}>
                       <span className={`${styles.badge} ${styles.tone_error}`}>{t("market:history.rejected")}</span>
                       <span>{t(`market:rejections.${r.reason}`, { defaultValue: t("market:rejections.UNKNOWN") })}</span>
@@ -715,6 +733,12 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                     </li>
                   ))}
                 </ol>
+                {mine.data.versions.length + mine.data.rejections.length > HISTORY_PREVIEW ? (
+                  <button type="button" className={styles.textButton} aria-expanded={fullHistory} onClick={() => setFullHistory((on) => !on)}>
+                    {fullHistory ? t("market:ranking.showLess")
+                      : t("market:history.showAll", { n: formatDecimal(String(mine.data.versions.length + mine.data.rejections.length), locale) })}
+                  </button>
+                ) : null}
               </Panel>
             ) : null}
           </div>

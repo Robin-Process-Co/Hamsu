@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi, type MarketplaceQuery } from "@/lib/market/api";
+import { labelOf, productName } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
 import type { Opportunity } from "@/lib/market/types";
 import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, ModeBadge, StateBadge, TimeLeft } from "./MarketParts";
@@ -43,6 +44,7 @@ type CardProps = {
 
 export function OpportunityCard({ item, href, manage = false }: CardProps) {
   const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
   const title = item.title || t("market:untitled");
   const action = manage
     ? item.state === "Draft" ? "market:actions.continueDraft" : "market:actions.manage"
@@ -60,6 +62,14 @@ export function OpportunityCard({ item, href, manage = false }: CardProps) {
         <h3 className={styles.cardTitle}>
           <Link href={href}><bdi>{title}</bdi></Link>
         </h3>
+        {item.specification ? (
+          <p className={styles.cardProduct}>
+            <bdi>
+              {[labelOf(item.specification.category, locale), item.specification.product ? productName(item.specification.product, locale) : ""]
+                .filter(Boolean).join(" · ")}
+            </bdi>
+          </p>
+        ) : null}
         {item.mode ? <p className={styles.note}>{t(`market:modeHint.${item.mode}`)}</p> : null}
       </header>
       <dl className={styles.figures}>
@@ -72,6 +82,11 @@ export function OpportunityCard({ item, href, manage = false }: CardProps) {
           <dd>{item.basePrice ? <Amount value={item.basePrice} unit={item.priceUnit ?? item.transactionCurrency} /> : "—"}</dd>
         </div>
       </dl>
+      {item.deliveryCity || item.deliveryCountry ? (
+        <p className={styles.note}>
+          {t("market:delivery.place")}: <bdi>{[item.deliveryCountry, item.deliveryCity].filter(Boolean).join(locale === "fa" ? "، " : ", ")}</bdi>
+        </p>
+      ) : null}
       <div className={styles.schedule}>
         {item.state === "Active" ? (
           <>
