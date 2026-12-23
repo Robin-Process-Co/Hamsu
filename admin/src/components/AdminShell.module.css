@@ -5,7 +5,8 @@
   min-height: 100dvh;
   background: var(--surface-page);
   color: var(--text-primary);
-  overflow-x: hidden;
+  /* clip, not hidden: hidden makes .shell a scroll container and the sticky sidebar would scroll away with the page. */
+  overflow-x: clip;
 }
 
 .sidebar {
@@ -99,7 +100,7 @@
 
 .groupLabel {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .groupHeading {
@@ -140,7 +141,7 @@
 
 .navText {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .navLink:hover {
@@ -192,7 +193,7 @@
 }
 
 .collapseLabel {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .workspace {
@@ -377,7 +378,7 @@
   gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .crumbSep {
@@ -402,7 +403,7 @@
   margin: 0;
   font: var(--font-page-title);
   color: var(--text-primary);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .pageSupport {
@@ -513,7 +514,7 @@
     color: var(--text-primary);
     font: var(--font-support);
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     clip: auto;
     height: auto;
     margin: 0;

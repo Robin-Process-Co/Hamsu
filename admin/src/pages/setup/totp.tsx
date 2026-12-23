@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { Panel, panelStyles } from "../../components/ui/Panel";
+import { normalizeOtpInput } from "../../lib/otp-digits";
 
 export default function SetupTotpPage() {
   const router = useRouter();
@@ -132,7 +133,7 @@ export default function SetupTotpPage() {
         <TextInput
           label="کد تایید دو مرحله‌ای"
           value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          onChange={(e) => setCode(normalizeOtpInput(e.target.value))}
           inputMode="numeric"
           pattern="\d{6}"
           required

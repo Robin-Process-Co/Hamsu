@@ -8,6 +8,7 @@ const ts = require("typescript");
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const stubs = {
+  "next/head": pathToFileURL(join(srcRoot, "test/stubs/next-head.tsx")).href,
   "next/link": pathToFileURL(join(srcRoot, "test/stubs/next-link.tsx")).href,
   "next/router": pathToFileURL(join(srcRoot, "test/stubs/next-router.ts")).href,
   "next-i18next/pages": pathToFileURL(join(srcRoot, "test/stubs/next-i18next.ts")).href,

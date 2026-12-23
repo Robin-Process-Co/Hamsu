@@ -1,3 +1,4 @@
+import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
@@ -61,6 +62,9 @@ export function AuthLayout({
 
   return (
     <div className={styles.page}>
+      <Head>
+        <title>{`${title} · ${t("common:appName")}`}</title>
+      </Head>
       {allowLogoIntro && introActive ? (
         <LogoIntro
           locale={locale}

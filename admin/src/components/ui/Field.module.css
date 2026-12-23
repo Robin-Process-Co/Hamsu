@@ -65,8 +65,16 @@
   display: block;
 }
 
+/* The input is dir="ltr" while the toggle follows the page direction (left in Persian), so the
+   reserved space is set physically on the toggle's side (TASK 13E). */
 .secretControl {
-  padding-inline-end: 6.5rem;
+  padding-left: 6.5rem;
+  padding-right: var(--space-3);
+}
+
+.secretWrap:dir(ltr) .secretControl {
+  padding-left: var(--space-3);
+  padding-right: 6.5rem;
 }
 
 .secretToggle {

@@ -170,6 +170,26 @@ Use CSS logical properties for spacing, alignment, borders, and positioning.
 
 Isolate usernames, email addresses, URLs, technical identifiers, and authentication secrets with the correct local direction. Preserve logical reading and keyboard order.
 
+**Field direction, digit entry and editing (2026-12-22, TASK 13E; owner-authorized permanent standard).** The common rules are in `Docs/design-system.md` §11.3. Admin requirements:
+
+- `TextInput` with `ltr` and `SecretInput` set `dir="ltr"` on the input itself, and the global `.ltr-isolate` rule aligns inputs and placeholders to the physical left.
+  - Use them for usernames, passwords, TOTP codes, SMTP host, port, user and From address, Finnotech client IDs, URLs, case and account IDs, and permission keys.
+  - Example: on the SMTP page, «میزبان (Host)» stays an RTL label while `smtp.example.com` types from the left edge.
+- Mixed search fields, such as the users and companies directory search, which takes a name or an email, use `dir="auto"`.
+- `SecretInput` reserves space on the side where its visibility toggle actually renders: left in the Persian Admin, right in an LTR container. A secret value never runs under the toggle.
+- TOTP fields accept Persian and Arabic-Indic digits. They normalize in the page and again in the API route (`admin/src/lib/otp-digits.ts`).
+- Read-only identifiers in tables and detail lists use `className="ltr-isolate" dir="ltr"`.
+- Operator screens use plain Persian labels, never decision identifiers, raw enum values or endpoint names.
+- Keep the Admin header unchanged. Test sidebar transitions at 1023/1024 px and 1279/1280 px.
+- Acceptance checks for every new or changed Admin form:
+  - computed `direction: ltr` and left alignment on value controls;
+  - an RTL label and container;
+  - keyboard editing and paste;
+  - TOTP digit normalization;
+  - toggle space;
+  - 44 px touch targets for logout, the account menu and drawer close.
+- `/login` is covered by `infra/scripts/ltr-field-regression.e2e.mjs` in CI. Session-gated pages are covered by the isolated VPS acceptance.
+
 Mirror directional navigation icons when appropriate. Do not mirror logos, QR codes, non-directional icons, or text artwork.
 
 Display Persian dates using the Jalali calendar and the Asia/Tehran timezone where the domain requires local timestamps. Preserve canonical backend timestamps; display formatting must not alter stored instants.
@@ -201,10 +221,13 @@ Before declaring this foundation implemented, provide:
 - Screenshots of the authentication layout and authorized shell at desktop and narrow widths.
 - Actual contrast-check results for the rendered token combinations.
 - Keyboard verification of navigation, focus visibility, and responsive drawer behavior.
-- Mixed Persian/Latin content checks.
+- Mixed Persian/Latin content checks, including the §1.8 field-direction acceptance checks for every new or changed form (2026-12-22, TASK 13E).
 - Confirmation that the shell contains no invented metrics, permissions, or workflows.
+- The interaction and visual quality standard in `Docs/design-system.md` §19.1 (2026-12-23, TASK 13E). Admin specifics: operator pages open on the work queue or record being handled; filters, bulk actions and their results stay together; destructive or security-relevant actions name their exact effect before confirmation; wide registers use labelled horizontal scrolling; the Admin header stays unchanged and the sidebar is checked at 1023/1024 px and 1279/1280 px.
 
 Screenshots and component previews must not expose passwords, real TOTP secrets, recovery credentials, or production personal data.
+
+Isolated Admin design review (2026-12-22, TASK 13 owner visual review; not a new decision): authorized-shell screenshots come from `admin/design-review/build.sh`, which builds a throwaway copy of the real Admin pages, deletes every BFF route under `src/pages/api/` and answers from `admin/design-review/synthetic-api.ts` with invented records. Each page carries a fixed synthetic-data label. The copy is served on loopback only, never deployed, and reaches no identity service, Keycloak, Vault, SMTP server or Finnotech. Production sources and routes never import it (`src/lib/admin-design-review-isolation.test.cjs`). It demonstrates layout only and does not verify authorization, integration or deployment.
 
 A future Main-user policy matrix (Decision D-138) is not part of the current shell. If it is designed later, use text and an icon as well as color, keyboard access, sticky headers, filtering, an unsaved-change state, a diff, and validation. Show configured, effective, unavailable, and locked as separate states, with a reason on a restrictive state. Do not use a live route or production identities in that review.
 

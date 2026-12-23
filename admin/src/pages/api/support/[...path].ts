@@ -37,11 +37,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  const auth = req.headers.authorization;
-  const token =
-    auth && /^Bearer\s+/i.test(auth)
-      ? auth.replace(/^Bearer\s+/i, "").trim()
-      : session.accessToken;
+  // Only the signed-in Admin session's own token is forwarded. A browser-supplied
+  // Authorization header is ignored, so no pasted credential can stand in for the session.
+  const token = session.accessToken;
   if (!token) {
     res.status(401).json({
       code: "UNAUTHORIZED",

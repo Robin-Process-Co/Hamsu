@@ -1,6 +1,6 @@
 import Head from "next/head";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
@@ -96,9 +96,15 @@ export default function PartiesDirectoryPage() {
     return params.toString();
   }, [limit, offset, q, tab, accountCategory, lifecycle, status, emailVerified, kycCaseStatus, kybStatus, isForeign]);
 
+  /** Only the newest request may update the table; earlier responses are dropped. */
+  const latestRequest = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
     if (tab === "users" && !canUsers) return;
     if (tab === "organizations" && !canOrgs) return;
+    latestRequest.current?.abort();
+    const request = new AbortController();
+    latestRequest.current = request;
     setLoading(true);
     setError(null);
     const path =
@@ -106,8 +112,13 @@ export default function PartiesDirectoryPage() {
         ? `/api/identity/parties/users?${queryString}`
         : `/api/identity/parties/organizations?${queryString}`;
     try {
-      const res = await fetch(path);
+      const res = await fetch(path, { signal: request.signal });
       const body = await res.json().catch(() => ({}));
+      if (request.signal.aborted) return;
+      if (res.status === 401) {
+        void router.replace("/login");
+        return;
+      }
       if (res.status === 403) {
         setDenied(true);
         setError("مجوز مشاهده این فهرست موجود نیست.");
@@ -124,11 +135,17 @@ export default function PartiesDirectoryPage() {
       if (tab === "users") setUsers((body.items as UserRow[]) || []);
       else setOrgs((body.items as OrgRow[]) || []);
     } catch {
-      setError("رابط فهرست در دسترس نیست.");
+      if (request.signal.aborted) return;
+      setError("دریافت فهرست ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.");
     } finally {
-      setLoading(false);
+      if (latestRequest.current === request) setLoading(false);
     }
-  }, [tab, canUsers, canOrgs, queryString]);
+  }, [tab, canUsers, canOrgs, queryString, router]);
+
+  // A new search or filter starts from the first page.
+  useEffect(() => {
+    setOffset(0);
+  }, [tab, q, accountCategory, lifecycle, status, emailVerified, kycCaseStatus, kybStatus, isForeign]);
 
   useEffect(() => {
     void (async () => {
@@ -198,7 +215,7 @@ export default function PartiesDirectoryPage() {
                       ? "شناسه حساب، پیشوند ایمیل یا نام"
                       : "شناسه شرکت، نام حقوقی یا شماره ثبت"
                   }
-                  ltr
+                  dir="auto"
                 />
                 <div className={styles.filters}>
                   {tab === "users" ? (

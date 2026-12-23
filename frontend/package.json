@@ -27,6 +27,7 @@
     "@types/react-dom": "^19",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.1",
+    "playwright": "1.66.1",
     "typescript": "^5"
   },
   "engines": {
