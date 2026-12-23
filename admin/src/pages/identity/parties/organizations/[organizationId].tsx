@@ -137,7 +137,7 @@ export default function OrganizationPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {memberships.map((item) => (
                     <li key={String(item.membershipId)}>
-                      {missing(item.userAccountId)} · {adminLabel(MEMBERSHIP_STATUS_LABELS, item.status)}
+                      عضو: <bdi className="ltr-isolate" dir="ltr">{missing(item.userAccountId)}</bdi> · {adminLabel(MEMBERSHIP_STATUS_LABELS, item.status)}
                     </li>
                   ))}
                 </ul>
@@ -147,7 +147,7 @@ export default function OrganizationPartyDetailPage() {
               ) : (
                 <ul className={styles.sectionList}>
                   {ceo.map((item) => (
-                    <li key={String(item.organizationCeoLinkId)}>{adminLabel(CEO_LINK_STATUS_LABELS, item.relationshipStatus)}</li>
+                    <li key={String(item.organizationCeoLinkId)}>پیوند مدیرعامل: {adminLabel(CEO_LINK_STATUS_LABELS, item.relationshipStatus)}</li>
                   ))}
                 </ul>
               )}
@@ -157,7 +157,7 @@ export default function OrganizationPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {authorities.map((item) => (
                     <li key={String(item.representativeAuthorityId)}>
-                      {adminLabel(AUTHORITY_STATUS_LABELS, item.status)} · امضا: {adminLabel(SIGNING_AUTHORITY_LABELS, item.signingAuthorityStatus)}
+                      اختیار نمایندگی: {adminLabel(AUTHORITY_STATUS_LABELS, item.status)} · امضا: {adminLabel(SIGNING_AUTHORITY_LABELS, item.signingAuthorityStatus)}
                     </li>
                   ))}
                 </ul>
