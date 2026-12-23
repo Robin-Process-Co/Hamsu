@@ -54,7 +54,7 @@ Until step 6, every command that needs a setting is refused. Until the open sett
 | # | Topic | Proposal | Reason |
 |---|---|---|---|
 | P1 | Reconciliation interval | 60 seconds (`CONFIG_RECONCILE_SECONDS=60`) | Matches the D-116 cache TTL default; bounds a missed event to one minute. The code holds no default: unset, a service only retries until its first successful synchronization and then relies on events |
-| P2 | Stale configuration | Keep serving the last applied version for as long as `config-service` is unreachable; report it at `/ready/config` and in the Admin Synchronization section; raise an operational alert after 5 minutes without a successful synchronization. No automatic cut-off of business commands | An applied version is still a published, approved version. Refusing all marketplace commands on a `config-service` outage would turn a read-side outage into a platform outage. A cut-off after a set age is a business choice and is not invented here |
+| P2 | Stale configuration | Withdrawn as written. The owner did not approve serving an applied version without limit. The decision matrix and the recommended limits are in §7; none is active |  |
 | P3 | Failure recovery | Event handling fails and is redelivered until the announced version is applied; reconciliation repeats at the interval; a service that restarts keeps its applied version and synchronizes on start | Already implemented behaviour, stated for approval |
 | P4 | Publisher separation | Leave as is: the publisher may be an author or the approver of a draft in the publication | D-154 requires author ≠ approver only. A stricter rule needs a third operator for every publication |
 | P5 | Admin shell language | The configuration screen is bilingual; the Admin shell (navigation, header) stays Persian | The Admin Panel has no English mode today; adding one is a product decision for the whole panel |
@@ -75,9 +75,9 @@ These are proposed for version 1. They are **not active**: they become values on
 | `allocation.signature_deadline_hours` | 24 | D-038 |
 | `fees.tariff_model` | `fixed` | D-048 |
 | `fees.fixed_percent` | 1.0 | D-042, D-046 |
-| `documents.max_file_bytes` | 10 MB | D-148 |
-| `documents.max_total_bytes` | 50 MB | D-148 |
-| `documents.max_participant_total_bytes` | 50 MB | D-148 amendment |
+| `documents.max_file_bytes` | 10 MB, stored as 10,485,760 bytes | D-148 — byte reading to be confirmed (§11, F2) |
+| `documents.max_total_bytes` | 50 MB, stored as 52,428,800 bytes | D-148 — same |
+| `documents.max_participant_total_bytes` | 50 MB, stored as 52,428,800 bytes | D-148 amendment — same |
 | `documents.download_url_ttl_seconds` | 300 | D-148 |
 | `autobid.default_interval_seconds` | 120 | `competition-rules.md` §6 ("default interval is 2 minutes") |
 
@@ -99,10 +99,111 @@ No value below is proposed as a fact. Each stays unpublished, and the registry r
 | R8 | Tiered tariff | not in the registry | D-046: 30-day window and four IRR brackets; D-047 | The rate of each bracket and approval of the volume source. Until then selecting `tiered` holds invoices and never falls back to Fixed |
 | R9 | FX inputs | not in the registry | D-036: provider integration, aggregation Average/Minimum/Maximum, per-currency fallback rate | Providers, aggregation choice and fallback rates. Until then non-IRR fee conversion holds |
 
-R5 and R6: the consumer treats these settings as optional and applies no limit while they are absent. R1, R2 and R3 are required by `opportunity-service`; without them publication of an opportunity is refused.
+The exact runtime behaviour while each item is undecided, and a proposed safe policy for each, are in §8. An absent decision approves nothing.
 
 ## 6. Open integration items
 
 1. **Service credential for consumer retrieval.** No main-plane service-to-service credential is approved. The check sits behind a port and refuses every caller until configured. Needed: the issuing identity provider, one client per consumer and the delivery of their secrets.
 2. **Per-category overrides** of D-022 and D-038 are documented as possible and are not implemented: settings are global.
 3. **Cache TTL (D-116).** Consumers read their local table on every use and hold no in-process cache, so no TTL setting exists.
+
+## 7. Stale configuration — decision matrix (proposal, not active)
+
+"Stale" means: time since the last successful comparison with `config-service` (`config_sync_state.last_synced_at`). It only has a meaning once a reconciliation interval is set (P1).
+
+**Implemented today:** a service keeps using its applied version for as long as synchronization fails, without limit; `/ready/config` answers 503 with the failure and the time of the last success. **Not implemented:** any age limit, and any alert. The five-minute alert of the earlier draft was a proposal; no code or monitoring rule raises it.
+
+| Situation | Behaviour today | Recommended policy | Recommended limit |
+|---|---|---|---|
+| Start with no applied version | Every command that needs a setting is refused (`CONFIGURATION_UNAVAILABLE`); readiness 503 | Keep | — |
+| Short `config-service` outage | Applied version stays in use; readiness 503 | Keep; alert operators | Alert after 5 minutes |
+| Long synchronization failure | Same as a short one, without limit | Refuse the operations marked below once the limit passes; keep the rest | 15 minutes |
+| Active competition with bound rules | Offers, ranking and closure run on the parameters and rules version locked at Active; they are not read from configuration again | Never interrupted by staleness: stopping a running competition harms participants more than an old global value can | None |
+| New opportunity publication (review approval) | Uses the applied lead time, daily limit, time zone, approver count and rules version | Refuse past the limit (`CONFIGURATION_STALE`): an approval would bind values that may have been replaced | 15 minutes |
+| New competition activation | Binds the applied version at the scheduled start | Past the limit, hold the activation and retry; the start is late, the binding is right. Needs an owner decision because a late start is visible to participants | 15 minutes |
+| Fee terms and other financially sensitive values | Tariff model, fixed percentage and response deadline are read when the allocation is made | Past the limit, hold the invoice with a named reason, as the existing holds do, and release it at the next successful synchronization. Never compute a fee from values past the limit | 15 minutes |
+| Existing obligations and deadlines | Stored on the allocation when it is created; expiry uses the stored time | Never affected by staleness | None |
+| Document authorization | Decided by ownership, participation and review state, not by configuration | Never affected | None |
+| Document size limits and link lifetime | Applied values are used | Keep using the applied values: they are safety caps, and a stale cap is still a cap | None |
+| Autobid instruction (new) | Applied default interval | Keep | None |
+
+The 5 and 15 minute figures are recommendations for the owner. They are not in the code and nothing applies them. Implementing the matrix adds one guard (`last_synced_at` against the limit) to three paths and one alert rule; it is not part of this change.
+
+### Bound versions — what was verified
+
+- At `Published → Active` the opportunity stores `bound_config_version_id` and `parameters_locked_at`; a database rule refuses any later change to the competition parameters, `published_parameters` and the bound version (`data-models.md` §3). Test: `config sync: an opportunity that is already Active keeps the version and values it was bound to` (`services/opportunity-service/test/integration/config-sync.test.ts`): a later publication changes neither the rules version, nor the bound version, nor the locked parameters.
+- `competition-service` works from its own copy of the locked parameters (`competition_opportunity`), written once from the activation event.
+- **Not bound at Active (finding F1, §11):** tariff model, fixed percentage and the two deadlines are read when the allocation is made and stored there with their configuration version. A publication between Active and allocation therefore changes the fee percentage and deadlines of that competition's allocations.
+
+## 8. Undecided values — exact behaviour and proposed safe policy
+
+Nothing below is changed by this document. "Proposed" needs owner approval.
+
+| # | Setting | Behaviour today while absent | Fails closed? | Proposed safe policy |
+|---|---|---|---|---|
+| R1 | `publishing.currency_allowlist` | Draft validation refuses with `CONFIGURATION_UNAVAILABLE` (`drafts.ts`) | Yes | Keep |
+| R2 | `publishing.platform_timezone` | Review approval refuses (`review.ts`); `publishing.daily_limit` cannot be published without it | Yes | Keep |
+| R3 | `competition.rule_version` | Approval, activation and remainder creation refuse | Yes | Keep |
+| R4 | `autobid.min_interval_seconds` | No minimum: any whole number of seconds from 1 to 86,400 is accepted. The 86,400 ceiling is a constant in `autobid.ts` with no decision behind it | **No** | Until decided, accept only the documented default (120 s) and refuse a participant-chosen interval. Decide the ceiling or remove it |
+| R5 | `policy.min_duration_minutes`, `policy.max_duration_minutes` | No check: submission accepts any duration with end after start (`drafts.ts`) | **No** | Until decided, refuse submission with `CONFIGURATION_UNAVAILABLE`. "No limit" must be a recorded decision, not the result of an empty setting |
+| R6 | `remainder.start_delay_minutes` | The remainder opportunity is **not** created; the reason `remainder_not_published:schedule_configuration_unavailable` is written to the parent's history. It never starts immediately | Yes | Keep. Decide whether a skipped remainder is created later once the value exists; today it is not retried |
+| R7 | Quantity tolerance | No setting and no code: quantities are exact | Yes | Keep until decided |
+| R8 | Tiered tariff | `fees.tariff_model = tiered` can be published; every invoice is then held (`tiered_tariff_inputs_unavailable`). Fixed is never substituted | Yes, but publishing it stops invoicing | Refuse publication of `tiered` until the brackets and rates are decided |
+| R9 | FX inputs | A non-IRR allocation holds its invoice (`fee_fx_rate_unavailable`); no rate is invented | Yes | Keep; keep non-IRR currencies out of R1 until decided |
+
+R4 and R5 are not reachable today, because R1–R3 already stop every opportunity from being published. They become reachable the moment R1–R3 are decided, so they should be decided together.
+
+## 9. Read-only service authentication for consumers (design, no credential created)
+
+Enforced by `config-service` on `/internal/config/sync/*` in this change (`src/infra/auth.ts`, tests in `test/unit/auth.test.ts`):
+
+- RS256 token; exact issuer, exact audience, key from the configured JWKS; an allowlist that maps each client to exactly one consumer. A consumer receives only the settings the registry assigns to it.
+- These routes read and acknowledge; none publishes. Admin routes accept another issuer, audience and client, so a consumer token is refused there and an Admin command token is refused here.
+- Any missing variable refuses every read (`CONFIG_READ_UNCONFIGURED`); a consumer without a credential does not synchronize (`CONFIG_SYNC_UNCONFIGURED`).
+
+Proposed for Agent1 and the owner:
+
+| Requirement | Proposal |
+|---|---|
+| Separate identity per consumer | One confidential client per service, client-credentials grant only, no user, no roles |
+| Issuer, audience, allowlist | A main-plane issuer (not the Admin realm); audience used by nothing else; `CONFIG_READ_CLIENTS` lists exactly the two clients |
+| Read-only | The client has no other audience and no Admin command grant |
+| Secrets | One Vault-delivered file per consumer. The consumer reads the file at each token request, so rotation is: write the new secret, revoke the old one; the token lifetime bounds the overlap |
+| Network | Backend network only; no Kong route to `/internal`; no published host port |
+| Failure | Missing, expired, wrong-issuer, wrong-audience or unlisted-client tokens are refused with 401 |
+
+**Open:** which issuer signs these tokens. No main-plane service-to-service issuer is approved. This is an owner decision with Agent1.
+
+## 10. Deployment and rollback plan (not authorized, not executed)
+
+Merging does not deploy. Each step below needs its own authorization and is Agent1's to run.
+
+**Already present on `main`:** a `config-service` skeleton in Compose, its `config` database with Flyway V1, and a Kong route for `/api/v1/config` only. `/internal/config` is outside that route.
+
+| Step | Action | Check |
+|---|---|---|
+| 1 | Build `config-service` from the merged commit; record the image digest; run the D-132 scans on it | Digest recorded; scan result reported with its date |
+| 2 | Flyway: `config` V2; `opportunity` and `competition` V6 | `flyway validate`; a second `migrate` reports nothing to do |
+| 3 | Start `config-service` with database and RabbitMQ only | `/health` and `/ready` 200; `/internal/config/current` without a token 401; through Kong 404 |
+| 4 | Admin command client and its Vault secret; set the `CONFIG_COMMAND_*` variables | Admin screen loads for an operator holding `config:view`; version 0 |
+| 5 | Consumer read clients and secrets (after the issuer decision); set the `CONFIG_*` variables and `CONFIG_RECONCILE_SECONDS` | `/ready/config` 503 with `appliedVersionNo` 0 and no error: nothing is published yet |
+| 6 | Two real operators receive the keys through the audited grant screen | Grants in the audit history; the Super Admin holds none |
+| 7 | First publication: operator A drafts, operator B approves and publishes | Version 1; both consumers report it; `/ready/config` 200 |
+
+**Order and compatibility.** V2 and V6 only add tables and columns. A consumer started without the `CONFIG_*` variables behaves as it does today: it does not synchronize and its local model is untouched. So the services can be replaced one at a time, in any order, before step 5. After step 5 a consumer replaces its whole local model with the published snapshot: any row placed in `config_local_read_model` by hand disappears at the first synchronization of version 1.
+
+**Rollback.** Before step 7: redeploy the previous commit; the added tables stay unused; no data migration back is needed. After step 7: published versions are never deleted. A wrong value is corrected by a new approved publication. Rolling the code back leaves the last applied version in each consumer's local model.
+
+**Two kinds of readiness.** Infrastructure is ready when steps 1–6 pass. The business is ready only when the values are decided: until R1–R3 are published no opportunity can be published, whatever the infrastructure state.
+
+## 11. Review findings (release gate, commit a8c4ede and the follow-up)
+
+| # | Finding | State |
+|---|---|---|
+| F1 | D-069 binds "the then-effective configuration version" at Active. The rules version and parameters are bound there. Fee terms and deadlines are taken from the version current when the allocation is made (recorded on the allocation and invoice). Whether they must come from the version bound at Active is not settled by the fee document (D-029 fixes the tier at allocation) | **Owner decision.** No code changed |
+| F2 | D-148 says "10 MB" and "50 MB". The implementation reads 1 MB as 1,048,576 bytes. The decimal reading would be 10,000,000 and 50,000,000 | **Owner confirmation** before the first publication |
+| F3 | A consumer accepted a snapshot with the applied version number and another version id as "unchanged" | **Fixed** in the follow-up commit: refused, recorded as `version_identity_conflict`, readiness 503; test added in both services |
+| F4 | `config-service` receives only the first author of a draft. A later editor is kept as an author in the Admin database, where the author-approver rule is enforced, but is absent from the evidence stored with the version | Open, low risk: recommended to send all authors |
+| F5 | The Admin marks drafts published and writes the audit entry after `config-service` answers; these are two statements. A crash between them leaves the drafts claimed; repeating the publication replays the same version and completes both | Covered by the idempotent retry; documented |
+| F6 | The service images install dependencies without the lockfile (`npm install` in each Dockerfile; existing pattern, not introduced here) | For Agent1 and D-132 review |
+
