@@ -5,6 +5,7 @@ import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { SUPPORT_TICKET_STATUS_LABELS, SUPPORT_TICKET_TYPE_LABELS, adminLabel } from "../../lib/admin-labels";
 
 type Ticket = {
   support_ticket_id: string;
@@ -12,11 +13,6 @@ type Ticket = {
   status: string;
   user_account_id: string | null;
   summary: string | null;
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  open: "باز",
-  under_review: "در حال بررسی",
 };
 
 type LoadState = "loading" | "ready" | "error" | "denied";
@@ -111,10 +107,8 @@ export default function SupportTicketsPage() {
                 <tbody>
                   {tickets.map((t) => (
                     <tr key={t.support_ticket_id}>
-                      <td>
-                        <bdi dir="ltr">{t.ticket_type}</bdi>
-                      </td>
-                      <td>{STATUS_LABELS[t.status] ?? "وضعیت دیگر"}</td>
+                      <td>{adminLabel(SUPPORT_TICKET_TYPE_LABELS, t.ticket_type)}</td>
+                      <td>{adminLabel(SUPPORT_TICKET_STATUS_LABELS, t.status)}</td>
                       <td>
                         <bdi dir="ltr">{t.support_ticket_id}</bdi>
                       </td>

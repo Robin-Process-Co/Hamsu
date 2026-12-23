@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Panel, panelStyles } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
-import styles from "../parties.module.css";
+import styles from "../../../../components/ui/Collection.module.css";
+import { formatAdminDateTime } from "../../../../lib/admin-date";
+import { ACCOUNT_CATEGORY_LABELS, ACCOUNT_STATUS_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_ACTION_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, MOBILE_OWNERSHIP_LABELS, REGISTRATION_LIFECYCLE_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel } from "../../../../lib/admin-labels";
 
 function missing(value: unknown): string {
   if (value === null || value === undefined || value === "") return "ثبت نشده";
@@ -83,7 +85,7 @@ export default function UserPartyDetailPage() {
             <Panel title="هویت پایه">
               <ul className={styles.sectionList}>
                 <li>شناسه: <span className="ltr-isolate" dir="ltr">{missing(detail.userAccountId)}</span></li>
-                <li>دسته حساب: {detail.accountCategory === "legal_entity_operator" ? "اپراتور شخص حقوقی" : missing(detail.accountCategory)}</li>
+                <li>دسته حساب: {adminLabel(ACCOUNT_CATEGORY_LABELS, detail.accountCategory)}</li>
                 <li>نام: {missing(detail.displayName)}</li>
                 <li>ایمیل: <span className="ltr-isolate" dir="ltr">{missing(detail.email)}</span></li>
                 <li>کد ملی پوشانده: <span className="ltr-isolate" dir="ltr">{missing(detail.nationalIdMasked)}</span></li>
@@ -97,8 +99,8 @@ export default function UserPartyDetailPage() {
             </Panel>
             <Panel title="پیشرفت ثبت‌نام و چرخه حساب">
               <ul className={styles.sectionList}>
-                <li>چرخه ثبت‌نام: {missing(detail.registrationLifecycle)}</li>
-                <li>وضعیت حساب: {missing(detail.status)}</li>
+                <li>چرخه ثبت‌نام: {adminLabel(REGISTRATION_LIFECYCLE_LABELS, detail.registrationLifecycle)}</li>
+                <li>وضعیت حساب: {adminLabel(ACCOUNT_STATUS_LABELS, detail.status)}</li>
                 <li>ایمیل تأیید شده: {missing(detail.emailVerified)}</li>
                 <li>رمز تنظیم شده: {missing(detail.passwordConfigured)}</li>
                 <li>
@@ -112,7 +114,7 @@ export default function UserPartyDetailPage() {
             <Panel title="موبایل">
               <ul className={styles.sectionList}>
                 <li>شماره پوشانده: <span className="ltr-isolate" dir="ltr">{missing((detail.mobile as { e164Masked?: string } | undefined)?.e164Masked)}</span></li>
-                <li>تطبیق مالکیت: {missing((detail.mobile as { ownershipMatchStatus?: string } | undefined)?.ownershipMatchStatus)}</li>
+                <li>تطبیق مالکیت: {adminLabel(MOBILE_OWNERSHIP_LABELS, (detail.mobile as { ownershipMatchStatus?: string } | undefined)?.ownershipMatchStatus)}</li>
                 <li>دسترسی تأیید شده: {missing((detail.mobile as { accessVerified?: boolean } | undefined)?.accessVerified)}</li>
               </ul>
             </Panel>
@@ -123,7 +125,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {cases.map((item) => (
                     <li key={String(item.verificationCaseId)}>
-                      {missing(item.caseKind)} · {missing(item.status)}
+                      {adminLabel(KYC_KIND_LABELS, item.caseKind)} · {adminLabel(KYC_STATUS_LABELS, item.status)}
                     </li>
                   ))}
                 </ul>
@@ -134,7 +136,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {checks.map((item, index) => (
                     <li key={`${item.verificationCaseId}-${index}`}>
-                      {missing(item.checkPurpose)} · {missing(item.result)}
+                      {adminLabel(KYC_CHECK_LABELS, item.checkPurpose)} · {adminLabel(KYC_RESULT_LABELS, item.result)}
                     </li>
                   ))}
                 </ul>
@@ -153,7 +155,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {memberships.map((item) => (
                     <li key={String(item.membershipId)}>
-                      {missing(item.organizationId)} · {missing(item.status)}
+                      {missing(item.organizationId)} · {adminLabel(MEMBERSHIP_STATUS_LABELS, item.status)}
                     </li>
                   ))}
                 </ul>
@@ -164,7 +166,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {ceo.map((item) => (
                     <li key={String(item.organizationCeoLinkId)}>
-                      {missing(item.organizationId)} · {missing(item.relationshipStatus)}
+                      {missing(item.organizationId)} · {adminLabel(CEO_LINK_STATUS_LABELS, item.relationshipStatus)}
                     </li>
                   ))}
                 </ul>
@@ -175,7 +177,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {authorities.map((item) => (
                     <li key={String(item.representativeAuthorityId)}>
-                      {missing(item.organizationId)} · {missing(item.status)} · امضا: {missing(item.signingAuthorityStatus)}
+                      {missing(item.organizationId)} · {adminLabel(AUTHORITY_STATUS_LABELS, item.status)} · امضا: {adminLabel(SIGNING_AUTHORITY_LABELS, item.signingAuthorityStatus)}
                     </li>
                   ))}
                 </ul>
@@ -183,8 +185,8 @@ export default function UserPartyDetailPage() {
             </Panel>
             <Panel title="محدودیت‌های ذخیره‌شده">
               <ul className={styles.sectionList}>
-                <li>وضعیت: {missing(detail.status)}</li>
-                <li>زمان غیرفعال‌سازی: {missing(detail.deactivatedAt)}</li>
+                <li>وضعیت: {adminLabel(ACCOUNT_STATUS_LABELS, detail.status)}</li>
+                <li>زمان غیرفعال‌سازی: {detail.deactivatedAt ? formatAdminDateTime(String(detail.deactivatedAt)) : missing(detail.deactivatedAt)}</li>
                 <li>دلیل: {missing(detail.deactivationReason)}</li>
               </ul>
             </Panel>
@@ -201,7 +203,7 @@ export default function UserPartyDetailPage() {
                 <ul className={styles.sectionList}>
                   {audit.items.map((item, index) => (
                     <li key={index}>
-                      {missing(item.action)} · {missing(item.status)}
+                      {adminLabel(KYC_ACTION_LABELS, item.action)} · {adminLabel(KYC_STATUS_LABELS, item.status)}
                     </li>
                   ))}
                 </ul>

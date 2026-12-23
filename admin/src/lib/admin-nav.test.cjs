@@ -69,8 +69,8 @@ assert.deepEqual(
   hrefs(ready([], false)),
   ["/"],
 );
-assert.deepEqual(labels({ status: "loading" }), ["صفحه اصلی پنل"]);
-assert.deepEqual(labels({ status: "error" }), ["صفحه اصلی پنل"]);
+assert.deepEqual(labels({ status: "loading" }), ["داشبورد"]);
+assert.deepEqual(labels({ status: "error" }), ["داشبورد"]);
 assert.equal(
   buildNavTree({ status: "error" }).groups.length,
   0,
@@ -111,7 +111,7 @@ assert.equal(
   queueTree.groups.some((group) => group.items.some((item) => item.href.startsWith("/identity/kyc/cases"))),
   false,
 );
-assert.equal(headerContextLabel("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", queueTree), "هویت، احراز و پشتیبانی");
+assert.equal(headerContextLabel("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", queueTree), "کاربران و احراز هویت");
 
 const both = hrefs(
   ready(["smtp:manage", "registration_email_delivery:view"], false),
@@ -196,13 +196,13 @@ assert.equal(
 );
 assert.equal(normalizePath("/communications/providers/smtp/?q=1"), "/communications/providers/smtp");
 
-const smtpCrumbs = buildBreadcrumbs("/communications/providers/smtp", tree, "پیکربندی SMTP");
+const smtpCrumbs = buildBreadcrumbs("/communications/providers/smtp", tree, "تنظیمات ایمیل");
 assert.equal(smtpCrumbs[0].href, "/");
-assert.equal(smtpCrumbs[1].label, "ارتباطات و ارائه‌دهندگان");
+assert.equal(smtpCrumbs[1].label, "ارتباطات");
 assert.equal(smtpCrumbs[1].href, undefined);
 assert.equal(smtpCrumbs[2].current, true);
-assert.equal(smtpCrumbs[2].label, "پیکربندی SMTP");
-assert.equal(buildBreadcrumbs("/", tree, "صفحه اصلی پنل"), null);
+assert.equal(smtpCrumbs[2].label, "تنظیمات ایمیل");
+assert.equal(buildBreadcrumbs("/", tree, "داشبورد"), null);
 
 const finnotechCrumbs = buildBreadcrumbs(
   "/system/external-services/finnotech",
@@ -210,13 +210,13 @@ const finnotechCrumbs = buildBreadcrumbs(
   "تنظیمات فین‌تک",
 );
 assert.equal(finnotechCrumbs[0].href, "/");
-assert.equal(finnotechCrumbs[1].label, "پیکربندی سامانه");
-assert.equal(finnotechCrumbs[2].label, "سرویس‌های خارجی");
-assert.equal(finnotechCrumbs[3].label, "تنظیمات فین‌تک");
-assert.equal(finnotechCrumbs[3].current, true);
+assert.equal(finnotechCrumbs[1].label, "تنظیمات سامانه");
+assert.equal(finnotechCrumbs[2].label, "تنظیمات فین‌تک");
+assert.equal(finnotechCrumbs[2].current, true);
+assert.equal(finnotechCrumbs.length, 3);
 assert.equal(
   headerContextLabel("/system/external-services/finnotech", treeWithFinnotech),
-  "پیکربندی سامانه",
+  "تنظیمات سامانه",
 );
 assert.equal(
   isDestinationActive("/system/external-services/finnotech", "/system/external-services/finnotech"),
@@ -227,15 +227,15 @@ const deniedTree = buildNavTree(ready([], false));
 const deniedCrumbs = buildBreadcrumbs(
   "/communications/providers/smtp",
   deniedTree,
-  "پیکربندی SMTP",
+  "تنظیمات ایمیل",
 );
-assert.equal(deniedCrumbs.some((crumb) => crumb.label === "ارتباطات و ارائه‌دهندگان"), false);
+assert.equal(deniedCrumbs.some((crumb) => crumb.label === "ارتباطات"), false);
 assert.equal(headerContextLabel("/", tree), ADMIN_COPY.headerHome);
 assert.equal(
   headerContextLabel("/security/permissions", tree),
-  "امنیت، RBAC و ممیزی",
+  "امنیت و دسترسی",
 );
-assert.notEqual(headerContextLabel("/", tree), "صفحه اصلی پنل");
+assert.notEqual(headerContextLabel("/", tree), "داشبورد");
 
 const permissionItem = ADMIN_DESTINATIONS.find((item) => item.href === "/security/permissions");
 assert.equal(permissionItem.access.type, "singletonSuperAdmin");
@@ -259,3 +259,24 @@ assert.equal(ADMIN_COPY.accessEmpty, "در حال حاضر بخش دیگری ب�
 assert.equal(ADMIN_COPY.accessError, "دریافت اطلاعات دسترسی‌ها ممکن نشد.");
 
 console.log("admin-nav.test.cjs: ok");
+
+// TASK 12B display labels (admin-menu.md 2026-12-21 amendment): ids and routes are unchanged.
+const displayLabels = Object.fromEntries(ADMIN_DESTINATIONS.map((item) => [item.id, item.label]));
+assert.equal(displayLabels.home, "داشبورد");
+assert.equal(displayLabels["kyc-queues"], "بررسی پرونده‌ها");
+assert.equal(displayLabels.smtp, "تنظیمات ایمیل");
+assert.equal(displayLabels["registration-email-delivery"], "گزارش ارسال ایمیل");
+assert.equal(displayLabels["permission-grants"], "مدیریت مجوزها");
+assert.equal(displayLabels.finnotech, "سرویس‌های فین‌تک");
+const groupLabels = Object.fromEntries(ADMIN_GROUPS.map((group) => [group.id, group.label]));
+assert.equal(groupLabels.identity, "کاربران و احراز هویت");
+assert.equal(groupLabels.communications, "ارتباطات");
+assert.equal(groupLabels.security, "امنیت و دسترسی");
+assert.equal(groupLabels.system, "تنظیمات سامانه");
+// Live sidebar labels carry no Latin technical terms.
+for (const destination of ADMIN_DESTINATIONS) {
+  assert.equal(/[A-Za-z]/.test(destination.label), false, destination.label);
+}
+for (const id of ["identity", "communications", "security", "system"]) {
+  assert.equal(/[A-Za-z]/.test(groupLabels[id]), false, groupLabels[id]);
+}

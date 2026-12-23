@@ -48,7 +48,7 @@ export async function load(url, context, nextLoad) {
   if (url.endsWith(".css")) {
     return { format: "module", shortCircuit: true, source: cssModule };
   }
-  if ((url.endsWith(".ts") || url.endsWith(".tsx")) && url.includes("/src/")) {
+  if ((url.endsWith(".ts") || url.endsWith(".tsx")) && (url.includes("/src/") || url.includes("/design-review/"))) {
     const source = readFileSync(fileURLToPath(url), "utf8");
     const compiled = ts.transpileModule(source, {
       compilerOptions: {

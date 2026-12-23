@@ -51,6 +51,12 @@
   object-fit: contain;
 }
 
+.brandMark {
+  display: none;
+  width: 32px;
+  height: 32px;
+}
+
 .nav {
   display: grid;
   align-content: start;
@@ -95,6 +101,15 @@
 .groupLabel {
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+.groupHeading {
+  margin: 0;
+  padding-block: var(--space-2) var(--space-1);
+  padding-inline: var(--space-3);
+  font: var(--font-caption);
+  color: rgb(255 255 255 / 72%);
+  overflow-wrap: anywhere;
 }
 
 .groupToggle svg,
@@ -178,13 +193,6 @@
 }
 
 .collapseLabel {
-  overflow-wrap: break-word;
-}
-
-.planeNote {
-  margin: 0;
-  font: var(--font-caption);
-  color: var(--text-inverse);
   overflow-wrap: break-word;
 }
 
@@ -458,13 +466,20 @@
     padding: var(--space-2);
   }
 
+  .shell[data-sidebar="collapsed"] .brandLogo {
+    display: none;
+  }
+
+  .shell[data-sidebar="collapsed"] .brandMark {
+    display: block;
+  }
+
   .shell[data-sidebar="collapsed"] .navLink {
     justify-content: center;
     padding-inline: var(--space-2);
   }
 
   .shell[data-sidebar="collapsed"] .navText,
-  .shell[data-sidebar="collapsed"] .planeNote,
   .shell[data-sidebar="collapsed"] .collapseLabel {
     position: absolute;
     width: 1px;

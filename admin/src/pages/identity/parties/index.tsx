@@ -7,7 +7,11 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import styles from "./parties.module.css";
+import { TabPanel, Tabs } from "../../../components/ui/Tabs";
+import { usePageTab } from "../../../lib/use-page-tab";
+import styles from "../../../components/ui/Collection.module.css";
+import { formatAdminDateTime } from "../../../lib/admin-date";
+import { ACCOUNT_CATEGORY_LABELS, ACCOUNT_STATUS_LABELS, KYC_CASE_STATUS_FILTER_LABELS, ORGANIZATION_STATUS_LABELS, REGISTRATION_LIFECYCLE_LABELS, adminLabel } from "../../../lib/admin-labels";
 
 type UserRow = {
   userAccountId: string;
@@ -37,22 +41,12 @@ type OrgRow = {
 
 const PAGE_SIZES = [25, 50, 100];
 
-function formatTs(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("fa-IR", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Asia/Tehran",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
+type PartyTab = "users" | "organizations";
+const PARTY_TAB_LABELS: Record<PartyTab, string> = { users: "کاربران", organizations: "شرکت‌ها" };
 
 export default function PartiesDirectoryPage() {
   const router = useRouter();
   const [permissions, setPermissions] = useState<string[]>([]);
-  const [tab, setTab] = useState<"users" | "organizations">("users");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
@@ -72,6 +66,16 @@ export default function PartiesDirectoryPage() {
 
   const canUsers = permissions.includes("identity:users:view");
   const canOrgs = permissions.includes("identity:organizations:view");
+  // Only permitted views are tabs; the URL may select one of them and nothing else.
+  const partyTabs = useMemo(
+    () => (["users", "organizations"] as const).filter((id) => (id === "users" ? canUsers : canOrgs)),
+    [canUsers, canOrgs],
+  );
+  const [tab, selectTab] = usePageTab<PartyTab>(partyTabs, partyTabs[0] ?? "users");
+  function changeTab(next: PartyTab) {
+    setOffset(0);
+    selectTab(next);
+  }
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -162,9 +166,6 @@ export default function PartiesDirectoryPage() {
         setLoading(false);
         return;
       }
-      if (!perms.includes("identity:users:view") && perms.includes("identity:organizations:view")) {
-        setTab("organizations");
-      }
     })();
   }, [router]);
 
@@ -185,7 +186,7 @@ export default function PartiesDirectoryPage() {
       </Head>
       <AdminShell
         title="کاربران و شرکت‌ها"
-        support="فهرست فقط‌خواندنی حساب‌های کاربری و شرکت‌ها. ثبت شرکت به‌معنای تأیید احراز شرکت نیست."
+        support="جست‌وجو و مشاهدهٔ حساب‌های کاربری و شرکت‌ها. ثبت شرکت به‌معنای تأیید احراز شرکت نیست."
       >
         {denied ? (
           <StatusBanner tone="error">مجوز مشاهده این بخش موجود نیست.</StatusBanner>
@@ -193,36 +194,16 @@ export default function PartiesDirectoryPage() {
         {error && !denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {!denied ? (
           <>
-            <div className={styles.tabs} role="tablist" aria-label="نوع طرف">
-              {canUsers ? (
-                <button
-                  type="button"
-                  className={styles.tab}
-                  role="tab"
-                  aria-selected={tab === "users"}
-                  onClick={() => {
-                    setTab("users");
-                    setOffset(0);
-                  }}
-                >
-                  کاربران
-                </button>
-              ) : null}
-              {canOrgs ? (
-                <button
-                  type="button"
-                  className={styles.tab}
-                  role="tab"
-                  aria-selected={tab === "organizations"}
-                  onClick={() => {
-                    setTab("organizations");
-                    setOffset(0);
-                  }}
-                >
-                  شرکت‌ها
-                </button>
-              ) : null}
-            </div>
+            {partyTabs.length > 1 ? (
+              <Tabs
+                items={partyTabs.map((id) => ({ id, label: PARTY_TAB_LABELS[id] }))}
+                value={tab}
+                onChange={changeTab}
+                label="نوع حساب"
+                idBase="parties"
+              />
+            ) : null}
+            <TabPanel idBase="parties" id={tab} active className={styles.tabPanel}>
             <Panel title={tab === "users" ? "فهرست کاربران" : "فهرست شرکت‌ها"}>
               <form className={styles.toolbar} onSubmit={onSearch}>
                 <TextInput
@@ -357,7 +338,7 @@ export default function PartiesDirectoryPage() {
                 users.length === 0 ? (
                   <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
                 ) : (
-                  <div className={styles.tableWrap}>
+                  <div className={styles.tableWrap} role="region" aria-label="جدول کاربران" tabIndex={0}>
                     <table className={styles.table}>
                       <thead>
                         <tr>
@@ -382,20 +363,18 @@ export default function PartiesDirectoryPage() {
                               </Link>
                             </td>
                             <td>
-                              {row.accountCategory === "legal_entity_operator"
-                                ? "اپراتور شخص حقوقی"
-                                : row.accountCategory}
+                              {adminLabel(ACCOUNT_CATEGORY_LABELS, row.accountCategory)}
                             </td>
                             <td>{row.displayName || "ثبت نشده"}</td>
                             <td className="ltr-isolate" dir="ltr">
                               {row.emailMasked}
                             </td>
-                            <td>{row.registrationLifecycle}</td>
-                            <td>{row.status}</td>
+                            <td>{adminLabel(REGISTRATION_LIFECYCLE_LABELS, row.registrationLifecycle)}</td>
+                            <td>{adminLabel(ACCOUNT_STATUS_LABELS, row.status)}</td>
                             <td>{row.emailVerified ? "بله" : "خیر"}</td>
                             <td>{row.passwordConfigured ? "تنظیم شده" : "تنظیم نشده"}</td>
-                            <td>{row.kycCaseStatus === "no_case" ? "بدون پرونده" : row.kycCaseStatus}</td>
-                            <td>{formatTs(row.createdAt)}</td>
+                            <td>{adminLabel(KYC_CASE_STATUS_FILTER_LABELS, row.kycCaseStatus)}</td>
+                            <td>{formatAdminDateTime(row.createdAt)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -405,7 +384,7 @@ export default function PartiesDirectoryPage() {
               ) : orgs.length === 0 ? (
                 <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
               ) : (
-                <div className={styles.tableWrap}>
+                <div className={styles.tableWrap} role="region" aria-label="جدول شرکت‌ها" tabIndex={0}>
                   <table className={styles.table}>
                     <thead>
                       <tr>
@@ -431,16 +410,16 @@ export default function PartiesDirectoryPage() {
                           <td>{row.legalName}</td>
                           <td>{row.countryOfIncorporation}</td>
                           <td>{row.registrationNumber || "ثبت نشده"}</td>
-                          <td>{row.status}</td>
+                          <td>{adminLabel(ORGANIZATION_STATUS_LABELS, row.status)}</td>
                           <td>{row.isForeign ? "بله" : "خیر"}</td>
-                          <td>{row.kybStatus}</td>
+                          <td>{adminLabel(ORGANIZATION_STATUS_LABELS, row.kybStatus)}</td>
                           <td className="ltr-isolate" dir="ltr">
                             {row.registeringOperatorId || "ثبت نشده"}
                             {row.registeringOperatorEmailMasked
                               ? ` · ${row.registeringOperatorEmailMasked}`
                               : ""}
                           </td>
-                          <td>{formatTs(row.createdAt)}</td>
+                          <td>{formatAdminDateTime(row.createdAt)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -465,10 +444,13 @@ export default function PartiesDirectoryPage() {
                   بعدی
                 </Button>
                 <span className={panelStyles.muted}>
-                  {total === 0 ? "۰ مورد" : `${offset + 1}–${Math.min(offset + limit, total)} از ${total}`}
+                  {total === 0
+                    ? "۰ مورد"
+                    : `${(offset + 1).toLocaleString("fa-IR")}–${Math.min(offset + limit, total).toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")}`}
                 </span>
               </div>
             </Panel>
+            </TabPanel>
           </>
         ) : null}
       </AdminShell>

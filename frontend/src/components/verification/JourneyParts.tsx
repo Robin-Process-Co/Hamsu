@@ -1,4 +1,4 @@
-import { useRouter } from "next/router";
+import { useUiLocale } from "@/lib/i18n/useUiLocale";
 import { useTranslation } from "next-i18next/pages";
 import {
   IconBusiness,
@@ -74,7 +74,7 @@ export function StateBadge({ state }: { state: StepState }) {
 /** Factual step count shown as segments. Not a percentage and not an approval measure. */
 export function JourneyProgress({ steps, inverse = false }: { steps: JourneyStep[]; inverse?: boolean }) {
   const { t } = useTranslation(["verification"]);
-  const { locale } = useRouter();
+  const locale = useUiLocale();
   const done = steps.filter((s) => s.state === "complete" || s.state === "approved").length;
   const label = t("verification:journey.progress", {
     done: formatCount(done, locale),
@@ -109,7 +109,7 @@ type StepperProps = {
  */
 export function JourneyStepper({ steps, currentId, selectedId, onSelect, showPreparation = false, labelledBy }: StepperProps) {
   const { t } = useTranslation(["verification"]);
-  const { locale } = useRouter();
+  const locale = useUiLocale();
   return (
     <ol className={styles.stepper} aria-labelledby={labelledBy}>
       {steps.map((s, index) => {

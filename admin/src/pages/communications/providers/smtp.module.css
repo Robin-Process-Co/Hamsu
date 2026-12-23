@@ -1,0 +1,28 @@
+.form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Recipient field with its command on one row; wraps under the field on narrow panels. */
+.inlineForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.inlineForm > :first-child {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+/* Align the button with the input, not the label above it. */
+.inlineForm > button {
+  margin-block-start: calc(1.5em + var(--space-2));
+}

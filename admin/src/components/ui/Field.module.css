@@ -6,7 +6,41 @@
 }
 
 .label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
   font-weight: 500;
+}
+
+.requirement {
+  font: var(--font-caption);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.requirement[data-requirement="required"] {
+  color: var(--status-error-text);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4) var(--space-5);
+  align-items: start;
+}
+
+.select {
+  appearance: auto;
+}
+
+.control[aria-invalid="true"] {
+  border-color: var(--status-error-text);
+}
+
+.control:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
 }
 
 .control {
@@ -46,9 +80,8 @@
 .secretToggle {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: var(--space-2);
-  margin-block: auto;
-  height: calc(var(--control-height) - var(--space-3));
+  inset-inline-end: var(--space-1);
+  min-width: var(--touch-min);
   padding-inline: var(--space-2);
   border: 0;
   background: transparent;
@@ -72,4 +105,11 @@
   margin: 0;
   font: var(--font-support);
   color: var(--status-error-text);
+}
+
+/* Touch devices get the 44px target for every control (admin-design-system.md §1.5). */
+@media (pointer: coarse) {
+  .control {
+    min-height: var(--touch-min);
+  }
 }

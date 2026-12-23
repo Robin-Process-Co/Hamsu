@@ -3,9 +3,10 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
-import { TextInput } from "../../../components/ui/Field";
+import { FieldGrid, SecretInput, TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import styles from "./smtp.module.css";
 
 const SMTP_TEST_TIMEOUT_MS = 45_000;
 
@@ -146,16 +147,16 @@ export default function SmtpSettingsPage() {
   return (
     <>
       <Head>
-        <title>پیکربندی SMTP · همسو ادمین</title>
+        <title>تنظیمات ایمیل · همسو ادمین</title>
       </Head>
       <AdminShell
-        title="پیکربندی SMTP"
-        support="حمل‌ونقل ایمیل خروجی. رمز عبور فقط نوشتنی است و هرگز بازخوانی نمی‌شود. پایش ارسال و OTP ثبت‌نام در این صفحه نیست."
+        title="تنظیمات ایمیل"
+        support="اتصال سرویس ارسال ایمیل. گذرواژه پس از ذخیره نمایش داده نمی‌شود."
       >
         {loading ? (
           <p>در حال بارگذاری…</p>
         ) : (
-          <Panel title="اتصال SMTP">
+          <Panel title="اتصال سرور ایمیل">
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
             {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
             {!secureStorageReady ? (
@@ -164,70 +165,82 @@ export default function SmtpSettingsPage() {
               </StatusBanner>
             ) : null}
             <p className={panelStyles.muted}>
-              وضعیت رمز:{" "}
-              {passwordConfigured ? "پیکربندی‌شده (مخفی)" : "پیکربندی نشده"}
+              گذرواژه:{" "}
+              {passwordConfigured ? "ذخیره شده" : "ذخیره نشده"}
             </p>
-            <form onSubmit={(e) => void onSubmit(e)}>
-              <TextInput
-                label="میزبان (Host)"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                required
-                ltr
-                autoComplete="off"
-              />
-              <TextInput
-                label="درگاه (Port)"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                required
-                ltr
-                inputMode="numeric"
-                autoComplete="off"
-              />
-              <TextInput
-                label="نام کاربری"
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
-                ltr
-                autoComplete="off"
-              />
-              <TextInput
-                label="فرستنده (From)"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                ltr
-                autoComplete="off"
-              />
-              <TextInput
-                label="رمز عبور (فقط جایگزینی)"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                hint={
-                  secureStorageReady
-                    ? "خالی بگذارید تا رمز فعلی تغییر نکند. مقدار ذخیره‌شده هرگز نمایش داده نمی‌شود."
-                    : "Secure SMTP storage is not ready. Credential submission is disabled."
-                }
-                ltr
-                autoComplete="new-password"
-                disabled={!secureStorageReady}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={saving || !permissions.includes("smtp:manage")}
-              >
-                {saving ? "در حال ذخیره…" : "ذخیره"}
-              </Button>
+            <form className={styles.form} onSubmit={(e) => void onSubmit(e)}>
+              <FieldGrid>
+                <TextInput
+                  id="smtp-host"
+                  label="میزبان"
+                  requirement="required"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  required
+                  ltr
+                  autoComplete="off"
+                />
+                <TextInput
+                  id="smtp-port"
+                  label="درگاه"
+                  requirement="required"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  required
+                  ltr
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+                <TextInput
+                  id="smtp-user"
+                  label="نام کاربری"
+                  requirement="optional"
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                  ltr
+                  autoComplete="off"
+                />
+                <TextInput
+                  id="smtp-from"
+                  label="نشانی فرستنده"
+                  requirement="optional"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  ltr
+                  autoComplete="off"
+                />
+                <SecretInput
+                  id="smtp-password"
+                  label="گذرواژه"
+                  requirement="optional"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  hint={
+                    secureStorageReady
+                      ? "برای حفظ گذرواژهٔ فعلی خالی بگذارید. مقدار ذخیره‌شده نمایش داده نمی‌شود."
+                      : "Secure SMTP storage is not ready. Credential submission is disabled."
+                  }
+                  autoComplete="new-password"
+                  disabled={!secureStorageReady}
+                />
+              </FieldGrid>
+              <div className={styles.actions}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={saving || !permissions.includes("smtp:manage")}
+                  aria-busy={saving}
+                >
+                  {saving ? "در حال ذخیره…" : "ذخیره تنظیمات"}
+                </Button>
+              </div>
             </form>
           </Panel>
         )}
         {!loading && permissions.includes("smtp:manage") ? (
-          <Panel title="ایمیل آزمایشی کنترل‌شده">
+          <Panel title="ارسال ایمیل آزمایشی">
             <p className={panelStyles.muted}>
-              پذیرش توسط سرور SMTP به‌معنای تأیید صندوق ورودی یا صحت‌سنجی ایمیل نیست.
-              گیرنده را صریحاً وارد کنید. رمز عبور ذخیره‌شده هرگز نمایش داده نمی‌شود.
+              پذیرفته شدن پیام توسط سرور ایمیل به‌معنای رسیدن آن به صندوق ورودی نیست.
             </p>
             {testFeedback ? (
               <StatusBanner tone={testFeedbackTone}>
@@ -243,6 +256,7 @@ export default function SmtpSettingsPage() {
               </StatusBanner>
             ) : null}
             <form
+              className={styles.inlineForm}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (testingLockRef.current) return;
@@ -292,7 +306,7 @@ export default function SmtpSettingsPage() {
                     setTestFeedback(
                       typeof body.message === "string"
                         ? body.message
-                        : "حمل‌ونقل SMTP پیام آزمایشی را پذیرفت. این به‌معنای تحویل به صندوق ورودی نیست.",
+                        : "سرور ایمیل پیام آزمایشی را پذیرفت. این به‌معنای رسیدن آن به صندوق ورودی نیست.",
                     );
                   } catch (err) {
                     setTestFeedbackTone("error");
@@ -314,17 +328,20 @@ export default function SmtpSettingsPage() {
               }}
             >
               <TextInput
-                label="گیرنده آزمایشی"
+                id="smtp-test-to"
+                label="گیرنده"
+                requirement="required"
                 value={testTo}
                 onChange={(e) => setTestTo(e.target.value)}
                 required
                 ltr
                 autoComplete="off"
-                hint="آدرس کنترل‌شده خودتان را وارد کنید. این مقدار در چت یا تیکت قرار نگیرد اگر حساس است."
+                hint="نشانی ایمیلی که در اختیار خودتان است."
               />
               <Button
                 type="submit"
                 variant="secondary"
+                aria-busy={testing}
                 disabled={
                   testing ||
                   !secureStorageReady ||
