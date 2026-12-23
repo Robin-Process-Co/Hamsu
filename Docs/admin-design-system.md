@@ -174,7 +174,7 @@ Mirror directional navigation icons when appropriate. Do not mirror logos, QR co
 
 Display Persian dates using the Jalali calendar and the Asia/Tehran timezone where the domain requires local timestamps. Preserve canonical backend timestamps; display formatting must not alter stored instants.
 
-Date inputs follow the shared calendar policy and input standard in Docs/design-system.md §7.5 and §11.5 (owner-approved 2026-12-23): Jalali on Persian screens, Gregorian on English screens, canonical ISO date-only values, Persian/Arabic-Indic/Latin digits accepted, and no native `type="date"` controls. When an Admin screen first needs a date input, add an Admin `DateField` with the same contract and reuse the Main conversion module unchanged; until then Admin only displays dates, through `Intl` with the `fa-IR` Persian calendar.
+Date inputs follow the shared calendar policy and input standard in Docs/design-system.md §7.5 and §11.5 (owner-approved 2026-12-23): Jalali on Persian screens, Gregorian on English screens, canonical ISO date-only values, Persian/Arabic-Indic/Latin digits accepted, and no native `type="date"` controls. When an Admin screen first needs a date input, add an Admin `DateField` with the same contract and reuse the Main conversion module unchanged; until then Admin only displays dates. Every Admin timestamp goes through the shared `formatAdminDateTime` (`admin/src/lib/admin-date.ts`): Jalali date with the month name, Persian digits, 24-hour Asia/Tehran time, seconds only on delivery and audit records, and an em dash for missing or unparsable values. Pages must not call `toLocaleString` or build their own `Intl.DateTimeFormat` for dates.
 
 ### 1.9 Authentication layout boundary
 
