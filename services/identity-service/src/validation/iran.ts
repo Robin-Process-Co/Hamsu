@@ -3,6 +3,23 @@
  * Mirrors frontend rules; server remains authoritative for acceptance.
  */
 
+/**
+ * Maps Persian (U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits to Latin digits and
+ * leaves every other character as it is, so leading zeros and a "+" prefix survive.
+ * For identifiers only — never apply to passwords, secrets or tokens.
+ */
+export function toLatinDigits(raw: string): string {
+  return String(raw ?? "").replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
+}
+
+/** Class-transformer hook: canonical Latin digits for a string identifier, untouched otherwise. */
+export function latinDigitsTransform({ value }: { value: unknown }): unknown {
+  return typeof value === "string" ? toLatinDigits(value).trim() : value;
+}
+
 /** Iranian national ID (کد ملی) — 10 digits + checksum. */
 export function isValidIranianNationalId(raw: string): boolean {
   const value = String(raw ?? "").trim();

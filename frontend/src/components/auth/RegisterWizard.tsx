@@ -22,7 +22,7 @@ import {
   passwordSchema,
   zodToFieldErrors,
 } from "@/lib/validation/authSchemas";
-import { normalizeIranianMobile } from "@/lib/validation/iran";
+import { normalizeIranianMobile, toLatinDigits } from "@/lib/validation/iran";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -542,7 +542,7 @@ export function RegisterWizard() {
                   id="reg-national-id"
                   label={t("auth:nationalId")}
                   value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
+                  onChange={(e) => setNationalId(toLatinDigits(e.target.value))}
                   required
                   requiredLabel={requiredLabel}
                   error={fieldErrors.nationalId}
@@ -554,7 +554,7 @@ export function RegisterWizard() {
                   id="reg-mobile"
                   label={t("auth:mobile")}
                   value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
+                  onChange={(e) => setMobile(toLatinDigits(e.target.value))}
                   required
                   requiredLabel={requiredLabel}
                   helpText={t("auth:mobileHelp")}

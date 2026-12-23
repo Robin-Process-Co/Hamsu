@@ -5,6 +5,17 @@
  */
 
 /**
+ * Maps Persian and Arabic-Indic digits to Latin digits and keeps every other character, so
+ * leading zeros and a "+" prefix survive. Identifiers only — never passwords, secrets or tokens.
+ */
+export function toLatinDigits(raw: string): string {
+  return raw.replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
+}
+
+/**
  * Validates Iranian national ID (کد ملی): 10 digits + official checksum.
  * Rejects all-same-digit sequences commonly used as invalid placeholders.
  */

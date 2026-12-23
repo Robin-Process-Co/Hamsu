@@ -11,7 +11,9 @@
   <#if section = "header">
     <h1>${msg("otpTitle")}</h1>
     <#if state == "sent" && maskedDestination?? && maskedDestination?has_content>
-      <p class="subtitle">${msg("otpSent", maskedDestination)}</p>
+      <#-- The address is its own left-to-right unit: it keeps its order in Persian text and moves to the next line whole. -->
+      <#assign otpSentText = msg("otpSent", "HAMSU_DESTINATION")>
+      <p class="subtitle">${otpSentText?keep_before("HAMSU_DESTINATION")}<bdi class="destination" dir="ltr">${maskedDestination}</bdi>${otpSentText?keep_after("HAMSU_DESTINATION")}</p>
     <#elseif state == "sent">
       <p class="subtitle">${msg("otpSentGeneric")}</p>
     <#else>
@@ -36,7 +38,7 @@
       <form action="${url.loginAction}" method="post" id="otp-form">
         <#if showCode>
           <label for="otp">${msg("otpLabel")}</label>
-          <input id="otp" class="otp<#if state == 'invalid'> invalid</#if>" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" required data-required="${msg("fieldRequired")}">
+          <input id="otp" dir="ltr" class="otp<#if state == 'invalid'> invalid</#if>" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" required data-required="${msg("fieldRequired")}">
           <p class="hint">${msg("otpHelp")}</p>
           <#if otpExpiresAt?? && otpExpiresAt?has_content>
             <p class="countdown" role="status">${msg("otpExpiryLabel")} <span id="otp-remaining" data-expires="${otpExpiresAt}"></span></p>

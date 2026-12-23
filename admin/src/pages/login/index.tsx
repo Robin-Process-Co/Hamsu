@@ -333,6 +333,7 @@ export default function AdminLoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
               autoComplete="current-password"
+              ltr
               disabled={busy}
             />
             <Button type="submit" variant="primary" block disabled={busy}>
