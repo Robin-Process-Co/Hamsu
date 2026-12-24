@@ -324,10 +324,13 @@ function storage() {
     scan: { verdict: "clean", signatureVersion: null } as ScanResult,
     wait: undefined as Promise<void> | undefined,
     failDelete: false,
+    failPut: false,
+    failScan: false,
   };
   setAttachmentPorts({
     put: async (key, bytes) => {
       await state.wait;
+      if (state.failPut) throw new Error("storage away");
       objects.set(key, bytes);
     },
     get: async (key) => objects.get(key)!,
@@ -335,7 +338,10 @@ function storage() {
       if (state.failDelete) throw new Error("storage away");
       objects.delete(key);
     },
-    scan: async () => state.scan,
+    scan: async () => {
+      if (state.failScan) throw new Error("scanner away");
+      return state.scan;
+    },
   });
   return state;
 }
@@ -377,6 +383,22 @@ test("attachments: two uploads at once per account; an abandoned slot expires", 
   state.wait = undefined;
   await query("INSERT INTO support_upload_slot SELECT gen_random_uuid(), $1, now() FROM generate_series(1, 2)", [customer]);
   await storeAttachment(customer, id, file());
+});
+
+test("attachments: an unavailable storage keeps nothing; an unavailable scanner releases nothing", async () => {
+  await reset();
+  const customer = randomUUID();
+  const id = await newTicket(customer);
+  const state = storage();
+  state.failPut = true;
+  await assert.rejects(storeAttachment(customer, id, file()), /could not be stored/);
+  assert.equal((await query("SELECT 1 FROM support_attachment")).length, 0);
+  assert.equal((await query("SELECT 1 FROM support_upload_slot")).length, 0);
+  state.failPut = false;
+  state.failScan = true;
+  const held = await storeAttachment(customer, id, file());
+  assert.equal(held.status, "quarantined");
+  await assert.rejects(issueDownload({ kind: "customer", id: customer }, held.id), /Not found/);
 });
 
 test("attachments: quarantine, rescan and downloads fail closed", async () => {
