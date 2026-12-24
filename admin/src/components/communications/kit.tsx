@@ -20,6 +20,7 @@ export const SECTIONS = [
   { id: "routing", note: "تعیین گروه گیرنده برای هر رخداد و کانال", label: "مسیر کانال‌ها" },
   { id: "delivery", note: "وضعیت هر ارسال و علت آن", label: "پایش تحویل" },
   { id: "support", note: "تیکت‌های ارجاع‌شده و بدون مسئول", label: "صندوق پشتیبانی" },
+  { id: "service-levels", note: "تقویم کاری، زمان پاسخ، دسته‌ها و تشدید", label: "تقویم و زمان پاسخ" },
   { id: "reports", note: "شمار تیکت‌ها بر پایهٔ وضعیت", label: "گزارش پشتیبانی" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];

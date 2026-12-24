@@ -9,7 +9,8 @@ import { useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { SECTIONS, SectionLinks, type SectionId } from "@/components/communications/kit";
 import { DeliveryMonitor, Incidents, Overview, type Delivery, type Incident } from "@/components/communications/operations";
-import { Contacts, Routing, Templates, type Contact, type Group, type Route, type Template } from "@/components/communications/settings";
+import { ServiceLevels, type PolicyVersion, type SupportPolicy } from "@/components/communications/service-levels";
+import { Contacts, Groups, Routing, Templates, type Contact, type Group, type Route, type Template } from "@/components/communications/settings";
 import { SupportInbox, SupportReports, type Ticket } from "@/components/communications/support";
 import styles from "@/components/communications/comms.module.css";
 
@@ -69,9 +70,22 @@ const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((cha
     ...(channel === "in_app" ? [] : [{ templateKey: "contact.verification", channel, version: 1, status: "draft" as const, subject: null,
       body: "همسو: کد تأیید اطلاعات تماس سازمانی شما: {{code}}. این کد را در اختیار دیگران قرار ندهید." }]),
   ]);
+const POLICY: SupportPolicy = {
+  timezone: "Asia/Tehran",
+  week: Object.fromEntries(["6", "0", "1", "2", "3"].map((d) => [d, [["09:00", "17:00"]] as [string, string][]])),
+  holidays: ["2027-03-21"],
+  targets: {
+    critical: { firstResponseMinutes: 30, resolutionMinutes: null, clock: "business" },
+    high: { firstResponseMinutes: 120, resolutionMinutes: null, clock: "business" },
+    normal: { firstResponseMinutes: 480, resolutionMinutes: null, clock: "business" },
+    low: { firstResponseMinutes: 1440, resolutionMinutes: null, clock: "business" },
+  },
+  categories: [{ key: "account", nameFa: "حساب کاربری", nameEn: "Account", active: true }],
+  escalation: { atPercent: 80, groupId: "g1" },
+};
 const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
 const TICKETS: Ticket[] = [
-  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
+  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, priority: "high", firstResponse: { dueAt: at(1), state: "at_risk" }, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
     { seq: 1, from: "customer", internal: false, body: "سلام، وضعیت درخواست من چیست؟", createdAt: at(-5) },
     { seq: 2, from: "operator", internal: true, body: "پرونده در صف بررسی است (یادداشت نمونه).", createdAt: at(-3) },
     { seq: 3, from: "operator", internal: false, body: "درخواست شما ثبت شده و در حال بررسی است.", createdAt: at(-2) },
@@ -86,6 +100,10 @@ export default function CommunicationsReview() {
   const [contacts, setContacts] = useState(CONTACTS);
   const [templates, setTemplates] = useState(TEMPLATES);
   const [routes, setRoutes] = useState(ROUTES);
+  const [groups, setGroups] = useState<Group[]>(GROUPS);
+  // Synthetic: a draft saved here belongs to this operator, the preset one to another.
+  const [active, setActive] = useState<PolicyVersion | null>(null);
+  const [draft, setDraft] = useState<PolicyVersion | null>({ version: 1, own: false, document: POLICY });
   const [tickets, setTickets] = useState(TICKETS);
   const [failing, setFailing] = useState(false);
   if (!section) return null;
@@ -103,7 +121,7 @@ export default function CommunicationsReview() {
         {section === "incidents" ? <Incidents can={can} incidents={INCIDENTS} /> : null}
         {section === "delivery" ? <DeliveryMonitor can={can} deliveries={DELIVERIES} /> : null}
         {section === "contacts" ? (
-          <Contacts can={can} contacts={contacts} groups={GROUPS}
+          <Contacts can={can} contacts={contacts} groups={groups}
             onAdd={async (input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
             onToggle={async (id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))}
             onSendCode={async () => undefined}
@@ -114,20 +132,33 @@ export default function CommunicationsReview() {
               return true;
             }} />
         ) : null}
+        {section === "contacts" ? (
+          <Groups can={can} contacts={contacts} groups={groups}
+            onAddGroup={async (name) => setGroups((all) => [...all, { groupId: `g${all.length + 1}`, name, members: [], active: true }])}
+            onGroupActive={async (groupId, on) => setGroups((all) => all.map((g) => (g.groupId === groupId ? { ...g, active: on } : g)))}
+            onMember={async (groupId, contactId, member) => setGroups((all) => all.map((g) => (g.groupId === groupId
+              ? { ...g, members: member ? [...g.members, contactId] : g.members.filter((id) => id !== contactId) } : g)))} />
+        ) : null}
+        {section === "service-levels" ? (
+          <ServiceLevels can={can} active={active} draft={draft} initial={POLICY} groups={groups}
+            onSave={async (document, expected) => setDraft({ version: Math.max(expected, active?.version ?? 0) + 1, own: true, document })}
+            onPublish={async () => { setActive(draft); setDraft(null); }} />
+        ) : null}
         {section === "templates" ? (
           <Templates can={can} templates={templates} publicationOpen={false}
             onSaveDraft={async (templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
             onPublish={async (chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
         ) : null}
         {section === "routing" ? (
-          <Routing can={can} groups={GROUPS} routes={routes}
+          <Routing can={can} groups={groups} routes={routes}
             onToggle={async (route) => setRoutes((all) => {
               const same = (r: Route) => r.eventType === route.eventType && r.groupId === route.groupId && r.channel === route.channel;
               return all.some(same) ? all.filter((r) => !same(r)) : [...all, route];
             })} />
         ) : null}
         {section === "support" ? (
-          <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets}
+          <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets} categories={POLICY.categories}
+            onClassify={async (id, priority, category) => patch(id, () => ({ priority, category }))}
             onAssign={async (id, assigneeId) => patch(id, (t) => ({ assigneeId, assignments: [...(t.assignments ?? []), { at: at(0), assigneeId }] }))}
             onStatus={async (id, status) => patch(id, () => ({ status }))}
             onReply={async (id, body, internal) => {

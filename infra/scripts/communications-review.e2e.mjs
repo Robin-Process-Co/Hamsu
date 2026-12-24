@@ -118,7 +118,7 @@ for (const width of WIDTHS) {
     });
   }
 
-  for (const section of ["overview", "incidents", "contacts", "templates", "routing", "delivery", "support", "reports"]) {
+  for (const section of ["overview", "incidents", "contacts", "templates", "routing", "delivery", "support", "service-levels", "reports"]) {
     await step(`admin-${section}`, width, async (page) => {
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.goto(`${admin}/communications/${section}`, { waitUntil: "networkidle" });
@@ -157,6 +157,15 @@ for (const width of WIDTHS) {
         await must(page.getByRole("alertdialog", { name: "بستن تیکت" }));
         await page.getByRole("button", { name: "تیکت باز بماند", exact: true }).click();
       }
+      if (section === "service-levels") {
+        await must(page.getByText("هنوز نسخه‌ای منتشر نشده"));
+        await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).click();
+        await must(page.getByText("فعال است"));
+        await page.getByLabel("اولین پاسخ بحرانی").fill("20");
+        await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+        await must(page.getByText("کاربر دیگری باید منتشر کند"));
+        if (!(await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).isDisabled())) throw new Error("own draft publishable");
+      }
       if (section === "templates") {
         await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
         await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
@@ -188,6 +197,12 @@ for (const width of WIDTHS) {
         await page.getByLabel("کد تأیید").fill("123456");
         await page.getByRole("button", { name: "تأیید", exact: true }).click();
         await page.getByLabel("کد تأیید").waitFor({ state: "detached" });
+        await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
+        await page.getByRole("button", { name: "ساخت گروه" }).click();
+        await page.getByRole("button", { name: "غیرفعال‌سازی گروه گروه نمونه" }).click();
+        await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گروه" }));
+        await page.getByRole("button", { name: "غیرفعال‌سازی گروه", exact: true }).click();
+        await must(page.getByRole("button", { name: "فعال‌سازی گروه گروه نمونه" }));
       }
     });
   }

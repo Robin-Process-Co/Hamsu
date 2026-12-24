@@ -125,6 +125,15 @@ export async function createGroup(operatorId: string, name: string): Promise<str
   });
 }
 
+/** A disabled group keeps its members and routes and receives nothing. */
+export async function setGroupActive(operatorId: string, groupId: string, active: boolean): Promise<void> {
+  await command(async (db) => {
+    const changed = await query("UPDATE recipient_group SET active = $2 WHERE group_id = $1 RETURNING group_id", [groupId, active], db);
+    if (!changed.length) throw notFound("The group does not exist");
+    await audit(db, operatorId, active ? "group.activate" : "group.deactivate", "recipient_group", groupId);
+  });
+}
+
 export async function setMembership(operatorId: string, groupId: string, contactId: string, member: boolean): Promise<void> {
   await command(async (db) => {
     const changed = await db.query(

@@ -5,6 +5,7 @@ import { SelectInput, TextArea } from "../ui/Field";
 import { Panel } from "../ui/Panel";
 import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
+import { PRIORITY, PRIORITY_KEYS, type Category, type Priority } from "./service-levels";
 import { Confirm, DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
@@ -12,9 +13,19 @@ export type TicketStatus = "new" | "in_progress" | "waiting_for_customer" | "res
 export type Ticket = {
   id: string; reference: string; subject: string; status: TicketStatus; assigneeId: string | null; updatedAt: string;
   unread?: number; assignments?: { at: string; assigneeId: string }[];
+  priority?: Priority; category?: string | null;
+  firstResponse?: Target | null; resolution?: Target | null;
   messages: { seq: number; from: "customer" | "operator"; internal: boolean; body: string; createdAt: string }[];
 };
 export type Operator = { id: string; name: string };
+export type Target = { dueAt: string; state: "met" | "on_track" | "at_risk" | "breached" };
+
+const TARGET_STATE: Record<Target["state"], [string, Tone]> = {
+  met: ["انجام شد", "good"], on_track: ["در مهلت", "plain"], at_risk: ["نزدیک سررسید", "warn"], breached: ["گذشته از مهلت", "bad"],
+};
+/** No published policy, no target: nothing is shown as due. */
+const target = (t?: Target | null) =>
+  t ? <><Tag tone={TARGET_STATE[t.state][1]}>{TARGET_STATE[t.state][0]}</Tag> {when(t.dueAt)}</> : "—";
 
 export const TICKET_STATUS: Record<TicketStatus, [string, Tone]> = {
   new: ["تازه", "warn"], in_progress: ["در حال رسیدگی", "plain"], waiting_for_customer: ["منتظر مشتری", "plain"],
@@ -26,8 +37,9 @@ const NEXT: Record<TicketStatus, TicketStatus[]> = {
 };
 const tag = (status: TicketStatus) => <Tag tone={TICKET_STATUS[status][1]}>{TICKET_STATUS[status][0]}</Tag>;
 
-export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, onStatus }: {
-  can: Can; me: string; operators: Operator[]; tickets: Ticket[];
+export function SupportInbox({ can, me, operators, tickets, categories = [], onAssign, onReply, onStatus, onClassify }: {
+  can: Can; me: string; operators: Operator[]; tickets: Ticket[]; categories?: Category[];
+  onClassify: (ticketId: string, priority: Priority, category: string | null) => Promise<unknown>;
   onAssign: (ticketId: string, operatorId: string) => Promise<unknown>;
   onReply: (ticketId: string, body: string, internal: boolean) => Promise<unknown>;
   onStatus: (ticketId: string, status: TicketStatus) => Promise<unknown>;
@@ -96,6 +108,8 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   { label: "شماره", cell: (t) => <bdi dir="ltr">{t.reference}</bdi> },
                   { label: "موضوع", cell: (t) => t.subject },
                   { label: "وضعیت", cell: (t) => tag(t.status) },
+                  { label: "اولویت", cell: (t) => PRIORITY[t.priority ?? "normal"] },
+                  { label: "اولین پاسخ", cell: (t) => target(t.firstResponse) },
                   { label: "خوانده‌نشده", cell: (t) => num(t.unread ?? 0) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
                   { label: "گفتگو", cell: (t) => <Button variant="secondary" disabled={sending} aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { const to = openId === t.id ? null : t.id; if (draft.trim()) setSwitching({ to }); else show(to); }}>باز کردن</Button> },
@@ -120,6 +134,20 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                       onConfirm={() => { setClosing(null); void run(() => onStatus(open.id, "closed")); }} onCancel={() => setClosing(null)} />
                   ) : null}
                   {assign ? assignSelect(open) : null}
+                  {open.resolution ? <p className={styles.muted}>مهلت رفع: {target(open.resolution)}</p> : null}
+                  {can("support:manage") && open.status !== "closed" ? (
+                    <div className={styles.row}>
+                      <SelectInput label={`اولویت ${open.reference}`} value={open.priority ?? "normal"} disabled={sending}
+                        onChange={(e) => void run(() => onClassify(open.id, e.target.value as Priority, open.category ?? null))}>
+                        {PRIORITY_KEYS.map((k) => <option key={k} value={k}>{PRIORITY[k]}</option>)}
+                      </SelectInput>
+                      <SelectInput label={`دستهٔ ${open.reference}`} value={open.category ?? ""} disabled={sending}
+                        onChange={(e) => void run(() => onClassify(open.id, open.priority ?? "normal", e.target.value || null))}>
+                        <option value="">بدون دسته</option>
+                        {categories.filter((c) => c.active || c.key === open.category).map((c) => <option key={c.key} value={c.key}>{c.nameFa}</option>)}
+                      </SelectInput>
+                    </div>
+                  ) : null}
                   {open.assignments?.length ? (
                     <ul className={styles.muted} aria-label="تاریخچه ارجاع">
                       {open.assignments.map((a, i) => <li key={`${a.at}-${i}`}>{when(a.at)} — ارجاع به {operators.find((o) => o.id === a.assigneeId)?.name ?? "کارشناس"}</li>)}
@@ -157,6 +185,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                 columns={[
                   { label: "شماره", cell: (t) => <bdi dir="ltr">{t.reference}</bdi> },
                   { label: "وضعیت", cell: (t) => tag(t.status) },
+                  { label: "اولین پاسخ", cell: (t) => target(t.firstResponse) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
                   { label: "ارجاع", cell: assignSelect },
                 ]}
@@ -177,7 +206,7 @@ export function SupportReports({ can, tickets }: { can: Can; tickets: Ticket[] }
   return (
     <Gate allowed={can("support:reports_view")} permission="support:reports_view">
       <Panel title="شمار تیکت‌ها بر پایه وضعیت">
-        <p className={styles.muted}>گزارش متن و موضوع تیکت ندارد. زمان پاسخ و تعهد خدمت تا تصویب سیاست آن نمایش داده نمی‌شود.</p>
+        <p className={styles.muted}>گزارش متن و موضوع تیکت ندارد. زمان پاسخ تعهد به مشتری نیست و فقط برای تیکت‌های دارای نسخهٔ منتشرشده محاسبه می‌شود.</p>
         <DataTable
           label="گزارش پشتیبانی" rows={rows} rowKey={(r) => r.status} empty=""
           columns={[

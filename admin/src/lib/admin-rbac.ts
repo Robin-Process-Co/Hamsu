@@ -37,6 +37,26 @@ export const CATALOG_PUBLISH = "catalog:publish";
 export const OPPORTUNITY_DOCUMENT_REVIEW = "opportunity_document:review";
 
 /**
+ * TASK 15 communications and support keys (D-173, approved 2026-12-24). No role holds them by
+ * default, `super_admin` included. The permissions page grants them only where
+ * `COMMUNICATION_GRANTS_ENABLED=true`, which stays unset until acceptance (owner decision of 2026-12-25).
+ */
+export const COMMUNICATION_PERMISSIONS: readonly string[] = [
+  "communications:view",
+  "communications:recipients_manage",
+  "communications:templates_manage",
+  "communications:templates_publish",
+  "communications:channels_manage",
+  "communications:delivery_view",
+  "communications:delivery_retry",
+  "support:view",
+  "support:handle",
+  "support:assign",
+  "support:manage",
+  "support:reports_view",
+];
+
+/**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
  */
@@ -53,6 +73,8 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   CATALOG_MANAGE,
   CATALOG_PUBLISH,
   OPPORTUNITY_DOCUMENT_REVIEW,
+  // Canonical grant workflow, closed by default until the acceptance gates pass.
+  ...(process.env.COMMUNICATION_GRANTS_ENABLED === "true" ? COMMUNICATION_PERMISSIONS : []),
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */
@@ -73,25 +95,6 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
   KYC_PRELIMINARY_REVIEW,
 ];
 
-
-/**
- * TASK 15 communications and support keys (D-173, approved 2026-12-24). No role holds them by
- * default, `super_admin` included, and the permissions page cannot grant them yet.
- */
-export const COMMUNICATION_PERMISSIONS: readonly string[] = [
-  "communications:view",
-  "communications:recipients_manage",
-  "communications:templates_manage",
-  "communications:templates_publish",
-  "communications:channels_manage",
-  "communications:delivery_view",
-  "communications:delivery_retry",
-  "support:view",
-  "support:handle",
-  "support:assign",
-  "support:manage",
-  "support:reports_view",
-];
 
 /**
  * Permission lifecycle (`Docs/rbac.md` §15). Five facts are kept apart:

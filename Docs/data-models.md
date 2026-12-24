@@ -1188,6 +1188,14 @@ Also: `outbox_message` if emitting; Redis idempotency for inbound consumers (D-0
 
 Support retention: two years after `closed_at`. A resolved ticket that was never closed is not deleted. Organization representation is asked from `identity-service`; no representative registry exists here.
 
+### 7.7 Support service levels (`notification` V14, D-178 amendment of 2026-12-25)
+
+| Table or column | Holds |
+|---|---|
+| `support_policy_version` | versioned calendar, targets, categories and escalation; one draft, one active; content immutable; publisher differs from author |
+| `customer_ticket.priority`, `category` | set by `support:manage`; a new ticket is `normal` |
+| `customer_ticket.sla_policy_version`, `*_due_at`, `*_at_risk_at`, `first_responded_at` | the version and instants a ticket was given; a later version changes none of them |
+
 ## 8. `PG-audit` (`audit-service`)
 
 ### 8.1 `audit_record`

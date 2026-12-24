@@ -3,11 +3,12 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { adminAuthority, type Permission } from "../admin/authority";
 import { listDeliveries, listIncidents } from "../admin/monitoring";
 import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/templates";
-import { createContact, createGroup, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
+import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
 import { unconfiguredSms } from "../delivery/providers";
 import { conflict } from "../infra/errors";
+import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
 
@@ -92,6 +93,12 @@ export class AdminController {
     await setMembership(id, groupId, body?.contactId, body?.member === true);
   }
 
+  @Post("groups/:id/active")
+  async groupActive(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    await setGroupActive(id, groupId, body?.active === true);
+  }
+
   @Get("routes")
   async routes(@Req() req: Request) {
     await operator(req, "communications:view");
@@ -167,6 +174,33 @@ export class AdminController {
   async assign(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
     const id = await operator(req, "support:assign");
     await support.assignTicket(id, ticketId, body?.assigneeId, Number(body?.version));
+  }
+
+  @Post("support/tickets/:id/classification")
+  @ApiOperation({ summary: "Set priority and category; targets are recounted under the ticket's policy version" })
+  async classify(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:manage");
+    await support.classifyTicket(id, ticketId, { priority: body?.priority, category: body?.category }, Number(body?.version));
+  }
+
+  @Get("support/policy")
+  @ApiOperation({ summary: "Working calendar and response targets: active version and draft" })
+  async policy(@Req() req: Request) {
+    await operator(req, "support:manage");
+    return readPolicy();
+  }
+
+  @Post("support/policy/draft")
+  async policyDraft(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "support:manage");
+    return { version: await savePolicyDraft(id, body?.document, Number(body?.expectedVersion)) };
+  }
+
+  @Post("support/policy/publish")
+  @ApiOperation({ summary: "Activate the draft; its author cannot publish it" })
+  async policyPublish(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "support:manage");
+    await publishPolicy(id, Number(body?.version));
   }
 
   @Get("support/reports")

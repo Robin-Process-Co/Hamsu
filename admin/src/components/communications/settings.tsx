@@ -11,12 +11,61 @@ import { CHANNELS, EVENTS } from "./operations";
 import styles from "./comms.module.css";
 
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
-export type Group = { groupId: string; name: string; members: string[] };
+export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
 export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
 export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
 
 const reach = (value: string | null, verified: boolean) =>
   value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
+
+export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember }: {
+  can: Can; contacts: Contact[]; groups: Group[];
+  onAddGroup: (name: string) => Promise<unknown>; onGroupActive: (groupId: string, active: boolean) => Promise<unknown>;
+  onMember: (groupId: string, contactId: string, member: boolean) => Promise<unknown>;
+}) {
+  const [name, setName] = useState("");
+  const [disabling, setDisabling] = useState<Group | null>(null);
+  const command = useCommand();
+  const manage = can("communications:recipients_manage");
+  if (!can("communications:view")) return null;
+  return (
+    <div className={styles.stack}>
+      <CommandState busy={command.busy} unknown={command.unknown} hasText />
+      <Panel title="گروه‌های گیرنده">
+        <p className={styles.muted}>عضویت فقط تعیین می‌کند چه کسی پیام می‌گیرد و هیچ مجوزی نمی‌دهد. پیام تنها به نشانی تأییدشدهٔ گیرندهٔ فعال می‌رود.</p>
+        {groups.map((g) => (
+          <fieldset key={g.groupId} className={styles.channel}>
+            <legend>{g.name} {g.active === false ? <Tag>غیرفعال</Tag> : null}</legend>
+            {contacts.map((c) => (
+              <label key={c.contactId} className={styles.check}>
+                <input type="checkbox" checked={g.members.includes(c.contactId)} disabled={!manage || command.busy}
+                  onChange={(e) => void command.run(() => onMember(g.groupId, c.contactId, e.target.checked))} />
+                {c.label}
+              </label>
+            ))}
+            {manage ? (
+              <div>
+                <Button variant="secondary" disabled={command.busy} onClick={() => (g.active === false ? void command.run(() => onGroupActive(g.groupId, true)) : setDisabling(g))}>
+                  {g.active === false ? `فعال‌سازی گروه ${g.name}` : `غیرفعال‌سازی گروه ${g.name}`}
+                </Button>
+              </div>
+            ) : null}
+          </fieldset>
+        ))}
+        {disabling ? (
+          <Confirm text={`گروه «${disabling.name}» تا فعال‌سازی دوباره پیامی دریافت نمی‌کند.`} action="غیرفعال‌سازی گروه" keep="گروه فعال بماند" busy={command.busy}
+            onConfirm={() => { const id = disabling.groupId; setDisabling(null); void command.run(() => onGroupActive(id, false)); }} onCancel={() => setDisabling(null)} />
+        ) : null}
+        {manage ? (
+          <form className={styles.row} noValidate onSubmit={(e) => { e.preventDefault(); if (name.trim()) void command.run(() => onAddGroup(name.trim()), () => setName("")); }}>
+            <TextInput label="نام گروه تازه" value={name} readOnly={command.busy} onChange={(e) => setName(e.target.value)} />
+            <Button type="submit" variant="secondary" disabled={command.busy}>ساخت گروه</Button>
+          </form>
+        ) : null}
+      </Panel>
+    </div>
+  );
+}
 
 export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
   can: Can; contacts: Contact[]; groups: Group[];

@@ -4,7 +4,7 @@
 
 ## 1. Permission matrix
 
-Approved on 2026-12-24 (D-173 amendment). The catalog is `rbac.md` §15; it is not repeated here.
+Approved on 2026-12-24 (D-173 amendment). The catalog is `rbac.md` §15; it is not repeated here. The keys use the canonical Admin roles and permissions: no second user or role system, no grant written by code, none for the Super Admin. Authorized administrators assign them on `/security/permissions`, which lists them only where `COMMUNICATION_GRANTS_ENABLED=true` (unset until acceptance).
 
 ## 2. Approved policies (Decision D-178) and their state
 
@@ -16,7 +16,7 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 | 2 | 60-minute reminder | implemented, tested | publication of the approved text |
 | 3 | Recovery on three channels | implemented, tested | recipients, publication, providers |
 | 4 | Cancel obsolete alerts | implemented, tested, always on | — |
-| 5 | Independent monitoring | probe and synthetic tests; not deployed or scheduled | placement, channel, recipients, thresholds, outage drill |
+| 5 | Independent monitoring | **moved to infrastructure (Agent1), owner 2026-12-25**; not a TASK 15 completion requirement | — |
 | 6 | Independent publication | implemented, tested | operator authorization |
 | 7 | 180-day delivery retention | implemented, tested, off (`RETENTION_CLEANUP_ENABLED`) | operational authorization |
 | 8 | 2-year ticket retention | implemented, tested, off | operational authorization; closing rule for resolved tickets |
@@ -35,10 +35,35 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 Six random digits; valid 5 minutes; 60 s between sends to one address; 5 failed attempts per challenge; 5 requests an hour for each requesting operator and, independently, for each normalized address, counted over replaced and failed challenges and serialized against parallel requests. Single use; consumption and attempt counting are atomic. A code is bound (keyed HMAC) to its challenge, operator, contact, channel, address and purpose. A newer code that may have arrived replaces the older one; a send that certainly failed replaces nothing. A changed address voids outstanding codes and the verified state. **Not modelled:** an organization binding, because team contacts belong to no organization record.
 
+### Recipient and routing management (owner, 2026-12-25)
+
+Authorized administrators manage contacts, verification, groups (create, enable, disable), membership, routes per event and channel, and the escalation group in the Admin Panel. No person, number or address is in code, and naming people is not a development prerequisite. Membership grants no permission. The event types are the publisher contract and are not created in the Panel. A route has no second approver today; templates and the support policy do.
+
+### Support working hours and SLA (owner, 2026-12-25)
+
+| Item | Behavior |
+|---|---|
+| Configured in the Panel (`support:manage`) | time zone, working intervals per weekday, holidays, categories, first-response and resolution targets per priority, at-risk share, escalation group |
+| Publication | versioned draft, published by an operator who did not write it; published versions never change. No version ships with code |
+| First-response defaults of a new draft | critical 30, high 120, normal 480, low 1440 working minutes; editable |
+| Resolution targets | empty; none is approved |
+| Outside working hours | every priority, critical included, counts working time only: a critical ticket filed after closing is due 30 working minutes after the next opening. A publisher may set a priority to `elapsed`, which is a round-the-clock promise; nothing does so by default |
+| First response | the first reply the customer can see; an internal note or a status change is not one |
+| New ticket | priority `normal`; `support:manage` changes priority and category |
+| History | each ticket stores its policy version and due instants; a later version changes no existing ticket; a priority change recounts from creation under the ticket's own version |
+| Waiting for the customer, reopening | the clock does not pause and due instants do not move (pausing is not approved) |
+| Customer | sees no target. Operators see them only once a version is published |
+| Not built | escalation messages: no text is approved and nothing is sent; lists show *at risk* and *breached* |
+
+The settings live in `notification-service` as versioned rows with two-person publication, the pattern of the approved configuration platform. That platform's registry holds scalar marketplace settings for two other services, so it was not extended.
+
+### Keys, backup and monitoring ownership (owner, 2026-12-25)
+
+Agent1 owns key management (Vault), backup and restore, and external availability monitoring. TASK 15 builds none of these. The 90-day rotation of §3B is the approved baseline for eligible keys; no key is rotated by this decision.
+
 ### Proposed values awaiting approval
 
 - Upload slot lease 10 minutes; rescan retry 10 minutes; a file overdue for its scan cannot be downloaded.
-- Monitor: worker silent over 120 s, oldest due delivery over 900 s, queue over 100, any dead letter.
 
 ### Approved Persian bodies (owner, 2026-12-25; drafts until published)
 
@@ -140,6 +165,8 @@ See the decision matrix in §3C.
 
 ## 3. Outages the alert path cannot report
 
+**Handed to Agent1 (owner, 2026-12-25).** External monitoring, its provider, budget, receiver and recipients are infrastructure work. `notification-service` keeps `/health`, `/ready` and `/internal/v1/ops/status` (not routed by the gateway) and depends on no external monitor. The text below is the handover record; the script stays until Agent1 decides.
+
 `infra/scripts/notification-monitor.mjs` probes the broker, the service (`/internal/v1/ops/status`, no gateway route), its consumer and delivery worker, the backlog and the dead-letter queue. It runs as its own process, so a failing broker or notification service is what it reports, not what stops it. Nothing is deployed or scheduled.
 
 ### Architecture (outbound-only approved in principle, owner 2026-12-25)
@@ -162,13 +189,15 @@ Simulated answers test the evaluation only. No independent monitoring is accepte
 
 ## 3A. SMS adapters (Finnotech and Magfa: BLOCKED)
 
+The owner will provide the official documents of both providers (announced 2026-12-25). Both stay mandatory; no contract is assumed and there is no automatic cross-provider failover.
+
 **Missing from each provider:** official API base URL and authentication; request and response formats; provider message id; error codes; rate and throttling limits; delivery reports or callbacks and how a callback is authenticated; status query by message id or own reference (reconciliation of `unknown`); idempotency; approved sender line and its identifier; Persian encoding and segment length; a test facility; network allow-listing; credentials (to Vault).
 
 **Acceptance for each adapter:** acceptance with a message id; refusal; throttling reported as not sent and retried within 5 attempts; a timeout after the request left reported `unknown` and never resent; reconciliation by id or authenticated callback; no duplicate on restart or redelivery; no number or text in logs. No automatic failover or retry after `unknown` without an approved policy. International SMS stays off. Authentication OTP is untouched.
 
-## 3B. Keys of TASK 15 (90 days proposed; nothing is rotated)
+## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
-90 days is proposed, not in force; no automatic rotation exists for any key.
+The 90-day baseline is approved for eligible keys (owner, 2026-12-25); no automatic rotation exists for any key. Retained backups must stay readable: an old key is retired only when no row and no restorable backup needs it.
 
 | Key, purpose | Owner; storage | Interval; version | Old key kept | Emergency revocation | Re-encryption or migration | Rollback and recovery |
 |---|---|---|---|---|---|---|
@@ -186,11 +215,11 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 |---|---|---|---|
 | 1 | proposed subjects and English texts of §2A | approve or edit | nothing proposed is publishable |
 | 2 | a text for a critical outage with unknown restriction | approve the proposed one | no 900 s message; warning, reminder, recovery go |
-| 3 | exact groups, routes, escalation and their members | approve §2A, name members | no delivery |
-| 4 | monitoring receiver, thresholds, recipients, budget | dead-man service at another provider | host outages are not reported |
-| 5 | 90-day rotation and §3B; key custodian; backup retention | approve | no rotation |
-| 6 | SMS provider priority and failover, after documents | no automatic failover | SMS unavailable |
-| 7 | support categories, priorities, closing rule, hours, SLA; who grants organization ticket access; who holds the 12 keys | — | routes closed |
+| 3 | the two group names and routing rules of §2A (members are chosen later in the Panel) | approve | proposals only |
+| 4 | SMS provider priority and failover, after the documents | no automatic failover | SMS unavailable |
+| 5 | closing rule for resolved tickets; who grants organization ticket access | — | routes closed |
+
+Closed or moved: permission holders and recipients (assigned in the Panel), monitoring (Agent1), rotation baseline (approved) and custody (infrastructure and security), backup retention (Agent1), categories, hours and SLA (configured in the Panel).
 
 ## 4. Settings `notification-service` reads (names only)
 
@@ -208,12 +237,13 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
+| `COMMUNICATION_GRANTS_ENABLED` (Admin Panel) | lists the 12 keys on the permissions page | they cannot be granted |
 | `ADMIN_SIGNING_KEYS_FILE` (planned, after PR #42) | operator command verification; not read yet | every Admin operation is refused (the case today) |
 | `PORT`, `DB_POOL_MAX` | runtime | defaults |
 
 No SMS provider setting is read: no adapter exists, so SMS fails as not configured.
 
-**`CONTACT_KEYS_FILE` format:** JSON `{"active":"<key id>","keys":{"<key id>":"<base64 of 32 random bytes>"},"index":"<base64 of 32 random bytes>"}`. Rotation: add a key and move `active`. Nothing re-encrypts old values, so earlier keys stay in the file. `index` does not rotate; changing it breaks duplicate detection. A rotation period is an open owner item.
+**`CONTACT_KEYS_FILE` format:** JSON `{"active":"<key id>","keys":{"<key id>":"<base64 of 32 random bytes>"},"index":"<base64 of 32 random bytes>"}`. Rotation: add a key and move `active`. Nothing re-encrypts old values, so earlier keys stay in the file. `index` does not rotate; changing it breaks duplicate detection. The 90-day baseline is approved; the tools of §3B are not built.
 
 ## 5. Agent4 UI/UX handoff (review not done)
 
@@ -222,7 +252,8 @@ No SMS provider setting is read: no adapter exists, so SMS fails as not configur
 | Main `#M08` (fa, en) | read notifications, filter unread, mark read |
 | Main `#M10` (fa, en) | open a request, follow the conversation, reopen within 7 days, see why it cannot be reopened, attach a file (simulated) |
 | Admin `/communications/overview`, `incidents` | see open incidents, reminder time, failed sends |
-| Admin `contacts` | add a contact, send and enter a code, deactivate |
+| Admin `contacts` | add a contact, send and enter a code, deactivate; groups and members |
+| Admin `service-levels` | calendar, targets, categories, escalation; save a draft, publish another author's |
 | Admin `templates`, `routing` | draft, publish as another writer, route channels |
 | Admin `delivery` | status, reason, attempts, cancellation time; retry disabled |
 | Admin `support`, `reports` | assign, reply, internal note, history, unread; counts |

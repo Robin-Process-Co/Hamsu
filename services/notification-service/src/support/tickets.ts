@@ -15,6 +15,8 @@ import type { PoolClient } from "pg";
 import { query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { audit } from "../admin/audit";
+import { slaState, PRIORITIES, type Priority } from "./calendar";
+import { applyTargets, policyVersion } from "./policy";
 import { represents } from "./representation";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,7 +87,7 @@ async function assigned(db: Db | undefined, operatorId: string, ticketId: string
 }
 
 async function history(
-  db: PoolClient, ticketId: string, action: "assign" | "status" | "reopen" | "access_grant" | "access_revoke",
+  db: PoolClient, ticketId: string, action: "assign" | "status" | "reopen" | "access_grant" | "access_revoke" | "classify",
   actorKind: "customer" | "operator", actorId: string,
   change: { from?: Status; to?: Status; subjectId?: string; reason?: string } = {},
 ): Promise<void> {
@@ -139,9 +141,9 @@ export async function createTicket(
     throw forbidden("ORGANIZATION_NOT_REPRESENTED", "You cannot open a ticket for this organization");
   }
   return withTransaction(async (db) => {
-    const created = await query<{ ticket_id: string }>(
+    const created = await query<{ ticket_id: string; created_at: Date }>(
       `INSERT INTO customer_ticket (ticket_id, creator_account_id, organization_ref, subject, status, client_key)
-       VALUES ($1, $2, $3, $4, 'new', $5) ON CONFLICT (creator_account_id, client_key) DO NOTHING RETURNING ticket_id`,
+       VALUES ($1, $2, $3, $4, 'new', $5) ON CONFLICT (creator_account_id, client_key) DO NOTHING RETURNING ticket_id, created_at`,
       [randomUUID(), accountId, organization, subject, clientKey], db,
     );
     if (!created.length) {
@@ -151,6 +153,9 @@ export async function createTicket(
       ))[0].ticket_id;
     }
     await addMessage(db, created[0].ticket_id, "customer", accountId, body, clientKey, false);
+    // Without a published policy a ticket has no target, and nothing is promised.
+    const policy = await policyVersion(db, null);
+    if (policy) await applyTargets(db, created[0].ticket_id, created[0].created_at, "normal", policy);
     return created[0].ticket_id;
   });
 }
@@ -257,6 +262,68 @@ export async function operatorMarkRead(operatorId: string, ticketId: string, seq
   await markSeen(ticketId, operatorId, seq);
 }
 
+type SlaRow = {
+  priority: Priority; category: string | null; first_response_due_at: Date | null; first_response_at_risk_at: Date | null;
+  first_responded_at: Date | null; resolution_due_at: Date | null; resolution_at_risk_at: Date | null;
+  resolved_at: Date | null; now: Date;
+};
+
+const SLA_COLUMNS = `t.priority, t.category, t.first_response_due_at, t.first_response_at_risk_at, t.first_responded_at,
+  t.resolution_due_at, t.resolution_at_risk_at, t.resolved_at, clock_timestamp() AS now`;
+
+/** Targets are for operators only; no customer answer carries them. */
+function withSla<T extends SlaRow>(row: T) {
+  const {
+    first_response_due_at: firstDue, first_response_at_risk_at: firstRisk, first_responded_at: firstDone,
+    resolution_due_at: resolveDue, resolution_at_risk_at: resolveRisk, resolved_at: resolved, now, ...rest
+  } = row;
+  return {
+    ...rest,
+    firstResponse: firstDue ? { dueAt: firstDue, state: slaState(firstDue, firstRisk!, firstDone, now) } : null,
+    resolution: resolveDue ? { dueAt: resolveDue, state: slaState(resolveDue, resolveRisk!, resolved, now) } : null,
+  };
+}
+
+/**
+ * Sets priority and category. A new priority is counted again from the ticket's creation
+ * under the policy version the ticket already has, never under a newer one.
+ */
+export async function classifyTicket(
+  operatorId: string, ticketId: string, input: { priority?: unknown; category?: unknown }, expectedVersion: number,
+): Promise<void> {
+  const priority = input.priority as Priority;
+  if (!PRIORITIES.includes(priority)) throw badRequest("VALIDATION_FAILED", "priority is critical, high, normal or low");
+  const category = input.category === null || input.category === undefined || input.category === ""
+    ? null : text(input.category, 40, "category");
+  await withTransaction(async (db) => {
+    const ticket = (await query<{
+      row_version: number; status: Status; priority: Priority; category: string | null;
+      sla_policy_version: number | null; created_at: Date;
+    }>(
+      `SELECT row_version, status, priority, category, sla_policy_version, created_at FROM customer_ticket
+        WHERE ticket_id = $1 FOR UPDATE`, [uuid(ticketId, "ticketId")], db,
+    ))[0];
+    if (!ticket || ticket.row_version !== expectedVersion || ticket.status === "closed") {
+      throw conflict("VERSION_CONFLICT", "The ticket changed, is closed or does not exist");
+    }
+    const policy = ticket.sla_policy_version === null ? null : await policyVersion(db, ticket.sla_policy_version);
+    if (category !== null && category !== ticket.category) {
+      // A ticket from before the first publication is classified with the current categories.
+      const source = policy ?? await policyVersion(db, null);
+      if (!source?.document.categories.some((c) => c.key === category && c.active)) {
+        throw badRequest("VALIDATION_FAILED", "Unknown or disabled category");
+      }
+    }
+    await db.query(
+      `UPDATE customer_ticket SET priority = $2, category = $3, row_version = row_version + 1,
+              updated_at = clock_timestamp() WHERE ticket_id = $1`, [ticketId, priority, category],
+    );
+    if (policy && priority !== ticket.priority) await applyTargets(db, ticketId, ticket.created_at, priority, policy);
+    await history(db, ticketId, "classify", "operator", operatorId, { reason: `${ticket.priority} -> ${priority}` });
+    await audit(db, operatorId, "ticket.classify", "customer_ticket", ticketId, { priority, category });
+  });
+}
+
 /** Manual only: nothing assigns a ticket by itself. */
 export async function assignTicket(operatorId: string, ticketId: string, assigneeId: string, expectedVersion: number): Promise<void> {
   const assignee = uuid(assigneeId, "assigneeId");
@@ -313,6 +380,10 @@ export async function operatorMessage(
     const internal = input.internal === true;
     const message = await addMessage(db, ticketId, "operator", operatorId, body, clientKey, internal);
     if (message.added && !internal) {
+      await db.query(
+        "UPDATE customer_ticket SET first_responded_at = COALESCE(first_responded_at, clock_timestamp()) WHERE ticket_id = $1",
+        [ticketId],
+      );
       await touch(db, ticketId, ticket.status === "new" ? "in_progress" : ticket.status);
     }
     return message.id;
@@ -335,25 +406,28 @@ export async function setTicketStatus(operatorId: string, ticketId: string, stat
 
 /** An operator reads only tickets assigned to them; no queue exists to widen that. */
 export async function listAssignedTickets(operatorId: string) {
-  return query(
+  const rows = await query<SlaRow & Record<string, unknown>>(
     `SELECT t.ticket_id AS id, 'T-' || t.number AS reference, t.subject, t.status, t.row_version AS version,
             t.assignee_operator_id AS "assigneeId",
             (SELECT COUNT(*)::int FROM customer_ticket_message m
               WHERE m.ticket_id = t.ticket_id AND m.author_kind = 'customer'
                 AND m.seq > COALESCE((SELECT r.seq FROM support_ticket_read r
                                        WHERE r.ticket_id = t.ticket_id AND r.reader_id = $1), 0)) AS unread,
-            t.updated_at AS "updatedAt"
+            t.updated_at AS "updatedAt", ${SLA_COLUMNS}
        FROM customer_ticket t WHERE t.assignee_operator_id = $1 ORDER BY t.updated_at DESC LIMIT 100`,
     [operatorId],
   );
+  return rows.map(withSla);
 }
 
 /** What an assigner needs: no subject and no message, because assigning grants no reading. */
 export async function listUnassignedTickets() {
-  return query(
-    `SELECT ticket_id AS id, 'T-' || number AS reference, status, row_version AS version, created_at AS "createdAt"
-       FROM customer_ticket WHERE assignee_operator_id IS NULL AND status <> 'closed' ORDER BY number LIMIT 100`,
+  const rows = await query<SlaRow & Record<string, unknown>>(
+    `SELECT t.ticket_id AS id, 'T-' || t.number AS reference, t.status, t.row_version AS version,
+            t.created_at AS "createdAt", ${SLA_COLUMNS}
+       FROM customer_ticket t WHERE t.assignee_operator_id IS NULL AND t.status <> 'closed' ORDER BY t.number LIMIT 100`,
   );
+  return rows.map(withSla);
 }
 
 export async function operatorConversation(operatorId: string, ticketId: string) {
@@ -369,7 +443,9 @@ export async function operatorConversation(operatorId: string, ticketId: string)
        FROM customer_ticket_history WHERE ticket_id = $1 ORDER BY occurred_at, history_id LIMIT 200`,
     [ticketId],
   );
+  const sla = withSla((await query<SlaRow>(`SELECT ${SLA_COLUMNS} FROM customer_ticket t WHERE t.ticket_id = $1`, [ticketId]))[0]);
   return {
+    ...sla,
     id: ticket.ticket_id, reference: `T-${ticket.number}`, subject: ticket.subject, status: ticket.status,
     version: ticket.row_version, messages, history: events,
   };

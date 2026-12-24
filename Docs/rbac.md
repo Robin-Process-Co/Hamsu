@@ -878,7 +878,7 @@ Every identifier falls into exactly one category:
 
 ### Communications and support keys (Decision D-173)
 
-Approved by the owner on 2026-12-24, all delegable. **No role holds any of them by default, `super_admin` included**, and the permissions page cannot grant them yet. Because a self-grant is refused and only the Super Admin grants, they can be held only by separate operator accounts once operator management exists. Approval grants nothing and activates nothing. The service checks the key of each operation through the D-161 operator token; until that verifier is bound, every operation is refused.
+Approved by the owner on 2026-12-24, all delegable. **No role holds any of them by default, `super_admin` included**, and the permissions page lists them only where `COMMUNICATION_GRANTS_ENABLED=true`, which stays unset until acceptance (D-178 amendment, 2026-12-25). Because a self-grant is refused and only the Super Admin grants, they can be held only by separate operator accounts once operator management exists. Approval grants nothing and activates nothing. The service checks the key of each operation through the D-161 operator token; until that verifier is bound, every operation is refused.
 
 | Key | Allows | Does not allow |
 |---|---|---|
@@ -892,7 +892,7 @@ Approved by the owner on 2026-12-24, all delegable. **No role holds any of them 
 | `support:view` | Read tickets assigned to the operator or in a queue the operator serves | All tickets, identity documents, marketplace attachments |
 | `support:handle` | Reply, internal notes, status of those tickets | Assigning others, any business decision |
 | `support:assign` | Assign and reassign tickets (number and status only for unassigned ones) | Reading or replying |
-| `support:manage` | Categories, priorities, queues | Ticket content outside `support:view` |
+| `support:manage` | Categories, priorities, queues, working calendar and response targets | Ticket content outside `support:view` |
 | `support:reports_view` | Aggregate reports without message content | Ticket content |
 
 Ticket and organization access is checked on every request, independently of the key. A shared trading party (D-172) gives no access to another representative's tickets, messages or notifications.
