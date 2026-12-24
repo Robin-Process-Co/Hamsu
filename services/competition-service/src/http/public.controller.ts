@@ -8,8 +8,9 @@ import { configureAutoBid, stopAutoBid } from "../competition/autobid";
 import { confirmAllocation, declineAllocation } from "../competition/closure";
 import { submitOffer, withdrawOffer } from "../competition/offers";
 import {
-  getCompetitionState, getMyOffer, getRanking, listAllocations, listMyInvoices, listMyOffers,
+  getCompetitionState, getMyOffer, getRanking, listAllocations, listMyOffers,
 } from "../competition/queries";
+import { getMyInvoice, listMyInvoices } from "../competition/invoice-reads";
 import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
@@ -225,9 +226,30 @@ export class CompetitionsController {
 @Controller("api/v1/invoices")
 export class InvoicesController {
   @Get()
-  @ApiOperation({ summary: "The caller's own platform-fee invoices" })
-  async mine(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
+  @ApiOperation({
+    summary: "The caller's own platform-fee invoices (D-179)",
+    description: "Owned by the caller's trading party as identity states it; a party barred from new trading still reads its own invoices. "
+      + "Filters: status (issued, debt_posted, settled, voided), outstanding (true, false), invoiceNumber (exact). Keyset cursor, newest first.",
+  })
+  async mine(
+    @Headers() headers: HeaderBag,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+    @Query("status") status?: string,
+    @Query("outstanding") outstanding?: string,
+    @Query("invoiceNumber") invoiceNumber?: string,
+  ) {
     const { actor } = await requireParty(headers);
-    return listMyInvoices(actor.partyId, { limit, cursor });
+    return listMyInvoices(actor.partyId, { limit, cursor, status, outstanding, invoiceNumber });
+  }
+
+  @Get(":invoiceId")
+  @ApiOperation({
+    summary: "One of the caller's own invoices with its payment confirmations and status history (D-179)",
+    description: "An invoice of another party and an unknown invoice both answer 404. No confirmation identifier, operator, reason or evidence is returned.",
+  })
+  async one(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+    const { actor } = await requireParty(headers);
+    return getMyInvoice(actor.partyId, requireUuid(invoiceId, "invoiceId"));
   }
 }

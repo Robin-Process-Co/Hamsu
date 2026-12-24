@@ -5,7 +5,8 @@ import {
 } from "../../src/competition/closure";
 import { onOpportunityCancelled } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
-import { listAllocations, listMyInvoices } from "../../src/competition/queries";
+import { listMyInvoices } from "../../src/competition/invoice-reads";
+import { listAllocations } from "../../src/competition/queries";
 import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
 import { query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";

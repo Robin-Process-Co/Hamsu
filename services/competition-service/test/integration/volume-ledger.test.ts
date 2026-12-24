@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import {
   ALLOCATION_RESUME_JOB, confirmAllocation, END_JOB, finalizeAllocation, runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
+import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
 import { submitOffer } from "../../src/competition/offers";
 import {
   executeHistoricalImport, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
@@ -1277,5 +1278,96 @@ test("invoice number D-180: confirmation, withdrawal, reconfirmation and voiding
   await query("UPDATE competition_opportunity SET updated_at = clock_timestamp() WHERE opportunity_id = $1", [deal.opportunityId]);
   await unchanged("after a later change of the opportunity");
   await assert.rejects(query("UPDATE invoice SET number_seq = number_seq + 1 WHERE invoice_id = $1", [invoiceId]), /cannot change/);
+});
+
+test("invoice read D-179: a payer reads only its own invoices, with number, title, confirmations and history, and nothing confidential", async () => {
+  await fresh();
+  const payer = actor();
+  const other = actor();
+  const organizer = randomUUID();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  // Two deals of the payer (one with a recorded title, one without) and one deal of another party.
+  const titled = await runToEnd({ organizer, bidder: payer, amount: 200_000, endMs: when - 2 * HOUR, extra: { title: "Bitumen 60/70, 500 t" } });
+  const untitled = await runToEnd({ organizer, bidder: payer, amount: 100_000, endMs: when - 3 * HOUR });
+  const foreign = await runToEnd({ organizer, bidder: other, amount: 300_000, endMs: when - 4 * HOUR });
+  await close(titled, payer, when - HOUR);
+  const own = (await invoicesOf(titled))[1];
+  const others = (await invoicesOf(foreign))[1];
+  const numberOf = async (id: string) => (await query<{ n: string }>("SELECT invoice_number AS n FROM invoice WHERE invoice_id = $1", [id]))[0].n;
+
+  // List: only the payer's two invoices, newest first, with number and the publication-time title.
+  const list = await listMyInvoices(payer.partyId, { limit: 10, cursor: undefined });
+  assert.deepEqual(list.items.map((i) => [i.opportunityId, i.opportunityTitle, i.status, i.outstanding, i.outstandingAmount, i.statusNotice]), [
+    [titled, "Bitumen 60/70, 500 t", "issued", true, "2000", null],
+    [untitled, null, "issued", true, "1000", null],
+  ]);
+  assert.equal(list.items[0].invoiceNumber, await numberOf(own.invoice_id));
+  assert.match(list.items[0].invoiceNumber, /^INV-1405-\d{6,}$/);
+  // A later change of the title in this service's copy cannot happen through any code path; the read is the stored snapshot.
+  assert.equal((await query<{ title: string }>("SELECT title FROM competition_opportunity WHERE opportunity_id = $1", [titled]))[0].title, "Bitumen 60/70, 500 t");
+
+  // Stable cursor paging.
+  const first = await listMyInvoices(payer.partyId, { limit: 1, cursor: undefined });
+  assert.equal(first.items.length, 1);
+  const second = await listMyInvoices(payer.partyId, { limit: 1, cursor: first.nextCursor });
+  assert.deepEqual([first.items[0].opportunityId, second.items[0].opportunityId, second.nextCursor], [titled, untitled, null]);
+
+  // Search by number: the payer's own number finds it; another party's number and an unused one find nothing.
+  const byNumber = async (n: string) => (await listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, invoiceNumber: n })).items.map((i) => i.invoiceId);
+  assert.deepEqual(await byNumber(await numberOf(own.invoice_id)), [own.invoice_id]);
+  assert.deepEqual(await byNumber((await numberOf(own.invoice_id)).toLowerCase()), [own.invoice_id]);
+  assert.deepEqual(await byNumber(await numberOf(others.invoice_id)), []);
+  assert.deepEqual(await byNumber("INV-1405-999999"), []);
+  assert.equal(await code(listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, invoiceNumber: "1405-1" })), "VALIDATION_FAILED");
+  // Filters: the four approved statuses only; partially_paid is not offered.
+  assert.equal(await code(listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, status: "partially_paid" })), "VALIDATION_FAILED");
+  assert.equal(await code(listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, outstanding: "yes" })), "VALIDATION_FAILED");
+
+  // Confirmation, withdrawal, reconfirmation.
+  assert.equal((await settle(own.invoice_id, when)).outcome, "credited");
+  assert.deepEqual((await listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, status: "settled" })).items.map((i) => i.invoiceId), [own.invoice_id]);
+  assert.deepEqual((await listMyInvoices(payer.partyId, { limit: 10, cursor: undefined, outstanding: "true" })).items.map((i) => i.opportunityId), [untitled]);
+  await withdraw(`pc-${own.invoice_id}`, own.invoice_id, when + HOUR);
+  const afterWithdrawal = await getMyInvoice(payer.partyId, own.invoice_id);
+  assert.deepEqual([afterWithdrawal.status, afterWithdrawal.outstanding, afterWithdrawal.outstandingAmount, afterWithdrawal.settledAt, afterWithdrawal.statusNotice],
+    ["issued", true, "2000", null, "payment_confirmation_withdrawn"]);
+  assert.equal((await settle(own.invoice_id, when + 3 * HOUR, when + 3 * HOUR, "pc-second")).outcome, "credited");
+  const detail = await getMyInvoice(payer.partyId, own.invoice_id);
+  assert.deepEqual([detail.status, detail.outstanding, detail.outstandingAmount, detail.settledAt, detail.statusNotice], ["settled", false, "0", iso(when + 3 * HOUR), null]);
+  assert.deepEqual(detail.confirmations.map((c) => [c.sequence, c.confirmedAt, c.state, c.withdrawnAt]), [
+    [1, iso(when), "withdrawn", iso(when + HOUR)],
+    [2, iso(when + 3 * HOUR), "standing", null],
+  ]);
+  assert.deepEqual(detail.history.map((h) => [h.previousStatus, h.resultingStatus, h.cause, h.confirmationSequence]), [
+    ["issued", "settled", "payment_confirmed", 1],
+    ["settled", "issued", "confirmation_withdrawn", 1],
+    ["issued", "settled", "payment_confirmed", 2],
+  ]);
+  assert.equal(detail.invoiceNumber, list.items[0].invoiceNumber, "the number did not change");
+
+  // Nothing confidential leaves: no confirmation or correction identifier, operator, event or ledger reference.
+  const correction = (await query<{ correction_id: string; withdrawal_id: string; actor_id: string; source_event_id: string }>(
+    "SELECT correction_id, withdrawal_id, actor_id, source_event_id FROM volume_correction WHERE invoice_id = $1", [own.invoice_id]))[0];
+  const entryIds = (await entries(payer.partyId)).map((e) => e.entry_id);
+  const sent = JSON.stringify([detail, afterWithdrawal, await listMyInvoices(payer.partyId, { limit: 10, cursor: undefined })]);
+  for (const secret of [`pc-${own.invoice_id}`, "pc-second", correction.correction_id, correction.withdrawal_id, correction.actor_id, correction.source_event_id, "req-1", ...entryIds, payer.partyId, organizer].filter((s): s is string => typeof s === "string" && s.length > 0)) {
+    assert.equal(sent.includes(secret), false, `the response must not contain ${secret}`);
+  }
+  assert.deepEqual(Object.keys(detail).sort(), [
+    "allocationId", "confirmations", "currency", "feeAmount", "feeBasisAmount", "feeRatePercent", "history", "invoiceId", "invoiceNumber", "issuedAt",
+    "liableSide", "opportunityId", "opportunityTitle", "outstanding", "outstandingAmount", "settledAt", "status", "statusNotice", "tariffModel",
+  ]);
+  assert.deepEqual(Object.keys(detail.confirmations[0]).sort(), ["confirmedAt", "paidAt", "sequence", "state", "withdrawnAt"]);
+  assert.deepEqual(Object.keys(detail.history[0]).sort(), ["cause", "confirmationSequence", "previousStatus", "recordedAt", "resultingStatus"]);
+
+  // Another party's invoice and an invoice that does not exist give the same answer.
+  const refusal = (p: Promise<unknown>) => p.then(() => "ok", (e: DomainError) => JSON.stringify([e.code, e.getStatus(), e.message]));
+  const foreignAnswer = await refusal(getMyInvoice(payer.partyId, others.invoice_id));
+  assert.equal(foreignAnswer, await refusal(getMyInvoice(payer.partyId, randomUUID())));
+  assert.ok(foreignAnswer.startsWith('["NOT_FOUND",404,'), foreignAnswer);
+  // The organizer's side of the same deal is a different party's invoice too.
+  assert.equal(await refusal(getMyInvoice(payer.partyId, (await invoicesOf(titled))[0].invoice_id)), foreignAnswer);
+  // The other party sees its own invoice and none of the payer's.
+  assert.deepEqual((await listMyInvoices(other.partyId, { limit: 10, cursor: undefined })).items.map((i) => i.invoiceId), [others.invoice_id]);
 });
 
