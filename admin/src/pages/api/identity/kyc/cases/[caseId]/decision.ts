@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caseId,
       ipAddress: clientIp(req),
       detail: { outcome: command.outcome, identityStatus: result.status },
-    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId));
+    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId, `answered ${result.status}`));
     res.status(result.status).json(result.body);
   } catch (err) {
     await writeKycAudit({
@@ -67,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caseId,
       ipAddress: clientIp(req),
       detail: { outcome: command.outcome, reason: err instanceof CommandOutcomeUnknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable" },
-    }).catch(() => undefined);
+    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId, err instanceof CommandOutcomeUnknown ? "outcome_unknown" : "not_executed"));
     if (err instanceof OperatorTokenRefused) {
       await endRefusedOperatorSession(access.session);
       res.status(401).json(OPERATOR_REFUSED_BODY);

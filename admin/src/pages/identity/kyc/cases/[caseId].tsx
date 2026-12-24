@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
@@ -130,7 +130,12 @@ export default function KycCasePage() {
     void load();
   }, [load]);
 
+  const sending = useRef(false);
+
+  /** After any refusal or lost answer the case is read again, so a repeat acts on its present state. */
   async function act(path: string, payload: Record<string, unknown>, success: string) {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -143,8 +148,13 @@ export default function KycCasePage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         const code = typeof body.code === "string" ? body.code : "";
-        setError(ERROR_TEXT[code] || `اقدام انجام نشد (${res.status}).`);
+        if (code === "COMMAND_OUTCOME_UNKNOWN" || (!ERROR_TEXT[code] && res.status >= 500)) {
+          await outcomeUnknown();
+          return;
+        }
+        setError(ERROR_TEXT[code] || `درخواست پذیرفته نشد (${res.status}).`);
         setConfirming(null);
+        await load();
         return;
       }
       setNotice(success);
@@ -152,11 +162,19 @@ export default function KycCasePage() {
       setConfirming(null);
       await load();
     } catch {
-      setError("سرویس در دسترس نیست. تغییری اعمال نشد.");
-      setConfirming(null);
+      await outcomeUnknown();
     } finally {
+      sending.current = false;
       setBusy(false);
     }
+  }
+
+  /** The case is hidden until it was read again; the typed reason stays. */
+  async function outcomeUnknown() {
+    setError(ERROR_TEXT.COMMAND_OUTCOME_UNKNOWN);
+    setConfirming(null);
+    setDetail(null);
+    await load();
   }
 
   const actionable = detail?.status === "under_review";

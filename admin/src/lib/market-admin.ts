@@ -40,7 +40,8 @@ async function audit(
       detail,
     });
   } catch {
-    // A failed audit write never turns a denial into an approval.
+    // A failed audit write never turns a denial into an approval, and never hides what was done.
+    console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action, status, target: target ?? null }));
   }
 }
 

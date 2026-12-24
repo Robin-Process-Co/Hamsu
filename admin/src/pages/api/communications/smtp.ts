@@ -7,6 +7,7 @@ import {
   updateSmtpSettings,
 } from "../../../lib/admin-smtp";
 import { clientIp, requireSession } from "../../../lib/http";
+import { refuseUnconfirmedOperator } from "../../../lib/operator-refusal";
 
 /**
  * Admin SMTP connection settings (D-128 / D-129).
@@ -48,6 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === "PUT") {
+    if (await refuseUnconfirmedOperator(session, res)) return;
     const body = (req.body || {}) as Record<string, unknown>;
     try {
       const updated = await updateSmtpSettings({

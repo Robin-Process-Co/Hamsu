@@ -259,7 +259,7 @@ check("narrower scope: `reset-password` without `manage` cannot disable or delet
   const result = await powers(await as("setup"), id, "op-narrow");
   console.log(`     reset-password only: ${JSON.stringify(result)}`);
   await root("DELETE", `/users/${id}`);
-  assert.deepEqual([result.disable, result.delete], [403, 403]);
+  assert.deepEqual(result, { password: 204, totp: 403, signOut: 403, disable: 403, delete: 403, removeTotp: 403 });
 });
 check("closed between uses: a disabled setup client gets no token, and one issued before stops working", async () => {
   const issued = await as("setup");

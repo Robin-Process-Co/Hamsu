@@ -8,6 +8,7 @@ import {
   sessionIsSuperAdminSingleton,
 } from "../../../lib/admin-rbac";
 import { clientIp, requireSession } from "../../../lib/http";
+import { refuseUnconfirmedOperator } from "../../../lib/operator-refusal";
 
 /**
  * Permission-management API (grant/revoke grantable catalog keys).
@@ -39,6 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     return;
   }
+
+  if ((req.method === "POST" || req.method === "DELETE") && (await refuseUnconfirmedOperator(session, res))) return;
 
   if (req.method === "POST") {
     const body = (req.body || {}) as Record<string, unknown>;

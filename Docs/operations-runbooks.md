@@ -390,6 +390,11 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
 - Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
 - While an operator uses the panel, the Admin backend renews the identity provider's session at most once a minute, so both 30-minute idle limits count the same activity. The limits themselves are unchanged. A session the identity provider has ended also ends in the panel, at the next page read.
+- **Identity provider without an answer (proposed values, for owner review):** one call waits at most 10 s, and 5 s at sign-out. Page reads renew at most four sessions at a time, on database connections of their own; after one attempt without an answer, page reads leave the provider alone for one minute. No session lifetime depends on these values.
+  - The Super Admin keeps reading. Other operators are refused, because their account cannot be checked, but their session is not ended.
+  - No command is sent, and the panel refuses its own writes (grants, SMTP, Finnotech) with `IDENTITY_UNAVAILABLE`.
+  - Sign-out ends the panel session at once. `POST /api/auth/logout` answers `identityProviderSignedOut: false`, and the audit record says `unconfirmed`, when the provider did not confirm the end of its own session. That one then ends by its idle limit.
+- **Unknown outcome:** when a command may have been executed but no usable answer arrived, the page says so and reads the present state again before a repeat is possible. Nothing is sent a second time by itself.
 - The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
 
 **Key rotation.** Never activate a key that has not been delivered.

@@ -91,7 +91,8 @@ const ERROR_LABELS: Record<string, string> = {
 /** Message for a failed request: a known stable code in Persian, otherwise a general line with the status. */
 export function marketErrorLabel(code: unknown, status: number): string {
   if (typeof code === "string" && ERROR_LABELS[code]) return ERROR_LABELS[code];
-  return `انجام درخواست ممکن نشد (${status}). تغییری انجام نشد.`;
+  if (status === 0 || status >= 500) return ERROR_LABELS.COMMAND_OUTCOME_UNKNOWN;
+  return `درخواست پذیرفته نشد (${status}).`;
 }
 
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {

@@ -7,8 +7,31 @@ export type MarketResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; code: string | null; message: string };
 
-/** One same-origin call to the Admin marketplace API. A lost session returns to the login page. */
+/** Fired when a command may have been executed although no answer arrived: every list on the page reloads. */
+const OUTCOME_UNKNOWN_EVENT = "hamsu:command-outcome-unknown";
+const sending = new Set<string>();
+
+/**
+ * One same-origin call to the Admin marketplace API. A lost session returns to the login page.
+ * The same command is not sent twice at once, and never again by itself.
+ */
 export async function marketFetch<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
+  if (init?.method !== "POST") return request<T>(path);
+  const key = `${path} ${JSON.stringify(init.body ?? null)}`;
+  if (sending.has(key)) return { ok: false, status: 409, code: null, message: "همین درخواست در حال ارسال است." };
+  sending.add(key);
+  try {
+    const result = await request<T>(path, init);
+    if (!result.ok && (result.code === "COMMAND_OUTCOME_UNKNOWN" || (result.code === null && (result.status === 0 || result.status >= 500)))) {
+      window.dispatchEvent(new Event(OUTCOME_UNKNOWN_EVENT));
+    }
+    return result;
+  } finally {
+    sending.delete(key);
+  }
+}
+
+async function request<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
   let res: Response;
   try {
     res = await fetch(`/api/marketplace${path}`, {
@@ -17,7 +40,7 @@ export async function marketFetch<T>(path: string, init?: { method?: "POST"; bod
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch {
-    return { ok: false, status: 0, code: null, message: "ارتباط با پنل برقرار نشد. تغییری انجام نشد." };
+    return { ok: false, status: 0, code: null, message: init ? marketErrorLabel(null, 0) : "ارتباط با پنل برقرار نشد." };
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401) {
@@ -26,7 +49,8 @@ export async function marketFetch<T>(path: string, init?: { method?: "POST"; bod
   }
   if (!res.ok) {
     const code = typeof body.code === "string" ? body.code : null;
-    return { ok: false, status: res.status, code, message: marketErrorLabel(code, res.status) };
+    const message = init || code ? marketErrorLabel(code, res.status) : `بارگذاری ممکن نشد (${res.status}).`;
+    return { ok: false, status: res.status, code, message };
   }
   return { ok: true, data: body as T };
 }
@@ -78,5 +102,9 @@ export function useMarketLoad<T>(path: string | null): {
     };
   }, [path, tick]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  useEffect(() => {
+    window.addEventListener(OUTCOME_UNKNOWN_EVENT, reload);
+    return () => window.removeEventListener(OUTCOME_UNKNOWN_EVENT, reload);
+  }, [reload]);
   return { data, loading, error, reload };
 }
