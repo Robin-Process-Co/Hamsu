@@ -2322,7 +2322,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:**
   1. Two settings carry the Tiered model of D-027 and D-041: `fees.tiered_window_days` (the rolling window `X`) and `fees.tiered_schedule` (ordered tiers, each with an upper volume bound in whole IRR and a percentage; a tier covers volumes above the previous bound up to and including its own, as in D-046; the last tier has no bound). One schedule serves both sides (D-041).
   2. They follow the same typed validation, versioning, maker-checker approval, immutable publication and audit as every setting.
-  3. No tier bound, rate or window is seeded, documented in the registry or activated by this decision. The Fixed 1.0% model (D-046, D-048) stays available and stays the documented model.
+  3. No tier bound, rate or window is seeded, documented in the registry or activated by this decision. *(Amended by D-170 on 2026-12-24: the owner's default window and schedule are documented in the registry as draft values; still nothing is seeded or activated.)* The Fixed 1.0% model (D-046, D-048) stays available and stays the documented model.
   4. `fees.tariff_model` = `tiered` cannot be published without both settings, and `fixed` cannot be published without `fees.fixed_percent`. An incomplete model refuses opportunity publication; Fixed is never used in place of Tiered.
   5. The volume calculation is unchanged (D-028, D-029). Until an authoritative settled-volume source exists, an allocation whose bound model is Tiered is held (`tiered_tariff_inputs_unavailable`).
 - **Explicitly unresolved (not settled here):** the commercial Tiered values to publish; the service that provides each party's settled volume.
@@ -2342,3 +2342,92 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** whether the publisher must differ from the authors and approver (not required, as in D-154).
 - **Affected documents:** `admin-panel.md`; `data-models.md` §1.1, §1.2, §6.1; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Closes finding F4. Extends D-153 item 8; changes no permission.
+
+### D-166 — Tiered volume window: complete Asia/Tehran calendar days
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §1)
+- **Decision:**
+  1. The Tiered window is counted in complete calendar days of `Asia/Tehran`. For an allocation created on Tehran date `D` with window length `X`, the window starts at 00:00 Tehran on `D − X` (inclusive) and ends at 00:00 Tehran on `D` (exclusive). The current, incomplete day is excluded.
+  2. A party's tier changes only at Tehran midnight. Times are stored as UTC instants; day boundaries come from the time-zone rules.
+  3. The window length is configurable through the Admin workflow (`fees.tiered_window_days`). Its initial default is 30 days. The owner selected it as the initial configuration proposal under the instruction to provide defaults; it is a draft value and is published only through maker-checker.
+  4. The window length and schedule bound to an opportunity at publication stay immutable (D-155).
+  5. Late facts: the volume of a day is fixed at its start. An entry recorded on day `D` does not count for allocations of day `D`, even when it qualified earlier; it counts from the next day while it is inside the window. Delayed processing never changes a tier during the day.
+- **Explicitly unresolved (not settled here):** none.
+- **Affected documents:** `fees-invoices-payment.md` §3; `proposals/FEE-tiered-settled-volume.md`; this Decision Log.
+- **Effect:** Settles the window form left open by D-027 and D-159. Changes no stored determination.
+
+### D-167 — Settlement qualification and trading-party aggregation
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §2, §3, §8)
+- **Decision:**
+  1. Settled volume is credited only when both hold: the parent opportunity is `Closed, allocated`, and the liable party's own fee invoice is fully settled under authorized confirmation. The qualification instant is the later of the two authoritative times. D-028 and D-029 are unchanged.
+  2. A partial payment, an allocation alone or an unconfirmed payment creates no credit.
+  3. Volume is aggregated per stable, verified trading-party identity, with its organizer and participant activity together. It is never aggregated by login account, username, email or individual representative.
+  4. The two liable parties of one allocation are qualified independently.
+  5. Where the authoritative trading-party identity is unavailable, nothing is credited and no identity or eligibility mechanism is invented or activated.
+  6. IRR is the only enabled transaction currency. Non-IRR settled volume stays disabled until the approved FX infrastructure is operational. It is a mandatory tracked dependency: conversion uses the opportunity's fixed fee FX rate. Existing FX decisions are unchanged.
+- **Explicitly unresolved (not settled here):** the authoritative source of the trading-party identity for `competition-service`.
+- **Affected documents:** `fees-invoices-payment.md` §3; `proposals/FEE-tiered-settled-volume.md`; this Decision Log.
+- **Effect:** Settles the counting instant and the role question. Preserves D-028, D-029.
+
+### D-168 — Correction of an erroneous payment confirmation: singleton Super Admin only
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §4)
+- **Decision:**
+  1. Only the singleton Super Admin may authorize the withdrawal or correction of an erroneous payment confirmation. The authority is not delegable. No other business permission is created or inferred.
+  2. The correction command requires the current authenticated Super Admin identity, a mandatory reason and supporting evidence, the original confirmation and ledger references, and idempotency with replay protection. It writes an immutable correction record with before and after values, time and actor.
+  3. Corrections are appended to the ledger; no row is edited or deleted. A credit is reversed at most once. A reversal counts only where the credit it withdraws counts, so a total cannot become negative and a credit outside the window is not subtracted.
+  4. Corrections apply prospectively under the calendar-window rules of D-166. Historical invoices are never recalculated automatically.
+  5. The historical-approval semantics of D-162 are preserved.
+- **Explicitly unresolved (not settled here):** none.
+- **Affected documents:** `fees-invoices-payment.md` §3, §8; `proposals/FEE-tiered-settled-volume.md` §5; this Decision Log.
+- **Effect:** Defines the only path that can reduce credited volume. Adds no permission key.
+
+### D-169 — Historical settled volume is backfilled from authoritative records
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §5)
+- **Decision:**
+  1. Verifiable historical settled volume is imported from authoritative allocations, invoices and payment confirmations.
+  2. The import requires read-only source reconciliation, a dry-run report, duplicate detection, idempotency, exclusion of synthetic and test records, complete source attribution, and explicit approval before any live import.
+  3. A missing or incomplete ledger is not a valid zero-volume history: Tiered allocations of the affected party are held.
+- **Explicitly unresolved (not settled here):** none.
+- **Affected documents:** `fees-invoices-payment.md` §3; `proposals/FEE-tiered-settled-volume.md`; this Decision Log.
+- **Effect:** Settles the history question. Authorizes no live import.
+
+### D-170 — Default Tiered schedule (amends D-159 item 3)
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §6, §7, §11)
+- **Decision:**
+  1. Initial configurable defaults: window 30 days (D-166) and, in IRR, settled volume 0 through 100,000,000,000 at 1.0%; above 100,000,000,000 through 500,000,000,000 at 0.8%; above 500,000,000,000 through 1,000,000,000,000 at 0.6%; above 1,000,000,000,000 at 0.4%.
+  2. The percentage of the tier that holds the party's settled volume applies to the whole fee basis of the new allocation. Brackets are not marginal. The new allocation never contributes to its own tier (D-029).
+  3. Thresholds, rates and window length stay configurable and versioned through the approved Admin workflow.
+  4. **Amendment of D-159 item 3:** the defaults are now documented in the registry so that they can fill an initial draft. They do not bypass maker-checker approval and do not become active by themselves. The documented model stays Fixed.
+  5. Fixed stays an independent model and is never substituted for unavailable Tiered inputs.
+  6. The settled-volume ledger follows `proposals/FEE-tiered-settled-volume.md`: Flyway migrations, append-only records, immutable fee-determination evidence. It may be delivered in a separately reviewable change; until then a Tiered allocation is held (D-159 item 5).
+- **Explicitly unresolved (not settled here):** none.
+- **Affected documents:** `fees-invoices-payment.md` §3; `admin-panel.md`; `proposals/FEE-tiered-settled-volume.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Supersedes the owner's statement of 2026-12-24 that the discussed rates were not approved values. Publishes no tariff.
+
+### D-171 — SMS is a mandatory channel for configuration-synchronization alerts
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Approved Tiered Fee Rules and Configuration Release", 2026-12-24, §9)
+- **Decision:**
+  1. SMS is a mandatory alert channel for configuration synchronization. The purchased providers are Finnotech and Magfa.
+  2. The alert event contract covers failure and recovery notifications, deduplication, correlation and delivery status. It is coordinated with the infrastructure owner (Agent1) and the future notification assignment (Agent3).
+  3. No independent notification platform is built for it and no provider API contract is invented.
+  4. An emitted alert is not a delivered alert: delivery is reported per recipient and is recorded separately.
+- **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
+- **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
+- **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.

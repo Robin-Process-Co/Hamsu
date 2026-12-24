@@ -204,7 +204,8 @@ test("evidence D-160: an approver who wrote or edited the draft is refused, whoe
 test("publish D-158: the approved initial values form one consistent first version", async () => {
   await reset();
   const { SETTINGS } = await import("../../src/config/registry");
-  const changes = SETTINGS.filter((s) => s.documented).map((s) => change(s.key, s.documented!.value));
+  // The Tiered defaults (D-166, D-170) are draft values an operator may propose; they are not part of the first version.
+  const changes = SETTINGS.filter((s) => s.documented && !s.key.startsWith("fees.tiered_")).map((s) => change(s.key, s.documented!.value));
   const v = await publish({ publicationId: randomUUID(), expectedVersionNo: 0, changes }, "publisher-1");
   assert.equal(v.versionNo, 1);
   const entries = Object.fromEntries((await currentSnapshot()).entries.map((e) => [e.settingKey, e.value]));
@@ -212,7 +213,7 @@ test("publish D-158: the approved initial values form one consistent first versi
     [entries["publishing.currency_allowlist"], entries["publishing.platform_timezone"], entries["competition.rule_version"], entries["fees.tariff_model"], entries["fees.fixed_percent"]],
     [["IRR"], "Asia/Tehran", "competition-v1", "fixed", "1.0"],
   );
-  assert.equal("fees.tiered_schedule" in entries, false); // nothing illustrative is seeded
+  assert.equal("fees.tiered_schedule" in entries, false); // a default is published only when operators draft, approve and publish it
   // The rules identifier is not the configuration version: a new version leaves it as it is.
   const v2 = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("remainder.start_delay_minutes", 90)] }, "publisher-1");
   assert.equal(v2.versionNo, 2);

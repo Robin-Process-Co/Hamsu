@@ -143,19 +143,33 @@ export const SETTINGS: readonly Setting[] = [
     documented: { value: "1.0", source: "D-046" },
   },
   {
-    // Decision D-027: the rolling window over which a party's settled volume is counted.
+    // Decisions D-027, D-166: the number of complete Asia/Tehran calendar days, ending before the
+    // current day, over which a party's settled volume is counted.
     key: "fees.tiered_window_days", category: "fees", type: "integer", unit: "days", min: 1,
     labelEn: "Tiered tariff: volume window", labelFa: "تعرفهٔ پلکانی: بازهٔ محاسبهٔ حجم",
-    consumers: ["opportunity-service"], decisions: ["D-027", "D-159"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-027", "D-159", "D-166"], status: "approved",
+    documented: { value: 30, source: "D-166" },
   },
   {
     // Decisions D-027, D-041, D-046: one schedule for both sides. Tiers are ordered by volume in IRR;
     // a tier covers volumes above the previous upper bound up to and including its own, and the last
-    // tier has no upper bound. No rate or bound is stated here: they are published values only.
+    // tier has no upper bound. The rate of the tier that holds the party's settled volume applies to
+    // the whole fee basis of the new allocation; brackets are not marginal (Decision D-170).
+    // The documented value is the owner's initial default (D-170). Like every documented value it
+    // only fills a draft: it is published through maker-checker or not at all.
     key: "fees.tiered_schedule", category: "fees", type: "tariff_schedule", unit: null,
     labelEn: "Tiered tariff: volume tiers and rates", labelFa: "تعرفهٔ پلکانی: پله‌های حجم و نرخ‌ها",
     requires: ["fees.tiered_window_days"],
-    consumers: ["opportunity-service"], decisions: ["D-027", "D-041", "D-159"], status: "approved",
+    consumers: ["opportunity-service"], decisions: ["D-027", "D-041", "D-159", "D-170"], status: "approved",
+    documented: {
+      value: [
+        { upTo: "100000000000", percent: "1.0" },
+        { upTo: "500000000000", percent: "0.8" },
+        { upTo: "1000000000000", percent: "0.6" },
+        { upTo: null, percent: "0.4" },
+      ],
+      source: "D-170",
+    },
   },
 
   {

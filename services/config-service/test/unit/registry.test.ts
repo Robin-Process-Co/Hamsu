@@ -33,12 +33,22 @@ test("registry D-156: document limits are 1024-based byte counts", () => {
   );
 });
 
-test("registry D-159: Tiered tariff settings exist and carry no value: no rate or bracket is seeded", () => {
-  for (const key of ["fees.tiered_schedule", "fees.tiered_window_days"]) {
-    const s = findSetting(key)!;
-    assert.equal(s.status, "approved", key);
-    assert.equal(s.documented, undefined, key);
-  }
+test("registry D-166, D-170: the Tiered defaults are draft values only; they are valid and never the active model", () => {
+  const window = findSetting("fees.tiered_window_days")!;
+  const schedule = findSetting("fees.tiered_schedule")!;
+  assert.deepEqual([window.status, window.documented], ["approved", { value: 30, source: "D-166" }]);
+  assert.equal(schedule.documented!.source, "D-170");
+  assert.deepEqual(schedule.documented!.value, [
+    { upTo: "100000000000", percent: "1.0" },
+    { upTo: "500000000000", percent: "0.8" },
+    { upTo: "1000000000000", percent: "0.6" },
+    { upTo: null, percent: "0.4" },
+  ]);
+  const checked = checkValue(schedule, schedule.documented!.value);
+  assert.equal(checked.ok, true);
+  assert.equal(checkValue(window, 30).ok, true);
+  // The documented model stays Fixed: a default schedule does not select Tiered.
+  assert.equal(findSetting("fees.tariff_model")!.documented!.value, "fixed");
   assert.equal(findSetting("fees.fixed_percent")!.documented!.value, "1.0"); // the approved Fixed 1% stays available
   assert.equal(SETTINGS.some((s) => /tolerance/.test(s.key)), false); // D-158 R7: no quantity tolerance setting
 });
