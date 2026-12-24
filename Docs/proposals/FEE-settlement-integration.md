@@ -94,10 +94,10 @@ No migration, backfill or reconciliation has been written into the service or ru
 | `recorded_id` | The id as it stands in ledger rows and invoices |
 | `trading_party_id` | The canonical party it belongs to, as stated by `identity-service` |
 | `kind` | `pre_contract_id` (an organization or account id recorded before the contract) or `party_join` (two parties found to be one) |
-| `identity_mapping_reference` | The identity audit record of this mapping (PR #45 §6: both ids, evidence cases, approver, time) |
+| `identity_mapping_reference` | The `mappingId` of the identity step that gave this party (PR #45 §4.1); unique, and the idempotency and audit key |
 | `effective_tehran_date` | First Tehran day on which aggregation follows it; never earlier than the day after recording |
 | `report_sha256`, `approval_reference` | The approved dry-run report and the owner's approval of it |
-| `revokes_alias_id` | Set on a record that ends an earlier alias; the earlier record stays |
+| `supersedes_alias_id` | Set on a record that replaces the earlier alias of the same `recorded_id`, because its party was later joined to another or the mapping was withdrawn; the earlier record stays |
 | `recorded_at` | Service clock |
 
 Update and delete are refused by trigger, as for the ledger tables. Each record emits one outbox event.
@@ -107,7 +107,8 @@ Update and delete are refused by trigger, as for the ledger tables. Each record 
 | Collision | Detection | Handling |
 |---|---|---|
 | One recorded id, two parties | The identity answer, or an existing alias, names a different party for the id | The id is not mapped. Reported to the identity owner |
-| Chain | The target of a mapping is itself the `recorded_id` of an active alias, or the source is an alias target | Refused. Resolution is one step only; a `party_join` must name the final surviving party |
+| Later join of a target | Identity joins the party of an existing alias to another (a → b, then b → c); its answer for a then names c, with both steps | Not a collision. A new alias a → c supersedes a → b, and b → c is recorded for rows held under b. The ledger stores the final party identity names and never walks a chain itself |
+| Answer and steps disagree | The `partyId` of an answer is not the party of its last step, or a step is missing its `mappingId` | Refused. Reported to the identity owner |
 | Cycle | A → B while B → A is active | Refused |
 | Target unknown | `identity-service` does not confirm the target as a current party | Refused |
 | Both sides of one allocation | After mapping, the organizer row and the participant row of one allocation resolve to one party | Held for the owner (A-8). Neither row is counted for that party until ruled |
@@ -116,6 +117,7 @@ Update and delete are refused by trigger, as for the ledger tables. Each record 
 #### A.7.4 Ambiguous and missing mappings
 
 - Identity answers per recorded id with exactly one of: a party id; `unmapped` with a reason (not verified, evidence conflict, foreign review procedure open, several approved records awaiting the owner's choice).
+- An account of a party that was joined to another acts for nobody until its access is decided (context reason `TRADING_PARTY_SUPERSEDED`, party id null): it cannot take part, so it adds no volume under the old id.
 - An `unmapped` id gets no alias and no guess. Names, emails, phone numbers, national ids and registration data are never read by `competition-service` to help.
 - While an id is unmapped, a Tiered determination that would need it is refused with a hold. Its volume is not zero and Fixed is not substituted (A-7).
 - The prerequisite `trading_party_identity_confirmed` is recorded only by an approved run whose report lists every recorded id as mapped, already canonical, or unmapped-and-held.
@@ -129,7 +131,7 @@ Update and delete are refused by trigger, as for the ledger tables. Each record 
 
 #### A.7.6 Prevention of double counting
 
-- Every ledger entry resolves to exactly one party on a given Tehran day: its own id, or the single active alias of that id. One step, no chains.
+- Every ledger entry resolves to exactly one party on a given Tehran day: its own id, or the single active alias of that id. The ledger reads one alias and follows no chain; a later join replaces the alias (A.7.3).
 - The unique credit per recorded id and allocation stays. A second unique rule is checked on the resolved party (A.7.3, last row).
 - The determination stores the entry ids and the alias ids it used, so each counted amount can be traced to one party.
 - Reconciliation after every run, read-only: the sum of resolved volumes over all parties equals the sum of all counted entries; the sets of entries counted for two parties on one day are disjoint; no entry is counted under both its recorded id and its party.
@@ -142,14 +144,14 @@ Each alias holds the identity reference, the report hash and the approval. The d
 #### A.7.8 Reconciliation steps (each needs its own approval before it touches real data)
 
 1. **Inventory, read-only.** Distinct recorded ids in invoices and ledger rows, with row counts and amounts.
-2. **Identity answer.** `identity-service` maps the inventory. The transport (a read for service callers, or a signed export) is not defined yet; it is the identity owner's to specify.
+2. **Identity answer.** One service read per recorded id, as the identity owner specified on 2026-12-24 (PR #45 §4.1; reported, not verified by Agent2): `GET /internal/identity/trading-party-resolution/{recordedId}`, contract version 1, with the service token of the participation context. The answer is exactly one of `canonical`, `mapped` or `unmapped` (reason `NO_APPROVED_MAPPING`; an unknown id answers the same), with the final `partyId` or null and the approved `steps` (`mappingId`, `kind`, `partyId`, `effectiveAt`). No caller has credentials yet, no route writes a mapping and none exists.
 3. **Dry run.** Classification by A.7.3 and A.7.4, the report and its hash. Writes nothing.
 4. **Owner approval** of that report.
 5. **Execution.** Appends aliases only.
 6. **Verification.** The checks of A.7.6; a difference stops Tiered for the parties concerned.
 7. **Order with the historical import (D-169):** the mapping run comes first, so the import's own dry run can show every row under a canonical party.
 
-**Wrong mapping.** Ended by a further record (`revokes_alias_id`) from a further identity decision, effective from the next Tehran day; past determinations stay as issued.
+**Wrong mapping.** Ended by a further record (`supersedes_alias_id`) from a further identity decision, effective from the next Tehran day; past determinations stay as issued.
 
 ## B. `payment.confirmed` — proposed contract
 
