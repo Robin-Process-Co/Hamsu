@@ -19,9 +19,11 @@ setup_tree() {
   cp "$ROOT_DIR/infra/nginx/admin-http.conf.template" "$WORK/infra/nginx/"
   cp "$ROOT_DIR/infra/nginx/admin-https.conf.template" "$WORK/infra/nginx/"
   cp "$ROOT_DIR/infra/nginx/admin-https-disabled.conf" "$WORK/infra/nginx/"
+  cp "$ROOT_DIR/infra/nginx/admin-legacy-redirect.conf.template" "$WORK/infra/nginx/"
   cat > "$WORK/infra/nginx/admin-public.env" <<'EOF'
 ADMIN_PUBLIC_HOST=norvex407.site
 ADMIN_PUBLIC_IPV4=149.33.57.212
+ADMIN_LEGACY_HOST=admin.149-33-57-212.sslip.io
 EOF
   printf 'admin-cert\n' > "$WORK/var/certbot/conf/live/admin.example/fullchain.pem"
   cat > "$WORK/infra/nginx/main-public.env" <<'EOF'
@@ -192,11 +194,11 @@ fi
 setup_tree all_ok
 printf 'server { server_name app.149-33-57-212.sslip.io; ssl_certificate live; }\n' > "$WORK/var/nginx/hamsu/main-https.conf"
 prepare_edge
-if ! grep -q 'sslip' "$WORK/var/nginx/hamsu/main-https.conf" \
-  && grep -q "Placeholder until" "$WORK/var/nginx/hamsu/main-https.conf"; then
-  pass "prepare does not keep a server of a retired name"
+if grep -q 'server_name app.149-33-57-212.sslip.io;' "$WORK/var/nginx/hamsu/main-https.conf" \
+  && ! grep -q "Placeholder until" "$WORK/var/nginx/hamsu/main-https.conf"; then
+  pass "prepare keeps the working sslip HTTPS server before the canonical certificate exists"
 else
-  fail "prepare does not keep a server of a retired name"
+  fail "prepare keeps the working sslip HTTPS server before the canonical certificate exists"
 fi
 
 setup_tree all_ok
@@ -515,11 +517,19 @@ if grep -q 'X-Hamsu-Registration-Secure 1' "$ROOT_DIR/infra/nginx/main-https.con
   && grep -q 'location /realms/' "$ROOT_DIR/infra/nginx/main-https.conf.template" \
   && grep -q 'location /api/' "$ROOT_DIR/infra/nginx/main-https.conf.template" \
   && grep -q 'ssl_reject_handshake on' "$ROOT_DIR/infra/nginx/edge.conf" \
-  && ! grep -qE 'proxy_pass|return 30' <(sed -n '/listen 80 default_server/,/^}/p' "$ROOT_DIR/infra/nginx/edge.conf") \
+  && grep -q 'location = /api/v1/auth/login/start { return 403; }' "$ROOT_DIR/infra/nginx/edge.conf" \
   && grep -q 'location = /api/v1/auth/login/start { return 403; }' "$ROOT_DIR/infra/nginx/main-http.conf.template"; then
   pass "working D-136 HTTPS authentication headers and public HTTP password rejection are retained"
 else
   fail "working D-136 HTTPS authentication headers and public HTTP password rejection are retained"
+fi
+
+setup_tree all_ok
+if grep -q 'dev-issue' "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh" \
+  && grep -q 'development issuance cannot target the canonical host' "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"; then
+  pass "development origin issuance remains available and cannot target app-hamsu.com"
+else
+  fail "development origin issuance remains available and cannot target app-hamsu.com"
 fi
 
 setup_tree parent_deny
@@ -596,13 +606,14 @@ fi
 admin_tree
 prepare_edge >/dev/null
 if grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-http.conf" \
-  && ! grep -rq "sslip" "$WORK/var/nginx/hamsu" \
+  && grep -q "server_name admin.149-33-57-212.sslip.io;" "$WORK/var/nginx/hamsu/admin-http.conf" \
   && grep -q 'return 403' "$WORK/var/nginx/hamsu/admin-http.conf" \
+  && grep -q "proxy_pass http://admin_panel" "$WORK/var/nginx/hamsu/admin-https.conf" \
   && grep -q "MAIN-HTTPS-UNTOUCHED" "$WORK/var/nginx/hamsu/main-https.conf" \
   && [[ ! -f "$WORK/var/nginx/hamsu/main-http.conf" ]]; then
-  pass "Admin prepare renders the canonical name only and leaves Main alone"
+  pass "Admin prepare keeps the legacy Admin server and both Admin HTTP names, and leaves Main alone"
 else
-  fail "Admin prepare renders the canonical name only and leaves Main alone"
+  fail "Admin prepare keeps the legacy Admin server and both Admin HTTP names, and leaves Main alone"
 fi
 
 admin_tree
@@ -610,8 +621,7 @@ issue_cert >/dev/null
 if [[ "$ISSUED_HOST" == "norvex407.site" ]] \
   && grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-https.conf" \
   && grep -q "X-Hamsu-Plane admin" "$WORK/var/nginx/hamsu/admin-https.conf" \
-  && ! grep -rq "sslip" "$WORK/var/nginx/hamsu" \
-  && [[ -s "$WORK/var/certbot/conf/live/admin.149-33-57-212.sslip.io/fullchain.pem" ]] \
+  && grep -q "server_name admin.149-33-57-212.sslip.io;" "$WORK/var/nginx/hamsu/admin-https.conf" \
   && grep -q "MAIN-HTTPS-UNTOUCHED" "$WORK/var/nginx/hamsu/main-https.conf" \
   && grep -qx "ADMIN_PANEL_ORIGIN=https://norvex407.site" "$WORK/.env" \
   && grep -qx "ADMIN_PUBLIC_HOST=norvex407.site" "$WORK/.env" \
@@ -622,9 +632,9 @@ if [[ "$ISSUED_HOST" == "norvex407.site" ]] \
   && grep -q "^17 3,15 .*renew app-hamsu.com " "$WORK/cron" \
   && grep -q "^47 3,15 .*renew norvex407.site " "$WORK/cron" \
   && grep -q "^7 6 .* monitor " "$WORK/cron"; then
-  pass "Admin issue activates norvex407.site only, keeps the retired certificate file, sets only Admin origins, and schedules both certificates"
+  pass "Admin issue activates norvex407.site, keeps the legacy server, sets only Admin origins, and schedules both certificates"
 else
-  fail "Admin issue activates norvex407.site only, keeps the retired certificate file, sets only Admin origins, and schedules both certificates"
+  fail "Admin issue activates norvex407.site, keeps the legacy server, sets only Admin origins, and schedules both certificates"
 fi
 
 admin_tree
@@ -638,25 +648,26 @@ fi
 
 admin_tree
 issue_cert >/dev/null
-printf 'server { server_name admin.149-33-57-212.sslip.io; ssl_certificate live; }\n' >> "$WORK/var/nginx/hamsu/admin-https.conf"
-printf 'server { server_name admin.149-33-57-212.sslip.io; }\n' >> "$WORK/var/nginx/hamsu/admin-http.conf"
-refresh_https >/dev/null
+legacy_redirect >/dev/null
 if grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-https.conf" \
-  && grep -q "server_name norvex407.site;" "$WORK/var/nginx/hamsu/admin-http.conf" \
-  && ! grep -rq "sslip" "$WORK/var/nginx/hamsu" \
-  && [[ -s "$WORK/var/certbot/conf/live/admin.149-33-57-212.sslip.io/fullchain.pem" ]]; then
-  pass "refresh drops the retired Admin name over HTTP and HTTPS and keeps its certificate file"
+  && grep -q 'return 301 https://norvex407.site$uri;' "$WORK/var/nginx/hamsu/admin-https.conf" \
+  && ! grep -q 'request_uri' <(sed -n '/server_name admin.149-33-57-212.sslip.io;/,/^}/p' "$WORK/var/nginx/hamsu/admin-https.conf") \
+  && ! grep -q 'proxy_pass' <(sed -n '/server_name admin.149-33-57-212.sslip.io;/,/^}/p' "$WORK/var/nginx/hamsu/admin-https.conf") \
+  && [[ "$(grep -c 'proxy_pass http://admin_panel' "$WORK/var/nginx/hamsu/admin-https.conf")" -ge 1 ]]; then
+  pass "legacy Admin hostname only redirects navigation, without the query string or a proxy"
 else
-  fail "refresh drops the retired Admin name over HTTP and HTTPS and keeps its certificate file"
+  fail "legacy Admin hostname only redirects navigation, without the query string or a proxy"
 fi
 
-for retired in legacy-redirect dev-issue; do
-  if (main "$retired") >/dev/null 2>&1; then
-    fail "$retired is no longer a command"
-  else
-    pass "$retired is no longer a command"
-  fi
-done
+setup_tree all_ok
+set +e
+legacy_out="$(legacy_redirect 2>&1)"; legacy_rc=$?
+set -e
+if [[ "$legacy_rc" -ne 0 && "$legacy_out" == *"only to the Admin profile"* ]]; then
+  pass "legacy redirect is refused for the Main profile"
+else
+  fail "legacy redirect is refused for the Main profile"
+fi
 unset TLS_PROFILE
 
 refresh_tree() {
@@ -674,13 +685,13 @@ refresh_https > "$WORK/refresh.out" 2>&1 || true
 refresh_out="$(cat "$WORK/refresh.out")"
 conf="$WORK/var/nginx/hamsu/main-https.conf"
 if [[ "$refresh_out" == *"main_tls_refresh: PASS app-hamsu.com"* && "$RELOADS" -eq 1 ]] \
-  && ! grep -q 'OLD-RENDER' "$conf" && ! grep -q 'sslip' "$conf" \
+  && ! grep -q 'OLD-RENDER' "$conf" && grep -q 'TRANSITION' "$conf" \
   && grep -q 'server_name app-hamsu.com;' "$conf" \
   && grep -qF 'location ~ "^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$" {' "$conf" \
   && grep -q 'client_max_body_size 6m;' "$conf"; then
-  pass "refresh re-renders the active HTTPS server from the template and ignores a kept transition file"
+  pass "refresh re-renders the active HTTPS server from the template and keeps the transition server"
 else
-  fail "refresh re-renders the active HTTPS server from the template and ignores a kept transition file"
+  fail "refresh re-renders the active HTTPS server from the template and keeps the transition server"
   printf '%s\n' "$refresh_out"
 fi
 
@@ -689,8 +700,7 @@ nginx_test() { return 1; }
 set +e
 refresh_https >/dev/null 2>&1; refresh_rc=$?
 set -e
-if [[ "$refresh_rc" -ne 0 && "$RELOADS" -eq 0 && ! -f "$WORK/var/nginx/hamsu/main-http.conf" ]] \
-  && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.conf"; then
+if [[ "$refresh_rc" -ne 0 && "$RELOADS" -eq 0 ]] && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.conf"; then
   pass "refresh rejected by nginx -t restores the previous server and does not reload"
 else
   fail "refresh rejected by nginx -t restores the previous server and does not reload"
