@@ -383,9 +383,12 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 | Client | Can | Cannot (enforced by Keycloak) |
 |---|---|---|
 | `hamsu-admin-idp-reader` | Read accounts, the `super_admin` holders and admin events | Change anything |
-| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. Residual: `manage` also allows disabling the Super Admin |
+| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. `manage` also allows disabling or deleting the Super Admin, so the client is closed outside setup (below) |
 
 - The script stops without a change unless exactly one `super_admin` holder exists. If the Super Admin account is ever replaced, run it again: the permission names the account.
+- **The setup client is closed outside setup.** The script enables it only while the Super Admin has no authenticator, and disables it otherwise. While it is disabled, Keycloak refuses its secret and every token issued before. Daily sign-in, sign-out and TOTP do not use it.
+  - First setup and D-131 recovery need it open. The recovery script opens it. After the new authenticator is registered, run `admin-idp-clients-provision.sh` again (or deploy); the last line must say `setup_open=false`.
+  - Between those two moments its secret could still disable or delete the account. Admin events name the client; no alert exists yet.
 - It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
 - Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
 - Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
@@ -417,7 +420,24 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
 
-**Rollback.** Redeploy the previous revision; it still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+**Rollback.** See §1.15: after the migrations, a plain redeployment of the previous revision is refused. The previous code still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+
+### 1.15 Release and rollback on the development server
+
+**Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
+1. CI and dependency checks of that SHA, then the environment policy.
+2. File sync, a read-only check that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
+3. Identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
+4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist.
+   - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
+
+Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
+
+**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
+- **Preferred:** a forward fix through a pull request.
+- **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
 
