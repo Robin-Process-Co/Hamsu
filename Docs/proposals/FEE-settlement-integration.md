@@ -698,6 +698,8 @@ Order stays V6 (PR #42), V7, V8 (PR #40), V9 (PR #44), then V10. No applied migr
 - **Clean installation:** V1 to V10 on an empty database; first invoice is `…-000001` of its year. **Upgrade:** from V9 with or without invoice rows; rows keep their data, parts stay null. **Order of deployment:** the migration first, then the code; code that does not know the columns still inserts valid rows (unnumbered), which is one more reason for nullable.
 - **Rollback.** Migrations are forward-only. Before any number is issued, a further migration can drop the columns and the counter. After the first number is committed the columns are not dropped: the numbers are financial references. A faulty release is corrected by code, not by renumbering.
 - Voiding, confirmation, withdrawal, reconfirmation, debt restoration and configuration changes do not touch the three columns; the trigger refuses any attempt.
+- **Alternative raised by the infrastructure owner (Agent1): V10 stops with a clear error when invoice rows exist**, instead of leaving them unnumbered. It forces the historical decision before the release instead of after it and never numbers anything by itself. Its cost: an environment that already has invoices cannot be upgraded until the historical step is approved and run, and the upgrade tests in CI need a variant without rows. Both variants number nothing; the choice is between "upgrade and leave old rows unnumbered" and "refuse to upgrade". To be chosen at the design review.
+- **Condition for any deployment of V10:** the number of invoice rows on the target is read again at the deployment gate, by the infrastructure owner under their own authorization. The count of 2026-12-24 is a snapshot, not that check.
 
 ### H.4 Solar Hijri year
 
