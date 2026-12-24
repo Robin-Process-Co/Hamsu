@@ -45,6 +45,8 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
   const unassigned = tickets.filter((t) => !t.assigneeId && t.status !== "closed");
   const open = mine.find((t) => t.id === openId) ?? null;
   const [closing, setClosing] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<{ to: string | null } | null>(null);
+  const show = (to: string | null) => { setOpenId(to); setDraft(""); setSendFailed(false); setSwitching(null); };
   const conversation = useRef<HTMLDivElement>(null);
   const opened = open?.id;
   useEffect(() => { if (opened) conversation.current?.focus(); }, [opened]);
@@ -96,10 +98,13 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   { label: "وضعیت", cell: (t) => tag(t.status) },
                   { label: "خوانده‌نشده", cell: (t) => num(t.unread ?? 0) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
-                  { label: "گفتگو", cell: (t) => <Button variant="secondary" disabled={sending} aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { setOpenId(openId === t.id ? null : t.id); setDraft(""); setSendFailed(false); }}>باز کردن</Button> },
+                  { label: "گفتگو", cell: (t) => <Button variant="secondary" disabled={sending} aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { const to = openId === t.id ? null : t.id; if (draft.trim()) setSwitching({ to }); else show(to); }}>باز کردن</Button> },
                 ]}
               />
             </Panel>
+            {switching ? (
+              <Confirm text="پاسخ ارسال‌نشده حذف می‌شود." action="حذف پاسخ" onConfirm={() => show(switching.to)} onCancel={() => setSwitching(null)} />
+            ) : null}
             {open ? (
               <div ref={conversation} tabIndex={-1} aria-label={`گفتگوی ${open.reference}`} role="region">
               <Panel title={`${open.reference} — ${open.subject}`}>

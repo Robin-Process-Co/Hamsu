@@ -84,8 +84,8 @@ export default function CommunicationsReview() {
         {section === "delivery" ? <DeliveryMonitor can={can} deliveries={DELIVERIES} /> : null}
         {section === "contacts" ? (
           <Contacts can={can} contacts={contacts} groups={GROUPS}
-            onAdd={(input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
-            onToggle={(id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))}
+            onAdd={async (input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
+            onToggle={async (id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))}
             onSendCode={() => undefined}
             onConfirm={(id, channel, code) => {
               // Synthetic rule: this preview sends nothing and accepts only 123456.
@@ -96,12 +96,12 @@ export default function CommunicationsReview() {
         ) : null}
         {section === "templates" ? (
           <Templates can={can} templates={templates} publicationOpen={false}
-            onSaveDraft={(templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
-            onPublish={(chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
+            onSaveDraft={async (templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
+            onPublish={async (chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
         ) : null}
         {section === "routing" ? (
           <Routing can={can} groups={GROUPS} routes={routes}
-            onToggle={(route) => setRoutes((all) => {
+            onToggle={async (route) => setRoutes((all) => {
               const same = (r: Route) => r.eventType === route.eventType && r.groupId === route.groupId && r.channel === route.channel;
               return all.some(same) ? all.filter((r) => !same(r)) : [...all, route];
             })} />

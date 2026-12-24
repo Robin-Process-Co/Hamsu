@@ -4,7 +4,7 @@
  * checks the key of every operation again.
  */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { StatusBanner } from "../ui/StatusBanner";
 import { formatAdminDateTime } from "../../lib/admin-date";
@@ -42,8 +42,36 @@ const CAPABILITY: Record<string, string> = {
   "support:assign": "ارجاع تیکت‌ها", "support:manage": "مدیریت پشتیبانی", "support:reports_view": "دیدن گزارش پشتیبانی",
 };
 
+/** One command at a time; a command that is not confirmed is never reported as not executed. */
+export function useCommand() {
+  const [busy, setBusy] = useState(false);
+  const [unknown, setUnknown] = useState(false);
+  async function run(command: () => Promise<unknown>, done?: () => void) {
+    if (busy) return;
+    setBusy(true);
+    setUnknown(false);
+    try {
+      await command();
+      done?.();
+    } catch {
+      setUnknown(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, unknown, run, reset: () => setUnknown(false) };
+}
+
+export function CommandState({ busy, unknown }: { busy: boolean; unknown: boolean }) {
+  if (busy) return <p className={styles.muted} role="status">در حال ثبت…</p>;
+  return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید. متن شما پاک نشده است.</StatusBanner> : null;
+}
+
 /** Says what an action does before it is done. */
 export function Confirm({ text, action, onConfirm, onCancel }: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+  // Read while rendering: the cancel button takes focus before any effect runs.
+  const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
+  useEffect(() => () => { if (opener?.isConnected) opener.focus(); }, [opener]);
   return (
     <div className={styles.stack} role="alertdialog" aria-label={action} aria-describedby="confirm-text">
       <StatusBanner tone="warning"><span id="confirm-text">{text}</span></StatusBanner>

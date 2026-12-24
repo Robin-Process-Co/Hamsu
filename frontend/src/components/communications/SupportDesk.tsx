@@ -44,6 +44,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   const [leaving, setLeaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const back = useRef<HTMLSpanElement>(null);
   const viewKey = view.kind === "ticket" ? view.id : view.kind;
   const shownView = useRef(viewKey);
   // A new view takes focus to its heading; the first render does not move it.
@@ -107,14 +108,14 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
         {view.kind === "list" ? (
           readOnly ? null : <Button onClick={() => go({ kind: "new" })}>{t("support.newAction")}</Button>
         ) : (
-          <Button variant="tertiary" disabled={sending} onClick={() => (subject.trim() || body.trim() ? setLeaving(true) : go({ kind: "list" }))}>{t("support.back")}</Button>
+          <span ref={back}><Button variant="tertiary" disabled={sending} onClick={() => (subject.trim() || body.trim() ? setLeaving(true) : go({ kind: "list" }))}>{t("support.back")}</Button></span>
         )}
       </header>
       {leaving ? (
         <Alert tone="warning" title={t("support.discardTitle")}>
           <p>{t("support.discardBody")}</p>
           <div className={styles.actions}>
-            <Button variant="secondary" onClick={() => setLeaving(false)}>{t("support.keep")}</Button>
+            <Button variant="secondary" autoFocus onClick={() => { setLeaving(false); back.current?.querySelector("button")?.focus(); }}>{t("support.keep")}</Button>
             <Button variant="tertiary" onClick={() => go({ kind: "list" })}>{t("support.discard")}</Button>
           </div>
         </Alert>
@@ -156,6 +157,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
               aria-describedby={submitted && !body.trim() ? "support-body-error" : undefined} onChange={(e) => setBody(e.target.value)} />
           </label>
           {submitted && !body.trim() ? <p id="support-body-error" className={styles.error} role="alert">{t("support.messageRequired")}</p> : null}
+          <p className={styles.muted}>{t("support.async")}</p>
           <div className={styles.actions}><Button type="submit" disabled={sending}>{t("support.send")}</Button></div>
         </form>
       ) : null}

@@ -75,6 +75,23 @@ for (const width of WIDTHS) {
       await must(page.getByText("sample body"));
     });
 
+    await step(`main-support-unsent-text-${lang}`, width, async (page) => {
+      const words = lang === "fa"
+        ? { back: "بازگشت به درخواست‌ها", keep: "ادامهٔ نوشتن", title: "متن ارسال‌نشده", warning: "رمز عبور" }
+        : { back: "Back to requests", keep: "Keep writing", title: "Unsent text", warning: "password" };
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: t.newAction }).click();
+      const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
+      if (!(await focused(page.getByRole("heading", { level: 1 })))) throw new Error("heading not focused");
+      await must(page.getByText(words.warning));
+      await page.getByLabel(t.subject).fill("sample subject");
+      await page.getByRole("button", { name: words.back }).click();
+      await must(page.getByText(words.title));
+      if (!(await focused(page.getByRole("button", { name: words.keep })))) throw new Error("warning not focused");
+      await page.getByRole("button", { name: words.keep }).click();
+      if (!(await focused(page.getByRole("button", { name: words.back })))) throw new Error("focus not returned");
+    });
+
     await step(`main-support-reopen-and-files-${lang}`, width, async (page) => {
       const labels = lang === "fa"
         ? { old: "درخواست قدیمی", recent: "تغییر زبان حساب", open: "پرسش درباره مدارک", back: "بازگشت به درخواست‌ها", reason: "دلیل بازگشایی", reopen: "بازگشایی درخواست", reply: "پاسخ شما", add: "افزودن پرونده", type: "فقط PDF، JPG و PNG پذیرفته می‌شود.", size: "حجم پرونده بیش از ۵ مگابایت است.", scanning: "در انتظار بررسی امنیتی", expired: "مهلت بازگشایی" }
@@ -122,12 +139,34 @@ for (const width of WIDTHS) {
         await failSwitch.evaluate((input) => input.click());
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));
+        if (!(await page.getByRole("region", { name: "گفتگوی T-1001" }).count())) throw new Error("conversation region missing");
+        await page.getByLabel("پاسخ به مشتری").fill("متن ناتمام");
+        const openButton = page.getByRole("button", { name: "باز کردن T-1001" });
+        await openButton.click();
+        await must(page.getByRole("alertdialog", { name: "حذف پاسخ" }));
+        await page.getByRole("button", { name: "انصراف" }).click();
+        if (!(await openButton.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
+        if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "متن ناتمام") throw new Error("reply lost");
+        await page.getByLabel("پاسخ به مشتری").fill("");
         await page.getByRole("button", { name: "تغییر به «حل‌شده»" }).click();
         await page.getByRole("button", { name: "تغییر به «بسته»" }).click();
         await must(page.getByRole("alertdialog", { name: "بستن تیکت" }));
         await page.getByRole("button", { name: "انصراف" }).click();
       }
+      if (section === "templates") {
+        await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
+        await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
+        await page.getByRole("tab", { name: "ایمیل" }).click();
+        await must(page.getByRole("alertdialog", { name: "حذف متن" }));
+        await page.getByRole("button", { name: "انصراف" }).click();
+        if ((await page.getByLabel("متن پیش‌نویس تازه").inputValue()) !== "متن ناتمام") throw new Error("draft lost");
+      }
       if (section === "contacts") {
+        const deactivate = page.getByRole("button", { name: "غیرفعال‌سازی", exact: true }).first();
+        await deactivate.click();
+        await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گیرنده" }));
+        await page.getByRole("button", { name: "انصراف" }).click();
+        if (!(await deactivate.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
         await page.getByRole("button", { name: "ثبت گیرنده" }).click();
         await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
         await page.getByRole("button", { name: "ارسال کد به ایمیل" }).first().click();
