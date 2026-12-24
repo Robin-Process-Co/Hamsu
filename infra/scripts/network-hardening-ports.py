@@ -22,7 +22,6 @@ if profile == "dev":
         "rabbitmq",
         "minio",
         "keycloak",
-        "keycloak-admin",
         "kong",
         "identity-service",
         "opportunity-service",
@@ -32,6 +31,8 @@ if profile == "dev":
         "audit-service",
         "config-service",
         "vault-agent-identity",
+        "vault-agent-signing-keys",
+        "admin-signing-keys-publisher",
     )
 elif profile == "lab":
     allowed = {("vault", "18200"), ("mailpit", "11025"), ("mailpit", "18025")}
@@ -82,7 +83,26 @@ for name in internal:
         raise SystemExit(1)
     print(f"internal service={name} network=backend-net published=none")
 
+def networks_of(name):
+    networks = (services.get(name) or {}).get("networks") or []
+    return set(networks)
+
+
 if profile == "dev":
+    # D-055 / D-163: no main-plane service shares a network with the Admin identity provider.
+    if networks_of("keycloak-admin") != {"admin-idp-net"} or (services.get("keycloak-admin") or {}).get("ports"):
+        print("keycloak-admin must be on admin-idp-net only, without a published port", file=sys.stderr)
+        raise SystemExit(1)
+    admin_plane = {"keycloak-admin", "postgres-admin", "admin-panel", "admin-idp-bootstrap", "admin-signing-keys-publisher"}
+    members = {name for name in services if "admin-idp-net" in networks_of(name)}
+    if not members <= admin_plane:
+        print(f"main-plane service on admin-idp-net: {sorted(members - admin_plane)}", file=sys.stderr)
+        raise SystemExit(1)
+    for name in ("identity-service", "opportunity-service", "competition-service"):
+        if "ADMIN_OIDC_JWKS_URL" in ((services.get(name) or {}).get("environment") or {}):
+            print(f"{name} still fetches keys from the Admin identity provider", file=sys.stderr)
+            raise SystemExit(1)
+    print(f"internal service=keycloak-admin network=admin-idp-net members={','.join(sorted(members))}")
     frontend = services.get("frontend") or {}
     frontend_nets = frontend.get("networks") or []
     if isinstance(frontend_nets, dict):

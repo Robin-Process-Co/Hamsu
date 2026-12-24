@@ -76,6 +76,60 @@ services:
     networks:
       - backend-net
 
+  # One-way delivery of the Admin realm's public signing keys (D-163). The publisher is the only
+  # component that reads them from the Admin identity provider; it stands in the Admin plane.
+  admin-signing-keys-publisher:
+    build: ./infra/docker/node26-runtime
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      ADMIN_JWKS_URL: http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs
+      VAULT_ADDR: http://vault:8200
+      SIGNING_KEYS_VAULT_PATH: hamsu/admin-idp/signing-keys
+      VAULT_ROLE_ID_FILE: /vault/approle/role_id
+      VAULT_SECRET_ID_FILE: /vault/approle/secret_id
+    command: ["node", "/app/publisher.mjs"]
+    volumes:
+      - ./infra/admin-signing-keys/publisher.mjs:/app/publisher.mjs:ro
+      - ./var/vault/approle/admin-signing-keys-publish:/vault/approle:ro
+    networks:
+      - admin-idp-net
+      - backend-net
+
+  # Renders the key document for the services that accept Admin commands. They hold no Vault token for it.
+  vault-agent-signing-keys:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-signing-keys: waiting for AppRole files from admin-operator-contract-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-signing-keys.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle/admin-signing-keys-read:/vault/approle:ro
+      - hamsu-admin-signing-keys:/run/admin-signing-keys
+    networks:
+      - backend-net
+
+  opportunity-service:
+    volumes:
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
+
+  competition-service:
+    volumes:
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
+
   identity-service:
     environment:
       SMTP_SECRET_BACKEND: ${SMTP_SECRET_BACKEND:-vault}
@@ -90,6 +144,7 @@ services:
       FINNOTECH_VAULT_PATH: ${FINNOTECH_VAULT_PATH:-dev/main/finnotech}
     volumes:
       - hamsu-smtp-secret:/run/vault-secrets:ro
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - ./var/vault/approle/finnotech-identity:/vault/approle-finnotech:ro
 
   admin-panel:
@@ -124,3 +179,4 @@ volumes:
   vault-data:
   hamsu-smtp-secret:
   hamsu-admin-runtime-secrets:
+  hamsu-admin-signing-keys:
