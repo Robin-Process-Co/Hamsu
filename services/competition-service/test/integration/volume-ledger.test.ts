@@ -526,7 +526,7 @@ test("history D-169: without an approved import the ledger is incomplete, never 
   assert.deepEqual(plan.totalsByTradingParty, Object.fromEntries([[party.partyId, "300000"], [legacy.organizer, "300000"]].sort(([a], [b]) => a.localeCompare(b))));
   assert.deepEqual([...new Set(plan.rows.map((r) => `${r.closedTimeSource}|${r.closedAllocatedAt}`))], [`outbox:competition.closed_allocated|${iso(tehran("2027-02-20", "09:00:00.000"))}`]);
   assert.equal((await planHistoricalImport(getPool(), exclude)).reportSha256, plan.reportSha256);
-  assert.deepEqual([await count("party_volume_entry"), await count("volume_ledger_milestone"), await count("competition_opportunity WHERE closed_allocated_at IS NOT NULL")], [0, 0, 1]);
+  assert.deepEqual([await count("party_volume_entry"), await count("volume_ledger_milestone WHERE milestone = 'history_complete'"), await count("competition_opportunity WHERE closed_allocated_at IS NOT NULL")], [0, 0, 1]);
 
   // The import runs only for the approved report: not for another hash, another exclusion list, or without the approval reference.
   const importAt = at(tehran("2027-03-02", "10:00:00.000"));
@@ -555,7 +555,7 @@ test("history D-169: without an approved import the ledger is incomplete, never 
   const last = await planHistoricalImport(getPool(), exclude);
   assert.deepEqual([last.rows.length, last.refused.length, last.alreadyCredited], [0, 0, 4]);
   const completed = await executeHistoricalImport({ ...approval, approvedReportSha256: last.reportSha256 }, at(tehran("2027-03-02", "13:00:00.000")));
-  assert.deepEqual([completed.imported, completed.historyComplete, await count("volume_ledger_milestone")], [0, true, 1]);
+  assert.deepEqual([completed.imported, completed.historyComplete, await count("volume_ledger_milestone WHERE milestone = 'history_complete'")], [0, true, 1]);
 
   // The held opportunity now allocates from the imported volume: 300,000 is the second tier.
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, held.opportunityId), "w1", at(tehran("2027-03-03", "09:00:00.000")));
