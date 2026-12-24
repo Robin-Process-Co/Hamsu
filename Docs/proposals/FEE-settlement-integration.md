@@ -654,7 +654,7 @@ Not part of the plan: partial payments, refunds, Tiered activation, non-IRR oper
 
 ---
 
-## H. Internal invoice number (D-180) — requirement APPROVED; design and migration PROPOSED, nothing built
+## H. Internal invoice number (D-180) — design APPROVED 2026-12-25; implemented on PR #44; not merged, not deployed, applied to no live database
 
 ### H.1 Requirement (owner decision D-180)
 
@@ -679,33 +679,32 @@ In `competition-service`, in the transaction that already inserts the allocation
 
 **Capacity.** `number_seq` is a `BIGINT`. The text pads to six digits and is longer beyond 999999: no truncation, no wraparound.
 
-### H.3 Proposed migration (`competition-service`, `V10__invoice_number.sql`; not written, not applied)
+### H.3 Migration (`competition-service`, `V10__invoice_number.sql`) — fail closed (owner decision of 2026-12-25)
 
-Order stays V6 (PR #42), V7, V8 (PR #40), V9 (PR #44), then V10. No applied migration is changed. The version is to be confirmed with the infrastructure owner against the real inventory when it is written.
+Order stays V6 (PR #42), V7, V8 (PR #40), V9 (PR #44), then V10. No applied migration is changed. The nullable variant proposed earlier was **not approved** and is not what is built.
 
-| Object | Definition | Purpose |
+| Step or object | Definition | Purpose |
 |---|---|---|
-| `invoice_number_counter` | `solar_year INT PRIMARY KEY CHECK (solar_year BETWEEN 1400 AND 9999)`, `last_value BIGINT NOT NULL CHECK (last_value >= 1)`; a trigger refuses a decrease and a delete | The annual counter |
-| `invoice.number_year` | `INT NULL` | Solar Hijri issuance year |
-| `invoice.number_seq` | `BIGINT NULL CHECK (number_seq >= 1)` | Annual number |
-| `invoice.invoice_number` | `TEXT GENERATED ALWAYS AS ('INV-' \|\| number_year \|\| '-' \|\| CASE WHEN number_seq < 1000000 THEN lpad(number_seq::text, 6, '0') ELSE number_seq::text END) STORED` | The readable number; null while the two parts are null |
-| Constraints | `CHECK ((number_year IS NULL) = (number_seq IS NULL))`; `UNIQUE (number_year, number_seq)`; `UNIQUE (invoice_number)` | Uniqueness in the database |
-| Immutability trigger | On update of `invoice`: once `number_year` or `number_seq` is not null, neither may change or be cleared. Setting them on a row where they are null is refused too, except by the separately approved historical step (H.5), which does not exist yet | A committed number never changes and is never given to another invoice |
-| Search | The unique index on `invoice_number` serves exact lookup | |
+| Gate | `LOCK TABLE invoice IN ACCESS EXCLUSIVE MODE`, then `count(*)`. Any row, or a count that cannot be established: `RAISE EXCEPTION` with the number of rows found | No invoice can be created between the check and the schema change. The migration is one transaction, so a refusal leaves nothing behind |
+| `invoice_number_counter` | `solar_year INT PRIMARY KEY CHECK (solar_year BETWEEN 1300 AND 9999)`, `last_value BIGINT NOT NULL CHECK (last_value >= 1)`; triggers refuse a decrease, an unchanged value, a change of year, a delete and a truncate | The annual counter; it only grows |
+| `invoice.number_year` | `INT NOT NULL CHECK (number_year BETWEEN 1300 AND 9999)` | Solar Hijri issuance year |
+| `invoice.number_seq` | `BIGINT NOT NULL CHECK (number_seq >= 1)` | Annual number |
+| `invoice.invoice_number` | `TEXT GENERATED ALWAYS AS ('INV-' \|\| number_year::text \|\| '-' \|\| CASE WHEN number_seq < 1000000 THEN lpad(number_seq::text, 6, '0') ELSE number_seq::text END) STORED` | The readable number. Built only from immutable functions of the two parts, so it cannot disagree with them and cannot be written directly |
+| Uniqueness | `UNIQUE (number_year, number_seq)`, `UNIQUE (invoice_number)` | In the database |
+| Guard on `invoice` | Insert: the number must be covered by the counter of its year. Update: neither part may change | A number is never invented and a committed number never changes |
 
-- **No backfill in the migration.** Existing rows keep null parts. New invoices always get a number once the issuance code is deployed.
-- **Why nullable.** A `NOT NULL` column would force a decision about existing rows inside the migration. A later migration makes it `NOT NULL` when no unnumbered row remains.
-- **Clean installation:** V1 to V10 on an empty database; first invoice is `…-000001` of its year. **Upgrade:** from V9 with or without invoice rows; rows keep their data, parts stay null. **Order of deployment:** the migration first, then the code; code that does not know the columns still inserts valid rows (unnumbered), which is one more reason for nullable.
-- **Rollback.** Migrations are forward-only. Before any number is issued, a further migration can drop the columns and the counter. After the first number is committed the columns are not dropped: the numbers are financial references. A faulty release is corrected by code, not by renumbering.
-- Voiding, confirmation, withdrawal, reconfirmation, debt restoration and configuration changes do not touch the three columns; the trigger refuses any attempt.
-- **Alternative raised by the infrastructure owner (Agent1): V10 stops with a clear error when invoice rows exist**, instead of leaving them unnumbered. It forces the historical decision before the release instead of after it and never numbers anything by itself. Its cost: an environment that already has invoices cannot be upgraded until the historical step is approved and run, and the upgrade tests in CI need a variant without rows. Both variants number nothing; the choice is between "upgrade and leave old rows unnumbered" and "refuse to upgrade". To be chosen at the design review.
-- **Condition for any deployment of V10:** the number of invoice rows on the target is read again at the deployment gate, by the infrastructure owner under their own authorization. The count of 2026-12-24 is a snapshot, not that check.
+- **Nothing existing is numbered, changed, deleted or recreated**, and no issuance time is written. With rows present the migration stops; the historical step of H.5 is separate and needs its own approval.
+- **Deployment gate.** The infrastructure owner counts the invoice rows on the target under their own authorization before V10 is offered to it. The count of 2026-12-24 (zero) is a snapshot and not that check. The migration repeats the check itself under the lock.
+- **Order of deployment.** Migration and code go together: the previous code writes no number and would be refused by `NOT NULL` (issuance fails closed, nothing is lost); the new code needs the columns.
+- **Rollback.** Forward-only. A refused V10 needs no repair: nothing was written, and the same command passes once the table is empty or the historical step has run.
+- **Database role (open point, infrastructure).** These protections are constraints and triggers. They hold against every statement the service issues; they do not hold against a role that may alter or drop them. The service must therefore run with a role that has data privileges only and does not own the tables. Which role the service uses on the host is not established from this repository and was not checked on the server; it is listed as a blocker for activation.
+- Confirmation, withdrawal, reconfirmation, debt restoration, voiding and later changes of the opportunity do not touch the three columns; the guard refuses any attempt.
 
 ### H.4 Solar Hijri year
 
 The year changes at Nowruz. The business rule uses the calendar date in `Asia/Tehran`: 1 Farvardin 00:00 Tehran time begins the year. A leap year (twelve months of which the last has 30 days instead of 29) moves that instant by a day and is handled by the calendar data, not by arithmetic on 365 days. Never used for the year: the browser's time, a date sent by a client, the payment date, the settlement date.
 
-### H.5 Invoices issued before numbering — options, no decision, nothing executed
+### H.5 Invoices issued before numbering — B is the preferred direction if any exist; nothing authorized, nothing executed
 
 **Read-only assessment.** In the repository: an `invoice` row has had `issued_at` (`NOT NULL`) since V2, written from the transaction clock, so no existing row lacks an issuance time and none needs a fabricated one. On the host: the infrastructure owner's read-only count of 2026-12-24 found no invoice row (and no allocation). I did not access the server. If that is still true when V10 is applied, no historical invoice exists and the options below have nothing to act on.
 
@@ -715,9 +714,9 @@ The year changes at Nowruz. The business rule uses the calendar date in `Asia/Te
 | B. Number in issuance order, before the first new invoice | A separate, approved, one-time step numbers old rows per year by (`issued_at`, `invoice_id`), then sets each year's counter to the highest number used | Used as stored; a row with an unreliable time is listed and left unnumbered, never given an invented date | Deterministic and repeatable; done before new issuance starts, in one transaction, so new numbers cannot collide | A report of every assignment is kept; no external reference exists to old invoices by number. Reversible only until the first new invoice is issued |
 | C. Number old rows after new issuance has started | As B, but taking numbers from the live counter | Used as stored | No collision, but old invoices get numbers later than newer ones of the same year | Order of numbers no longer follows issuance; hardest to explain in an audit |
 
-Recommendation: confirm at the deployment gate that the table is empty; if so no strategy is needed and the later `NOT NULL` migration follows. If rows exist, B. Either way the step is separate from V10 and needs the owner's approval. No backfill, renumbering or data change has been or will be executed without it.
+**Owner direction of 2026-12-25.** If invoices are found, V10 stops and the actual findings are reported. The preferred design is then B: numbering before new numbered issuance begins, ordered by the stored `issued_at` with `invoice_id` as the deterministic tie-break, one sequence per original issuance year, each year's counter set to the highest number given, and a complete audit record. This is a direction, not an authorization: a historical step needs separate approval based on the actual data, and no server session is opened to look.
 
-### H.6 Acceptance matrix (PostgreSQL in CI; real instances where stated)
+### H.6 Acceptance matrix (real PostgreSQL in GitHub Actions; see H.7 for where each case is tested)
 
 | # | Case | Expected |
 |---|---|---|
@@ -734,8 +733,45 @@ Recommendation: confirm at the deployment gate that the table is empty; if so no
 | 11 | Voiding | The number stays on the voided invoice and is never given to another |
 | 12 | Confirmation withdrawal | Number unchanged |
 | 13 | Reconfirmation | Number unchanged |
-| 14 | Invoices without a number | Upgrade with existing rows: parts stay null, reads return null, no backfill happened |
+| 14 | Invoices without a number | Cannot exist after V10: the fields are mandatory and V10 refuses a table that holds rows (case 27). A read still shows the UUID, labelled, for a record without a number |
 | 15 | Unauthorized lookup by number | Another party's number and an unknown number both find nothing; no public route |
-| 16 | Migration | Clean V1 to V10; upgrade from V9 with and without rows; repeated `migrate` changes nothing |
+| 16 | Migration | Clean V1 to V10; upgrade of a V2 database with existing rows and no invoice; repeated `migrate` changes nothing; `validate` passes |
 | 17 | Immutability | An update of the parts or of the counter downwards is refused by the database |
 | 18 | Year source | A client-sent date, a payment date in another year and a settlement date in another year do not change the year |
+| 19 | Two invoices in one allocation transaction | Two consecutive numbers; another issuer never gets a number between them |
+| 20 | Uncommitted number | While the issuing transaction is open, another connection still reads the old counter; the event with the number is written in the same transaction |
+| 21 | Duplicate or invented number | A second invoice with a committed number, a number above the counter and a row without a number are refused by the database |
+| 22 | Counter reset, decrease, deletion | Refused, also `TRUNCATE` and a change of the year |
+| 23 | Leap year and time zone | 30 Esfand 1408 is still 1408; 1409 starts at the next Tehran midnight; the answer does not depend on the server's time zone |
+| 24 | Transaction across the year boundary | The clock is read once; `issued_at` and the year both come from that reading, whenever the transaction commits |
+| 25 | Calendar conversion unavailable | A runtime whose calendar or time zone data fails the known year starts is refused with `INVOICE_NUMBER_CALENDAR_UNAVAILABLE`; nothing is issued, no number is taken, no year is guessed |
+| 26 | Migration and application agree | The service writes into the mandatory columns; the text the database generates equals the text the service computes |
+| 27 | Populated table | V10 stops with the number of rows found; schema dump, migration history and the row are identical before and after; a second attempt stops the same way |
+| 28 | Valid retry | After the refusal the same `migrate` passes once the table is empty, without repair, baseline or clean |
+| 29 | Payment correction and status changes | Confirmation, withdrawal, reconfirmation, debt posting, voiding and a later change of the opportunity leave number and counter unchanged |
+
+### H.7 Where each case is verified (PR #44)
+
+| Evidence | Cases | Kind |
+|---|---|---|
+| `test/integration/invoice-number.test.ts` (competition-service, PostgreSQL service container) | 1 to 4, 6 to 10, 17, 19 to 26 | REAL database. Case 7: two independent connection pools in one test process stand for two instances (SIMULATED instances, real locking). Case 24: the long transaction is shown by the single clock reading (SIMULATED passage of time). Case 10: the counter of a far year is moved forward by the test |
+| `test/integration/volume-ledger.test.ts`, test "invoice number D-180: confirmation, withdrawal…" | 11 to 13, 29 | REAL database; the payment events are stated by the test (no producer runs); voiding is a direct status change because no void command exists |
+| `test/unit/invoice-number.test.ts` | 5, 18 (year source is the issuance instant only), 23, 25 and the format | REAL runtime calendar of the CI Node.js version; the unusable calendars are MOCK formatters |
+| CI job `build-backend`, steps "Flyway — V1 baseline…", "competition V2 with existing rows…", "competition V10 refuses…" | 16, 27, 28 | REAL Flyway and PostgreSQL in CI. The valid retry removes the synthetic row in the throwaway database |
+| Not tested | 15 (no read route exists); the service's container image calendar data (the check of case 25 runs at first issuance); any live database | NOT TESTED |
+
+## I. Decisions still pending — consolidated proposal (nothing here is approved or built)
+
+No permission key, audience, recipient or route below exists. Names are left to the owner of the catalogue; none is invented here.
+
+| # | Decision | Proposal | Depends on |
+|---|---|---|---|
+| I-1 | Final financial read paths and schemas | Main: the two reads of E.3 as written, including `invoice_number` and `opportunity_title`. Admin: the two internal reads of E.4, joined by the Admin backend. The existing invoice lists of `competition-service` are **not** changed until this is approved, so no response carries `invoice_number` yet | D-179; Agent4 for the screens |
+| I-2 | Admin read permission keys and resource scopes | Two separate grants to be named by the owner: reading invoices with their confirmations, and reading the correction detail (reason, operator, evidence). Scope: all invoices, read-only, no implicit grant to any role including the Super Admin's business permissions | `rbac.md` catalogue; E-1 |
+| I-3 | Financial export | None exists and none is proposed. If wanted: one export per approved read, the same fields as that read under E.2, its own permission, and an audit record per export | I-1, I-2 |
+| I-4 | `contract-service` authentication (E-5) | The existing operator-token mechanism of D-161 with audiences separate from the marketplace ones, one for reads and one for the two commands, as the identity owner proposed; the withdrawal stays bound to the singleton Super Admin, verified from identity, never from a caller's claim. No second mechanism | PR #42, PR #50, PR #45 |
+| I-5 | Held-competition visibility | A read-only Admin view of part F under one permission to be named by the owner; no action on the page | Part F; I-2 pattern |
+| I-6 | Held-competition escalation | Recipients, thresholds and wording are the owner's to set; the event shape of part F is ready for the shared notification platform. Nothing is sent until approved | Agent3 (PR #46) |
+| I-7 | Historical invoice numbers | Only if the gate count is not zero: option B of H.5, as a separately approved step with its own dry-run report | Gate count by the infrastructure owner |
+| I-8 | Production activation | After: PR #42, PR #40, PR #44 on `main` in that order; the gate count; a data-only database role for the service (H.3); the image's calendar check; the read contract (I-1) | All of the above |
+

@@ -8,6 +8,7 @@ import { conflict, notFound, unavailable } from "../infra/errors";
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { takeInvoiceNumber } from "./invoice-number";
 import { stopInstructions } from "./offers";
 import { parseSchedule } from "../domain/tiered";
 import { determineTiers, lockParties, recordClosedAllocated, type Determination, type TieredConditions } from "./volume-ledger";
@@ -157,14 +158,19 @@ async function createAllocation(
     if (terms.tariff.model === "tiered" && !determination) throw new Error("Tier determination missing for a liable party");
     const percent = terms.tariff.model === "fixed" ? terms.tariff.percent : determination!.percent;
     const fee = feeAmountIrr(basis, percent);
+    // Decision D-180: the number is taken in this transaction, for the year of the instant that
+    // becomes `issued_at`. If the allocation or an invoice fails, the number goes back with it.
+    const number = await takeInvoiceNumber(db, clock);
     await query(
       `INSERT INTO invoice
          (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, currency, fee_basis_amount,
-          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, tier_determination_id)
-       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, $11, $9, 'issued', $10, $10, $12)`,
+          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, tier_determination_id,
+          number_year, number_seq)
+       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, $11, $9, 'issued', $10, $10, $12, $13, $14)`,
       [
         invoiceId, allocationId, partyId, side, competition.opportunityId, basis.toDecimal(), fee,
         percent.toDecimal(), terms.tariffConfigVersionId, clock.iso, terms.tariff.model, determination?.determinationId ?? null,
+        number.year, number.seq.toString(),
       ],
       db,
     );
@@ -173,7 +179,7 @@ async function createAllocation(
       aggregateId: invoiceId,
       actorId: "system",
       payload: {
-        invoice_id: invoiceId, allocation_id: allocationId, opportunity_id: competition.opportunityId,
+        invoice_id: invoiceId, invoice_number: number.text, allocation_id: allocationId, opportunity_id: competition.opportunityId,
         liable_party_id: partyId, liable_side: side, fee_amount_irr: fee, fee_basis_amount: basis.toDecimal(),
         fee_rate_percent: percent.toDecimal(), tariff_model: terms.tariff.model,
         tariff_config_version_id: terms.tariffConfigVersionId,

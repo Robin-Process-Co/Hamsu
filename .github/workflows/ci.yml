@@ -312,6 +312,52 @@ jobs:
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -q < services/competition-service/test/integration/upgrade-v2-fixture.sql
           fly migrate
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/upgrade-verify.sql | grep -q "upgrade verified"
+          docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: Flyway — competition V10 refuses a database that holds invoices, changes nothing, and passes on a valid retry (D-180)
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          docker exec "$pg" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition_v10"
+          fly() {
+            docker run --rm --network host \
+              -v "$PWD/services/competition-service/flyway/sql:/flyway/sql:ro" \
+              "$FLYWAY_IMAGE" \
+              -url="jdbc:postgresql://localhost:5432/competition_v10" -user=hamsu -password=test \
+              -locations=filesystem:/flyway/sql "$@"
+          }
+          sql() { docker exec -i "$pg" psql -U hamsu -d competition_v10 -v ON_ERROR_STOP=1 -At "$@"; }
+          # Everything that must be identical before and after a refused V10: the whole schema,
+          # the migration history and the invoice row itself.
+          state() {
+            docker exec "$pg" pg_dump -U hamsu -d competition_v10 --schema-only --no-owner | grep -v '^\\\(un\)\?restrict ' | sha256sum
+            sql -c "SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank" | sha256sum
+            sql -c "SELECT md5(i::text) FROM invoice i ORDER BY invoice_id"
+          }
+          # The supported baseline before V10, holding one invoice.
+          fly -target=9 migrate
+          sql -q < services/competition-service/test/integration/v10-populated-fixture.sql
+          test "$(sql -c 'SELECT count(*) FROM invoice')" = "1"
+          state > /tmp/v10-before.txt
+          for attempt in first repeated; do
+            if fly migrate > "/tmp/v10-$attempt.log" 2>&1; then
+              echo "V10 must stop on a database that holds invoices ($attempt attempt)"; cat "/tmp/v10-$attempt.log"; exit 1
+            fi
+            grep -q "1 existing invoice row(s) found" "/tmp/v10-$attempt.log"
+            state > /tmp/v10-after.txt
+            diff /tmp/v10-before.txt /tmp/v10-after.txt
+            test "$(sql -c "SELECT count(*) FROM flyway_schema_history WHERE version = '10'")" = "0"
+            test "$(sql -c "SELECT count(*) FROM information_schema.tables WHERE table_name = 'invoice_number_counter'")" = "0"
+            test "$(sql -c "SELECT count(*) FROM information_schema.columns WHERE table_name = 'invoice' AND column_name LIKE 'number%'")" = "0"
+          done
+          echo "V10 refused twice; schema, history and the invoice row are byte-identical"
+          # A valid retry. Only in this throwaway database, the synthetic row is removed to stand
+          # for an invoice table that is empty at the gate; no repair, baseline or clean is used.
+          sql -c "DELETE FROM invoice WHERE invoice_id = '1f000000-0000-4000-8000-000000000001'"
+          fly migrate
+          fly migrate | tee /tmp/v10-repeat.log
+          grep -q "No migration necessary" /tmp/v10-repeat.log
+          fly validate
+          sql < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
       - run: npm install
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service -w @hamsu/contract-service

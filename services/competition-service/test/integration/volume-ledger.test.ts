@@ -1233,3 +1233,49 @@ test("identity mapping dry run (PROPOSED, A.7): read-only report of mapped, unma
   assert.deepEqual([wrongVersion.checkpoints.refused, wrongVersion.checkpoints.complete, wrongVersion.impactByParty.length], [8, false, 0]);
   assert.deepEqual(await snapshot(), before);
 });
+
+test("invoice number D-180: confirmation, withdrawal, reconfirmation and voiding never renumber an invoice or take a number", async () => {
+  await fresh();
+  const party = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const numbers = () =>
+    query<{ invoice_id: string; invoice_number: string; number_year: number; number_seq: string }>(
+      "SELECT invoice_id, invoice_number, number_year, number_seq::text FROM invoice ORDER BY number_seq",
+    );
+  const counter = async () => (await query<{ v: string }>("SELECT last_value::text AS v FROM invoice_number_counter WHERE solar_year = 1405"))[0].v;
+
+  // Issued, then confirmed for both liable parties.
+  const deal = await settledDeal(randomUUID(), party, 200_000, when);
+  const invoiceId = deal.participantInvoice.invoice_id;
+  const issued = await numbers();
+  const taken = await counter();
+  assert.equal(issued.length, 2);
+  for (const row of issued) assert.match(row.invoice_number, /^INV-1405-\d{6,}$/);
+  const unchanged = async (step: string) => {
+    assert.deepEqual(await numbers(), issued, step);
+    assert.equal(await counter(), taken, step);
+  };
+
+  await withdraw(`pc-${invoiceId}`, invoiceId, when + HOUR);
+  assert.deepEqual(await settledAt(invoiceId), ["issued", null]);
+  await unchanged("after the withdrawal");
+
+  assert.equal((await settle(invoiceId, when + 3 * HOUR, when + 3 * HOUR, "pc-second")).outcome, "credited");
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 3 * HOUR)]);
+  await unchanged("after the reconfirmation");
+
+  // Debt posted and a second withdrawal: another status, the same number.
+  await query("UPDATE invoice SET debt_posted_at = $2 WHERE invoice_id = $1", [invoiceId, iso(when - HOUR)]);
+  await withdraw("pc-second", invoiceId, when + 5 * HOUR);
+  assert.deepEqual(await settledAt(invoiceId), ["debt_posted", null]);
+  await unchanged("after debt posting and a second withdrawal");
+
+  // Voiding. Fixture: no command voids an invoice yet, so the status is set directly; the number is the fact under test.
+  await query("UPDATE invoice SET status = 'voided', updated_at = $2 WHERE invoice_id = $1", [invoiceId, iso(when + 6 * HOUR)]);
+  await unchanged("after voiding");
+  // A voided invoice keeps its number for good: a later change of the opportunity row does not touch it either.
+  await query("UPDATE competition_opportunity SET updated_at = clock_timestamp() WHERE opportunity_id = $1", [deal.opportunityId]);
+  await unchanged("after a later change of the opportunity");
+  await assert.rejects(query("UPDATE invoice SET number_seq = number_seq + 1 WHERE invoice_id = $1", [invoiceId]), /cannot change/);
+});
+

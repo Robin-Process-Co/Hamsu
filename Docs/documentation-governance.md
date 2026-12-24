@@ -2520,7 +2520,7 @@ This section records explicit product-owner decisions that amend documentation a
 ### D-180 — Internal invoice number
 
 - **Date:** 2026-12-25
-- **Status:** Confirmed (requirement). The technical design and the migration are a proposal; nothing is implemented.
+- **Status:** Confirmed. Design approved 2026-12-25 and implemented on PR #44 (`V10__invoice_number.sql`, issuance in `closure.ts`); not merged, not deployed, applied to no live database.
 - **Approver:** Product owner (explicit instruction "Final owner decisions on D-179, E-7 and E-8", 2026-12-25, §6 to §13)
 - **Decision:**
   1. Every invoice has a unique, immutable, human-readable internal number of the form `INV-1405-000001`: the fixed prefix `INV`, the Solar Hijri issuance year, and an annual sequential number that restarts at 1 each Solar Hijri year.
@@ -2533,3 +2533,4 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the numbering of invoices issued before this decision (options in `proposals/FEE-settlement-integration.md` §H.5; no backfill or renumbering is authorized); the final migration and implementation (design to be submitted before invoice issuance is modified or V10 is added); search behaviour and permission keys of the read contract.
 - **Affected documents:** `proposals/FEE-settlement-integration.md` parts E and H; `fees-invoices-payment.md` §7; this Decision Log.
 - **Effect:** Fixes the requirement. Changes no code, schema or data.
+- **Design approval 2026-12-25** (Product owner, explicit instruction "D-180 design approval and implementation authorization", §1 to §5): (a) one atomic PostgreSQL counter row per Solar Hijri year, taken in the transaction that creates the invoice; `BIGINT`; six digits minimum; gaps allowed; no calendar dependency added; (b) one trusted server-side reading is both `issued_at` and the source of the year; the runtime's calendar and time zone are verified, and issuance fails closed when they cannot be; (c) the nullable migration is **not** approved: V10 locks the invoice table, stops with a diagnostic when any row exists or the count cannot be established, numbers nothing existing, and on an empty table adds the fields as `NOT NULL` with database uniqueness, immutability and a counter that cannot be lowered, reset or deleted; (d) if invoices are found, the preferred direction is numbering before new issuance in `issued_at` order per original year, which still needs separate approval on the actual data; (e) the count at the deployment gate is taken under the infrastructure owner's authorization; no live migration, backfill or server session is authorized. Detail and acceptance matrix: `proposals/FEE-settlement-integration.md` part H.

@@ -148,3 +148,20 @@ export async function events(type: string, aggregateId?: string): Promise<Array<
   );
   return rows.map((r) => r.payload);
 }
+
+/** Last number taken in a Solar Hijri year; 0 when the year has no counter row yet. */
+export async function counterOf(year: number): Promise<bigint> {
+  const rows = await query<{ last_value: string }>("SELECT last_value::text FROM invoice_number_counter WHERE solar_year = $1", [year]);
+  return BigInt(rows[0]?.last_value ?? "0");
+}
+
+/**
+ * A number taken from the counter the way issuance takes it, for a test that inserts an
+ * invoice row directly to provoke another constraint (Decision D-180).
+ */
+export async function freshNumber(year = 1405): Promise<[number, string]> {
+  const rows = await query<{ last_value: string }>(
+    `INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 1)
+     ON CONFLICT (solar_year) DO UPDATE SET last_value = invoice_number_counter.last_value + 1 RETURNING last_value::text`, [year]);
+  return [year, rows[0].last_value];
+}
