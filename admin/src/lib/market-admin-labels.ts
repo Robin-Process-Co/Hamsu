@@ -46,12 +46,13 @@ export const LIABLE_SIDE_LABELS: Record<string, string> = {
   winning_participant: "شرکت‌کننده‌ی برنده",
 };
 
+/** Canonical terms (Decision D-179). A withdrawn payment confirmation is an event, not a status. */
 export const INVOICE_STATUS_LABELS: Record<string, string> = {
   issued: "صادرشده",
-  debt_posted: "ثبت‌شده به‌عنوان بدهی",
-  partially_paid: "پرداخت جزئی",
+  debt_posted: "بدهی ثبت‌شده",
+  partially_paid: "پرداخت جزئی", // only names a historical row; partial payment is not offered anywhere
   settled: "تسویه‌شده",
-  voided: "باطل‌شده",
+  voided: "ابطال‌شده",
 };
 
 const ERROR_LABELS: Record<string, string> = {
