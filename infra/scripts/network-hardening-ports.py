@@ -98,7 +98,7 @@ if profile == "dev":
     panel_names = panel_env if isinstance(panel_env, dict) else [str(item).split("=", 1)[0] for item in panel_env]
     if any(name.startswith(("KEYCLOAK_ADMIN", "KC_BOOTSTRAP_ADMIN", "ADMIN_BOOTSTRAP_CLIENT")) for name in panel_names):
         print("admin-panel must not receive identity provider administrator credentials", file=sys.stderr)
-        return 1
+        raise SystemExit(1)
     admin_plane = {"keycloak-admin", "postgres-admin", "admin-panel", "admin-idp-bootstrap", "admin-signing-keys-publisher"}
     members = {name for name in services if "admin-idp-net" in networks_of(name)}
     if not members <= admin_plane:
