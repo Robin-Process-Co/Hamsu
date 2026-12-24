@@ -60,6 +60,7 @@
         "failed": "The upload did not finish."
       }
     },
-    "sendFailed": "Sending failed. Your text is kept; try again."
+    "sendFailed": "Sending failed. Your text is kept; try again.",
+    "sending": "Sending…"
   }
 }

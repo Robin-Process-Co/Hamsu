@@ -33,6 +33,7 @@ async function step(name, width, run) {
   } catch (error) {
     failure = String(error.message || error).split("\n")[0];
   }
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
   await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true }).catch(() => {});
   results.push({ name, width, ok: !failure, failure });
   await context.close();
@@ -108,7 +109,14 @@ for (const width of WIDTHS) {
         await unassigned.waitFor({ state: "detached" });
         await page.getByRole("tab", { name: /ارجاع‌شده به من/ }).click();
         await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: /^باز کردن/ }).first().click();
+        await page.locator("[data-review-keys] summary").click();
+        await page.locator("[data-review-fail]").check();
         await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
+        await page.getByRole("button", { name: "ارسال پاسخ" }).click();
+        await must(page.getByRole("alert").filter({ hasText: "ثبت نشد" }));
+        if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "پاسخ نمونه") throw new Error("text lost on failure");
+        if (await page.getByRole("button", { name: "ارسال پاسخ" }).isDisabled()) throw new Error("button stays disabled");
+        await page.locator("[data-review-fail]").uncheck();
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));
       }

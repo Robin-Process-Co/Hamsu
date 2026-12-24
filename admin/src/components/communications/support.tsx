@@ -28,9 +28,9 @@ const tag = (status: TicketStatus) => <Tag tone={TICKET_STATUS[status][1]}>{TICK
 
 export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, onStatus }: {
   can: Can; me: string; operators: Operator[]; tickets: Ticket[];
-  onAssign: (ticketId: string, operatorId: string) => void;
+  onAssign: (ticketId: string, operatorId: string) => Promise<unknown>;
   onReply: (ticketId: string, body: string, internal: boolean) => Promise<unknown>;
-  onStatus: (ticketId: string, status: TicketStatus) => void;
+  onStatus: (ticketId: string, status: TicketStatus) => Promise<unknown>;
 }) {
   const view = can("support:view");
   const assign = can("support:assign");
@@ -54,17 +54,19 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
           <option value="">انتخاب کارشناس</option>
           {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </SelectInput>
-        <Button variant="secondary" aria-label={`ارجاع ${t.reference}`} disabled={!value || value === t.assigneeId} onClick={() => onAssign(t.id, value)}>ارجاع</Button>
+        <Button variant="secondary" aria-label={`ارجاع ${t.reference}`} disabled={sending || !value || value === t.assigneeId} onClick={() => void run(() => onAssign(t.id, value))}>ارجاع</Button>
       </div>
     );
   };
 
-  async function send(ticketId: string) {
+  // One command at a time: no second click, and no other ticket is opened under a pending reply.
+  async function run(command: () => Promise<unknown>, done?: () => void) {
+    if (sending) return;
     setSending(true);
     setSendFailed(false);
     try {
-      await onReply(ticketId, draft.trim(), internal);
-      setDraft("");
+      await command();
+      done?.();
     } catch {
       setSendFailed(true);
     } finally {
@@ -75,6 +77,8 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
   return (
     <Gate allowed={view || assign} permission="support:view">
       <div className={styles.stack}>
+        {sending ? <p className={styles.muted} role="status">در حال ثبت…</p> : null}
+        {sendFailed ? <StatusBanner tone="error">ثبت نشد. متن شما نگه داشته شده است؛ دوباره تلاش کنید.</StatusBanner> : null}
         <Tabs label="صف تیکت‌ها" idBase="inbox" value={tab} onChange={setTab}
           items={[{ id: "mine", label: "ارجاع‌شده به من", count: mine.length }, { id: "unassigned", label: "بدون مسئول", count: assign ? unassigned.length : null }]} />
         <TabPanel idBase="inbox" id="mine" active={tab === "mine"}>
@@ -88,7 +92,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   { label: "وضعیت", cell: (t) => tag(t.status) },
                   { label: "خوانده‌نشده", cell: (t) => num(t.unread ?? 0) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
-                  { label: "گفتگو", cell: (t) => <Button variant="secondary" aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { setOpenId(openId === t.id ? null : t.id); setDraft(""); setSendFailed(false); }}>باز کردن</Button> },
+                  { label: "گفتگو", cell: (t) => <Button variant="secondary" disabled={sending} aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { setOpenId(openId === t.id ? null : t.id); setDraft(""); setSendFailed(false); }}>باز کردن</Button> },
                 ]}
               />
             </Panel>
@@ -98,7 +102,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   <div className={styles.row}>
                     {tag(open.status)}
                     {can("support:handle") ? NEXT[open.status].map((s) => (
-                      <Button key={s} variant="secondary" onClick={() => onStatus(open.id, s)}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
+                      <Button key={s} variant="secondary" disabled={sending} onClick={() => void run(() => onStatus(open.id, s))}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
                     )) : null}
                   </div>
                   {assign ? assignSelect(open) : null}
@@ -117,11 +121,10 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   </ol>
                   {can("support:handle") && open.status !== "closed" ? (
                     <>
-                      {sendFailed ? <StatusBanner tone="error">ثبت نشد. متن شما نگه داشته شده است؛ دوباره تلاش کنید.</StatusBanner> : null}
-                      <TextArea label={internal ? "یادداشت داخلی (مشتری نمی‌بیند)" : "پاسخ به مشتری"} rows={4} maxLength={4000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                      <TextArea label={internal ? "یادداشت داخلی (مشتری نمی‌بیند)" : "پاسخ به مشتری"} rows={4} maxLength={4000} value={draft} readOnly={sending} onChange={(e) => setDraft(e.target.value)} />
                       <div className={styles.row}>
                         <label className={styles.check}><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />یادداشت داخلی</label>
-                        <Button disabled={sending || !draft.trim()} onClick={() => void send(open.id)}>{internal ? "ثبت یادداشت" : "ارسال پاسخ"}</Button>
+                        <Button disabled={sending || !draft.trim()} onClick={() => void run(() => onReply(open.id, draft.trim(), internal), () => setDraft(""))}>{internal ? "ثبت یادداشت" : "ارسال پاسخ"}</Button>
                       </div>
                     </>
                   ) : null}

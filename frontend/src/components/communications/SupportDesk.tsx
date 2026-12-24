@@ -102,6 +102,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
         <Alert tone="error" title={t("errorTitle")}><p>{t("errorBody")}</p><Button variant="tertiary" onClick={onRetry}>{t("retry")}</Button></Alert>
       ) : null}
 
+      {sending ? <p className={styles.muted} role="status">{t("support.sending")}</p> : null}
       {sendFailed ? <p className={styles.error} role="alert">{t("support.sendFailed")}</p> : null}
       {state === "ready" && view.kind === "list" ? (
         tickets.length ? (
@@ -127,10 +128,10 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
       {state === "ready" && view.kind === "new" ? (
         <form className={`${styles.card} ${styles.form}`} onSubmit={create} noValidate>
           <label className={styles.field}>{t("support.subject")}
-            <input value={subject} maxLength={200} required aria-invalid={submitted && !subject.trim()} onChange={(e) => setSubject(e.target.value)} />
+            <input value={subject} readOnly={sending} maxLength={200} required aria-invalid={submitted && !subject.trim()} onChange={(e) => setSubject(e.target.value)} />
           </label>
           <label className={styles.field}>{t("support.message")}
-            <textarea value={body} rows={6} maxLength={4000} required aria-invalid={submitted && !body.trim()} onChange={(e) => setBody(e.target.value)} />
+            <textarea value={body} readOnly={sending} rows={6} maxLength={4000} required aria-invalid={submitted && !body.trim()} onChange={(e) => setBody(e.target.value)} />
           </label>
           {submitted && (!subject.trim() || !body.trim()) ? <p className={styles.error} role="alert">{t("support.required")}</p> : null}
           <p className={styles.muted}>{t("support.async")}</p>
@@ -173,7 +174,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
             ticket.canReopen && !readOnly ? (
               <form className={`${styles.card} ${styles.form}`} onSubmit={reopen}>
                 <label className={styles.field}>{t("support.reopenReason")}
-                  <textarea value={body} rows={3} maxLength={500} onChange={(e) => setBody(e.target.value)} />
+                  <textarea value={body} readOnly={sending} rows={3} maxLength={500} onChange={(e) => setBody(e.target.value)} />
                 </label>
                 <p className={styles.muted}>{t("support.reopenHint")}</p>
                 <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.reopen")}</Button></div>
@@ -187,7 +188,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
           ) : readOnly ? null : (
             <form className={styles.form} onSubmit={reply}>
               <label className={styles.field}>{t("support.reply")}
-                <textarea value={body} rows={4} maxLength={4000} onChange={(e) => setBody(e.target.value)} />
+                <textarea value={body} readOnly={sending} rows={4} maxLength={4000} onChange={(e) => setBody(e.target.value)} />
               </label>
               <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.send")}</Button></div>
             </form>

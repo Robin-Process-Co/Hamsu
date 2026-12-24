@@ -62,6 +62,7 @@ export default function CommunicationsReview() {
   const [templates, setTemplates] = useState(TEMPLATES);
   const [routes, setRoutes] = useState(ROUTES);
   const [tickets, setTickets] = useState(TICKETS);
+  const [failing, setFailing] = useState(false);
   if (!section) return null;
   const can = (key: string) => keys.includes(key);
   const patch = (id: string, change: (t: Ticket) => Partial<Ticket>) =>
@@ -102,13 +103,20 @@ export default function CommunicationsReview() {
         ) : null}
         {section === "support" ? (
           <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets}
-            onAssign={(id, assigneeId) => patch(id, (t) => ({ assigneeId, assignments: [...(t.assignments ?? []), { at: at(0), assigneeId }] }))}
-            onStatus={(id, status) => patch(id, () => ({ status }))}
-            onReply={async (id, body, internal) => patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }))} />
+            onAssign={async (id, assigneeId) => patch(id, (t) => ({ assigneeId, assignments: [...(t.assignments ?? []), { at: at(0), assigneeId }] }))}
+            onStatus={async (id, status) => patch(id, () => ({ status }))}
+            onReply={async (id, body, internal) => {
+              if (failing) throw new Error("synthetic failure");
+              patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }));
+            }} />
         ) : null}
         {section === "reports" ? <SupportReports can={can} tickets={tickets} /> : null}
         <details data-review-keys>
           <summary>مجوزهای ساختگی این بازبینی</summary>
+          <label className={styles.check}>
+            <input type="checkbox" data-review-fail checked={failing} onChange={() => setFailing(!failing)} />
+            خطای ساختگی در ارسال پاسخ
+          </label>
           {KEYS.map((key) => (
             <label key={key} className={styles.check}>
               <input type="checkbox" checked={can(key)} onChange={() => setKeys(can(key) ? keys.filter((k) => k !== key) : [...keys, key])} />
