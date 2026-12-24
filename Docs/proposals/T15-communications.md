@@ -59,7 +59,7 @@ Same body on in-app, email and SMS; SMS has no subject.
 
 ### Still open
 
-Alert wording; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; download signing key delivery; financial and identity mappings; live chat.
+Alert wording; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
 
 ## 3. Outages the alert path cannot report
 
@@ -79,7 +79,7 @@ Alert wording; recipients, groups and routing; escalation; monitoring placement 
 | `NOTIFICATION_EMAIL_ENABLED` | activation switch, default off | email records are not claimed: they stay pending and expire at their TTL; those still within it are sent when the switch is turned on |
 | `CONTACT_VERIFICATION_ENABLED` | activation switch | no code is sent |
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
-| `SUPPORT_DOWNLOAD_SIGNING_KEY` | signs five-minute download links (32+ characters; secret delivery open) | downloads are refused |
+| `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
 | `ADMIN_SIGNING_KEYS_FILE` (planned, after PR #42) | operator command verification; not read yet | every Admin operation is refused (the case today) |
 | `PORT`, `DB_POOL_MAX` | runtime | defaults |

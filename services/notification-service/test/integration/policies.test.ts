@@ -371,7 +371,9 @@ test("attachments: two uploads at once per account; an abandoned slot expires", 
 
 test("attachments: quarantine, rescan and downloads fail closed", async () => {
   await reset();
-  process.env.SUPPORT_DOWNLOAD_SIGNING_KEY = "k".repeat(32);
+  const keyFile = join(mkdtempSync(join(tmpdir(), "dl-")), "key");
+  writeFileSync(keyFile, "short");
+  process.env.SUPPORT_DOWNLOAD_SIGNING_KEY_FILE = keyFile;
   const customer = randomUUID();
   const viewer = { kind: "customer" as const, id: customer };
   const id = await newTicket(customer);
@@ -385,6 +387,8 @@ test("attachments: quarantine, rescan and downloads fail closed", async () => {
   await query("UPDATE support_attachment SET rescan_claimed_at = NULL");
   assert.equal(await rescanDue(), 1);
 
+  await assert.rejects(issueDownload(viewer, waiting.id), /not available/);
+  writeFileSync(keyFile, `${"k".repeat(32)}\n`);
   const link = await issueDownload(viewer, waiting.id);
   assert.deepEqual((await readDownload(viewer, waiting.id, link.expires, link.signature)).bytes, PDF);
   await assert.rejects(readDownload(viewer, waiting.id, link.expires + 1, link.signature), /not valid/);

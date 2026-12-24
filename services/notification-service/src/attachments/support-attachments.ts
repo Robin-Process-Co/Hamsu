@@ -7,6 +7,7 @@
  * signs its own five-minute link and returns the bytes itself.
  */
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
+import { readFileSync } from "fs";
 import { query, withTransaction } from "../infra/db";
 import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { customerTicket } from "../support/tickets";
@@ -151,8 +152,17 @@ async function releasable(viewer: Viewer, attachmentId: string) {
   return row;
 }
 
+/** Delivered as a file, so the key never appears in the container configuration. */
+function signingKey(): string {
+  try {
+    return readFileSync(process.env.SUPPORT_DOWNLOAD_SIGNING_KEY_FILE ?? "", "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
 function signature(viewer: Viewer, attachmentId: string, expires: number): Buffer {
-  const key = process.env.SUPPORT_DOWNLOAD_SIGNING_KEY ?? "";
+  const key = signingKey();
   if (key.length < 32) throw unavailable("ATTACHMENTS_NOT_CONFIGURED", "Downloads are not available");
   return createHmac("sha256", key).update(`${attachmentId}|${viewer.kind}|${viewer.id}|${expires}`).digest();
 }
