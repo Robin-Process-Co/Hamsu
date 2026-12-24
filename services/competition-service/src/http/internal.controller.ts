@@ -3,23 +3,12 @@ import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger
 import { exitOffer } from "../competition/offers";
 import { adminCompetitionDetail, adminListCompetitions } from "../competition/queries";
 import { dbClock, loadCompetition, lockCompetition } from "../competition/store";
-import { requireCommandPermission, requireMarketCommandCaller, requireOperatorId } from "../infra/admin-command";
+import { headerValue as one, type HeaderBag } from "@hamsu/shared";
+import { authorizeCommand } from "../infra/admin-command";
 import { query, withTransaction } from "../infra/db";
 import { conflict, notFound, requireUuid } from "../infra/errors";
 import { InvalidateOfferDto } from "./dto";
 
-type HeaderBag = Record<string, string | string[] | undefined>;
-const one = (headers: HeaderBag, name: string) => {
-  const value = headers[name];
-  return Array.isArray(value) ? value[0] : value;
-};
-
-/** Verifies the calling client, then the permission the Admin backend checked for the operator. */
-async function authorize(headers: HeaderBag, command: string): Promise<string> {
-  await requireMarketCommandCaller(one(headers, "authorization"));
-  requireCommandPermission(command, one(headers, "x-admin-permission"));
-  return requireOperatorId(one(headers, "x-admin-operator-id"));
-}
 
 /**
  * Internal Admin commands for competitions. The `/internal/marketplace` prefix is not a
@@ -30,7 +19,7 @@ async function authorize(headers: HeaderBag, command: string): Promise<string> {
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
-@ApiHeader({ name: "x-admin-operator-id", required: true })
+@ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from the Admin backend (D-161)" })
 @ApiHeader({ name: "x-admin-permission", required: true })
 @Controller("internal/marketplace/competitions")
 export class InternalCompetitionsController {
@@ -42,14 +31,14 @@ export class InternalCompetitionsController {
     @Query("cursor") cursor?: string,
     @Query("phase") phase?: string,
   ) {
-    await authorize(headers, "competition.view");
+    await authorizeCommand(headers, "competition.view", "read");
     return adminListCompetitions({ limit, cursor, phase });
   }
 
   @Get(":id")
   @ApiOperation({ summary: "Monitoring detail (fail-closed: permission key OPEN)" })
   async detail(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    await authorize(headers, "competition.view");
+    await authorizeCommand(headers, "competition.view", "read");
     return adminCompetitionDetail(requireUuid(id, "id"));
   }
 
@@ -64,7 +53,7 @@ export class InternalCompetitionsController {
     @Param("offerId") offerId: string,
     @Body() body: InvalidateOfferDto,
   ) {
-    const operatorId = await authorize(headers, "offer.invalidate");
+    const { operatorId } = await authorizeCommand(headers, "offer.invalidate", "sensitive");
     const opportunityId = requireUuid(id, "id");
     requireUuid(offerId, "offerId");
     return withTransaction(async (db) => {

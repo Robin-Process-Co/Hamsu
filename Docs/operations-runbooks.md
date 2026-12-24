@@ -357,6 +357,35 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - Service and frontend: redeploy the previous SHA.
 - No data migration is involved.
 
+### 1.14 Admin operator contract — signing keys and operator tokens (D-161, D-163)
+
+**Status 2026-12-24: implemented, not deployed.** Services and Admin Panel switch together; there is no mixed or log-only mode. Deployment needs its own owner authorization.
+
+**What runs.** `admin-signing-keys-publisher` (Admin plane) reads the realm's public keys every five minutes and writes `secret/hamsu/admin-idp/signing-keys` with check-and-set. `vault-agent-signing-keys` renders that document into a volume that identity, opportunity and competition mount read-only at `/run/admin-signing-keys/signing-keys.json`. `keycloak-admin` is on `admin-idp-net` only; main-plane services have no route to it.
+
+**Provisioning.** `bash infra/scripts/admin-operator-contract-provision.sh` after `admin-runtime-provision.sh`. Idempotent; touches no user, role or password and prints no secret. It sets the panel client's access tokens to 60 seconds, because an exchanged token inherits that lifetime. The Admin backend renews its server-side session token; operators notice nothing.
+
+**Key rotation.** Never activate a key that has not been delivered.
+
+1. Add the new RS256 key provider to `hamsu-admin` as enabled and **not active**.
+2. Wait for `admin_signing_keys_published` and `admin_signing_keys_loaded` with the new key id, or 15 minutes.
+3. Activate it with a higher priority. Keep the old provider enabled and not active.
+4. After at least two minutes (longest command token plus tolerated clock difference), disable the old provider. Services drop it within the publisher, Agent and five-minute read intervals.
+
+For a compromised key, disable the old provider at once. Commands signed with it fail until the new set is read; restart the three services to shorten that.
+
+| Log event | Meaning | Action |
+|---|---|---|
+| `admin_signing_keys_publish_failed` | The publisher could not read the realm or write Vault; `reason` names the step | Services keep the last good set for 24 hours after its publication. Repair within that time |
+| `admin_signing_keys_unreadable` | The delivered file is missing or malformed | Check `vault-agent-signing-keys`; the last good set stays in use |
+| `admin_signing_keys_stale` | The set is older than 24 hours. Every Admin command answers 503 `SIGNING_KEYS_STALE` | Repair publisher, Vault or Agent; commands resume with the next delivery. There is no override |
+
+No external alert channel exists yet, so these events are visible in container logs only.
+
+**Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
+
+**Rollback.** Redeploy the previous revision; the panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+
 ## 2. Backup and restore
 
 ### 2.1 Targets (from `architecture.md` §12)

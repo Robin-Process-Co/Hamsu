@@ -5,10 +5,6 @@
 import assert from "assert";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { SupportService } from "./support.service";
-import {
-  authenticateAdminBearer,
-  requireAdminIdpConfigured,
-} from "./admin-auth";
 
 function isHttp(err: unknown, status: number, code: string): boolean {
   if (!(err instanceof HttpException)) return false;
@@ -25,7 +21,7 @@ async function testDeactivationAlwaysUnavailable() {
   await assert.rejects(
     () =>
       support.deactivateIncompleteRegistration(
-        { actorId: "test", roles: ["super_admin"], permissions: ["*"] },
+        "operator-7",
         {
           userAccountId: "00000000-0000-4000-8000-000000000001",
           supportTicketId: "00000000-0000-4000-8000-000000000002",
@@ -37,47 +33,8 @@ async function testDeactivationAlwaysUnavailable() {
   );
 }
 
-async function testAdminBearerFailClosedWithoutJwks() {
-  const prevIssuer = process.env.ADMIN_OIDC_ISSUER;
-  const prevJwks = process.env.ADMIN_OIDC_JWKS_URL;
-  delete process.env.ADMIN_OIDC_ISSUER;
-  delete process.env.ADMIN_OIDC_JWKS_URL;
-  try {
-    assert.throws(
-      () => requireAdminIdpConfigured(),
-      (err: unknown) =>
-        isHttp(err, HttpStatus.SERVICE_UNAVAILABLE, "ADMIN_IDP_UNCONFIGURED"),
-    );
-  } finally {
-    if (prevIssuer !== undefined) process.env.ADMIN_OIDC_ISSUER = prevIssuer;
-    else delete process.env.ADMIN_OIDC_ISSUER;
-    if (prevJwks !== undefined) process.env.ADMIN_OIDC_JWKS_URL = prevJwks;
-    else delete process.env.ADMIN_OIDC_JWKS_URL;
-  }
-}
-
-async function testAdminBearerRejectsMalformedWithoutTrustingClaims() {
-  const prevIssuer = process.env.ADMIN_OIDC_ISSUER;
-  const prevJwks = process.env.ADMIN_OIDC_JWKS_URL;
-  process.env.ADMIN_OIDC_ISSUER = "https://example.test/realms/hamsu-admin";
-  process.env.ADMIN_OIDC_JWKS_URL = "https://example.test/jwks";
-  try {
-    await assert.rejects(
-      () => authenticateAdminBearer("not-a-jwt"),
-      (err: unknown) => isHttp(err, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED"),
-    );
-  } finally {
-    if (prevIssuer !== undefined) process.env.ADMIN_OIDC_ISSUER = prevIssuer;
-    else delete process.env.ADMIN_OIDC_ISSUER;
-    if (prevJwks !== undefined) process.env.ADMIN_OIDC_JWKS_URL = prevJwks;
-    else delete process.env.ADMIN_OIDC_JWKS_URL;
-  }
-}
-
 async function main() {
   await testDeactivationAlwaysUnavailable();
-  await testAdminBearerFailClosedWithoutJwks();
-  await testAdminBearerRejectsMalformedWithoutTrustingClaims();
   console.log("support.deactivation.test.ts: ok");
 }
 

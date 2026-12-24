@@ -72,6 +72,11 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
+  OPERATOR_TOKEN_INVALID: "نشست شما معتبر نیست. دوباره وارد شوید.",
+  OPERATOR_MISMATCH: "درخواست با هویت حساب شما مطابقت ندارد و انجام نشد.",
+  OPERATOR_TOKEN_REPLAYED: "این درخواست قبلاً ارسال شده است. صفحه را تازه کنید.",
+  SIGNING_KEYS_STALE: "انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.",
+  COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   KYC_COMMAND_UNAVAILABLE: "ارتباط با سرویس هویت فعلاً برقرار نیست. تغییری اعمال نشد.",
   IDENTITY_READ_UNAVAILABLE: "خواندن پرونده ممکن نشد. تغییری اعمال نشد.",
   NOT_FOUND: "پرونده پیدا نشد.",

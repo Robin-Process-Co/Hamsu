@@ -21,6 +21,7 @@ process.env.ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "d133-int
 process.env.ADMIN_PANEL_ORIGIN = "https://admin.example.test";
 process.env.ADMIN_OIDC_ISSUER = "http://keycloak-admin:8080/realms/hamsu-admin";
 process.env.IDENTITY_SUPPORT_API_BASE = "http://identity-service:3001";
+process.env.KYC_COMMAND_AUDIENCE = "hamsu-identity-kyc-command";
 
 const { register } = require("ts-node");
 register({
@@ -32,6 +33,7 @@ register({
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
 const { sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
+const { seal } = require("./crypto-box.ts");
 const { closeIdentityReadPoolForTests } = require("./identity-read-db.ts");
 
 const queuesHandler = require("../pages/api/identity/kyc/queues.ts").default;
@@ -81,6 +83,10 @@ function fakeJwt(payload) {
   return `${header}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
 }
 
+/** The operator's server-side session token, as stored after sign-in. */
+const sessionToken = (sub) => seal(fakeJwt({ sub, exp: Math.floor(Date.now() / 1000) + 3600 }));
+let exchanges = 0;
+let exchangeRefused = false;
 const identityCalls = [];
 let identityReply = { status: 200, body: { decided: true } };
 const realFetch = globalThis.fetch;
@@ -88,6 +94,11 @@ globalThis.fetch = async (url, init = {}) => {
   identityCalls.push({ url: String(url), init });
   if (String(url).endsWith("/protocol/openid-connect/token")) {
     const params = new URLSearchParams(String(init.body));
+    if (params.get("grant_type") === "urn:ietf:params:oauth:grant-type:token-exchange") {
+      if (exchangeRefused) return new Response(JSON.stringify({ error: "invalid_token" }), { status: 400 });
+      exchanges += 1;
+      return new Response(JSON.stringify({ access_token: `synthetic-operator-token-${exchanges}` }), { status: 200 });
+    }
     if (params.get("client_secret") !== COMMAND_SECRET) {
       return new Response("{}", { status: 401 });
     }
@@ -201,14 +212,14 @@ async function run() {
   const saSession = randomUUID();
   await query(
     `INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username)
-     VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,'sa_kyc')`,
-    [saSession, saId],
+       absolute_expires_at, revoked_at, username, access_token_ciphertext)
+     VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,'sa_kyc',$3)`,
+    [saSession, saId, sessionToken(saId)],
   );
 
   // An operator holding kyc:decide (explicit row) but not the singleton.
   const opId = `op-${randomUUID()}`;
-  const opSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: opId, username: "op_kyc" });
+  const opSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: opId, username: "op_kyc", accessTokenCiphertext: sessionToken(opId) });
   await query(
     `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key,
        granted_by_keycloak_user_id, granted_at) VALUES ($1,$2,'kyc:decide',$3,NOW())`,
@@ -234,7 +245,7 @@ async function run() {
   const queueId = `queue-${randomUUID()}`;
   const queueSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: queueId, username: "op_queue" });
   const prelimId = `prelim-${randomUUID()}`;
-  const prelimSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: prelimId, username: "op_prelim" });
+  const prelimSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: prelimId, username: "op_prelim", accessTokenCiphertext: sessionToken(prelimId) });
   for (const [grantee, key] of [[queueId, "kyc:queue:view"], [prelimId, "kyc:preliminary:review"]]) {
     await query(
       `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key,
@@ -337,7 +348,8 @@ async function run() {
     assert.equal(identityCalls.length, 0);
   }
 
-  // With the secret file: client-credentials token, then the internal command with session operator id.
+  // With the secret file: client-credentials token, an operator token exchanged from the
+  // session, then the internal command. No operator id is stated.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hamsu-kyc-command-"));
   const secretFile = path.join(dir, "secret");
   fs.writeFileSync(secretFile, COMMAND_SECRET, { mode: 0o600 });
@@ -356,26 +368,32 @@ async function run() {
       res,
     );
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(identityCalls.length, 2);
+    assert.equal(identityCalls.length, 3);
     const tokenParams = new URLSearchParams(String(identityCalls[0].init.body));
     assert.equal(tokenParams.get("grant_type"), "client_credentials");
     assert.equal(tokenParams.get("client_id"), "hamsu-admin-kyc-command");
-    assert.ok(identityCalls[1].url.endsWith("/internal/identity/kyc/final-decision"));
-    assert.equal(identityCalls[1].init.headers.Authorization, "Bearer synthetic-command-token");
-    const command = JSON.parse(identityCalls[1].init.body);
+    const exchangeParams = new URLSearchParams(String(identityCalls[1].init.body));
+    assert.equal(exchangeParams.get("audience"), "hamsu-identity-kyc-command");
+    assert.equal(exchangeParams.get("scope"), "hamsu-identity-kyc-command-aud");
+    assert.ok(identityCalls[2].url.endsWith("/internal/identity/kyc/final-decision"));
+    const sent = identityCalls[2].init.headers;
+    assert.equal(sent.Authorization, "Bearer synthetic-command-token");
+    assert.equal(sent["x-admin-operator-token"], "synthetic-operator-token-1");
+    assert.equal(sent["x-admin-permission"], "kyc:decide");
+    assert.equal("x-admin-operator-id" in sent, false);
+    const command = JSON.parse(identityCalls[2].init.body);
     assert.deepEqual(command, {
       verificationCaseId: cases.ir,
       outcome: "approved",
       reason: "Evidence reviewed",
-      operatorId: saId,
     });
     assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "success"), 1);
     const audit = await query(`SELECT detail::text AS d FROM admin_panel_audit WHERE action = 'admin.kyc.case.final_decision'`);
     assert.equal(audit.rows[0].d.includes(COMMAND_SECRET), false);
-    assert.equal(audit.rows[0].d.includes("synthetic-command-token"), false);
+    assert.equal(/synthetic-(command|operator)-token/.test(audit.rows[0].d), false);
   }
 
-  // Preliminary review command: same client credential, own internal path, session operator id.
+  // Preliminary review command: same client credential, own internal path, a new operator token.
   {
     identityCalls.length = 0;
     identityReply = { status: 200, body: { status: "correction_required" } };
@@ -390,11 +408,12 @@ async function run() {
       res,
     );
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.ok(identityCalls[1].url.endsWith("/internal/identity/kyc/request-missing-information"));
-    assert.deepEqual(JSON.parse(identityCalls[1].init.body), {
+    assert.ok(identityCalls[2].url.endsWith("/internal/identity/kyc/request-missing-information"));
+    assert.equal(identityCalls[2].init.headers["x-admin-operator-token"], "synthetic-operator-token-2");
+    assert.equal(identityCalls[2].init.headers["x-admin-permission"], "kyc:preliminary:review");
+    assert.deepEqual(JSON.parse(identityCalls[2].init.body), {
       verificationCaseId: cases.kyb,
       reason: "Registry status unclear",
-      operatorId: prelimId,
     });
     assert.equal(await adminAuditCount("admin.kyc.case.request_missing_information", "success"), 1);
   }
@@ -410,6 +429,40 @@ async function run() {
     );
     assert.equal(res.statusCode, 409);
     assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "failure"), failuresBefore + 1);
+  }
+
+  // Support: Super Admin only, on the internal route, with the exchanged operator token.
+  {
+    identityCalls.length = 0;
+    identityReply = { status: 200, body: { tickets: [] } };
+    const denied = mockRes();
+    await supportProxy(mockReq({ sessionId: opSession, query: { path: ["tickets"] } }), denied);
+    assert.equal(denied.statusCode, 403);
+    assert.equal(identityCalls.length, 0);
+    const listed = mockRes();
+    await supportProxy(mockReq({ sessionId: saSession, query: { path: ["tickets"] }, headers: { authorization: "Bearer pasted-synthetic-token" } }), listed);
+    assert.equal(listed.statusCode, 200, JSON.stringify(listed.body));
+    const last = identityCalls.at(-1);
+    assert.ok(last.url.endsWith("/internal/identity/support/tickets"));
+    assert.equal(last.init.headers.Authorization, "Bearer synthetic-command-token");
+    assert.match(last.init.headers["x-admin-operator-token"], /^synthetic-operator-token-/);
+  }
+
+  // The identity provider refuses the exchange: 401, nothing is sent, the Admin session ends.
+  {
+    exchangeRefused = true;
+    identityCalls.length = 0;
+    const refusedSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: opId, username: "op_kyc", accessTokenCiphertext: sessionToken(opId) });
+    const res = mockRes();
+    await decisionHandler(
+      mockReq({ sessionId: refusedSession, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "ok then" } }),
+      res,
+    );
+    assert.deepEqual([res.statusCode, res.body.code], [401, "OPERATOR_TOKEN_INVALID"]);
+    assert.equal(identityCalls.some((c) => c.url.includes("/internal/")), false);
+    const { rows } = await query(`SELECT revoked_at FROM admin_auth_session WHERE session_id = $1`, [refusedSession]);
+    assert.ok(rows[0].revoked_at, "the Admin session is over");
+    exchangeRefused = false;
   }
 
   // Revocation applies on the next request: a revoked grant and a changed singleton both

@@ -1,5 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { clientIp } from "../../../../../../lib/http";
+import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../../../../lib/operator-refusal";
+import { OperatorTokenRefused } from "../../../../../../lib/operator-token";
 import { KycCommandUnavailable, dispatchRequestMissingInformation } from "../../../../../../lib/kyc-command-client";
 import { getKycCase, parseReason, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
 import { PartiesValidationError, firstQueryValue, isUuid } from "../../../../../../lib/parties-query";
@@ -36,11 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   try {
-    const result = await dispatchRequestMissingInformation({
-      verificationCaseId: caseId,
-      reason,
-      operatorId: access.session.keycloakUserId,
-    });
+    const result = await dispatchRequestMissingInformation(access.session, { verificationCaseId: caseId, reason });
     await writeKycAudit({
       actorId: access.session.keycloakUserId,
       action: "admin.kyc.case.request_missing_information",
@@ -57,8 +55,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       status: "failure",
       caseId,
       ipAddress: clientIp(req),
-      detail: { reason: "command_unavailable" },
+      detail: { reason: err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable" },
     }).catch(() => undefined);
+    if (err instanceof OperatorTokenRefused) {
+      await endRefusedOperatorSession(access.session);
+      res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
     res.status(503).json({
       code: err instanceof KycCommandUnavailable ? err.code : "KYC_COMMAND_UNAVAILABLE",
       message: "Preliminary review is unavailable. Nothing was changed.",

@@ -1,0 +1,67 @@
+/**
+ * Admin commands of identity-service (D-141, D-161): both tokens, the exact permission or the
+ * Super Admin role, and single use of the operator token. Local keys; no live identity provider.
+ */
+import "reflect-metadata";
+import { strict as assert } from "assert";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { PATH_METADATA } from "@nestjs/common/constants";
+import { authorizeKeyedCommand, authorizeSuperAdminCommand } from "./admin-command";
+import { getPool, query } from "./db";
+import { KycCommandController } from "./kyc/kyc-command.controller";
+import { SupportController } from "./support.controller";
+
+const { adminRealm } = require("../../../packages/shared/test/admin-tokens.cjs");
+const CLIENT = "hamsu-admin-kyc-command";
+const AUDIENCE = "hamsu-identity-kyc-command";
+
+async function run() {
+  const realm = adminRealm({ audience: AUDIENCE, clientId: CLIENT });
+  Object.assign(process.env, realm.environment, { KYC_COMMAND_CLIENT_ID: CLIENT, KYC_COMMAND_AUDIENCE: AUDIENCE });
+  // The migration's own statements, so the test does not depend on the order of the schema tests.
+  await query("DROP TABLE IF EXISTS operator_token_use");
+  await getPool().query(readFileSync(join(__dirname, "../flyway/sql/V11__operator_token_use.sql"), "utf8"));
+  const outcome = (p: Promise<{ operatorId: string }>) => p.then((c) => c.operatorId, (e) => (e.getResponse?.() as { code?: string })?.code ?? String(e));
+
+  const decide = (headers: Record<string, unknown>) => outcome(authorizeKeyedCommand(headers as never, "kyc.final_decision", "sensitive"));
+  assert.equal(await decide(realm.headers("kyc:decide")), "operator-7");
+  assert.equal(await decide({}), "COMMAND_AUTH_REQUIRED");
+  for (const stated of [undefined, "kyc:preliminary:review", "*", "super_admin", "kyc:decide "]) {
+    assert.equal(await decide(realm.headers(stated, { realm_access: { roles: ["super_admin"] } })), "PERMISSION_KEY_NOT_APPROVED", String(stated));
+  }
+  assert.equal(await decide({ ...realm.headers("kyc:decide"), "x-admin-operator-id": "operator-8" }), "OPERATOR_MISMATCH");
+  const once = realm.headers("kyc:decide");
+  assert.equal(await decide(once), "operator-7");
+  assert.equal(await decide(once), "OPERATOR_TOKEN_REPLAYED");
+  assert.equal(await outcome(authorizeKeyedCommand(realm.headers("kyc:decide"), "kyc.request_missing_information", "sensitive")), "PERMISSION_KEY_NOT_APPROVED");
+
+  // Support: only the realm role inside the verified token counts.
+  const support = (headers: Record<string, unknown>, kind: "read" | "sensitive" = "read") =>
+    outcome(authorizeSuperAdminCommand(headers as never, "support.tickets.list", kind));
+  assert.equal(await support(realm.headers("super_admin")), "PERMISSION_KEY_NOT_APPROVED");
+  const superAdmin = realm.headers(undefined, { realm_access: { roles: ["super_admin"] } });
+  assert.equal(await support(superAdmin), "operator-7");
+  assert.equal(await support(superAdmin), "operator-7", "a read may reuse its token");
+  assert.equal(await support(superAdmin, "sensitive"), "operator-7");
+  assert.equal(await support(superAdmin, "sensitive"), "OPERATOR_TOKEN_REPLAYED");
+
+  // Every Admin route of this service is internal; every handler authorizes before anything else.
+  for (const controller of [SupportController, KycCommandController]) {
+    assert.match(String(Reflect.getMetadata(PATH_METADATA, controller)), /^internal\/identity\//);
+    const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const handlers = Object.getOwnPropertyNames(proto).filter((name) => Reflect.hasMetadata(PATH_METADATA, proto[name]));
+    assert.ok(handlers.length > 0);
+    for (const name of handlers) {
+      const untouchable = new Proxy({}, { get: () => { throw new Error("the service was reached"); } });
+      await assert.rejects(async () => proto[name].call({ support: untouchable }, { headers: {} }, {}), (e: any) => e.getStatus?.() === 401, name);
+    }
+  }
+  await getPool().end();
+  console.log("admin-command.test.ts: ok");
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
