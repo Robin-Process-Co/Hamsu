@@ -67,7 +67,9 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
       dedupeKey: alert.dedupeKey,
       messageClass: alert.eventType === "config.sync_recovered" ? "non_critical" : "critical",
       affectedService: alert.affectedService,
-      since: alert.recoveredAt ?? alert.failureStartedAt ?? alert.incidentStartedAt,
+      ...(alert.eventType === "config.sync_recovered"
+        ? { recoveredAt: alert.recoveredAt ?? alert.observedAt }
+        : { startedAt: alert.failureStartedAt ?? alert.incidentStartedAt }),
       versionNo: alert.appliedVersionNo,
       eventId: alert.eventId,
     });
@@ -86,16 +88,19 @@ type Notice = {
   dedupeKey: string;
   messageClass: "critical" | "non_critical";
   affectedService: string;
-  since: Date;
+  /** Start of the outage; for a recovery notice, `recoveredAt` is set instead. */
+  startedAt?: Date;
+  recoveredAt?: Date;
   versionNo: number;
   eventId: string | null;
 };
 
 /** One record per channel and recipient: Admin in-app, SMS and email. */
 async function createNotifications(db: PoolClient, notice: Notice): Promise<void> {
-  const variables = {
+  const variables: Record<string, string> = {
     service_name: SERVICE_NAMES[notice.affectedService],
-    since: tehranTime.format(notice.since),
+    ...(notice.startedAt ? { started_at: tehranTime.format(notice.startedAt) } : {}),
+    ...(notice.recoveredAt ? { recovered_at: tehranTime.format(notice.recoveredAt) } : {}),
     version_no: new Intl.NumberFormat("fa-IR").format(notice.versionNo),
   };
 
@@ -172,7 +177,7 @@ export async function sendDueReminders(): Promise<number> {
         dedupeKey: `${incident.incident_id}:config.sync_reminder`,
         messageClass: "critical",
         affectedService: incident.affected_service,
-        since: incident.since,
+        startedAt: incident.since,
         versionNo: Number(incident.applied_version_no),
         eventId: null,
       });

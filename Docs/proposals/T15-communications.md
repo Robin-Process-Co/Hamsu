@@ -13,11 +13,11 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 | # | Policy | State | Missing before use |
 |---|---|---|---|
 | 1 | Contact verification | implemented, tested, off (`CONTACT_VERIFICATION_ENABLED`) | code parameters approval, SMS provider, operator authorization |
-| 2 | 60-minute reminder | implemented, tested | approved reminder text |
-| 3 | Recovery on three channels | implemented, tested | recipients, approved text, providers |
+| 2 | 60-minute reminder | implemented, tested | publication of the approved text |
+| 3 | Recovery on three channels | implemented, tested | recipients, publication, providers |
 | 4 | Cancel obsolete alerts | implemented, tested, always on | — |
 | 5 | Independent monitoring | probe and synthetic tests; not deployed or scheduled | placement, channel, recipients, thresholds, outage drill |
-| 6 | Independent publication | implemented, tested | approved wording, operator authorization |
+| 6 | Independent publication | implemented, tested | operator authorization |
 | 7 | 180-day delivery retention | implemented, tested, off (`RETENTION_CLEANUP_ENABLED`) | operational authorization |
 | 8 | 2-year ticket retention | implemented, tested, off | operational authorization; closing rule for resolved tickets |
 | 9 | Reopen within 7 days | implemented, tested; routes closed | activation |
@@ -37,17 +37,20 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 - Upload slot lease 10 minutes; rescan retry 10 minutes; a file overdue for its scan cannot be downloaded.
 - Monitor: worker silent over 120 s, oldest due delivery over 900 s, queue over 100, any dead letter.
 
-### Persian texts for approval (all drafts)
+### Approved Persian bodies (owner, 2026-12-25; drafts until published)
 
-Same body on in-app, email and SMS; SMS has no subject.
+`{{started_at}}` is the start of the outage, `{{recovered_at}}` the recovery time, `{{version_no}}` the applied configuration version. Migration V9 stores them as draft version 2.
 
-| Key | Subject | Body |
-|---|---|---|
-| `config.sync_stale` | هشدار: همگام‌سازی پیکربندی متوقف شده است | همسو: سرویس {{service_name}} از {{since}} پیکربندی را همگام نکرده است. نسخهٔ فعال: {{version_no}}. |
-| `config.sync_blocked` | بحرانی: انتشار و فعال‌سازی متوقف شد | همسو: سرویس {{service_name}} از {{since}} همگام نشده است. انتشار فرصت تازه و فعال‌سازی رقابت متوقف است. نسخهٔ فعال: {{version_no}}. |
-| `config.sync_reminder` | یادآوری: اختلال همگام‌سازی پیکربندی ادامه دارد | همسو: اختلال همگام‌سازی سرویس {{service_name}} از {{since}} همچنان برقرار است. نسخهٔ فعال: {{version_no}}. |
-| `config.sync_recovered` | رفع شد: همگام‌سازی پیکربندی برقرار است | همسو: همگام‌سازی سرویس {{service_name}} در {{since}} دوباره برقرار شد. نسخهٔ فعال: {{version_no}}. |
-| verification code (in code, not a template) | کد تأیید همسو (email) | همسو: کد تأیید این نشانی … است و تا ۱۰ دقیقه اعتبار دارد. |
+| Key | Body |
+|---|---|
+| `config.sync_stale` | همسو: همگام‌سازی تنظیمات سرویس {{service_name}} از {{started_at}} با مشکل مواجه شده است. آخرین نسخه معتبر: {{version_no}}. |
+| `config.sync_blocked` | همسو: به دلیل تداوم اختلال در همگام‌سازی تنظیمات سرویس {{service_name}}، انتشار فرصت‌های جدید و فعال‌سازی رقابت‌ها موقتاً متوقف شده است. آخرین نسخه معتبر: {{version_no}}. |
+| `config.sync_reminder` | همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} که از {{started_at}} آغاز شده، همچنان ادامه دارد. لطفاً وضعیت سرویس را بررسی کنید. |
+| `config.sync_recovered` | همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} در {{recovered_at}} برطرف شد. نسخه معتبر فعلی: {{version_no}}. |
+
+Email and in-app subjects are carried over from the earlier drafts and are **not approved**. The verification code message (in code) is not approved either.
+
+**Critical wording and enforcement (checked against PR #40 at `78e44c8`).** Publication and activation are both refused by `opportunity-service`. `competition-service` also raises `config.sync_blocked`, but no operation of it calls the restriction. For its outage the approved sentence would claim a stop that does not happen. **Do not publish `config.sync_blocked` until the owner and Agent2 settle this.**
 
 ### Proposed matrices (not approved, nothing consumes them)
 
@@ -59,7 +62,7 @@ Same body on in-app, email and SMS; SMS has no subject.
 
 ### Still open
 
-Alert wording; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
+Alert subjects; the critical wording of competition-service; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
 
 ## 3. Outages the alert path cannot report
 

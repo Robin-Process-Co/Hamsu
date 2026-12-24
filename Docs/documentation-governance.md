@@ -2257,6 +2257,7 @@ This section records explicit product-owner decisions that amend documentation a
   16. International SMS stays off until a provider document and acceptance exist.
   17. The Finnotech authentication OTP workflow is unchanged.
   18. Identity verification notices go only to the applicant and carry no sensitive identity information.
+- **Amendment 2026-12-25 (owner):** the four Persian bodies of the synchronization alerts are approved, with separate variables for the start of the outage and the recovery time. Exact text: `proposals/T15-communications.md` §2. Subjects are not part of the approval. The approval publishes nothing and activates nothing; publication still needs an authorized operator who wrote none of the revision.
 - **Not authorized:** permission grants, merge, deployment, production deletion, or activation of email, SMS, uploads, identity or financial notifications, live chat or preview routes.
-- **Still open:** alert wording, recipients and routing, escalation, monitoring placement and channel, SMS providers and limits, support categories, priorities, remaining transitions, hours and SLA, financial and identity notification mappings (`proposals/T15-communications.md`).
+- **Still open:** alert subjects, the critical wording for a service that enforces no restriction, recipients and routing, escalation, monitoring placement and channel, SMS providers and limits, support categories, priorities, remaining transitions, hours and SLA, financial and identity notification mappings (`proposals/T15-communications.md`).
 - **Affected documents:** `notifications.md` §10a; `data-models.md` §7.6; `rbac.md` §15 (unchanged keys); `proposals/T15-communications.md`.

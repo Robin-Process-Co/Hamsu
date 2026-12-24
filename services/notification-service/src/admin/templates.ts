@@ -7,7 +7,6 @@
  */
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound } from "../infra/errors";
-import { SYNC_EVENTS } from "../alerts/contract";
 import { DELIVERY_LOCALE, substitute } from "../delivery/templates";
 import { audit } from "./audit";
 
@@ -15,9 +14,14 @@ export type Channel = "in_app" | "email" | "sms";
 type TemplateRef = { templateKey: string; channel: Channel };
 
 /** The variables each template may use, with synthetic values for previews. */
-const SYNTHETIC: Record<string, Record<string, string>> = Object.fromEntries(
-  [...SYNC_EVENTS, "config.sync_reminder"].map((key) => [key, { service_name: "رقابت‌ها", since: "۱۴۰۵/۱۰/۲۰، ۱۳:۳۰", version_no: "۷" }]),
-);
+const BASE = { service_name: "رقابت‌ها", version_no: "۷" };
+const OUTAGE = { ...BASE, started_at: "۱۴۰۵/۱۰/۲۰، ۱۳:۳۰" };
+const SYNTHETIC: Record<string, Record<string, string>> = {
+  "config.sync_stale": OUTAGE,
+  "config.sync_blocked": OUTAGE,
+  "config.sync_reminder": OUTAGE,
+  "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+};
 
 function text(value: string, max: number, field: string): string {
   const out = value.trim();

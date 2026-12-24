@@ -51,7 +51,7 @@ export async function settleAbandoned(): Promise<void> {
 /**
  * Notification email stays off until its acceptance, whatever SMTP settings are present.
  * A channel that is off is not claimed: its records stay pending, use no attempt and expire
- * at their TTL. Records still within the TTL are sent once the switch is turned on.
+ * at their TTL. Records still within the TTL are claimed once the switch is turned on, and `revalidate` still applies.
  */
 function openChannels(): Claimed["channel"][] {
   return process.env.NOTIFICATION_EMAIL_ENABLED === "true" ? ["sms", "email"] : ["sms"];
@@ -78,11 +78,14 @@ async function claimOne(): Promise<Claimed | undefined> {
  * the facts it was made from. Returns why it must not be sent, or nothing.
  */
 async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boolean } | undefined> {
-  const now = (await query<{ recovered: boolean; approved: boolean; routed: boolean }>(
+  const now = (await query<{ recovered: boolean; approved: boolean; superseded: boolean; routed: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM incident WHERE incident_id = $1 AND recovered_at IS NOT NULL) AS recovered,
             EXISTS (SELECT 1 FROM notification_template
                      WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
                        AND published_at IS NOT NULL) AS approved,
+            EXISTS (SELECT 1 FROM notification_template
+                     WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
+                       AND status <> 'active') AS superseded,
             EXISTS (SELECT 1 FROM alert_route r
                       JOIN recipient_group g ON g.group_id = r.group_id AND g.active
                       JOIN recipient_group_member m ON m.group_id = g.group_id
@@ -91,6 +94,8 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
   ))[0];
   if (now.recovered && item.event_type !== "config.sync_recovered") return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
+  // A newer publication replaced this text; the queued wording is no longer the approved one.
+  if (now.superseded) return { code: "TEMPLATE_SUPERSEDED" };
   if (!now.routed) return { code: "RECIPIENT_NOT_ROUTED" };
   return undefined;
 }

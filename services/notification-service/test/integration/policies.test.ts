@@ -454,3 +454,76 @@ test("support retention: two years after closure; reopened and held tickets stay
   assert.equal((await query("SELECT 1 FROM customer_ticket WHERE ticket_id = $1", [due])).length, 0);
   assert.equal(restored.objects.size, 3);
 });
+
+// The owner's wording of 2026-12-25, typed here again so a change to the migration shows.
+const APPROVED: Record<string, string> = {
+  "config.sync_stale":
+    "همسو: همگام‌سازی تنظیمات سرویس {{service_name}} از {{started_at}} با مشکل مواجه شده است. آخرین نسخه معتبر: {{version_no}}.",
+  "config.sync_blocked":
+    "همسو: به دلیل تداوم اختلال در همگام‌سازی تنظیمات سرویس {{service_name}}، انتشار فرصت‌های جدید و فعال‌سازی رقابت‌ها موقتاً متوقف شده است. آخرین نسخه معتبر: {{version_no}}.",
+  "config.sync_reminder":
+    "همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} که از {{started_at}} آغاز شده، همچنان ادامه دارد. لطفاً وضعیت سرویس را بررسی کنید.",
+  "config.sync_recovered":
+    "همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} در {{recovered_at}} برطرف شد. نسخه معتبر فعلی: {{version_no}}.",
+};
+
+test("approved wording: all four events render the exact text with separate start and recovery times", async () => {
+  await reset();
+  await recipient();
+  for (const [key, body] of Object.entries(APPROVED)) {
+    await query("UPDATE notification_template SET status = 'retired' WHERE template_key = $1", [key]);
+    await query(
+      `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_by, published_at)
+       SELECT $1, c, 'fa-IR', 2, 'active', CASE WHEN c = 'sms' THEN NULL ELSE 'synthetic' END, $2, gen_random_uuid(), now()
+         FROM unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
+      [key, body],
+    );
+  }
+  const time = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
+  const expected = (key: string) => APPROVED[key]
+    .replace("{{service_name}}", "رقابت‌ها")
+    .replace("{{version_no}}", "۷")
+    .replace("{{started_at}}", time.format(new Date("2027-01-10T10:00:00.000Z")))
+    .replace("{{recovered_at}}", time.format(new Date("2027-01-10T10:21:40.000Z")));
+  const bodies = async (key: string) => [...new Set((await query<{ body: string }>(
+    "SELECT body FROM notification_record WHERE event_type = $1", [key])).map((r) => r.body))];
+
+  await apply(syncEnvelope("config.sync_stale", { observed_at: "2027-01-10T10:05:20.000Z" }));
+  await apply(syncEnvelope("config.sync_blocked"));
+  await query("UPDATE incident SET stale_at = now() - interval '61 minutes'");
+  await sendDueReminders();
+  await apply(syncEnvelope("config.sync_recovered"));
+  for (const key of Object.keys(APPROVED)) assert.deepEqual(await bodies(key), [expected(key)]);
+});
+
+test("queued delivery: superseded text, inactive contact and expiry each stop the send; unknown is not resent", async () => {
+  for (const [change, status, code] of [
+    ["UPDATE notification_template SET status = 'retired'", "failed", "TEMPLATE_SUPERSEDED"],
+    ["UPDATE operational_contact SET active = false", "failed", "CONTACT_INACTIVE"],
+    ["UPDATE recipient_group SET active = false", "failed", "RECIPIENT_NOT_ROUTED"],
+    ["UPDATE notification_record SET expires_at = now() - interval '1 second' WHERE status = 'pending'", "expired", "TTL_EXPIRED"],
+  ]) {
+    await reset();
+    await recipient();
+    await apply(syncEnvelope("config.sync_stale"));
+    await query(change);
+    const providers = both();
+    await dispatchDue(providers);
+    assert.equal(providers.sent().length, 0, change);
+    const external = (await rows("config.sync_stale")).filter((r) => r.channel !== "in_app");
+    assert.deepEqual(external.map((r) => [r.status, r.failure_code]), [[status, code], [status, code]]);
+  }
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  const unknown: SendResult = { outcome: "unknown", errorCode: "TIMEOUT" };
+  const sms = fake(unknown);
+  const email = fake(unknown);
+  const providers = { sms: sms.provider, email: email.provider };
+  await dispatchDue(providers);
+  await query("UPDATE notification_record SET next_attempt_at = now() - interval '1 hour'");
+  await dispatchDue(providers);
+  await apply(syncEnvelope("config.sync_stale"));
+  await dispatchDue(providers);
+  assert.equal(sms.sent.length + email.sent.length, 2);
+});

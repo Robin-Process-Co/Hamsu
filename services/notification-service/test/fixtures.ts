@@ -37,7 +37,8 @@ export async function resetTemplates(): Promise<void> {
   await query(
     `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_by, published_at)
      SELECT k, c, 'fa-IR', 1, 'active', CASE WHEN c = 'sms' THEN NULL ELSE 'synthetic' END,
-            'synthetic {{service_name}} {{since}} {{version_no}}', gen_random_uuid(), now()
+            'synthetic {{service_name}} {{version_no}} '
+              || CASE WHEN k = 'config.sync_recovered' THEN '{{recovered_at}}' ELSE '{{started_at}}' END, gen_random_uuid(), now()
        FROM unnest($1::text[]) AS k CROSS JOIN unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
     [[...SYNC_EVENTS, "config.sync_reminder"]],
   );
