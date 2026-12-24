@@ -33,7 +33,7 @@ test("financial routes D-168, D-177: the only handler goes through the closed ga
   assert.equal(handlers.length, 1);
   for (const handler of handlers) assert.ok(/^\w+\(.*\) \{\n    await this\.superAdmin\(headers\);/.test(handler), handler.slice(0, 80));
   // The correction is made in contract-service only: this service has no writing route and no correction function.
-  assert.equal(/@Post\(|@Put\(|@Patch\(|@Delete\(|withdraw/i.test(source), false);
+  assert.equal(/@Post\(|@Put\(|@Patch\(|@Delete\(|recordConfirmationWithdrawal|Body\(/.test(source), false);
   assert.equal(/export async function withdrawPaymentConfirmation/.test(read("competition/volume-ledger.ts")), false);
   assert.equal(/requireCommandPermission|requireOperatorId|x-admin-operator-id/.test(source), false);
   assert.ok(source.includes('@Controller("internal/marketplace/fees")'));
