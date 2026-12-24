@@ -9,6 +9,7 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
 import collection from "../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import { PERMISSION_LABELS, grantErrorMessage } from "../../lib/admin-labels";
+import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../lib/panel-write";
 
 type Grant = {
   grantId: string;
@@ -40,20 +41,20 @@ export default function PermissionsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const res = await fetch("/api/rbac/grants");
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(
-        grantErrorMessage(body.code, `بارگذاری مجوزها ممکن نشد (${res.status})`),
-      );
+  /** `after`: why the list is read again. It stays visible; without the present list no change is offered. */
+  const refresh = useCallback(async (after: string | null = null) => {
+    const res = await fetch("/api/rbac/grants").catch(() => null);
+    const body = (await res?.json().catch(() => null)) ?? {};
+    if (!res?.ok) {
+      const failed = grantErrorMessage(body.code === "COMMAND_OUTCOME_UNKNOWN" ? null : body.code, `بارگذاری مجوزها ممکن نشد${res ? ` (${res.status})` : ""}.`);
+      setError(after ? `${after} ${failed}` : failed);
       setIsSuperAdmin(false);
       return;
     }
     setIsSuperAdmin(true);
     setGrantableKeys((body.grantableKeys as string[]) || []);
     setGrants((body.grants as Grant[]) || []);
-    setError(null);
+    setError(after);
   }, []);
 
   useEffect(() => {
@@ -89,16 +90,14 @@ export default function PermissionsPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(
-          grantErrorMessage(body.code, `اعطا ناموفق بود (${res.status})`),
-        );
+        await refresh(grantErrorMessage(body.code, panelWriteError(res.status, null, `درخواست پذیرفته نشد (${res.status}).`)));
         return;
       }
       setSuccess("مجوز اعطا شد. اثر آن در نشست بعدی / تازه‌سازی مجوز گیرنده اعمال می‌شود.");
       setGranteeUsername("");
       await refresh();
     } catch {
-      setError("اعطای مجوز ممکن نشد.");
+      await refresh(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setBusy(false);
     }
@@ -115,15 +114,13 @@ export default function PermissionsPage() {
       );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(
-          grantErrorMessage(body.code, `لغو ناموفق بود (${res.status})`),
-        );
+        await refresh(grantErrorMessage(body.code, panelWriteError(res.status, null, `درخواست پذیرفته نشد (${res.status}).`)));
         return;
       }
       setSuccess("مجوز لغو شد.");
       await refresh();
     } catch {
-      setError("لغو مجوز ممکن نشد.");
+      await refresh(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setBusy(false);
     }

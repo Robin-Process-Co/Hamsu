@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { marketErrorLabel } from "./market-admin-labels";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isOutcomeUnknown, marketErrorLabel, marketReadErrorLabel } from "./market-admin-labels";
+import { awaitsRead, commandsHeld, outcomeUnknown, readStarted, readerGone } from "./outcome-gate";
 
 export type MarketCapabilities = Record<string, { keyApproved: boolean; granted: boolean }>;
 
@@ -7,27 +8,31 @@ export type MarketResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; code: string | null; message: string };
 
-/** Fired when a command may have been executed although no answer arrived: every list on the page reloads. */
+/** Every list and record on the page reads again. */
 const OUTCOME_UNKNOWN_EVENT = "hamsu:command-outcome-unknown";
-const sending = new Set<string>();
+let sending = false;
 
 /**
  * One same-origin call to the Admin marketplace API. A lost session returns to the login page.
- * The same command is not sent twice at once, and never again by itself.
+ * Commands go one at a time, never again by themselves, and after an unknown outcome only once the
+ * page has read the present state.
  */
 export async function marketFetch<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
   if (init?.method !== "POST") return request<T>(path);
-  const key = `${path} ${JSON.stringify(init.body ?? null)}`;
-  if (sending.has(key)) return { ok: false, status: 409, code: null, message: "همین درخواست در حال ارسال است." };
-  sending.add(key);
+  if (sending) return { ok: false, status: 409, code: null, message: "درخواست قبلی هنوز در حال ارسال است." };
+  if (commandsHeld()) {
+    return { ok: false, status: 409, code: null, message: "نتیجهٔ درخواست قبلی نامشخص است و وضعیت فعلی هنوز خوانده نشده است. این درخواست ارسال نشد؛ صفحه را دوباره بارگذاری کنید." };
+  }
+  sending = true;
   try {
     const result = await request<T>(path, init);
-    if (!result.ok && (result.code === "COMMAND_OUTCOME_UNKNOWN" || (result.code === null && (result.status === 0 || result.status >= 500)))) {
+    if (!result.ok && isOutcomeUnknown(result.code, result.status)) {
+      outcomeUnknown();
       window.dispatchEvent(new Event(OUTCOME_UNKNOWN_EVENT));
     }
     return result;
   } finally {
-    sending.delete(key);
+    sending = false;
   }
 }
 
@@ -40,7 +45,7 @@ async function request<T>(path: string, init?: { method?: "POST"; body?: unknown
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch {
-    return { ok: false, status: 0, code: null, message: init ? marketErrorLabel(null, 0) : "ارتباط با پنل برقرار نشد." };
+    return { ok: false, status: 0, code: null, message: (init ? marketErrorLabel : marketReadErrorLabel)(null, 0) };
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401) {
@@ -49,8 +54,7 @@ async function request<T>(path: string, init?: { method?: "POST"; body?: unknown
   }
   if (!res.ok) {
     const code = typeof body.code === "string" ? body.code : null;
-    const message = init || code ? marketErrorLabel(code, res.status) : `بارگذاری ممکن نشد (${res.status}).`;
-    return { ok: false, status: res.status, code, message };
+    return { ok: false, status: res.status, code, message: (init ? marketErrorLabel : marketReadErrorLabel)(code, res.status) };
   }
   return { ok: true, data: body as T };
 }
@@ -83,24 +87,34 @@ export function useMarketLoad<T>(path: string | null): {
   const [loading, setLoading] = useState(path !== null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const reader = useRef({}).current;
+  useEffect(() => () => readerGone(reader), [reader]);
   useEffect(() => {
-    if (path === null) return;
+    if (path === null) {
+      readerGone(reader);
+      return;
+    }
     let live = true;
+    const succeeded = readStarted(reader);
     setLoading(true);
     setError(null);
     void marketFetch<T>(path).then((result) => {
       if (!live) return;
-      if (result.ok) setData(result.data);
-      else {
+      if (result.ok) {
+        succeeded();
+        setData(result.data);
+      } else {
+        // The form with its own warning goes away with the data, so the warning is repeated here.
+        const warning = awaitsRead(reader) ? `${marketErrorLabel("COMMAND_OUTCOME_UNKNOWN", 0)} ` : "";
         setData(null);
-        setError(result.message);
+        setError(warning + result.message);
       }
       setLoading(false);
     });
     return () => {
       live = false;
     };
-  }, [path, tick]);
+  }, [path, tick, reader]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
     window.addEventListener(OUTCOME_UNKNOWN_EVENT, reload);

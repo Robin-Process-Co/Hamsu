@@ -59,7 +59,11 @@ export async function withRenewalLock<T>(sessionId: string, fn: (client: PoolCli
     connectionTimeoutMillis: RENEWAL_WAIT_MS,
     allowExitOnIdle: true,
   });
+  if (renewalPool.listenerCount("error") === 0) renewalPool.on("error", () => undefined);
   const client = await renewalPool.connect();
+  // The connection may break while the identity provider is awaited; the next statement reports it.
+  const broken = () => undefined;
+  client.on("error", broken);
   try {
     await client.query("BEGIN");
     await client.query(`SET LOCAL lock_timeout = ${RENEWAL_WAIT_MS}`);
@@ -71,6 +75,7 @@ export async function withRenewalLock<T>(sessionId: string, fn: (client: PoolCli
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
+    client.off("error", broken);
     client.release();
   }
 }

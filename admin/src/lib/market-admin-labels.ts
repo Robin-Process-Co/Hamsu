@@ -95,6 +95,17 @@ export function marketErrorLabel(code: unknown, status: number): string {
   return `درخواست پذیرفته نشد (${status}).`;
 }
 
+/** Whether a failed command may have been executed. A refusal with a known code was not. */
+export function isOutcomeUnknown(code: string | null, status: number): boolean {
+  return code === "COMMAND_OUTCOME_UNKNOWN" || ((status === 0 || status >= 500) && !(code && ERROR_LABELS[code]));
+}
+
+/** Message for a failed read. It never says anything about a change: a read makes none. */
+export function marketReadErrorLabel(code: string | null, status: number): string {
+  if (status === 0 || status >= 500 || !(code && ERROR_LABELS[code])) return `خواندن اطلاعات ممکن نشد${status ? ` (${status})` : ""}. صفحه را دوباره بارگذاری کنید.`;
+  return ERROR_LABELS[code];
+}
+
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return "—";
   return map[value] ?? value;

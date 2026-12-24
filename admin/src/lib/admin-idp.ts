@@ -258,7 +258,7 @@ export async function findUserByUsername(
     `${idpBase()}/admin/realms/${realm()}/users?username=${encodeURIComponent(username)}&exact=true`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!res.ok) return null;
+  if (!res.ok) throw new IdpUnreachable(); // No answer about the account, so not "no such account".
   const rows = (await res.json()) as Array<{
     id: string;
     username: string;

@@ -4,6 +4,7 @@ import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { PASSWORD_OUTCOME_UNKNOWN, panelWriteError } from "../../lib/panel-write";
 
 export default function SetupPasswordPage() {
   const router = useRouter();
@@ -30,6 +31,14 @@ export default function SetupPasswordPage() {
     })();
   }, [router]);
 
+  /** After an answer that proves nothing: goes on if the server already finished this step. */
+  async function stepFinished(): Promise<boolean> {
+    const me = await fetch("/api/auth/me", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
+    const next = me?.state === "setup_totp" ? "/setup/totp" : me?.state === "active" ? "/" : null;
+    if (next) void router.replace(next);
+    return next !== null;
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setMessage(null);
@@ -47,12 +56,13 @@ export default function SetupPasswordPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage(body.message || "تغییر رمز عبور انجام نشد.");
+        if ((res.status >= 500 || body.code === "OUTCOME_UNKNOWN") && (await stepFinished())) return;
+        setMessage(panelWriteError(res.status, body.message, `درخواست پذیرفته نشد (${res.status}).`, PASSWORD_OUTCOME_UNKNOWN));
         return;
       }
       await router.replace("/setup/totp");
     } catch {
-      setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
+      if (!(await stepFinished())) setMessage(PASSWORD_OUTCOME_UNKNOWN);
     } finally {
       setBusy(false);
     }

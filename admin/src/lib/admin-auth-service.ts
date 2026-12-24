@@ -16,6 +16,7 @@ import {
   resetUserPassword,
   verifyAdminPassword,
 } from "./admin-idp";
+import { PASSWORD_OUTCOME_UNKNOWN } from "./panel-write";
 import { keepSessionAlive } from "./operator-token";
 import { generateTotpSecret, totpOtpauthUrl, verifyTotp } from "./totp";
 
@@ -54,7 +55,9 @@ export async function ensureSingletonRow(input: {
   try {
     supers = await listSuperAdminUsers();
   } catch (err) {
-    const code = (err as { code?: string }).code || "IDP_SUPER_ADMIN_LIST_FAILED";
+    // A timeout carries a numeric code of its own.
+    const given = (err as { code?: unknown }).code;
+    const code = typeof given === "string" ? given : "IDP_SUPER_ADMIN_LIST_FAILED";
     throw Object.assign(
       new Error("Unable to verify Super Admin singleton against Admin IdP"),
       { code },
@@ -821,7 +824,7 @@ export async function changePassword(input: {
   const unconfirmed = {
     ok: false,
     code: "OUTCOME_UNKNOWN",
-    message: "پاسخ سامانهٔ هویت دریافت نشد و ممکن است رمز عبور تغییر کرده باشد. خارج شوید و با رمز جدید وارد شوید؛ اگر پذیرفته نشد، رمز قبلی معتبر است.",
+    message: PASSWORD_OUTCOME_UNKNOWN,
   } as const;
   try {
     await resetUserPassword(input.session.keycloakUserId, input.newPassword);
@@ -829,17 +832,23 @@ export async function changePassword(input: {
     if ((err as { code?: string }).code !== "PASSWORD_POLICY") return unconfirmed;
     return { ok: false, code: "VALIDATION", message: PASSWORD_POLICY_MESSAGE };
   }
+  // From here on the password has changed: no failure below may be reported as "not changed".
+  try {
+    return await finishPasswordChange(input);
+  } catch {
+    return unconfirmed; // The step stays open: older sessions may still exist.
+  }
+}
+
+/** What follows an accepted new password: every older session ends, and the setup session goes on. */
+async function finishPasswordChange(input: { session: AdminSession; newPassword: string }): Promise<{ ok: true }> {
   // Dropped before the sign-out, so that a page read in between has nothing to renew.
   await query(
     `UPDATE admin_auth_session SET access_token_ciphertext = NULL, refresh_token_ciphertext = NULL
      WHERE session_id = $1`,
     [input.session.sessionId],
   );
-  try {
-    await logoutAllUserSessions(input.session.keycloakUserId);
-  } catch {
-    return unconfirmed; // The step stays open: older sessions may still exist.
-  }
+  await logoutAllUserSessions(input.session.keycloakUserId);
 
   await query(
     `UPDATE admin_super_admin_singleton
@@ -956,9 +965,7 @@ export async function verifyTotpEnrollment(input: {
     return {
       ok: false,
       code: "IDP_OTP_REGISTER_FAILED",
-      message: `Authenticator code was valid but Admin IdP could not store the TOTP credential (${String(
-        (err as Error)?.message || err,
-      ).slice(0, 220)})`,
+      message: "کد درست بود، اما ثبت آن در سامانهٔ هویت تأیید نشد. در همین صفحه کد تازهٔ برنامه را دوباره وارد کنید.",
     };
   }
   await query(

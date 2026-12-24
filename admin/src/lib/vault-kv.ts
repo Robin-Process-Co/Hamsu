@@ -139,7 +139,10 @@ export function createVaultKvClient(options: VaultKvOptions): VaultKvClient {
     },
 
     async write(path, data, cas) {
-      const res = await call("POST", `${mount}/data/${cleanPath(path)}`, { options: { cas }, data });
+      // A write without a usable answer may have been stored.
+      const res = await call("POST", `${mount}/data/${cleanPath(path)}`, { options: { cas }, data }).catch((err) => {
+        throw err instanceof VaultKvError && err.message === "VAULT_UNAVAILABLE" ? new VaultKvError("VAULT_WRITE_UNCONFIRMED") : err;
+      });
       if (res.status === 403) throw new VaultKvError("VAULT_FORBIDDEN");
       const payload = record(await res.json().catch(() => null));
       if (res.status === 400) {
@@ -148,7 +151,7 @@ export function createVaultKvClient(options: VaultKvOptions): VaultKvClient {
         throw new VaultKvError("VAULT_RESPONSE_INVALID");
       }
       const v = Number(record(payload?.data)?.version);
-      if (!res.ok || !Number.isInteger(v) || v <= 0) throw new VaultKvError("VAULT_RESPONSE_INVALID");
+      if (!res.ok || !Number.isInteger(v) || v <= 0) throw new VaultKvError("VAULT_WRITE_UNCONFIRMED");
       return v;
     },
 

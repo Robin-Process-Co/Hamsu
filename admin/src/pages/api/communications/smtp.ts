@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { writeAdminAudit } from "../../../lib/admin-audit";
+import { reportLostRecord, writeAdminAudit } from "../../../lib/admin-audit";
 import { SMTP_MANAGE, sessionHasPermission } from "../../../lib/admin-rbac";
 import {
   getSmtpPublicSettings,
@@ -67,15 +67,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Write-only: response never includes password even if client sent one.
       res.status(200).json(updated);
     } catch (err) {
+      const pub = publicSmtpError(err);
       await writeAdminAudit({
         adminActorId: session.keycloakUserId,
         action: "admin.smtp.update",
-        status: "failure",
+        status: pub.code === "SMTP_SAVE_UNCONFIRMED" ? "incomplete" : "failure",
         targetResourceId: "smtp:default",
         ipAddress: clientIp(req),
-        detail: { reason: err instanceof Error ? err.message : "unknown" },
-      });
-      const pub = publicSmtpError(err);
+        detail: { reason: pub.code },
+      }).catch(reportLostRecord("admin.smtp.update"));
       res.status(pub.status).json({ code: pub.code, message: pub.message });
     }
     return;

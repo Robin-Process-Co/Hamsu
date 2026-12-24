@@ -197,6 +197,43 @@ async function run() {
     assert.equal((await row(id)).access, null, "the older token is not written back");
   });
 
+  await check("a grant and its audit record exist together or not at all", async () => {
+    const { grantPermission, revokePermission, SMTP_MANAGE } = require("./admin-rbac.ts");
+    const actor = { sessionId: randomUUID(), keycloakUserId: rootId, username: "hamsuadmin", state: "active", accessToken: null };
+    const grantee = randomUUID();
+    const grant = () => grantPermission({ actor, granteeKeycloakUserId: grantee, permissionKey: SMTP_MANAGE });
+    const active = async () => Number((await query("SELECT count(*) AS n FROM admin_permission_grant WHERE grantee_keycloak_user_id = $1 AND revoked_at IS NULL", [grantee])).rows[0].n);
+    const withoutAudit = async (fn) => {
+      await query("ALTER TABLE admin_panel_audit RENAME TO admin_panel_audit_away");
+      try {
+        await assert.rejects(fn());
+      } finally {
+        await query("ALTER TABLE admin_panel_audit_away RENAME TO admin_panel_audit");
+      }
+    };
+    await withoutAudit(grant);
+    assert.equal(await active(), 0);
+    const { grantId } = await grant();
+    await withoutAudit(() => revokePermission({ actor, grantId }));
+    assert.equal(await active(), 1);
+    await revokePermission({ actor, grantId });
+    assert.equal(await active(), 0);
+  });
+
+  await check("password change: a failure after the new password was accepted is not a refusal", async () => {
+    // The provider accepts the new password and then answers nothing more.
+    const id = await session();
+    const idp = require("./admin-idp.ts");
+    const kept = { passwordGrant: idp.passwordGrant, resetUserPassword: idp.resetUserPassword, logoutAllUserSessions: idp.logoutAllUserSessions };
+    Object.assign(idp, { passwordGrant: async () => ({ ok: true, tokens: {} }), resetUserPassword: async () => undefined, logoutAllUserSessions: async () => { throw new Error("silent"); } });
+    try {
+      const result = await auth.changePassword({ session: { sessionId: id, keycloakUserId: rootId, username: "hamsuadmin", state: "setup_password", accessToken: null }, currentPassword: "synthetic-current", newPassword: "synthetic-new-password" });
+      assert.equal(result.code, "OUTCOME_UNKNOWN");
+    } finally {
+      Object.assign(idp, kept);
+    }
+  });
+
   await query("DELETE FROM admin_auth_session");
   await query("DELETE FROM admin_super_admin_singleton");
   provider.closeAllConnections();

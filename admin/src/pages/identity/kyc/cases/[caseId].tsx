@@ -91,6 +91,8 @@ export default function KycCasePage() {
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Apart from `error`: a failed read must not replace what is known about a command. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -100,6 +102,7 @@ export default function KycCasePage() {
 
   const load = useCallback(async () => {
     if (!caseId) return;
+    setLoadError(null);
     try {
       const res = await fetch(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}`);
       const body = await res.json().catch(() => ({}));
@@ -116,13 +119,15 @@ export default function KycCasePage() {
         return;
       }
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بارگذاری پرونده ممکن نشد.");
+        setDetail(null);
+        setLoadError(`خواندن پرونده ممکن نشد (${res.status}).`);
         return;
       }
       setDetail(body.case);
       setCaps(body.capabilities);
     } catch {
-      setError("سرویس پرونده در دسترس نیست.");
+      setDetail(null);
+      setLoadError("خواندن پرونده ممکن نشد.");
     }
   }, [caseId]);
 
@@ -196,6 +201,14 @@ export default function KycCasePage() {
         {notFound ? <StatusBanner tone="error">پرونده پیدا نشد.</StatusBanner> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
+        {loadError ? (
+          <>
+            <StatusBanner tone="error">{loadError}</StatusBanner>
+            <div>
+              <Button variant="secondary" onClick={() => void load()}>خواندن دوبارهٔ پرونده</Button>
+            </div>
+          </>
+        ) : null}
         {detail ? (
           <>
             <Panel title="خلاصه پرونده">
