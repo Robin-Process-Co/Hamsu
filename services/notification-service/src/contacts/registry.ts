@@ -10,6 +10,7 @@ import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
+import { audit } from "../admin/audit";
 import { SYNC_EVENTS } from "../alerts/contract";
 import { contactIndex, ContactKeysUnavailable, sealContact } from "./crypto";
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "./normalize";
@@ -29,15 +30,6 @@ function label(value: string): string {
   const text = value.trim();
   if (!text || text.length > 120) throw badRequest("VALIDATION_FAILED", "label must be 1 to 120 characters");
   return text;
-}
-
-/** Audit details name fields, never contact values. */
-async function audit(db: PoolClient, operatorId: string, action: string, targetType: string, targetId: string, details: object = {}) {
-  await db.query(
-    `INSERT INTO communication_audit (audit_id, actor_operator_id, action, target_type, target_id, details)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-    [randomUUID(), operatorId, action, targetType, targetId, JSON.stringify(details)],
-  );
 }
 
 async function command<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
