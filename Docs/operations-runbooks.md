@@ -322,7 +322,15 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
-The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes per scope, enforced in `opportunity-service`. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
+**Status 2026-12-24.**
+
+| Aspect | State |
+|---|---|
+| Implementation | Merged to `main` as `0e5417d` (PR #41); CI and security checks passed |
+| Development deployment | **Not deployed.** Run 51553839334 stopped before its first VPS step: SSH (port 22) did not answer. Nothing was changed on the host |
+| End-to-end acceptance | **Not possible yet.** No object storage and no antivirus scanner are provisioned; uploads answer `DOCUMENT_STORAGE_UNAVAILABLE` |
+
+The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes within each approved scope, both enforced in `opportunity-service`. A signed download URL is valid for 300 seconds. The transport limit below does not raise the permitted file size. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
 
 | Layer | Setting | Other routes |
 |---|---|---|
@@ -336,7 +344,12 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 **Buffering.** The raw parser holds a body in memory, at most 12 MiB per request. Edge nginx and Kong buffer request bodies in unlinked temporary files.
 - In the laboratory, 20 concurrent 10 MiB uploads held 200 MiB of Kong temporary files until the upstream answered; all were released afterwards.
 - Disk use is therefore bounded by concurrent uploads × 12 MiB.
-- No per-client concurrency cap exists. Choosing one is an owner decision; no numeric cap is invented here.
+- No per-client concurrency cap, upload rate limit or body timeout is configured. Choosing the numbers is an owner decision; none is invented here.
+- Proposal, not approved and not applied. Measure free disk under the Docker data root and free memory on the host first, then derive:
+  - global concurrency: the smaller of (free temporary space reserved for uploads ÷ 12 MiB per buffering layer) and (free service memory ÷ 12 MiB)
+  - per client: a small fraction of the global number, so one account cannot hold all slots
+  - enforcement: edge `limit_conn` and `limit_req` on this location only, `client_body_timeout` for stalled bodies, and a bounded in-process upload counter in `opportunity-service`, because the edge cannot see accounts
+  - answers: 429 for a client limit and 503 for the global limit, each with `Retry-After` and a localized message
 
 **Apply on the development VPS** (separate owner authorization; not part of `deploy-vps`):
 1. Deploy the commit through `deploy-vps`. That rebuilds `opportunity-service` and the frontend. Kong is only recreated when its image changes.
@@ -356,6 +369,48 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - Kong: recreate with the previous `kong.yml`.
 - Service and frontend: redeploy the previous SHA.
 - No data migration is involved.
+
+### 1.14 Admin operator contract — signing keys and operator tokens (D-161, D-163)
+
+**Status 2026-12-24: implemented, not deployed.** Services and Admin Panel switch together; there is no mixed or log-only mode. Deployment needs its own owner authorization.
+
+**What runs.** `admin-signing-keys-publisher` (Admin plane) reads the realm's public keys every five minutes and writes `secret/hamsu/admin-idp/signing-keys` with check-and-set. `vault-agent-signing-keys` renders that document into a volume that identity, opportunity and competition mount read-only at `/run/admin-signing-keys/signing-keys.json`. `keycloak-admin` is on `admin-idp-net` only; main-plane services have no route to it.
+
+**Provisioning.** `bash infra/scripts/admin-operator-contract-provision.sh` after `admin-runtime-provision.sh`. Idempotent; touches no user, role or password and prints no secret. It sets the panel client's access tokens to 60 seconds, because an exchanged token inherits that lifetime. The Admin backend renews its server-side session token; operators notice nothing.
+
+**Admin identity clients (D-164).** `admin-panel` no longer holds the realm administrator. `bash infra/scripts/admin-idp-clients-provision.sh`, run before `admin-runtime-provision.sh`, creates two service clients and stores their secrets in Vault (`secret/dev/admin/idp-reader`, `secret/dev/admin/idp-singleton-setup`); `vault-agent-admin` delivers them as files.
+
+| Client | Can | Cannot (enforced by Keycloak) |
+|---|---|---|
+| `hamsu-admin-idp-reader` | Read accounts, the `super_admin` holders and admin events | Change anything |
+| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. Residual: `manage` also allows disabling the Super Admin |
+
+- The script stops without a change unless exactly one `super_admin` holder exists. If the Super Admin account is ever replaced, run it again: the permission names the account.
+- It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
+- Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
+- Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
+
+**Key rotation.** Never activate a key that has not been delivered.
+
+1. Add the new RS256 key provider to `hamsu-admin` as enabled and **not active**.
+2. Wait for `admin_signing_keys_published` and `admin_signing_keys_loaded` with the new key id, or 15 minutes.
+3. Activate it with a higher priority. Keep the old provider enabled and not active.
+4. After at least two minutes (longest command token plus tolerated clock difference), disable the old provider. Services drop it within the publisher, Agent and five-minute read intervals.
+
+For a compromised key, disable the old provider at once. Commands signed with it fail until the new set is read; restart the three services to shorten that.
+
+| Log event | Meaning | Action |
+|---|---|---|
+| `admin_signing_keys_publish_failed` | The publisher could not read the realm or write Vault; `reason` names the step | Services keep the last good set for 24 hours after its publication. Repair within that time |
+| `admin_signing_keys_unreadable` | The delivered file is missing or malformed | Check `vault-agent-signing-keys`; the last good set stays in use |
+| `admin_signing_keys_stale` | The set is older than 24 hours. Every Admin command answers 503 `SIGNING_KEYS_STALE` | Repair publisher, Vault or Agent; commands resume with the next delivery. There is no override |
+
+No external alert channel exists yet, so these events are visible in container logs only.
+
+**Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
+
+**Rollback.** Redeploy the previous revision; it still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
 
 ## 2. Backup and restore
 

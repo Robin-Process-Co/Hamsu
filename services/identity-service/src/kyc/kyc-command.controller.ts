@@ -1,10 +1,8 @@
 import { Body, Controller, HttpCode, Post, Req } from "@nestjs/common";
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
 import { IsIn, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import type { Request } from "express";
-import { logInfo } from "@hamsu/shared";
-import { parseAdminBearer } from "../admin-auth";
-import { authenticateKycCommandCaller } from "./kyc-command-auth";
+import { authorizeKeyedCommand } from "../admin-command";
 import { KYC_PRELIMINARY_REVIEW, SupportService } from "../support.service";
 
 class FinalKycDecisionDto {
@@ -21,12 +19,6 @@ class FinalKycDecisionDto {
   @MinLength(1)
   @MaxLength(2000)
   reason!: string;
-
-  @ApiProperty({ description: "Operator id from the authenticated Admin session; audit context only." })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(128)
-  operatorId!: string;
 }
 
 class RequestMissingInformationDto {
@@ -39,20 +31,17 @@ class RequestMissingInformationDto {
   @MinLength(1)
   @MaxLength(2000)
   reason!: string;
-
-  @ApiProperty({ description: "Operator id from the authenticated Admin session; audit context only." })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(128)
-  operatorId!: string;
 }
 
 /**
  * Internal KYC commands (D-141; preliminary review per the D-144 amendment). Not routed by the public gateway or edge.
- * The caller is the Admin backend client token, not an operator token.
+ * Each call carries the Admin backend client token and the operator's own token (D-161); the operator
+ * recorded with the decision is the subject of the latter.
  */
 @ApiTags("identity-kyc-command")
 @ApiBearerAuth("kycCommand")
+@ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from the Admin backend (D-161)" })
+@ApiHeader({ name: "x-admin-permission", required: true })
 @Controller()
 export class KycCommandController {
   constructor(private readonly support: SupportService) {}
@@ -62,13 +51,12 @@ export class KycCommandController {
   @ApiOperation({
     summary: "Apply a final KYC decision from the Admin backend",
     description:
-      "Requires a hamsu-admin-kyc-command client token (audience hamsu-identity-kyc-command). " +
+      "Requires a hamsu-admin-kyc-command client token and an operator token, both for audience hamsu-identity-kyc-command. " +
       "Admin checks current kyc:decide before calling. Identity does not resolve Admin RBAC.",
   })
   async decide(@Req() req: Request, @Body() body: FinalKycDecisionDto) {
-    await authenticateKycCommandCaller(parseAdminBearer(req.headers.authorization));
-    logInfo("identity-service", "kyc_command_received", { outcome: body.outcome });
-    return this.support.decideVerificationCase(body.operatorId, {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
+    return this.support.decideVerificationCase(operatorId, {
       verificationCaseId: body.verificationCaseId,
       outcome: body.outcome,
       reason: body.reason,
@@ -84,9 +72,8 @@ export class KycCommandController {
       "before calling. Only a case under_review moves to correction_required. Not a final decision.",
   })
   async requestMissingInformation(@Req() req: Request, @Body() body: RequestMissingInformationDto) {
-    await authenticateKycCommandCaller(parseAdminBearer(req.headers.authorization));
-    logInfo("identity-service", "kyc_command_received", { action: "request_missing_info" });
-    return this.support.requestMissingInformation(body.operatorId, {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.request_missing_information", "sensitive");
+    return this.support.requestMissingInformation(operatorId, {
       verificationCaseId: body.verificationCaseId,
       reason: body.reason,
       authorizationBasis: KYC_PRELIMINARY_REVIEW,
