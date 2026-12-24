@@ -25,7 +25,10 @@ async function step(name, width, run) {
   try {
     await run(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    if (overflow > 0) failure = `page overflows by ${overflow}px`;
+    // A scroll region that hides part of a card passes the page check, so look inside tables too.
+    const clipped = await page.locator("table").evaluateAll((tables) => tables.filter((t) => t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).length);
+    if (clipped && width < 720) failure = `${clipped} table(s) wider than their region`;
+    else if (overflow > 0) failure = `page overflows by ${overflow}px`;
     else if (errors.length) failure = `console: ${errors[0]}`;
   } catch (error) {
     failure = String(error.message || error).split("\n")[0];
@@ -76,7 +79,7 @@ for (const width of WIDTHS) {
       await page.goto(`${admin}/communications/${section}`, { waitUntil: "networkidle" });
       await must(page.locator('nav[aria-label="بخش‌های ارتباطات"] a[aria-current="page"]'));
       if (section === "support") {
-        await page.getByRole("button", { name: "باز کردن" }).first().click();
+        await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: "باز کردن", exact: true }).first().click();
         await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));

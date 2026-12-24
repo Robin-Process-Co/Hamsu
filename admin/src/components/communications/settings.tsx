@@ -138,7 +138,7 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
         {Object.entries(EVENTS).map(([eventType, label]) => (
           <Panel key={eventType} title={label}>
             {(["sms", "email"] as const).map((channel) => (
-              <fieldset key={channel}>
+              <fieldset key={channel} className={styles.channel}>
                 <legend>{CHANNELS[channel]}</legend>
                 {groups.map((g) => {
                   const on = routes.some((r) => r.eventType === eventType && r.channel === channel && r.groupId === g.groupId);
