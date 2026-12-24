@@ -19,6 +19,8 @@ const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
+// The policy PR 48 adds at the Admin edge. Applying it here shows whether a page breaks on it.
+const ADMIN_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 if (!BASE || !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error("BASE_URL must be a loopback origin");
 
 const open = (route) => (page) => page.goto(BASE + route, { waitUntil: "networkidle" });
@@ -124,7 +126,16 @@ const results = [];
 async function capture({ name, go, width }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
   const page = await context.newPage();
-  const result = { page: name, width, captured: false };
+  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
+  page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
+  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
+  if (SURFACE === "admin-review") {
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") return route.fallback();
+      const response = await route.fetch({ maxRedirects: 0 });
+      return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": ADMIN_CSP, "x-frame-options": "DENY" } });
+    });
+  }
   try {
     await go(page);
     await page.evaluate(() => document.fonts.ready);
@@ -150,13 +161,13 @@ await browser.close();
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
 const failed = results.filter((r) => !r.captured);
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | No focus indicator |", "|---|---|---|---|---|---|---|---|"];
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | No focus indicator | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
-  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | |`); continue; }
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
-  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.focusWithoutIndicator?.length)
-    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.focusWithoutIndicator?.length ?? ""} |`);
+  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.focusWithoutIndicator?.length || r.pageErrors.length || r.cspViolations.length)
+    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : "SIMULATED (synthetic review build)", results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);

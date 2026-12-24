@@ -126,6 +126,19 @@ function finnotech() {
   };
 }
 
+const MARKET_STATES = ["Pending approval", "Pending approval", "Published", "Active", "Closed, allocated", "Closed, no winner"];
+const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
+  opportunityId: `00000000-0000-4000-8000-00000000050${i + 1}`,
+  title: i === 1 ? null : `فرصت نمونه ${["یک", "دو", "سه", "چهار", "پنج", "شش"][i]} برای بازبینی طراحی`,
+  state,
+  mode: i % 2 ? "tender" : "auction",
+  transactionCurrency: "IRR",
+  startTime: at(24 * (i - 2)),
+  endTime: at(24 * i),
+  organizerPartyId: `00000000-0000-4000-8000-00000000060${i + 1}`,
+  isRemainder: i === 3,
+}));
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
@@ -237,6 +250,13 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
         { support_ticket_id: "00000000-0000-4000-8000-000000000402", ticket_type: "foreign_verification", status: "under_review", user_account_id: USERS[3].userAccountId, summary: "بررسی گذرنامه کاربر غیرایرانی (مصنوعی)." },
       ],
     }],
+  ],
+  // Read-only marketplace pages: this reviewer may look, and no command is granted.
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true } } }]],
+  [
+    "GET",
+    /^marketplace\/opportunities$/,
+    (_m, req) => [200, { items: OPPORTUNITIES.filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
   ],
 ];
 

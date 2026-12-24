@@ -28,6 +28,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The synthetic reviews must not exist in what production builds and serves.
+  production-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [frontend, admin]
+    env:
+      TESTED_SHA: ${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ${{ matrix.app }}
+      - name: Search the production output for review fixtures, routes and axe-core
+        working-directory: ${{ matrix.app }}
+        run: |
+          test -s .next/BUILD_ID && test -d .next/server/pages
+          markers='synthetic-review|review-enter|reviewer\.synthetic|OPP-SYN|بازبینی طراحی|axe-core'
+          # The markers do exist in the review sources, so an empty search below means something.
+          grep -rqE "$markers" design-review
+          if grep -rlE "$markers" .next/server .next/static --include='*.js' --include='*.json' --include='*.html'; then
+            echo "FAIL: review content in the production build"; exit 1
+          fi
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 20
