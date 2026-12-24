@@ -307,9 +307,12 @@ export function AdminShellView(props: {
   async function onLogout() {
     if (logoutState === "pending") return;
     setLogoutState("pending");
+    let unconfirmed = false;
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("logout_rejected");
+      // The panel session is over either way; false means the identity provider did not confirm its own.
+      unconfirmed = (await response.json().catch(() => null))?.identityProviderSignedOut === false;
       const check = await fetch("/api/auth/me", { cache: "no-store" });
       if (check.status !== 401) throw new Error("session_still_active");
     } catch {
@@ -318,7 +321,7 @@ export function AdminShellView(props: {
     }
     announceSignOut();
     clearAdminAccess();
-    void router.replace("/login");
+    void router.replace(unconfirmed ? "/login?identity_session=unconfirmed" : "/login");
   }
 
   function closeNav() {

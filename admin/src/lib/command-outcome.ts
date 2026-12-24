@@ -17,6 +17,7 @@ const NOT_EXECUTED = new Set([
   "SIGNING_KEYS_STALE",
   "CONFIG_UNAVAILABLE",
   "IDENTITY_READ_UNAVAILABLE",
+  "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing (PR 50)
 ]);
 
 /**

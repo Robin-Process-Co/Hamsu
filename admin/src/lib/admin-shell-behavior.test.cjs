@@ -191,9 +191,9 @@ const OUTCOMES = [
   [200, null, "ok"], [204, null, "ok"],
   [401, "UNAUTHORIZED", "unauthenticated"], [401, "OPERATOR_TOKEN_INVALID", "unauthenticated"],
   [400, "VALIDATION", "refused"], [403, "FORBIDDEN", "refused"], [409, "VERSION_CONFLICT", "refused"], [429, null, "refused"],
-  [503, "PERMISSION_LOOKUP_FAILED", "refused"], [503, "MARKET_COMMAND_UNCONFIGURED", "refused"],
+  [503, "PERMISSION_LOOKUP_FAILED", "refused"], [503, "MARKET_COMMAND_UNCONFIGURED", "refused"], [503, "IDENTITY_UNAVAILABLE", "refused"],
   // Both codes also cover a timeout after the command was sent.
-  [503, "MARKET_COMMAND_UNAVAILABLE", "unknown"], [503, "KYC_COMMAND_UNAVAILABLE", "unknown"],
+  [503, "MARKET_COMMAND_UNAVAILABLE", "unknown"], [503, "KYC_COMMAND_UNAVAILABLE", "unknown"], [504, "COMMAND_OUTCOME_UNKNOWN", "unknown"],
   [0, null, "unknown"], [408, null, "unknown"], [500, null, "unknown"], [502, null, "unknown"], [504, null, "unknown"],
 ];
 for (const [status, code, expected] of OUTCOMES) assert.equal(commandOutcome(status, code), expected, `${status} ${code}`);
