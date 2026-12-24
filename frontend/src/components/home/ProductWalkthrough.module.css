@@ -2,7 +2,6 @@
   display: block;
   position: relative;
   height: 0;
-  scroll-margin-block-start: 5.5rem;
 }
 
 .badge {

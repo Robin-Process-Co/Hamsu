@@ -959,6 +959,7 @@
 .footerNav a {
   color: color-mix(in srgb, white 88%, transparent);
   text-decoration: none;
+  min-width: var(--touch-min);
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;

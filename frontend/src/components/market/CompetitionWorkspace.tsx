@@ -11,7 +11,7 @@ import { compareDecimal, formatDecimal, formatScore, multiplyDecimal, parseDecim
 import { nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
-import { isRefusal, useLoad } from "@/lib/market/useLoad";
+import { isOutcomeUnknown, isRefusal, useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
 import { Check } from "./MarketFields";
 import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
@@ -177,6 +177,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
     } catch (err) {
       // The key is kept: pressing submit again with the same values asks for the same answer.
       setError(err);
+      if (isOutcomeUnknown(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -305,6 +306,7 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
       await onChanged();
     } catch (err) {
       setError(err);
+      if (isOutcomeUnknown(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -544,6 +546,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       await refreshAll();
     } catch (err) {
       setWithdrawError(err);
+      if (isOutcomeUnknown(err)) await refreshAll();
     } finally {
       setWithdrawing(false);
     }

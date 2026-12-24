@@ -4,6 +4,9 @@ import { isMarketApiError } from "./api";
 
 export type LoadState<T> = { data: T | null; error: unknown; loading: boolean; reload: () => Promise<boolean> };
 
+/** No answer proves what happened to a command: the state is read again before the user may repeat it. */
+export const isOutcomeUnknown = (error: unknown): boolean => isMarketApiError(error) && (error.code === "NETWORK" || error.status >= 500);
+
 /** A refusal, as opposed to a refresh that merely failed: data already shown must be taken away. */
 export const isRefusal = (error: unknown): boolean => isMarketApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 429;
 

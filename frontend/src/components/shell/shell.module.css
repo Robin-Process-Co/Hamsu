@@ -416,6 +416,13 @@
   color: var(--color-text-secondary);
 }
 
+@media (pointer: coarse) {
+  .crumbs a {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+}
+
 .crumbSep {
   width: 14px;
   height: 14px;
@@ -789,6 +796,11 @@
     white-space: nowrap;
   }
 
+  /* The heading stays for screen readers; an unseen link must not take the keyboard focus. */
+  .crumbs {
+    display: none;
+  }
+
   .headerBrand {
     flex: 1;
   }
@@ -839,6 +851,10 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.forceNarrow .crumbs {
+  display: none;
 }
 
 .forceNarrow .headerBrand {
@@ -900,7 +916,6 @@
   display: grid;
   gap: var(--space-3);
   margin-block-end: var(--space-5);
-  scroll-margin-block-start: calc(var(--header-h) + var(--space-4));
 }
 
 .holdActions {

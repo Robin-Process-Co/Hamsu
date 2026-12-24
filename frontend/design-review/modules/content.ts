@@ -378,7 +378,7 @@ function inv(id: string, tab: string, amount: number, hours: number, status: Row
   return {
     id,
     tab,
-    title: numbered ? L(`صورتحساب کارمزد · \u2066${id}\u2069`, `Platform-fee invoice · ${id}`) : L("صورتحساب کارمزد", "Platform-fee invoice"),
+    title: numbered ? L(`صورتحساب کارمزد · \u2066${id}\u2069`, `Platform-fee invoice · ${id}`) : L("صورتحساب کارمزد · بدون شماره", "Platform-fee invoice · no number"),
     cells: { id: numbered ? { ltr: id } : L("بدون شماره", "No number"), amount: rial(amount), issued: { date: at(-72) }, due: { date: at(hours) } },
     status,
     facts: [
