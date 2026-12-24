@@ -14,9 +14,16 @@ BEGIN
     RAISE EXCEPTION 'invoice numbers must be unique in the database';
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'O' AND tgname IN
-        ('invoice_number_insert_trg', 'invoice_number_update_trg', 'invoice_number_counter_update_trg',
-         'invoice_number_counter_delete_trg', 'invoice_number_counter_truncate_trg')) <> 5 THEN
+        ('invoice_number_insert_trg', 'invoice_number_update_trg', 'invoice_number_counter_insert_trg',
+         'invoice_number_counter_update_trg', 'invoice_number_counter_delete_trg', 'invoice_number_counter_truncate_trg',
+         'invoice_number_counter_issued_trg')) <> 7 THEN
     RAISE EXCEPTION 'the numbering guards must exist and be enabled';
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgname = 'invoice_number_counter_issued_trg' AND tgdeferrable AND tginitdeferred) <> 1 THEN
+    RAISE EXCEPTION 'the issued-number check must run at commit';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname LIKE 'invoice_number%' AND prosecdef) THEN
+    RAISE EXCEPTION 'no numbering function may run with its owner''s privileges';
   END IF;
   IF (SELECT count(*) FROM invoice) <> 0 OR (SELECT count(*) FROM invoice_number_counter) <> 0 THEN
     RAISE EXCEPTION 'V10 must not create invoices or take numbers';

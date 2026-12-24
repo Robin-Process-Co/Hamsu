@@ -26,18 +26,29 @@ CREATE TABLE invoice_number_counter (
   last_value BIGINT NOT NULL CHECK (last_value >= 1)
 );
 
--- The counter only grows: no decrease, no reset, no deletion, no change of year.
+-- The counter moves one step at a time: a year starts at 1 and every change is exactly +1.
+-- No decrease, no jump, no reset, no deletion, no change of year. This holds for every role
+-- that can write the table; nothing here runs with another role's privileges.
 CREATE FUNCTION invoice_number_counter_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.last_value <> 1 THEN
+      RAISE EXCEPTION 'invoice_number_counter: year % must start at 1, not %', NEW.solar_year, NEW.last_value;
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'UPDATE' THEN
-    IF NEW.solar_year IS DISTINCT FROM OLD.solar_year OR NEW.last_value <= OLD.last_value THEN
-      RAISE EXCEPTION 'invoice_number_counter only increases (year %, % -> %)', OLD.solar_year, OLD.last_value, NEW.last_value;
+    IF NEW.solar_year IS DISTINCT FROM OLD.solar_year OR NEW.last_value <> OLD.last_value + 1 THEN
+      RAISE EXCEPTION 'invoice_number_counter moves by exactly one (year %, % -> %)', OLD.solar_year, OLD.last_value, NEW.last_value;
     END IF;
     RETURN NEW;
   END IF;
   RAISE EXCEPTION 'invoice_number_counter rows cannot be removed';
 END $$;
 
+CREATE TRIGGER invoice_number_counter_insert_trg
+  BEFORE INSERT ON invoice_number_counter
+  FOR EACH ROW EXECUTE FUNCTION invoice_number_counter_guard();
 CREATE TRIGGER invoice_number_counter_update_trg
   BEFORE UPDATE ON invoice_number_counter
   FOR EACH ROW EXECUTE FUNCTION invoice_number_counter_guard();
@@ -61,12 +72,50 @@ ALTER TABLE invoice
   ADD CONSTRAINT invoice_number_parts_key UNIQUE (number_year, number_seq),
   ADD CONSTRAINT invoice_number_key UNIQUE (invoice_number);
 
--- A number must have been taken from the counter, and a committed number never changes.
+-- Every step of the counter must end as an invoice. Checked when the transaction commits: the
+-- number taken by each step has to be carried by an invoice row by then. A step without its
+-- invoice cannot be committed, so the counter cannot be advanced on its own and no number is
+-- ever taken without being issued.
+CREATE FUNCTION invoice_number_counter_issued() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM invoice i WHERE i.number_year = NEW.solar_year AND i.number_seq = NEW.last_value) THEN
+    RAISE EXCEPTION 'invoice_number_counter: number %-% was taken but no invoice carries it', NEW.solar_year, NEW.last_value;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER invoice_number_counter_issued_trg
+  AFTER INSERT OR UPDATE ON invoice_number_counter
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION invoice_number_counter_issued();
+
+-- An invoice carries the number its own transaction has just taken, for the year of its own
+-- issuance time, and a committed number never changes.
+--   * The number must equal the counter of its year as this transaction sees it. A transaction
+--     that did not move the counter sees a value an existing invoice already carries, and is
+--     stopped by the unique constraint.
+--   * The year must fit issued_at. PostgreSQL has no Solar Hijri calendar, so the exact year is
+--     computed by the service; here it is bounded: in Tehran time (UTC+03:30) a date before
+--     19 March belongs to (Gregorian year - 622), a date after 21 March to (Gregorian year - 621),
+--     and on 19 to 21 March, where Nowruz falls, either is possible.
 CREATE FUNCTION invoice_number_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  tehran TIMESTAMP;
+  gregorian INT;
+  month_day INT;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NOT EXISTS (SELECT 1 FROM invoice_number_counter c WHERE c.solar_year = NEW.number_year AND c.last_value >= NEW.number_seq) THEN
-      RAISE EXCEPTION 'invoice number %-% was not taken from the counter', NEW.number_year, NEW.number_seq;
+    tehran := (NEW.issued_at AT TIME ZONE 'UTC') + INTERVAL '3 hours 30 minutes';
+    gregorian := EXTRACT(YEAR FROM tehran)::int;
+    month_day := EXTRACT(MONTH FROM tehran)::int * 100 + EXTRACT(DAY FROM tehran)::int;
+    IF NEW.number_year IS NULL
+       OR (month_day < 319 AND NEW.number_year <> gregorian - 622)
+       OR (month_day > 321 AND NEW.number_year <> gregorian - 621)
+       OR NEW.number_year NOT IN (gregorian - 622, gregorian - 621) THEN
+      RAISE EXCEPTION 'invoice number year % does not fit the issuance time %', NEW.number_year, NEW.issued_at;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM invoice_number_counter c WHERE c.solar_year = NEW.number_year AND c.last_value = NEW.number_seq) THEN
+      RAISE EXCEPTION 'invoice number %-% is not the number just taken from the counter', NEW.number_year, NEW.number_seq;
     END IF;
     RETURN NEW;
   END IF;

@@ -31,7 +31,7 @@ async function ready(endMs: number, winners = 1): Promise<string> {
     start_time: iso(start), end_time: iso(endMs),
   });
   for (let i = 0; i < winners; i += 1) {
-    const offer = await submitOffer(actor(), offerBody(opportunityId, String(10 - i), "10"), at(start + 60_000 + i));
+    const offer = await submitOffer(actor(), offerBody(opportunityId, String(1000 - i), "10"), at(start + 60_000 + i));
     assert.equal((offer.body as { status?: string }).status, "accepted", JSON.stringify(offer.body));
   }
   return opportunityId;
@@ -83,20 +83,44 @@ test("invoice number D-180: every invoice of an allocation is numbered in its is
   assert.equal(await counterOf(1405), before + 6n);
 });
 
+/** Inserts the invoice of one allocation and side with the number this transaction has just taken. */
+const INSERT_NUMBERED = `
+  INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr,
+                       fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, number_year, number_seq)
+  SELECT gen_random_uuid(), a.allocation_id,
+         CASE WHEN $2::text = 'organizer' THEN co.organizer_party_id ELSE a.participant_party_id END, $2::text, a.opportunity_id,
+         1, 1, 1, 'fixed', gen_random_uuid(), 'issued', $3::timestamptz, $3::timestamptz, $4::int, $5::bigint
+    FROM allocation a JOIN competition_opportunity co ON co.opportunity_id = a.opportunity_id
+   WHERE a.allocation_id = $1`;
+type Slot = { allocation_id: string; liable_side: string };
+
 test("invoice number D-180: concurrent issuers on independent connection pools never share or skip a committed number", async () => {
   await fresh();
+  // Fixture: thirty allocations whose invoices are removed again, so that sixty invoices can be
+  // issued concurrently through the real constraints. The numbers they had stay taken.
+  const seed = await ready(IN_1405, 30);
+  await end(seed, at(IN_1405));
+  const slots = await query<Slot>("SELECT allocation_id, liable_side FROM invoice ORDER BY number_seq");
+  assert.equal(slots.length, 60);
+  await query("DELETE FROM invoice");
   const before = await counterOf(1405);
   const clock: Clock = await at(IN_1405)(undefined as never);
+
   // A second pool stands for a second service instance: its connections share nothing with the first but the database.
   const second = new Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
-  const viaSecond = async (): Promise<string> => {
+  const issue = async (db: PoolClient, slot: Slot): Promise<string> => {
+    const n = await takeInvoiceNumber(db, clock);
+    await db.query("SELECT pg_sleep(0.005)"); // keep the counter row locked for a moment so the others really wait
+    await db.query(INSERT_NUMBERED, [slot.allocation_id, slot.liable_side, clock.iso, n.year, n.seq.toString()]);
+    return n.seq.toString();
+  };
+  const viaSecond = async (slot: Slot): Promise<string> => {
     const db: PoolClient = await second.connect();
     try {
       await db.query("BEGIN");
-      const n = await takeInvoiceNumber(db, clock);
-      await db.query("SELECT pg_sleep(0.005)"); // keep the row locked for a moment so the others really wait
+      const seq = await issue(db, slot);
       await db.query("COMMIT");
-      return n.seq.toString();
+      return seq;
     } catch (e) {
       await db.query("ROLLBACK");
       throw e;
@@ -104,12 +128,12 @@ test("invoice number D-180: concurrent issuers on independent connection pools n
       db.release();
     }
   };
-  const viaFirst = () => withTransaction(async (db) => (await takeInvoiceNumber(db, clock)).seq.toString());
   try {
-    const taken = await Promise.all(Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? viaFirst() : viaSecond())));
+    const taken = await Promise.all(slots.map((slot, i) => (i % 2 === 0 ? withTransaction((db) => issue(db, slot)) : viaSecond(slot))));
     assert.equal(new Set(taken).size, 60, "no number is handed out twice");
-    assert.deepEqual([...taken].sort((a, b) => Number(BigInt(a) - BigInt(b))), range(before, 60), "and none is skipped when every transaction commits");
+    assert.deepEqual([...taken].sort((x, y) => Number(BigInt(x) - BigInt(y))), range(before, 60), "and none is skipped when every transaction commits");
     assert.equal(await counterOf(1405), before + 60n);
+    assert.deepEqual((await numbersOf()).map((r) => r.seq), range(before, 60), "every taken number is carried by exactly one invoice");
   } finally {
     await second.end();
   }
@@ -120,7 +144,7 @@ test("invoice number D-180: concurrent issuers on independent connection pools n
   const jobs = [];
   for (const id of ids) jobs.push(await lease(END_JOB, id));
   await Promise.all(jobs.map((job) => runCompetitionEnd(job, "w1", at(IN_1405))));
-  const rows = await numbersOf();
+  const rows = (await numbersOf()).slice(60);
   assert.equal(rows.length, 12);
   assert.deepEqual(rows.map((r) => r.seq), range(before + 60n, 12));
   for (let i = 0; i < rows.length; i += 2) assert.equal(rows[i].allocation_id, rows[i + 1].allocation_id, "a pair is never split by another issuer");
@@ -167,67 +191,85 @@ test("invoice number D-180: a failed issuance takes no number, and an uncommitte
   assert.deepEqual((await numbersOf(opportunityId)).map((r) => r.seq), range(before, 2));
 });
 
-test("invoice number D-180: the database refuses to change, duplicate or invent a number, and to lower, reset or remove the counter", async () => {
+test("invoice number D-180: the database refuses to change, duplicate or invent a number, and to move the counter except by issuing an invoice", async () => {
   await fresh();
   const a = await ready(IN_1405);
   const b = await ready(IN_1405);
   await end(a, at(IN_1405));
   await end(b, at(IN_1405));
   const [a1] = await numbersOf(a);
-  const [b1] = await numbersOf(b);
-  const snapshot = async () => JSON.stringify(await numbersOf());
+  const snapshot = async () => (await numbersOf()).map((r) => [r.invoice_id, r.year, r.seq, r.text]);
   const before = await snapshot();
   const counter = await counterOf(1405);
+  assert.equal(before.length, 4);
 
   // A committed number cannot be changed, directly or through its parts.
   await assert.rejects(query("UPDATE invoice SET number_seq = number_seq + 100 WHERE invoice_id = $1", [a1.invoice_id]), /cannot change/);
   await assert.rejects(query("UPDATE invoice SET number_year = 1404 WHERE invoice_id = $1", [a1.invoice_id]), /cannot change/);
   await assert.rejects(query("UPDATE invoice SET invoice_number = 'INV-1405-000999' WHERE invoice_id = $1", [a1.invoice_id]), /generated column|can only be updated to DEFAULT/);
-  // An unrelated change of the row leaves it as it is.
+  // An unrelated change of the row leaves the number as it is.
   await query("UPDATE invoice SET updated_at = updated_at + interval '1 second' WHERE invoice_id = $1", [a1.invoice_id]);
 
-  const copyOf = (invoiceId: string, year: unknown, seq: unknown) =>
-    `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr,
-                          fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, number_year, number_seq)
-     SELECT gen_random_uuid(), allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr,
-            fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, ${year}, ${seq}
-       FROM invoice WHERE invoice_id = '${invoiceId}'`;
-  // A number that was never taken from the counter, or no number at all, cannot be written.
-  await assert.rejects(query(copyOf(a1.invoice_id, 1405, `${counter + 50n}`)), /was not taken from the counter/);
-  await assert.rejects(query(copyOf(a1.invoice_id, 1390, 1)), /was not taken from the counter/);
-  await assert.rejects(query(copyOf(a1.invoice_id, "NULL", "NULL")), /null value|was not taken from the counter/);
-  await assert.rejects(query(copyOf(a1.invoice_id, 1405, 0)), /check constraint|was not taken/);
-  // Another invoice cannot carry a number that is already committed. Its own row is taken out
-  // first, in a transaction that ends in a rollback, so that only the number can collide.
-  await withTransaction(async (db) => {
-    const row = (await db.query("SELECT * FROM invoice WHERE invoice_id = $1", [b1.invoice_id])).rows[0];
-    await db.query("DELETE FROM invoice WHERE invoice_id = $1", [b1.invoice_id]);
-    await assert.rejects(
-      db.query(
+  // Direct insertion. The row of a1 is taken out first inside a transaction that ends in a
+  // rollback, so that the allocation's own uniqueness cannot be what refuses the insert.
+  const reinsert = (year: number | null, seq: string | null, takeFirst = false) =>
+    withTransaction(async (db) => {
+      const row = (await db.query("SELECT * FROM invoice WHERE invoice_id = $1", [a1.invoice_id])).rows[0];
+      await db.query("DELETE FROM invoice WHERE invoice_id = $1", [a1.invoice_id]);
+      if (takeFirst) await takeInvoiceNumber(db, { ms: BigInt(IN_1405), iso: iso(IN_1405) });
+      await db.query(
         `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr,
                               fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, number_year, number_seq)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
         [row.invoice_id, row.allocation_id, row.liable_party_id, row.liable_side, row.opportunity_id, row.fee_basis_amount, row.fee_amount_irr,
-          row.fee_rate_percent, row.tariff_model, row.tariff_config_version_id, row.status, row.issued_at, row.updated_at, a1.year, a1.seq],
-      ),
-      /invoice_number_parts_key|invoice_number_key/,
-    );
-  });
+          row.fee_rate_percent, row.tariff_model, row.tariff_config_version_id, row.status, row.issued_at, row.updated_at, year, seq],
+      );
+      throw new Error("the insert was accepted");
+    });
+  // An invented number, above or below the counter: not the number just taken.
+  await assert.rejects(reinsert(1405, `${counter + 50n}`), /not the number just taken/);
+  await assert.rejects(reinsert(1405, `${counter + 1n}`), /not the number just taken/);
+  await assert.rejects(reinsert(1405, "1"), /not the number just taken|invoice_number_parts_key/);
+  // The counter's current value without taking a number: it already belongs to a committed invoice.
+  await assert.rejects(reinsert(1405, `${counter}`), /invoice_number_parts_key|invoice_number_key/);
+  // After really taking a number, a different one is still refused.
+  await assert.rejects(reinsert(1405, `${counter}`, true), /not the number just taken/);
+  // A year that does not fit the issuance time, and no number at all.
+  await assert.rejects(reinsert(1404, "1"), /does not fit the issuance time/);
+  await assert.rejects(reinsert(1406, "1"), /does not fit the issuance time/);
+  await assert.rejects(reinsert(null, null), /does not fit the issuance time|null value/);
+  await assert.rejects(reinsert(1405, null), /not the number just taken|null value/);
+  await assert.rejects(reinsert(1405, "0"), /not the number just taken|check constraint/);
+  // The one accepted form: the number just taken, in the same transaction (rolled back here by the helper).
+  await assert.rejects(reinsert(1405, `${counter + 1n}`, true), /the insert was accepted/);
 
-  // The counter only grows.
-  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value - 1 WHERE solar_year = 1405"), /only increases/);
-  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value WHERE solar_year = 1405"), /only increases/);
-  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = 1 WHERE solar_year = 1405"), /only increases|check constraint/);
-  await assert.rejects(query("UPDATE invoice_number_counter SET solar_year = 1390, last_value = last_value + 1 WHERE solar_year = 1405"), /only increases/);
+  // The counter cannot be moved on its own.
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value - 1 WHERE solar_year = 1405"), /exactly one/);
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value WHERE solar_year = 1405"), /exactly one/);
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = 1 WHERE solar_year = 1405"), /exactly one/);
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value + 2 WHERE solar_year = 1405"), /exactly one/);
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value + 1000000 WHERE solar_year = 1405"), /exactly one/);
+  await assert.rejects(query("UPDATE invoice_number_counter SET solar_year = 1390, last_value = last_value + 1 WHERE solar_year = 1405"), /exactly one/);
+  // One step without an invoice passes the row check and is refused when the transaction commits.
+  await assert.rejects(query("UPDATE invoice_number_counter SET last_value = last_value + 1 WHERE solar_year = 1405"), /no invoice carries it/);
+  await assert.rejects(
+    withTransaction(async (db) => {
+      await db.query("UPDATE invoice_number_counter SET last_value = last_value + 1 WHERE solar_year = 1405");
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE"); // asking for the check earlier does not avoid it
+    }),
+    /no invoice carries it/,
+  );
+  // A year cannot be opened anywhere but at 1, and not without its invoice either.
+  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1777, 5)"), /must start at 1/);
+  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1777, 1)"), /no invoice carries it/);
+  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1299, 1)"), /check constraint/);
+  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1777, 0)"), /check constraint|must start at 1/);
   await assert.rejects(query("DELETE FROM invoice_number_counter WHERE solar_year = 1405"), /cannot be removed/);
   await assert.rejects(query("TRUNCATE invoice_number_counter"), /cannot be removed/);
-  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1299, 1)"), /check constraint/);
-  await assert.rejects(query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES (1777, 0)"), /check constraint/);
 
   assert.equal(await counterOf(1405), counter);
-  const after = JSON.parse(await snapshot()) as Numbered[];
-  assert.deepEqual(after.map((r) => [r.invoice_id, r.year, r.seq, r.text]), (JSON.parse(before) as Numbered[]).map((r) => [r.invoice_id, r.year, r.seq, r.text]));
-  assert.equal(after.length, 4);
+  assert.equal(await counterOf(1777), 0n);
+  assert.deepEqual(await snapshot(), before);
 
   // The schema the service writes to is the mandatory one of V10.
   const columns = await query<{ column_name: string; is_nullable: string; is_generated: string }>(
@@ -283,11 +325,13 @@ test("invoice number D-180: beyond 999999 the number is written in full, never c
   const endMs = Date.parse("2040-06-01T10:00:00.000Z");
   const year = solarHijriYear(new Date(endMs));
   assert.equal(year, 1419);
-  // Test fixture: the counter of a far year is moved forward, which the database allows (it only refuses going back).
-  const current = await counterOf(year);
-  assert.ok(current <= 999_998n, "this test runs once per database");
-  if (current === 0n) await query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 999998)", [year]);
-  else if (current < 999_998n) await query("UPDATE invoice_number_counter SET last_value = 999998 WHERE solar_year = $1", [year]);
+  // Test fixture. The counter cannot be moved forward by any ordinary statement, so the far
+  // year is seeded with the triggers switched off, which only a superuser session can do.
+  assert.equal(await counterOf(year), 0n, "this test runs once per database");
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 999998)", [year]);
+  });
   const opportunityId = await ready(endMs, 2);
   await end(opportunityId, at(endMs));
   const rows = await numbersOf(opportunityId);

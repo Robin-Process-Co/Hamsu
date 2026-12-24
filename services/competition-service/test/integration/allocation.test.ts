@@ -7,7 +7,7 @@ import { onOpportunityCancelled } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
 import { listAllocations, listMyInvoices } from "../../src/competition/queries";
 import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
-import { query } from "../../src/infra/db";
+import { query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
@@ -91,14 +91,14 @@ test("end of competition is applied once: a repeated end job changes nothing", a
   assert.equal(await count("invoice"), 2);
   assert.equal(await count("competition_closure_record"), 1);
   await assert.rejects(
-    query(
+    withTransaction(async (db) => db.query(
       `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount,
                             fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
                             number_year, number_seq)
        SELECT gen_random_uuid(), allocation_id, liable_party_id, liable_side, opportunity_id, 1, 1, 1, 'fixed',
-              gen_random_uuid(), 'issued', clock_timestamp(), clock_timestamp(), $1, $2 FROM invoice LIMIT 1`,
-      await freshNumber(),
-    ),
+              gen_random_uuid(), 'issued', issued_at, issued_at, $1, $2 FROM invoice LIMIT 1`,
+      await freshNumber(db),
+    )),
     /duplicate key/,
   );
 });
@@ -379,13 +379,13 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   assert.deepEqual(seen.map((a) => (syncAlertPayload(a) as Record<string, unknown>).restriction_active), [false, false]);
 
   // A second invoice for the same allocation and side cannot be stored, and the end job cannot run twice.
-  await assert.rejects(query(
+  await assert.rejects(withTransaction(async (db) => db.query(
     `INSERT INTO invoice (invoice_id, allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
                           fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
                           number_year, number_seq)
      SELECT gen_random_uuid(), allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
-            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', clock_timestamp(), clock_timestamp(), $2, $3
-       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id, ...(await freshNumber())]), /duplicate key/);
+            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', issued_at, issued_at, $2, $3
+       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id, ...(await freshNumber(db))])), /duplicate key/);
   await assert.rejects(lease(END_JOB, c.opportunityId), /no pending/);
 
   // Recovery brings a newer version with other fee conditions. Nothing issued is recalculated,

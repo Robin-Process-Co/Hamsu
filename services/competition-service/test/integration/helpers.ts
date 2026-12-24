@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { onOpportunityPublished } from "../../src/competition/events";
 import type { Clock, ClockFn } from "../../src/competition/store";
-import { query } from "../../src/infra/db";
+import { query, type Db } from "../../src/infra/db";
 import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
 import type { Job } from "../../src/infra/jobs";
 
@@ -156,12 +156,13 @@ export async function counterOf(year: number): Promise<bigint> {
 }
 
 /**
- * A number taken from the counter the way issuance takes it, for a test that inserts an
- * invoice row directly to provoke another constraint (Decision D-180).
+ * Takes the next number the way issuance does, inside the caller's transaction. A number can
+ * only be committed together with the invoice that carries it (Decision D-180), so a test that
+ * inserts an invoice row directly takes the number and inserts in one transaction.
  */
-export async function freshNumber(year = 1405): Promise<[number, string]> {
+export async function freshNumber(db: Db, year = 1405): Promise<[number, string]> {
   const rows = await query<{ last_value: string }>(
     `INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 1)
-     ON CONFLICT (solar_year) DO UPDATE SET last_value = invoice_number_counter.last_value + 1 RETURNING last_value::text`, [year]);
+     ON CONFLICT (solar_year) DO UPDATE SET last_value = invoice_number_counter.last_value + 1 RETURNING last_value::text`, [year], db);
   return [year, rows[0].last_value];
 }
