@@ -6,6 +6,7 @@ import {
   sendSmtpTestEmail,
 } from "../../../../lib/admin-smtp";
 import { clientIp, requireSession } from "../../../../lib/http";
+import { refuseUnconfirmedOperator } from "../../../../lib/operator-refusal";
 
 /**
  * Controlled SMTP test-email (smtp:manage). Uses saved settings + approved secret file.
@@ -44,6 +45,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     return;
   }
+
+  if (await refuseUnconfirmedOperator(session, res)) return;
 
   const body = (req.body || {}) as Record<string, unknown>;
   const to = String(body.to ?? "").trim();

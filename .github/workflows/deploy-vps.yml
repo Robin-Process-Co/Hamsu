@@ -163,6 +163,23 @@ jobs:
           target: /opt/hamsu
           overwrite: true
 
+      - name: Back up both databases and prove that the backup restores
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            # Stop here, with nothing changed, if the Admin realm cannot take the clients of this release.
+            bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
+            bash infra/scripts/predeploy-backup.sh
+
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
         env:
@@ -171,6 +188,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         with:
           envs: GHCR_TOKEN,GHCR_USER
+          command_timeout: 30m
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_SSH_PASSWORD }}
@@ -218,7 +236,7 @@ jobs:
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
             $COMPOSE up -d keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
-            # The bootstrap container reaches keycloak-admin on backend-net, so host port 8081 is not required.
+            # The bootstrap container reaches keycloak-admin on admin-idp-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             $COMPOSE up -d --build identity-service
@@ -233,6 +251,9 @@ jobs:
               contract-service notification-service audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
             $COMPOSE up -d --build frontend admin-panel kong
+            # Kong reads its declarative file only at start, and Compose does not see a changed file.
+            $COMPOSE run --rm --no-deps -T kong kong config parse /kong/kong.yml </dev/null
+            $COMPOSE up -d --force-recreate --no-deps kong
             # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
@@ -245,16 +266,26 @@ jobs:
             bash infra/scripts/notification-vault-provision.sh
             # Admin runtime secrets (D-141 pattern): KYC and marketplace command clients, identity read
             # role, vault-agent-admin. Idempotent; secrets go Keycloak → Vault → file, never printed.
+            # Admin identity clients first (D-164): the next script delivers their secrets.
+            bash infra/scripts/admin-idp-clients-provision.sh
             bash infra/scripts/admin-runtime-provision.sh
+            # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
+            # has run once, Admin commands are refused (fail closed); nothing else depends on it.
+            bash infra/scripts/admin-operator-contract-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
             bash infra/scripts/admin-public-tls-dev.sh
+            # Render both public hostnames from this SHA; a retired name disappears here (D-143).
+            bash infra/scripts/main-public-tls-dev.sh refresh
+            bash infra/scripts/admin-public-tls-dev.sh refresh
             # Ephemeral Mailpit synthetic delivery smoke (removes temporary overlay afterward).
             bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh || echo "MAILPIT_SMOKE=SKIPPED_OR_FAILED"
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
+            # Identity was recreated above: wait for it again, or the final probes read a starting service.
+            bash infra/scripts/wait-identity-probes.sh
             # Explicit final probes (no || true). Print status fields only.
             echo "FINAL_PROBE_HEALTH=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/health').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
             echo "FINAL_PROBE_READY=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/ready').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
@@ -285,6 +316,7 @@ jobs:
               echo "FINAL_PROBE_READY_${svc%%:*}=$($COMPOSE exec -T "${svc%%:*}" node -e "fetch('http://127.0.0.1:${svc##*:}/ready').then(r=>process.stdout.write(String(r.status))).catch(()=>process.stdout.write('error'))")"
             done
             if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
+            bash infra/scripts/postdeploy-verify.sh
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"

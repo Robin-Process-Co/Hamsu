@@ -3,6 +3,22 @@
 # Certificate: /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/
 # Working D-136 authentication headers and routing are retained.
 
+# Browser calls to the API come from the Main origin only. Clients that are not browsers send no
+# Origin and are unaffected.
+map $http_origin $main_origin_class {
+    default foreign;
+    "" own;
+    "https://__MAIN_PUBLIC_HOST__" own;
+    "null" opaque;
+}
+# A browser may name the origin "null" on the redirect that follows the sign-in form. The OIDC
+# callback accepts that on GET only; state, nonce and PKCE decide there, and CORS grants nothing.
+map "$main_origin_class $request_method $uri" $main_foreign_origin {
+    default 1;
+    "~^own " 0;
+    "opaque GET /api/v1/auth/oidc/callback" 0;
+}
+
 server {
     listen 443 ssl;
     http2 on;
@@ -12,6 +28,11 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
+
+    # One TLS connection serves one plane: a Host that differs from the negotiated name is refused.
+    if ($ssl_server_name !~* "^__MAIN_PUBLIC_HOST__$") {
+        return 421;
+    }
 
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Hamsu-Plane main always;
@@ -44,6 +65,7 @@ server {
 
     # D-118 Visual KYC video: 5 MB maximum plus multipart overhead. Other API routes keep the default.
     location = /api/v1/auth/verification/iranian/visual-kyc {
+        if ($main_foreign_origin) { return 403; }
         client_max_body_size 6m;
         proxy_pass http://kong_api;
         proxy_set_header Host $host;
@@ -58,6 +80,7 @@ server {
     # Only this route gets 12 MiB; every other API route keeps the 1 MiB default.
     # Quoted: a regex with braces must be quoted in nginx.
     location ~ "^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$" {
+        if ($main_foreign_origin) { return 403; }
         client_max_body_size 12m;
         proxy_pass http://kong_api;
         proxy_set_header Host $host;
@@ -69,6 +92,7 @@ server {
     }
 
     location /api/ {
+        if ($main_foreign_origin) { return 403; }
         proxy_pass http://kong_api;
         proxy_set_header Host $host;
         proxy_set_header X-Request-Id $request_id;

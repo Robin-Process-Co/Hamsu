@@ -418,7 +418,7 @@ Legacy token-exchange v1, direct naked impersonation, and the resource-owner pas
 
 Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
 
-**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. The previous sslip Admin hostname only redirects navigation, without the query string. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
+**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. No other public hostname is served: the edge closes HTTP connections and rejects TLS handshakes for retired names, unknown names and the server IP, with no redirect (D-143 amendment, 2026-12-24). Admin responses cannot be framed. Identity routes accept browser calls from the Main origin only. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
 
 ### 8.2 Data protection
 
@@ -516,6 +516,29 @@ Database passwords rotate **quarterly**.
 - This must not weaken Decisions D-054–D-059 (separate Admin IdP, mutual exclusion, one-way boundary, service-mediated writes).
 
 **Decision D-141 — Final KYC decide only:** The Admin backend checks current `kyc:decide` (D-076) and does not send a command when that check is denied or Admin RBAC is unavailable. The command caller is the confidential Admin IdP client `hamsu-admin-kyc-command` (`client_credentials`, 60-second access token, audience `hamsu-identity-kyc-command`, client identity in the issued `azp` claim). The client secret is Vault-rendered for the Admin backend only. `identity-service` verifies that token on `POST /internal/identity/kyc/final-decision` and applies the case transition and audit. It does not resolve Admin RBAC and does not read the Admin database (D-058). Admin still does not write identity business tables (D-059). An operator token is not the caller credential. The route is not on the public gateway. Other Admin command APIs remain on D-060.
+
+**Decision D-161 — Verifiable operator identity in command APIs:** On every Admin command call, the main-plane service authenticates two things:
+- the calling service, by its own confidential Admin IdP client token (as in D-141)
+- the acting operator, by a cryptographically verifiable operator token, or by a delegated-token mechanism the owner has approved
+
+Rules:
+- An operator id in a header or body is never trusted. If one is present and differs from the token, the command is refused.
+- Issuer, audience, signature, expiry and the applicable authorization are validated for both tokens.
+- For sensitive commands, the operator's current eligibility, session and effective permission are verified at command time.
+- Audit records hold both the service and the operator.
+
+Amended 2026-12-24:
+- The delegated mechanism is Keycloak standard token exchange by `hamsu-admin-panel`, giving one audience per API.
+- Operator tokens live at most 60 s. Sensitive commands get a fresh, single-use token per call.
+- The contract is in `proposals/admin-operator-lifecycle.md` §15.2.
+
+Until a service implements this decision, it does not conform.
+
+**Decision D-163 — Admin token issuers and key delivery:**
+- Admin command tokens come only from `hamsu-admin`.
+- Main-plane services never connect to the Admin Keycloak. They receive its public signing keys one way through Vault, written by an Admin-plane publisher, with rotation overlap and fail-closed staleness. Private keys are never distributed.
+- Main-plane service-to-service tokens come from a separate `hamsu-services` realm on the main Keycloak, with one client per service and audience-restricted scopes (`proposals/admin-operator-lifecycle.md` §15.4).
+- The current `ADMIN_OIDC_JWKS_URL` path into `keycloak-admin` does not conform and is removed at cutover.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 

@@ -1,4 +1,5 @@
-import { writeAdminAudit } from "./admin-audit";
+import { reportLostRecord, writeAdminAudit } from "./admin-audit";
+import { PANEL_OUTCOME_UNKNOWN } from "./panel-write";
 import { createVaultKvClient, VaultKvError, type VaultKvClient } from "./vault-kv";
 
 type AuditWriter = typeof writeAdminAudit;
@@ -703,7 +704,7 @@ export async function updateFinnotechSettings(input: {
       senderConfigured: Boolean(next.smsFrom),
       templateConfigured: Boolean(next.templateId),
     },
-  });
+  }).catch(reportLostRecord("admin.finnotech.write"));
   return toPublic({
     ...state,
     bundle: next,
@@ -761,7 +762,7 @@ export async function rollbackFinnotechSettings(input: {
     targetResourceId: "finnotech:default",
     ipAddress: input.ipAddress,
     detail: { settingsVersion: version, restoredFrom: input.version, generation: next.credentialVersion },
-  });
+  }).catch(reportLostRecord("admin.finnotech.write"));
   return toPublic({ ...state, bundle: next, version, token: effectiveToken(next, null, state.tokensVersion) });
 }
 
@@ -850,7 +851,10 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
     return { status: 503, code, message: "دسترسی پنل به Vault پذیرفته نشد. نقش AppRole فین‌تک باید دوباره تأمین شود." };
   }
   if (code === "VAULT_RESPONSE_INVALID") {
-    return { status: 503, code, message: "پاسخ Vault معتبر نبود. تنظیمات فین‌تک تغییری نکرد." };
+    return { status: 503, code, message: "پاسخ Vault معتبر نبود. صفحه را دوباره بارگذاری کنید و مقدارهای فعلی را بررسی کنید." };
+  }
+  if (code === "VAULT_WRITE_UNCONFIRMED") {
+    return { status: 503, code, message: PANEL_OUTCOME_UNKNOWN };
   }
   if (code === "FINNOTECH_UPDATE_CONFLICT") {
     return { status: 409, code, message: "تنظیمات هم‌زمان تغییر کرده است. صفحه را دوباره بارگذاری کنید." };
@@ -884,7 +888,7 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
     FINNOTECH_TEMPLATE_INVALID: "شناسه قالب پیامک معتبر نیست.",
   };
   if (fieldMessages[code]) return { status: 400, code, message: fieldMessages[code] };
-  return { status: 500, code: "FINNOTECH_UPDATE_FAILED", message: "تنظیمات فین‌تک ذخیره نشد." };
+  return { status: 500, code: "FINNOTECH_UPDATE_FAILED", message: PANEL_OUTCOME_UNKNOWN };
 }
 
 function sanitizeSender(value: string | undefined, current: string): string {

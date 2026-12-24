@@ -138,6 +138,29 @@ The administrative interface supports:
 
 **Decision D-141 — final KYC approve/reject only:** The Admin backend checks the operator’s current `kyc:decide` grant (D-076) on every final decision. A visible button, a browser header, or a stale claim is not enough. Denial and an unreachable permission check are different failures. Neither sends a command, and the case stays unchanged. If the permission query fails while the Admin session row itself is valid, the session gate still treats the operator as signed in so the decide route can report unavailability rather than a missing session. An authorized command goes to `POST /internal/identity/kyc/final-decision` with the Vault-backed Admin IdP client `hamsu-admin-kyc-command`. The operator id on that command comes from the Admin session. The panel does not write identity business tables (D-059).
 
+**Decision D-161 (2026-12-24):** Admin command calls carry the calling service's own client token and a verifiable token of the acting operator. A service takes the operator from that token, never from a stated id, and audits both. Until implemented, the D-141 statement "the operator id comes from the Admin session" describes a stated id that does not yet meet D-161.
+
+**Decision D-162 (2026-12-24):** Suspending an operator stops its new actions and revokes its sessions. An approval it gave while valid stays valid. Publication needs an active, authenticated operator with the effective publication permission. Any edit voids an approval for the modified revision. No automatic or ad-hoc invalidation of approvals exists.
+Amended 2026-12-24: offboarding follows the same rule.
+
+**Decision D-164 (2026-12-24):** The approved architecture replaces the master-realm credential in the Admin application with these clients:
+- a singleton-only setup client
+- a read-only reconciliation client that proves exactly one `super_admin`
+- an FGAP-limited provisioner
+
+The Admin application offers no operator deletion. The provisioner's residual deletion capability is to be covered by admin events, reconciliation and an alert marker.
+
+Status: not deployed. The Admin application holds the master-realm credential until phase P1 is deployed. The provisioner does not exist yet, and the residual risks are not accepted (`proposals/admin-operator-lifecycle.md` §15.10, §15.13).
+
+**Decision D-165 (2026-12-24):** The approved architecture for enforcing D-056 uses:
+- single-key claims
+- a non-exportable Vault Transit HMAC
+- server-side recording of the singleton's identifiers
+
+Claims are kept after offboarding. An ordinary Main account is not a trading identity. The Super Admin may not trade in any role or through another account (amendment of 2026-12-24). Operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
+
+Status: not implemented. D-056 is not enforced in code until phase P5, and the point where the trading flow checks it is not approved.
+
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 
 The primary source includes special foreign-document pathways for the pilot. The inspected evidence does not establish a complete provider-selection, official-source lookup, manual-review fallback, or escalation protocol for those pathways.

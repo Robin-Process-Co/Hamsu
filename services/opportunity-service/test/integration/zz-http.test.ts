@@ -1,7 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { createSign, generateKeyPairSync, randomUUID } from "crypto";
-import { createServer, type Server } from "http";
+import { randomUUID } from "crypto";
 import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -10,7 +9,6 @@ import { AppModule } from "../../src/app.module";
 import { setDocumentScanner } from "../../src/documents/scanner";
 import { setDocumentStorage } from "../../src/documents/storage";
 import { TRANSPORT_LIMIT_BYTES, useUploadParser } from "../../src/http/documents.controller";
-import { resetJwksCache } from "../../src/infra/admin-command";
 import { approveOpportunity } from "../../src/opportunity/review";
 import { DomainError } from "../../src/infra/errors";
 import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
@@ -44,35 +42,17 @@ setIdentityPort({
   },
 });
 
-// Admin IdP double: one RSA key served as JWKS; tokens are signed per test.
-const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const ISSUER = "https://admin-idp.test/realms/hamsu-admin";
-function token(claims: Record<string, unknown> = {}, key = privateKey): string {
-  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const body = `${part({ alg: "RS256", kid: "k1", typ: "JWT" })}.${part({
-    iss: ISSUER, exp: Math.floor(Date.now() / 1000) + 300, azp: "market-command", aud: "hamsu-market-command", ...claims,
-  })}`;
-  const signer = createSign("RSA-SHA256");
-  signer.update(body);
-  return `${body}.${signer.sign(key).toString("base64url")}`;
-}
+const { adminRealm, rsaKey } = require("../../../../packages/shared/test/admin-tokens.cjs");
+const realm = adminRealm({ audience: "hamsu-market-command", clientId: "market-command" });
 
 let app: INestApplication | null = null;
-let jwks: Server | null = null;
 let base = "";
 async function start(): Promise<void> {
   if (app) return;
-  jwks = createServer((_req, res) => {
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }] }));
-  });
-  await new Promise<void>((resolve) => jwks!.listen(0, "127.0.0.1", resolve));
-  process.env.ADMIN_OIDC_ISSUER = ISSUER;
-  process.env.ADMIN_OIDC_JWKS_URL = `http://127.0.0.1:${(jwks.address() as AddressInfo).port}/jwks`;
+  Object.assign(process.env, realm.environment);
   process.env.MARKET_COMMAND_CLIENT_ID = "market-command";
   process.env.MARKET_COMMAND_AUDIENCE = "hamsu-market-command";
   process.env.IDEMPOTENCY_TTL_OPPORTUNITY_CREATE_SECONDS = "600";
-  resetJwksCache();
   app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false });
   useUploadParser(app as NestExpressApplication);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
@@ -93,7 +73,7 @@ async function call(path: string, o: CallOptions = {}) {
   return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : null) as Record<string, any> };
 }
 const admin = (permission: string, extra: Record<string, string> = {}) => ({
-  authorization: `Bearer ${token()}`, "x-admin-permission": permission, "x-admin-operator-id": "operator-7", ...extra,
+  ...realm.headers(permission), ...extra,
 });
 async function fresh(): Promise<void> {
   await start();
@@ -153,16 +133,17 @@ test("http internal: no token, a forged token, a wrong audience or a wrong clien
   const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
   const path = `/internal/marketplace/opportunities/${created.body.opportunityId}/cancel`;
   const body = { reason: "Regulatory hold" };
-  const headers = { "x-admin-permission": "opportunity:cancel", "x-admin-operator-id": "operator-7" };
-  const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const token = realm.service;
+  const headers = { "x-admin-permission": "opportunity:cancel", "x-admin-operator-token": realm.operator() };
+  const other = rsaKey("k1");
   const attempts: Array<[string | undefined, number]> = [
     [undefined, 401],
     ["Bearer not-a-jwt", 401],
     [`Bearer ${token({}, other)}`, 401],
-    [`Bearer ${token({ exp: Math.floor(Date.now() / 1000) - 5 })}`, 401],
+    [`Bearer ${token({ exp: Math.floor(Date.now() / 1000) - 45 })}`, 401],
     [`Bearer ${token({ iss: "https://main-idp.test/realms/hamsu" })}`, 401],
-    [`Bearer ${token({ aud: "hamsu-kyc-command" })}`, 403],
-    [`Bearer ${token({ azp: "kyc-command" })}`, 403],
+    [`Bearer ${token({ aud: "hamsu-kyc-command" })}`, 401],
+    [`Bearer ${token({ azp: "kyc-command", client_id: "kyc-command" })}`, 403],
   ];
   for (const [authorization, expected] of attempts) {
     const res = await call(path, { method: "POST", body, headers: { ...headers, ...(authorization ? { authorization } : {}) } });
@@ -209,7 +190,7 @@ test("http internal: commands without an approved permission key are refused for
   }
   assert.equal(await state(id), "Pending approval");
   // The caller is authenticated before the permission is looked at: no bearer, no answer about keys.
-  const anonymous = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: { "x-admin-permission": "opportunity:approve", "x-admin-operator-id": "operator-7" } });
+  const anonymous = await call(`/internal/marketplace/opportunities/${id}/approve`, { method: "POST", headers: { "x-admin-permission": "opportunity:approve", "x-admin-operator-token": realm.operator() } });
   assert.equal(anonymous.status, 401);
 });
 
@@ -236,6 +217,39 @@ test("http internal: administrative cancellation works with the approved key and
   assert.equal(await count("opportunity_cancellation WHERE cancelled_by_actor_id = 'admin:operator-7'"), 1);
 });
 
+test("http internal: the operator comes from the token only, and a sensitive command takes each token once (D-161)", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  const path = `/internal/marketplace/opportunities/${id}/cancel`;
+  const body = { reason: "Regulatory hold on the product" };
+  const send = (headers: Record<string, string>, payload: unknown = body) => call(path, { method: "POST", body: payload, headers });
+
+  const { "x-admin-operator-token": _omitted, ...serviceOnly } = admin("opportunity:cancel");
+  const named = await send({ ...serviceOnly, "x-admin-operator-id": "operator-7" });
+  assert.deepEqual([named.status, named.body.code], [401, "OPERATOR_TOKEN_INVALID"], "a stated operator is not an operator");
+  const other = await send(admin("opportunity:cancel", { "x-admin-operator-id": "operator-8" }));
+  assert.deepEqual([other.status, other.body.code], [403, "OPERATOR_MISMATCH"]);
+
+  // The token is spent by a command that fails, too.
+  const headers = admin("opportunity:cancel");
+  const failed = await send(headers);
+  assert.deepEqual([failed.status, failed.body.code], [409, "NOT_CANCELLABLE"]);
+  const again = await send(headers);
+  assert.deepEqual([again.status, again.body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
+  assert.equal(await state(id), "Draft");
+
+  // Parallel use of one token runs the command at most once.
+  const shared = admin("opportunity:cancel");
+  const results = await Promise.all([1, 2, 3, 4].map(() => send(shared)));
+  assert.equal(results.filter((r) => r.body.code === "OPERATOR_TOKEN_REPLAYED").length, 3, JSON.stringify(results.map((r) => r.status)));
+
+  // A read may reuse its token.
+  const read = admin("catalog:view");
+  for (let i = 0; i < 2; i += 1) assert.equal((await call("/internal/marketplace/catalog", { headers: read })).status, 200);
+});
+
 test("http internal: the four catalog and document keys are independent and no wildcard stands for them (D-149)", async () => {
   await fresh();
   const routes: Array<[string, string]> = [
@@ -247,7 +261,7 @@ test("http internal: the four catalog and document keys are independent and no w
     for (const key of keys) {
       const res = await call(path, { method: "GET", headers: admin(key) });
       if (key === own) assert.equal(res.status, 200, `${path} ${key}`);
-      else assert.deepEqual([res.status, res.body.code], [403, "COMMAND_PERMISSION_REJECTED"], `${path} ${key}`);
+      else assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${key}`);
     }
     // Configuration cannot move an approved command to another key.
     process.env.MARKET_COMMAND_KEY_CATALOG_READ = "opportunity:cancel";
@@ -297,5 +311,4 @@ test("http upload: D-156 file limit and 12 MiB transport ceiling; session, CSRF 
 
 test("http: shutdown", async () => {
   await app?.close();
-  await new Promise<void>((resolve) => jwks?.close(() => resolve()) ?? resolve());
 });

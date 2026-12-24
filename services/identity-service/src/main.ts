@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
+import { originAllowed } from "./oidc/origins";
 import { logInfo, setupOpenApi } from "@hamsu/shared";
 
 async function bootstrap() {
@@ -17,7 +18,6 @@ async function bootstrap() {
     }),
   );
 
-  const pwaOrigin = process.env.CORS_ORIGINS || "http://localhost:3000";
   const adminOrigin = process.env.ADMIN_PANEL_ORIGIN || "http://localhost:3100";
   app.enableCors({
     origin: (
@@ -29,11 +29,8 @@ async function bootstrap() {
         callback(new Error("Admin Panel must not call main identity APIs"), false);
         return;
       }
-      if (!origin || origin === pwaOrigin || process.env.NODE_ENV !== "production") {
-        callback(null, true);
-        return;
-      }
-      callback(new Error("Origin not allowed"), false);
+      // The configured Main origin only, in every environment. Another origin gets no CORS headers.
+      callback(null, Boolean(origin) && originAllowed(origin, undefined));
     },
     credentials: true,
   });

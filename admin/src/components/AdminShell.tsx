@@ -514,7 +514,7 @@ export function AdminShellView(props: {
         </header>
         <main className={styles.main} aria-labelledby={pageTitleId}>
           {logoutState === "failed" ? (
-            <StatusBanner tone="error">خروج کامل نشد و نشست شما هنوز باز است. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
+            <StatusBanner tone="error">خروج تأیید نشد و ممکن است نشست شما هنوز باز باشد. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
           ) : null}
           {crumbs ? (
             <nav className={styles.crumbs} aria-label="مسیر صفحه">

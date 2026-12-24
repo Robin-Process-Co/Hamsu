@@ -3,6 +3,7 @@ import { writeAdminAudit } from "./admin-audit";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { FINNOTECH_MANAGE } from "./admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
+import { refuseUnconfirmedOperator } from "./operator-refusal";
 
 function httpsRequest(req: NextApiRequest): boolean {
   const forwarded = req.headers["x-forwarded-proto"];
@@ -57,6 +58,7 @@ export async function guardFinnotechRequest(
       res.status(403).json({ code: "CSRF_REJECTED", message: "درخواست از مبدأ نامعتبر رد شد." });
       return null;
     }
+    if (await refuseUnconfirmedOperator(session, res)) return null;
   }
   return { actorId: session.keycloakUserId, ipAddress: clientIp(req) ?? undefined, session };
 }

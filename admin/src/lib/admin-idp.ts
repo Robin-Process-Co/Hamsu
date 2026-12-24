@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+
 /**
  * Admin Keycloak helpers (separate IdP — D-055). Credentials stay IdP-native (D-116).
  */
@@ -18,6 +20,28 @@ function realm(): string {
   return "hamsu-admin";
 }
 
+/** Longest wait for one answer of the identity provider. A silent provider must not hold a page. */
+const IDP_TIMEOUT_MS = 10_000;
+
+function idpFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { signal: AbortSignal.timeout(IDP_TIMEOUT_MS), ...init });
+}
+
+/** The provider itself did not answer usefully; nothing is known about the operator. */
+export class IdpUnreachable extends Error {
+  constructor() {
+    super("ADMIN_IDP_UNAVAILABLE");
+  }
+}
+
+const IDP_UNAVAILABLE = {
+  ok: false,
+  code: "IDP_UNAVAILABLE",
+  message: "سامانهٔ هویت پاسخ نمی‌دهد. کمی بعد دوباره تلاش کنید.",
+} as const;
+/** An overloaded or failing provider says nothing about the password. */
+const failing = (status: number) => status >= 500 || status === 429;
+
 export function adminIssuer(): string {
   return (
     process.env.ADMIN_OIDC_ISSUER ||
@@ -25,28 +49,37 @@ export function adminIssuer(): string {
   ).replace(/\/$/, "");
 }
 
-async function masterAdminToken(): Promise<string> {
-  const user = process.env.KEYCLOAK_ADMIN_ADMIN_USER || "admin";
-  const pass =
-    process.env.KEYCLOAK_ADMIN_ADMIN_PASSWORD ||
-    process.env.KEYCLOAK_ADMIN_PASSWORD ||
-    "";
-  const body = new URLSearchParams({
-    grant_type: "password",
-    client_id: "admin-cli",
-    username: user,
-    password: pass,
-  });
-  const res = await fetch(`${idpBase()}/realms/master/protocol/openid-connect/token`, {
+/**
+ * Service clients of this application (D-164). The reader sees accounts and changes nothing; the
+ * setup client can change the one Super Admin account and nothing else. Keycloak enforces both
+ * limits. The realm administrator is not available here, and there is no fallback to it.
+ */
+const SERVICE_CLIENTS = {
+  reader: { id: "hamsu-admin-idp-reader", secretFile: "ADMIN_IDP_READER_SECRET_FILE" },
+  setup: { id: "hamsu-admin-singleton-setup", secretFile: "ADMIN_IDP_SETUP_SECRET_FILE" },
+} as const;
+
+async function serviceToken(kind: keyof typeof SERVICE_CLIENTS): Promise<string> {
+  const { id, secretFile } = SERVICE_CLIENTS[kind];
+  let secret = "";
+  try {
+    secret = readFileSync(process.env[secretFile] || "", "utf8").trim();
+  } catch {
+    /* reported below, without the path */
+  }
+  if (!secret) {
+    throw Object.assign(new Error(`Admin IdP client ${id} is not configured`), {
+      code: "ADMIN_IDP_CLIENT_UNCONFIGURED",
+    });
+  }
+  const res = await idpFetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: id, client_secret: secret }),
   });
-  if (!res.ok) {
-    throw new Error(`Admin IdP master token failed (${res.status})`);
-  }
+  if (!res.ok) throw new Error(`Admin IdP client ${id} sign-in failed (${res.status})`);
   const json = (await res.json()) as { access_token?: string };
-  if (!json.access_token) throw new Error("Admin IdP master token missing");
+  if (!json.access_token) throw new Error(`Admin IdP client ${id} token missing`);
   return json.access_token;
 }
 
@@ -66,14 +99,17 @@ export async function passwordGrant(input: {
   });
   if (input.totp) body.set("totp", input.totp);
 
-  const res = await fetch(
-    `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
-    {
+  let res: Response;
+  try {
+    res = await idpFetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
-    },
-  );
+    });
+  } catch {
+    return IDP_UNAVAILABLE;
+  }
+  if (failing(res.status)) return IDP_UNAVAILABLE;
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const desc = String(json.error_description || json.error || "login failed");
@@ -112,7 +148,7 @@ export async function verifyAdminPassword(input: {
   });
   let res: Response;
   try {
-    res = await fetch(
+    res = await idpFetch(
       `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
       {
         method: "POST",
@@ -127,6 +163,7 @@ export async function verifyAdminPassword(input: {
     error?: string;
     error_description?: string;
   };
+  if (failing(res.status)) return { ok: false, code: "IDP_UNAVAILABLE" };
   if (!res.ok) {
     return { ok: false, code: "INVALID_CREDENTIALS" };
   }
@@ -137,7 +174,7 @@ export async function verifyAdminPassword(input: {
       client_secret: clientSecret,
       refresh_token: json.refresh_token,
     });
-    await fetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
+    await idpFetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: logoutBody,
@@ -155,19 +192,27 @@ export async function refreshGrant(refreshToken: string): Promise<TokenResponse 
     client_secret: clientSecret,
     refresh_token: refreshToken,
   });
-  const res = await fetch(
+  const res = await idpFetch(
     `${idpBase()}/realms/${realm()}/protocol/openid-connect/token`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     },
-  );
-  if (!res.ok) return null;
-  return (await res.json()) as TokenResponse;
+  ).catch(() => {
+    throw new IdpUnreachable();
+  });
+  if (res.ok) return (await res.json()) as TokenResponse;
+  // Only an answer about this session ends it. An outage, a throttled request or a panel client
+  // that is not accepted says nothing about the operator.
+  const refusal = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (res.status === 400 && refusal?.error === "invalid_grant") return null;
+  if (failing(res.status)) throw new IdpUnreachable();
+  throw new Error("ADMIN_IDP_CLIENT_REFUSED");
 }
 
-export async function logoutRefreshToken(refreshToken: string): Promise<void> {
+/** True only when the identity provider confirmed that its session is over. */
+export async function logoutRefreshToken(refreshToken: string): Promise<boolean> {
   const clientId = process.env.ADMIN_OIDC_CLIENT_ID || "hamsu-admin-panel";
   const clientSecret = process.env.ADMIN_OIDC_CLIENT_SECRET || "";
   const body = new URLSearchParams({
@@ -175,11 +220,13 @@ export async function logoutRefreshToken(refreshToken: string): Promise<void> {
     client_secret: clientSecret,
     refresh_token: refreshToken,
   });
-  await fetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
+  const res = await idpFetch(`${idpBase()}/realms/${realm()}/protocol/openid-connect/logout`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
-  }).catch(() => undefined);
+    signal: AbortSignal.timeout(5_000),
+  }).catch(() => null);
+  return res?.ok === true;
 }
 
 /**
@@ -188,8 +235,8 @@ export async function logoutRefreshToken(refreshToken: string): Promise<void> {
  * (that previously allowed a non-SA login to claim an empty Admin DB singleton row).
  */
 export async function listSuperAdminUsers(): Promise<Array<{ id: string; username: string }>> {
-  const token = await masterAdminToken();
-  const res = await fetch(
+  const token = await serviceToken("reader");
+  const res = await idpFetch(
     `${idpBase()}/admin/realms/${realm()}/roles/super_admin/users`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
@@ -206,12 +253,12 @@ export async function listSuperAdminUsers(): Promise<Array<{ id: string; usernam
 export async function findUserByUsername(
   username: string,
 ): Promise<{ id: string; username: string; requiredActions?: string[] } | null> {
-  const token = await masterAdminToken();
-  const res = await fetch(
+  const token = await serviceToken("reader");
+  const res = await idpFetch(
     `${idpBase()}/admin/realms/${realm()}/users?username=${encodeURIComponent(username)}&exact=true`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!res.ok) return null;
+  if (!res.ok) throw new IdpUnreachable(); // No answer about the account, so not "no such account".
   const rows = (await res.json()) as Array<{
     id: string;
     username: string;
@@ -220,35 +267,34 @@ export async function findUserByUsername(
   return rows[0] || null;
 }
 
-/** Resolve Admin IdP user by id (authoritative enablement / existence check). */
+/**
+ * Resolve Admin IdP user by id (authoritative enablement / existence check). Null means the
+ * account does not exist. Throws when the identity provider gives no such answer: the caller
+ * refuses the request, but must not conclude that the account is gone.
+ */
 export async function findUserById(
   userId: string,
 ): Promise<{ id: string; username: string; enabled: boolean } | null> {
   const id = String(userId || "").trim();
   if (!id) return null;
-  try {
-    const token = await masterAdminToken();
-    const res = await fetch(
-      `${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (res.status === 404) return null;
-    // Transport/auth failures must not soft-succeed from session-stored identity alone.
-    if (!res.ok) return null;
-    const user = (await res.json()) as {
-      id?: string;
-      username?: string;
-      enabled?: boolean;
-    };
-    if (!user.id) return null;
-    return {
-      id: user.id,
-      username: String(user.username || ""),
-      enabled: user.enabled !== false,
-    };
-  } catch {
-    return null;
-  }
+  const token = await serviceToken("reader");
+  const res = await idpFetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  const user = (await res.json()) as {
+    id?: string;
+    username?: string;
+    enabled?: boolean;
+  };
+  if (!user.id) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  return {
+    id: user.id,
+    username: String(user.username || ""),
+    enabled: user.enabled !== false,
+  };
 }
 
 /**
@@ -257,9 +303,9 @@ export async function findUserById(
  * Password Grant and must be cleared/completed so the restricted Admin setup journey can start.
  */
 export async function clearIdpRequiredActions(userId: string): Promise<void> {
-  const token = await masterAdminToken();
-  const getUser = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const [reader, token] = await Promise.all([serviceToken("reader"), serviceToken("setup")]);
+  const getUser = await idpFetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    headers: { Authorization: `Bearer ${reader}` },
   });
   if (!getUser.ok) {
     throw new Error(`Load user for required-actions clear failed (${getUser.status})`);
@@ -273,7 +319,7 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
   };
   const username = String(user.username || "hamsuadmin");
   // Minimal representation only — spreading full Admin API user objects breaks Keycloak 26.
-  const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+  const put = await idpFetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -293,32 +339,11 @@ export async function clearIdpRequiredActions(userId: string): Promise<void> {
   if (!put.ok) {
     throw new Error(`Clear required actions failed (${put.status})`);
   }
-
-  // Best-effort: stop Keycloak from re-attaching VERIFY_PROFILE as a default action.
-  await fetch(
-    `${idpBase()}/admin/realms/${realm()}/authentication/required-actions/VERIFY_PROFILE`,
-    {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        alias: "VERIFY_PROFILE",
-        name: "Verify Profile",
-        providerId: "VERIFY_PROFILE",
-        enabled: false,
-        defaultAction: false,
-        priority: 90,
-        config: {},
-      }),
-    },
-  ).catch(() => undefined);
 }
 
 export async function resetUserPassword(userId: string, password: string): Promise<void> {
-  const token = await masterAdminToken();
-  const res = await fetch(
+  const token = await serviceToken("setup");
+  const res = await idpFetch(
     `${idpBase()}/admin/realms/${realm()}/users/${userId}/reset-password`,
     {
       method: "PUT",
@@ -329,17 +354,21 @@ export async function resetUserPassword(userId: string, password: string): Promi
       body: JSON.stringify({ type: "password", value: password, temporary: false }),
     },
   );
+  if (res.status === 400) {
+    throw Object.assign(new Error("Password refused by the realm policy"), { code: "PASSWORD_POLICY" });
+  }
   if (!res.ok) {
     throw new Error(`Password reset failed (${res.status})`);
   }
 }
 
 export async function logoutAllUserSessions(userId: string): Promise<void> {
-  const token = await masterAdminToken();
-  await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}/logout`, {
+  const token = await serviceToken("setup");
+  const res = await idpFetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}/logout`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
+  if (!res.ok) throw new Error(`Sign-out of all sessions failed (${res.status})`);
 }
 
 function isOtpCredentialType(type: string | undefined): boolean {
@@ -357,10 +386,10 @@ function isOtpCredentialType(type: string | undefined): boolean {
  * be confirmed — residual IdP OTP causes step-up challenges during setup (D-131).
  */
 export async function deleteOtpCredentials(userId: string): Promise<void> {
-  const token = await masterAdminToken();
+  const [reader, token] = await Promise.all([serviceToken("reader"), serviceToken("setup")]);
   const listUrl = `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`;
-  const res = await fetch(listUrl, {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await idpFetch(listUrl, {
+    headers: { Authorization: `Bearer ${reader}` },
   });
   if (!res.ok) {
     throw new Error(`List credentials failed (${res.status})`);
@@ -368,7 +397,7 @@ export async function deleteOtpCredentials(userId: string): Promise<void> {
   const creds = (await res.json()) as Array<{ id: string; type: string }>;
   for (const c of creds) {
     if (!isOtpCredentialType(c.type)) continue;
-    const del = await fetch(
+    const del = await idpFetch(
       `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials/${c.id}`,
       {
         method: "DELETE",
@@ -379,8 +408,8 @@ export async function deleteOtpCredentials(userId: string): Promise<void> {
       throw new Error(`Delete OTP credential failed (${del.status})`);
     }
   }
-  const confirm = await fetch(listUrl, {
-    headers: { Authorization: `Bearer ${token}` },
+  const confirm = await idpFetch(listUrl, {
+    headers: { Authorization: `Bearer ${reader}` },
   });
   if (!confirm.ok) {
     throw new Error(`Confirm credentials after OTP delete failed (${confirm.status})`);
@@ -397,7 +426,7 @@ export async function deleteOtpCredentials(userId: string): Promise<void> {
  * credentials import (with secretEncoding BASE32). Fail closed if unconfirmed.
  */
 export async function putOtpCredential(userId: string, secret: string): Promise<void> {
-  const token = await masterAdminToken();
+  const [reader, token] = await Promise.all([serviceToken("reader"), serviceToken("setup")]);
   await deleteOtpCredentials(userId);
 
   const credential = {
@@ -416,8 +445,8 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
     }),
   };
 
-  const getUser = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const getUser = await idpFetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+    headers: { Authorization: `Bearer ${reader}` },
   });
   if (!getUser.ok) {
     throw new Error(`OTP registration failed (load user ${getUser.status})`);
@@ -432,7 +461,7 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
   };
   // Minimal representation only — spreading the full Admin API user object
   // (access/userProfileMetadata/etc.) causes Keycloak 26 "Could not update user!".
-  const put = await fetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
+  const put = await idpFetch(`${idpBase()}/admin/realms/${realm()}/users/${userId}`, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -457,9 +486,9 @@ export async function putOtpCredential(userId: string, secret: string): Promise<
     );
   }
 
-  const confirm = await fetch(
+  const confirm = await idpFetch(
     `${idpBase()}/admin/realms/${realm()}/users/${userId}/credentials`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    { headers: { Authorization: `Bearer ${reader}` } },
   );
   if (!confirm.ok) {
     throw new Error(`OTP registration unconfirmed (list credentials ${confirm.status})`);
