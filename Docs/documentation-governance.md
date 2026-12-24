@@ -2310,7 +2310,7 @@ This section records explicit product-owner decisions that amend documentation a
 ### D-165 — D-056 enforcement architecture
 
 - **Date:** 2026-12-24
-- **Status:** Confirmed (architecture direction; the trading-identity predicate is not decided)
+- **Status:** Confirmed (architecture direction; O-8 closed by the amendment below)
 - **Approver:** Product owner (explicit instruction "Admin security architecture finalization", O-7, O-8, O-10, O-14, O-18)
 - **Decision:**
   1. Terminal offboarding records and D-056 claims are kept until a retention and release policy is approved.
@@ -2319,6 +2319,11 @@ This section records explicit product-owner decisions that amend documentation a
   4. Claims use the concurrency-safe single-key architecture of `proposals/admin-operator-lifecycle.md` §5.5–§5.7. Atomicity, idempotency, recovery and the race were laboratory-verified (§15.3).
   5. Person identifiers are pseudonymised with a non-exportable Vault Transit HMAC key, usable only by the minimum required services. Chained rotation keeps existing exclusions (§15.3).
   6. The singleton's verified person identifiers are recorded only through secure, audited server-side tooling, never through chat.
-- **Explicitly unresolved (not settled here):** the predicate and gates (proposed in §15.6); the retention and release policy; the resolution of the existing development conflict (§15.7).
+- **Explicitly unresolved (not settled here):** the retention and release policy; the resolution of the existing development conflict (§15.7).
+- **Amendment 2026-12-24** (owner instruction "Owner clarification: O-8"):
+  1. The Super Admin is prohibited from trading or taking part in marketplace transactions as organizer, participant, seller, buyer or trading representative. An alternative account does not bypass this.
+  2. O-8 is closed as a separate implementation requirement. D-056 is preserved and enforced as it stands; the predicate proposed in §15.6 is superseded, and the `D056_UNDETERMINED` rule of item 3 stays in force.
+  3. No conflict-of-interest engine, ownership or beneficial-ownership model, financial authorization API or permission is introduced for O-8.
+  4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.

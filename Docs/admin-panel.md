@@ -155,7 +155,7 @@ The Admin application offers no operator deletion. The provisioner's residual de
 - a non-exportable Vault Transit HMAC
 - server-side recording of the singleton's identifiers
 
-Claims are kept after offboarding. An ordinary Main account is not a trading identity. Until the organizer and participant predicate is approved, operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
+Claims are kept after offboarding. An ordinary Main account is not a trading identity. The Super Admin may not trade in any role or through another account (amendment of 2026-12-24). Operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
 
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 

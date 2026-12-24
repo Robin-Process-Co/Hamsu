@@ -1,7 +1,8 @@
 # Admin operator account lifecycle — consolidated decision package (revision 5)
 
-- **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). Three points stay open and fail closed: O-7, O-8 and O-12 (§15.10). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
+- **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). Two points stay open and fail closed: O-7 and O-12 (§15.10). O-8 is closed as a separate requirement (revision 6). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
 - **Revision 5 (2026-12-24):** records the owner's release authorization, the phase status and the evidence of the implementation in PR #42. Statements of revisions 1–4 that nothing is approved or implemented are superseded by §15.13.
+- **Revision 6 (2026-12-24):** the owner's instruction "Owner clarification: O-8" closes O-8. The Super Admin may not trade in any role or through another account, and D-056 is enforced as it stands (D-165, amendment; §15.6). Earlier passages of this document that call O-8 open are superseded by §15.6.
 - **Revision 4 (2026-12-24):** the owner's instruction "Admin security architecture finalization" approved O-15a/b/c, O-17a, O-19, O-20, O-3b/c/d, O-7, O-8 (interim rule only), O-10, O-12 (investigation), O-14 and O-18 as directions. They are recorded in the Decision Log as amendments to **D-161** and **D-162** and as **D-163** (issuers and one-way key delivery), **D-164** (Admin identity clients) and **D-165** (D-056 enforcement architecture). §15 holds the laboratory evidence on the pinned versions, the final token and issuer contracts, the D-161 compliance inventory, the cutover plan and the remaining open items. Approval of the specification as a whole (§2) and the O-8 predicate are still open. Nothing is implemented or deployed.
 - **Revision 3 (2026-12-24):** the owner approved O-15 and O-17, recorded as **D-161** and **D-162** in the Decision Log. §6.7 now holds the exact token contract, agreed with the configuration platform (PR #40), and §14 the issuer architecture and the remaining open decisions. Everything else in this file is still a proposal.
 - **Revision 2 (2026-12-24):** applies the owner's review corrections of 2026-12-23 (§0) and the results of a disposable Keycloak lab (§6.2).
@@ -532,7 +533,7 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 | O-3d | Residual: the provisioner can delete operator users | **Approved — D-164:** no deletion in the Admin application; residual covered by admin events, reconciliation and an alert marker (§15.1 PV01, PV02). |
 | O-4, O-5, O-6 | Password, TOTP, brute-force policies | Settled by the review. |
 | O-7 | Terminal offboarding; claims kept | **Approved — D-165:** records and claims are kept until a retention and release policy is approved. That policy is **open**. |
-| O-8 | Exact predicate "active trading identity (organizer or participant)", the gate where it is acquired, and the temporary `D056_UNDETERMINED` rule | **Interim rule approved — D-165.** The predicate and gates are proposed in §15.6 and need separate approval. |
+| O-8 | Exact predicate "active trading identity (organizer or participant)", the gate where it is acquired, and the temporary `D056_UNDETERMINED` rule | **Closed 2026-12-24** as a separate requirement (D-165, amendment). The `D056_UNDETERMINED` rule stays; see §15.6. |
 | O-9 | Super Admin verifies identity | Settled by the review. |
 | O-10 | Claim mechanism of §5.5–§5.7 | **Approved direction — D-165.** Lab-verified: §15.3 (PG01–PG10). |
 | O-11 | Data minimisation; mobile and email not used for D-056 | Settled by the review. |
@@ -893,12 +894,19 @@ Legend:
 
 **Approved directions:**
 - O-7: terminal records and claims are kept.
-- O-8: interim `D056_UNDETERMINED`.
+- O-8: closed; the `D056_UNDETERMINED` rule stays.
 - O-10: claim architecture.
 - O-14: Transit HMAC, lab §15.3.
 - O-18: server-side recording.
 
-**Proposed predicate, for separate approval (O-8).** A Main account is an *active trading identity* when it has crossed an acquisition gate and not a release gate.
+**O-8 closed (owner clarification, 2026-12-24).**
+- The Super Admin may not take part in marketplace transactions as organizer, participant, seller, buyer or trading representative. Another account of the same person does not change that.
+- P5 enforces D-056 for the acting natural person, by the person identifiers of §5.2. It therefore covers a second account and a person who acts for an organization.
+- No conflict-of-interest engine, ownership or beneficial-ownership model, financial API or permission is added for O-8.
+- Trading side of P5: identity-service already decides whether an account may organize or participate. It refuses there when the person holds an administrative claim. No new gate or service is needed.
+- Until P5 is built, the prohibition is a rule without a technical check. No trading is possible meanwhile: participation is not active (D-138).
+
+**Superseded proposal (kept for the record; never approved).** A Main account is an *active trading identity* when it has crossed an acquisition gate and not a release gate.
 
 - **Acquisition gates.** The gate first takes the claim through the idempotent identity-service claim command (§5.6). The gate's own transaction commits only after a `created` or `same` result. Across services this is not one database transaction: a claim taken for a submission that then fails stays held, which is the fail-closed direction. PG06 shows the single-database case.
   1. Organizer: the first opportunity of an organizer party is submitted for approval.
@@ -909,7 +917,7 @@ Legend:
 
 The identifiers come from the account's verified KYC record (national ID, or passport with country), normalised per §5.3.
 
-**Interim rule.** Until the predicate is approved, operator creation is refused with `D056_UNDETERMINED` whenever any Main account holds the same normalised person identifier.
+**Operator creation.** It is refused with `D056_UNDETERMINED` whenever any Main account holds the same normalised person identifier. This rule stays in force.
 
 **O-18 tooling.**
 - A server-side command in the Admin backend records the singleton's identifiers. It is not a web form that sends identifiers through a browser page or chat.
@@ -958,7 +966,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | P2 Key delivery and `hamsu-services` | Publisher job, Vault paths and policies, consumer library (shared), `hamsu-services` realm and first clients (config read, with Agent2) | P1 |
 | P3 D-161 cutover | Token exchange in the Admin backend; strict validator in identity, opportunity, competition and config. Support routes moved to `internal/identity/support/*` and removed from Kong. Operator id fields and `ADMIN_OIDC_JWKS_URL` removed. | P2; catalogue keys for support |
 | P4 Registry, sign-in, setup | §6.3–§6.6 | P1 |
-| P5 D-056 claims | Transit key, normalisation in `@hamsu/shared`, claim table and command, outbox, O-18 tool | P4; O-8 for trading gates |
+| P5 D-056 claims | Transit key, normalisation in `@hamsu/shared`, claim table and command, outbox, O-18 tool | P4 |
 | P6 Operator management API and Persian UI | §7, §8, §15.11 | P4, P5 |
 | P7 Reconciliation and alert markers | Daily and on demand | P1, P4 |
 | P8 Acceptance | §13 and §15.12 | all |
@@ -986,7 +994,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | # | Open item | Blocks |
 |---|---|---|
 | §2 | **Settled 2026-12-24:** the owner directed completion of the operator lifecycle, D-056 enforcement and singleton protection (D-164, amendment) | — |
-| O-8 | Trading-identity predicate and gates (§15.6) | P5 trading side, operator creation beyond `D056_UNDETERMINED` |
+| O-8 | **Closed 2026-12-24** as a separate requirement (§15.6) | — |
 | O-7 | Claim retention and release policy | Any release |
 | O-12 | Choice of the resolution in §15.7 | Operational acceptance |
 | new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
@@ -1032,8 +1040,8 @@ Agent3's areas (support and notification) were not reachable from this session f
 | P2 Key delivery | Implemented; `hamsu-services` realm not started | Publisher, Vault, Agent and shared key reader. The realm for service-to-service credentials follows with its first consumer. |
 | P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
 | P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
-| P5 D-056 claims | Not started | Mechanism approved (D-165). The trading side needs O-8. |
-| P6 Operator management | Not started | Needs P4 and P5. Until O-8 is decided, creation follows the `D056_UNDETERMINED` rule. |
+| P5 D-056 claims | Not started | Mechanism approved (D-165). O-8 no longer blocks it (§15.6). |
+| P6 Operator management | Not started | Needs P4 and P5. Creation follows the `D056_UNDETERMINED` rule. |
 | P7 Reconciliation | Not started | The reader client of P1 is its data source. |
 | P8 Acceptance | Not started | Needs deployment, real operators and O-12. |
 
