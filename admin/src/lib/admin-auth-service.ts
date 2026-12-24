@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { query, withAdminTransaction } from "./admin-db";
-import { writeAdminAudit } from "./admin-audit";
+import { reportLostRecord, writeAdminAudit } from "./admin-audit";
 import { openSealed, seal } from "./crypto-box";
 import {
   clearIdpRequiredActions,
@@ -849,6 +849,12 @@ async function finishPasswordChange(input: { session: AdminSession; newPassword:
     [input.session.sessionId],
   );
   await logoutAllUserSessions(input.session.keycloakUserId);
+  // Keep this setup session; revoke others, before the step counts as done.
+  await query(
+    `UPDATE admin_auth_session SET revoked_at = NOW()
+     WHERE keycloak_user_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
+    [input.session.keycloakUserId, input.session.sessionId],
+  );
 
   await query(
     `UPDATE admin_super_admin_singleton
@@ -874,18 +880,12 @@ async function finishPasswordChange(input: { session: AdminSession; newPassword:
     ],
   );
   if (stored.rows.length === 0 && tokens?.refresh_token) await logoutRefreshToken(tokens.refresh_token);
-  // Keep this setup session; revoke others.
-  await query(
-    `UPDATE admin_auth_session SET revoked_at = NOW()
-     WHERE keycloak_user_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
-    [input.session.keycloakUserId, input.session.sessionId],
-  );
 
   await writeAdminAudit({
     adminActorId: input.session.keycloakUserId,
     action: "admin.setup.password_change",
     status: "success",
-  });
+  }).catch(reportLostRecord("admin.setup.password_change"));
   return { ok: true };
 }
 

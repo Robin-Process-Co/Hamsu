@@ -272,7 +272,7 @@ export function classifySmtpTransportFailure(err: unknown): string {
     return "SMTP_TIMEOUT";
   }
   // A connection that broke after it was open may have carried the message.
-  if (/closed|reset|hang up/.test(msg) || code === "ECONNRESET") return "SMTP_TIMEOUT";
+  if (/closed|reset|hang up/.test(msg) || code === "ECONNRESET" || code === "EPIPE" || /epipe/.test(msg)) return "SMTP_TIMEOUT";
   if (
     code === "ECONNECTION" ||
     code === "ECONNREFUSED" ||

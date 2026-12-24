@@ -122,6 +122,15 @@ jobs:
           MAIN_URL: http://127.0.0.1:3000
           ADMIN_URL: http://127.0.0.1:3100
         run: node infra/scripts/ltr-field-regression.e2e.mjs
+      - name: Admin pages after a command with an unknown outcome
+        if: always()
+        env:
+          ADMIN_URL: http://127.0.0.1:3101
+          SESSION_PORT: "3199"
+        run: |
+          (cd admin && ADMIN_MIDDLEWARE_ORIGIN=http://127.0.0.1:3199 nohup npx next start -p 3101 > /tmp/admin-outcome.log 2>&1 &)
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3101/login && break; sleep 1; done
+          node infra/scripts/admin-unknown-outcome.e2e.mjs
 
   keycloak-login-provider:
     runs-on: ubuntu-latest
