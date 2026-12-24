@@ -21,17 +21,20 @@ test("financial commands D-168: closed until operator authentication is integrat
   }
 });
 
-test("financial routes D-168: every handler goes through the closed gate before it reads or writes anything", () => {
+test("financial routes D-168, D-177: the only handler goes through the closed gate before it reads anything, and no correction route exists", () => {
   const source = read("http/fees-internal.controller.ts");
-  const gate = source.slice(source.indexOf("private async superAdmin"), source.indexOf("@Post("));
+  const gate = source.slice(source.indexOf("private async superAdmin"), source.indexOf("@Get("));
   const caller = gate.indexOf("requireMarketCommandCaller(");
   const refuse = gate.indexOf("return refuseFinancialCommand();");
   assert.ok(caller > 0 && refuse > caller);
   // Nothing follows the refusal inside the gate.
   assert.match(gate.slice(refuse), /^return refuseFinancialCommand\(\);\n  \}\n/);
-  const handlers = source.slice(source.indexOf("@Post(")).split(/\n  async /).slice(1);
-  assert.equal(handlers.length, 2);
-  for (const handler of handlers) assert.ok(/^\w+\(.*\) \{\n    (const actorId = )?await this\.superAdmin\(headers\);/.test(handler), handler.slice(0, 80));
+  const handlers = source.slice(source.indexOf("@Get(")).split(/\n  async /).slice(1);
+  assert.equal(handlers.length, 1);
+  for (const handler of handlers) assert.ok(/^\w+\(.*\) \{\n    await this\.superAdmin\(headers\);/.test(handler), handler.slice(0, 80));
+  // The correction is made in contract-service only: this service has no writing route and no correction function.
+  assert.equal(/@Post\(|@Put\(|@Patch\(|@Delete\(|withdraw/i.test(source), false);
+  assert.equal(/export async function withdrawPaymentConfirmation/.test(read("competition/volume-ledger.ts")), false);
   assert.equal(/requireCommandPermission|requireOperatorId|x-admin-operator-id/.test(source), false);
   assert.ok(source.includes('@Controller("internal/marketplace/fees")'));
 });
