@@ -139,13 +139,23 @@ export function ui(lang: Lang) {
   return UI[lang];
 }
 
+/** An invoice number: left to right in both languages, and never broken at its hyphens. */
+function InvoiceNumber({ value }: { value: string }) {
+  return <bdi dir="ltr" className={`${styles.ltr} ${styles.invoiceNumber}`}>{value}</bdi>;
+}
+
+/** A title whose invoice number, if any, is shown as one. */
+function titleOf(text: string): ReactNode {
+  return text.split(/\u2066?(INV-\d{4}-\d+)\u2069?/).map((part, i) => (i % 2 ? <InvoiceNumber key={i} value={part} /> : part));
+}
+
 export function formatCell(cell: Cell, lang: Lang): ReactNode {
   if ("num" in cell) {
     const n = new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(cell.num);
     return cell.unit ? `${n} ${cell.unit[lang]}` : n;
   }
   if ("date" in cell) return formatDate(cell.date, lang);
-  if ("ltr" in cell) return <bdi dir="ltr" className={styles.ltr}>{cell.ltr}</bdi>;
+  if ("ltr" in cell) return cell.ltr.startsWith("INV-") ? <InvoiceNumber value={cell.ltr} /> : <bdi dir="ltr" className={styles.ltr}>{cell.ltr}</bdi>;
   return cell[lang];
 }
 
@@ -166,7 +176,7 @@ function cellText(cell: Cell | undefined, lang: Lang): string {
   return cell[lang];
 }
 
-export function PageHeader({ title, intro, action }: { title: string; intro?: string; action?: ReactNode }) {
+export function PageHeader({ title, intro, action }: { title: ReactNode; intro?: string; action?: ReactNode }) {
   return (
     <header className={styles.header}>
       <div className={styles.headerCopy}>
@@ -347,7 +357,7 @@ function RowList({ spec, rows, lang, onOpen }: { spec: CollectionSpec; rows: Row
         {rows.map((row) => (
           <li key={row.id}>
             <div className={styles.cardHead}>
-              <p className={`${styles.cardTitle} ${row.unread ? styles.unread : ""}`}>{row.title[lang]}</p>
+              <p className={`${styles.cardTitle} ${row.unread ? styles.unread : ""}`}>{titleOf(row.title[lang])}</p>
               <StatusBadge tone={row.status.tone} label={row.status.label[lang]} />
             </div>
             <dl className={styles.cardFacts}>
@@ -375,7 +385,7 @@ export function DetailView({ row, lang, readOnly, onAction }: { row: Row; lang: 
   return (
     <div className={styles.page}>
       <PageHeader
-        title={row.title[lang]}
+        title={titleOf(row.title[lang])}
         intro={row.note?.[lang]}
         action={<StatusBadge tone={row.status.tone} label={row.status.label[lang]} />}
       />
