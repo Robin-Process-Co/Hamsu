@@ -109,6 +109,11 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
           `UPDATE outbox_message SET attempt_count = attempt_count + 1, last_error = $2 WHERE outbox_id = $1`,
           [row.outbox_id, String((err as Error).message || err).slice(0, 500)],
         );
+        // The failure is kept on the row and written to the log; the row is sent again on the next poll.
+        console.error(JSON.stringify({
+          service: "config-service", event: "outbox_send_failed", outbox_id: row.outbox_id, event_type: row.event_type,
+          error: String((err as Error).message || err).slice(0, 300),
+        }));
         // Keep per-aggregate order: stop at the first failure and retry on the next poll.
         break;
       }

@@ -28,6 +28,10 @@ export type Setting = {
   mustInclude?: readonly string[];
   /** The only entries a list may hold in this phase. */
   onlyEntries?: readonly string[];
+  /** Upper limit of a number, inclusive. */
+  max?: number;
+  /** True when zero is not a usable value: the consumer of the setting needs a positive number. */
+  positive?: boolean;
   /** Settings that must be present in the same published snapshot. */
   requires?: readonly string[];
   consumers: readonly ConsumerService[];
@@ -118,13 +122,13 @@ export const SETTINGS: readonly Setting[] = [
     documented: { value: 60, source: "D-158" },
   },
   {
-    key: "allocation.response_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
+    key: "allocation.response_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0, positive: true,
     labelEn: "Deadline to answer a selection", labelFa: "مهلت پاسخ به انتخاب",
     consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
   },
   {
-    key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0,
+    key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0, positive: true,
     labelEn: "Deadline to complete the signature", labelFa: "مهلت تکمیل امضا",
     consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
@@ -136,7 +140,7 @@ export const SETTINGS: readonly Setting[] = [
     documented: { value: "fixed", source: "D-048" },
   },
   {
-    key: "fees.fixed_percent", category: "fees", type: "decimal", unit: "percent", min: 0,
+    key: "fees.fixed_percent", category: "fees", type: "decimal", unit: "percent", min: 0, max: 100,
     labelEn: "Fixed fee percentage", labelFa: "درصد کارمزد ثابت",
     requires: ["fees.tariff_model"],
     consumers: ["opportunity-service"], decisions: ["D-042", "D-046", "D-155"], status: "approved",
@@ -230,6 +234,8 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
       if (setting.type === "integer" && !Number.isSafeInteger(n)) return bad("NOT_AN_INTEGER", "A whole number is required");
       if (setting.type === "integer" && text.includes(".")) return bad("NOT_AN_INTEGER", "A whole number is required");
       if (setting.min !== undefined && n < setting.min) return bad("BELOW_MINIMUM", `The value must be at least ${setting.min}`);
+      if (setting.positive && n <= 0) return bad("BELOW_MINIMUM", "The value must be greater than 0");
+      if (setting.max !== undefined && n > setting.max) return bad("ABOVE_MAXIMUM", `The value must be at most ${setting.max}`);
       // A decimal is always stored as text, so a value has one stored form however it was sent.
       return { ok: true, value: setting.type === "integer" ? n : text };
     }
@@ -286,6 +292,14 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
 }
 
 /**
+ * Whether the Tiered tariff may be selected. It needs the settled-volume ledger, its payment
+ * confirmations and their acceptance (Decisions D-166 to D-170, D-177), none of which is
+ * operational. Until that is recorded here by a reviewed change, no snapshot may select Tiered;
+ * its schedule and window can still be published, so they are ready when it is.
+ */
+export const TIERED_PREREQUISITES_MET: boolean = false;
+
+/**
  * Rules that hold between settings of one snapshot. Each is refused at publication, so a
  * consumer never receives a snapshot it would have to interpret.
  */
@@ -306,6 +320,7 @@ export function snapshotProblems(snapshot: ReadonlyMap<string, unknown>): Array<
   if (model === "tiered" && !(snapshot.has("fees.tiered_schedule") && snapshot.has("fees.tiered_window_days"))) {
     out.push({ code: "TIERED_SCHEDULE_MISSING", keys: ["fees.tariff_model", "fees.tiered_schedule", "fees.tiered_window_days"] });
   }
+  if (model === "tiered" && !TIERED_PREREQUISITES_MET) out.push({ code: "TIERED_NOT_AVAILABLE", keys: ["fees.tariff_model"] });
   return out;
 }
 

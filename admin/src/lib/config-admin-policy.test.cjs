@@ -204,3 +204,33 @@ for (const code of ["OPERATOR_TOKEN_INVALID", "OPERATOR_MISMATCH", "OPERATOR_TOK
 assert.strictEqual(i18n.configErrorText("fa", "OPERATOR_TOKEN_INVALID"), "نشست شما معتبر نیست. دوباره وارد شوید.");
 
 console.log("config-admin-policy.test.cjs: ok");
+
+// An unknown outcome is never shown as a confirmed failure, and a publication id is released
+// only when no version can exist under it.
+const delivery = require("./command-delivery.ts");
+assert.ok(/redirect: "manual"/.test(client) && /neverSent\(err\)/.test(client) && /answerIsProof\(response\.status, body\)/.test(client), "the command client uses the shared delivery rules");
+assert.ok(/input\.method !== "GET" && !neverSent\(err\)\) throw new CommandOutcomeUnknown/.test(client), "a read is never an unknown outcome");
+assert.ok(/err instanceof CommandOutcomeUnknown\) return fail\(504, OUTCOME_UNKNOWN_BODY\.code/.test(workflow));
+assert.ok(!/Nothing was (changed|recorded|published)/.test(delivery.OUTCOME_UNKNOWN_BODY.message));
+const publish = workflow.slice(workflow.indexOf("export async function publishDrafts"), workflow.indexOf("export type AuditEntry"));
+// A retried id is first looked up; the mark goes only after "not found" or for an id that was never sent.
+const lookup = publish.indexOf("service(access, \"GET\", `/publications/${claim.publicationId}`)");
+const firstRelease = publish.indexOf("await release();");
+assert.ok(lookup > 0 && firstRelease > lookup, "nothing is released before the earlier outcome is known");
+assert.ok(/if \(claim\.retried\) \{[\s\S]{0,700}earlier\.status === 404 && earlier\.body\.code === "PUBLICATION_NOT_FOUND"\)\) return unknown\("earlier_outcome_unavailable"\)/.test(publish));
+assert.ok(/earlier\.status === 200 && typeof earlier\.body\.configVersionId === "string"\) return finish\(earlier\.body, true\)/.test(publish), "a version found under the id finishes the drafts");
+assert.strictEqual((publish.match(/await release\(\);/g) || []).length, 2);
+assert.ok(/published\.status >= 400 && published\.status < 500 && typeof published\.body\.code === "string"/.test(publish), "only a refusal with a code frees the drafts");
+assert.ok(/return unknown\("outcome_unknown"/.test(publish));
+// The page: a failed write without proof is an unknown outcome, in both languages, and holds further writes until a read.
+const hook = lib("use-config-admin.ts");
+assert.ok(/code: init \? "COMMAND_OUTCOME_UNKNOWN" : "NETWORK"/.test(hook) && /res\.status >= 500 && !hasText\(code\)/.test(hook) && /redirect: init \? "manual" : "follow"/.test(hook));
+assert.ok(/if \(commandsHeld\(\)\) return \{ ok: false, status: 409, code: "READ_PENDING" \}/.test(hook) && /outcomeUnknown\(\);/.test(hook) && /readStarted\(reader\)/.test(hook));
+for (const lang of ["fa", "en"]) {
+  const text = i18n.CONFIG_TEXT[lang];
+  for (const key of ["err_NETWORK", "err_default", "err_COMMAND_OUTCOME_UNKNOWN", "err_PUBLICATION_OUTCOME_UNKNOWN", "err_READ_PENDING"]) {
+    assert.ok(text[key] && !/Nothing was|تغییری (انجام|ثبت) نشد|چیزی منتشر نشد/.test(text[key]), `${lang}.${key} claims nothing about the outcome`);
+  }
+  assert.notStrictEqual(i18n.configErrorText(lang, "COMMAND_OUTCOME_UNKNOWN"), text.err_default);
+}
+

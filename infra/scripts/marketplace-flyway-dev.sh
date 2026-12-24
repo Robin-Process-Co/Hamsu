@@ -8,7 +8,9 @@
 #     official 13.15.0 that ci.yml uses; the base reference is checked on the built image
 #   - each database must exist and be owned by the migration user
 #   - a database without Flyway history must be empty; anything else is drift and stops here
-#   - validate before (pending migrations allowed) and after (nothing pending) every migrate
+#   - every database is checked and validated (pending migrations allowed) before any database
+#     is migrated, so drift in one stops the run with nothing changed in the others
+#   - validate after every migrate (nothing pending)
 #   - clean is disabled; no baseline, repair or out-of-order run is ever issued
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
@@ -62,6 +64,8 @@ version() {
   psql_main -d "$1" -c "SELECT COALESCE(MAX(version::int), 0) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
 }
 
+# Phase 1: nothing is changed. Every database must pass before the first migrate.
+declare -A OWNER BEFORE
 for service in "${SERVICES[@]}"; do
   owner="$(psql_main -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${service}'")"
   [[ -n "$owner" ]] || fail "${service}: database does not exist"
@@ -77,10 +81,17 @@ for service in "${SERVICES[@]}"; do
     [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
     before=0
   fi
+  OWNER[$service]="$owner"
+  BEFORE[$service]="$before"
+done
+log "precheck=ok databases=${#SERVICES[@]}"
+
+# Phase 2: migrate, one database at a time. Flyway runs each migration in its own transaction.
+for service in "${SERVICES[@]}"; do
   step "$service" migrate migrate
   step "$service" "validate after migrate" validate
   after="$(version "$service")"
-  log "service=${service} owner=${owner} version_before=${before} version_after=${after} validate=ok"
+  log "service=${service} owner=${OWNER[$service]} version_before=${BEFORE[$service]} version_after=${after} validate=ok"
 done
 unset FLYWAY_PASSWORD
 log "PASS image=${FLYWAY_IMAGE} id=$(docker image inspect --format '{{.Id}}' "$FLYWAY_IMAGE")"

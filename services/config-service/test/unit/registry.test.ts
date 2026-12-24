@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { test } from "../harness";
-import { snapshotProblems, checkValue, findSetting, missingDependencies, SETTINGS } from "../../src/config/registry";
+import { snapshotProblems, checkValue, findSetting, missingDependencies, SETTINGS, TIERED_PREREQUISITES_MET } from "../../src/config/registry";
 
 const S = (key: string) => findSetting(key)!;
 
@@ -90,8 +90,22 @@ test("snapshot rules: duration range, automatic-bid range and a complete tariff 
   assert.deepEqual(codes({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" }), []);
   assert.deepEqual(codes({ "fees.tariff_model": "fixed" }), ["FIXED_RATE_MISSING"]);
   // Fixed values present do not complete a Tiered selection.
-  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.fixed_percent": "1.0" }), ["TIERED_SCHEDULE_MISSING"]);
-  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.tiered_schedule": [], "fees.tiered_window_days": 30 }), []);
+  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.fixed_percent": "1.0" }), ["TIERED_SCHEDULE_MISSING", "TIERED_NOT_AVAILABLE"]);
+  // Tiered cannot be selected while its prerequisites are not recorded, however complete its settings are.
+  assert.equal(TIERED_PREREQUISITES_MET, false);
+  assert.deepEqual(codes({ "fees.tariff_model": "tiered", "fees.tiered_schedule": [], "fees.tiered_window_days": 30 }), ["TIERED_NOT_AVAILABLE"]);
+  // Its schedule and window alone can be part of a Fixed snapshot.
+  assert.deepEqual(codes({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "fees.tiered_schedule": [], "fees.tiered_window_days": 30 }), []);
+});
+
+test("registry: a percentage stops at 100 and a deadline must be greater than zero", () => {
+  const value = (key: string, v: unknown) => { const r = checkValue(findSetting(key)!, v); return r.ok ? "ok" : r.problem.code; };
+  assert.deepEqual(["0", "1.0", "100", "100.00000001", "101"].map((v) => value("fees.fixed_percent", v)), ["ok", "ok", "ok", "ABOVE_MAXIMUM", "ABOVE_MAXIMUM"]);
+  for (const key of ["allocation.response_deadline_hours", "allocation.signature_deadline_hours"]) {
+    assert.deepEqual(["0", "0.0", "0.5", "24"].map((v) => value(key, v)), ["BELOW_MINIMUM", "BELOW_MINIMUM", "ok", "ok"]);
+  }
+  // A lead time of zero stays allowed: its consumer accepts it.
+  assert.equal(value("publishing.min_start_lead_hours", "0"), "ok");
 });
 
 test("registry: documented values pass their own validation", () => {
