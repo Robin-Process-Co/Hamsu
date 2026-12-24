@@ -859,7 +859,10 @@ async function focusStops(page) {
     for (let i = 0; i < 40; i += 1) {
       await page.keyboard.press(key);
       // The reduced-motion rule leaves a transition of one frame.
-      await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+      await page.evaluate(async () => {
+        await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+        await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+      });
       const stop = await page.evaluate(focusState);
       if (!stop) break;
       if (key === "Tab") {
@@ -922,7 +925,7 @@ async function capture({ name, go, width }) {
   try {
     await go(page);
     await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => scrollTo(0, 0)); // a sticky header would be painted over the middle of a full-page image
+    await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
     await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
       await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
