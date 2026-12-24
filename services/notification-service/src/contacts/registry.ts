@@ -123,3 +123,18 @@ export async function setRoute(
     }
   });
 }
+
+export async function listGroups() {
+  return query(
+    `SELECT g.group_id AS "groupId", g.name, g.active,
+            COALESCE(array_agg(m.contact_id) FILTER (WHERE m.contact_id IS NOT NULL), '{}') AS members
+       FROM recipient_group g LEFT JOIN recipient_group_member m ON m.group_id = g.group_id
+      GROUP BY g.group_id ORDER BY g.name, g.group_id`,
+  );
+}
+
+export async function listRoutes() {
+  return query(
+    `SELECT event_type AS "eventType", group_id AS "groupId", channel FROM alert_route ORDER BY event_type, channel, group_id`,
+  );
+}

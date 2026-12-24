@@ -184,3 +184,21 @@ test("registry: no plaintext, masked listing, duplicates refused, audit without 
   delete process.env.CONTACT_KEYS_FILE;
   await assert.rejects(registry.createContact(operator, { label: "c", phone: "09120000002" }), /cannot be stored/);
 });
+
+test("obsolete alerts are cancelled after recovery only when the switch is on; history stays", async () => {
+  for (const enabled of [false, true]) {
+    await reset();
+    await routedContact();
+    if (enabled) process.env.ALERT_CANCEL_OBSOLETE_ENABLED = "true";
+    try {
+      await apply(syncEnvelope("config.sync_stale"));
+      await apply(syncEnvelope("config.sync_recovered"));
+    } finally {
+      delete process.env.ALERT_CANCEL_OBSOLETE_ENABLED;
+    }
+    const stale = await records("event_type = 'config.sync_stale' AND channel <> 'in_app'");
+    assert.deepEqual(stale.map((r) => r.status), enabled ? ["cancelled", "cancelled"] : ["pending", "pending"]);
+    const recovery = await records("event_type = 'config.sync_recovered' AND channel <> 'in_app'");
+    assert.deepEqual(recovery.map((r) => r.status), ["pending", "pending"]);
+  }
+});

@@ -1,0 +1,143 @@
+import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { adminAuthority, type Permission } from "../admin/authority";
+import { listDeliveries, listIncidents } from "../admin/monitoring";
+import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/templates";
+import { createContact, createGroup, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute } from "../contacts/registry";
+import { conflict } from "../infra/errors";
+import * as support from "../support/tickets";
+import type { Request } from "./session";
+
+const operator = async (req: Request, permission: Permission) =>
+  (await adminAuthority().authorize(req, permission)).operatorId;
+
+type Fields = Record<string, any>;
+const paging = (q: Fields) => ({ limit: q.limit === undefined ? undefined : Number(q.limit), before: q.before });
+
+/** Internal Admin surface. No gateway route exists, and the authority port refuses by default. */
+@ApiTags("admin")
+@Controller("internal/v1/admin")
+export class AdminController {
+  @Get("incidents")
+  async incidents(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "communications:view");
+    return listIncidents({ ...paging(q), openOnly: q.openOnly === "true" });
+  }
+
+  @Get("deliveries")
+  async deliveries(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "communications:delivery_view");
+    return listDeliveries({ ...paging(q), status: q.status, incidentId: q.incidentId });
+  }
+
+  @Post("deliveries/:id/retry")
+  @ApiOperation({ summary: "Unavailable until a retry policy is approved" })
+  async retry(@Req() req: Request) {
+    await operator(req, "communications:delivery_retry");
+    throw conflict("RETRY_POLICY_UNRESOLVED", "Manual retry has no approved policy");
+  }
+
+  @Get("contacts")
+  async contacts(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return { contacts: await listContacts(), groups: await listGroups() };
+  }
+
+  @Post("contacts")
+  async addContact(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    return { id: await createContact(id, { label: body?.label, phone: body?.phone, email: body?.email }) };
+  }
+
+  @Post("contacts/:id/active")
+  async activate(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    await setContactActive(id, contactId, body?.active === true, Number(body?.version));
+  }
+
+  @Post("groups")
+  async addGroup(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    return { id: await createGroup(id, body?.name) };
+  }
+
+  @Post("groups/:id/members")
+  async member(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    await setMembership(id, groupId, body?.contactId, body?.member === true);
+  }
+
+  @Get("routes")
+  async routes(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return listRoutes();
+  }
+
+  @Post("routes")
+  async route(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:channels_manage");
+    await setRoute(id, { eventType: body?.eventType, groupId: body?.groupId, channel: body?.channel === "sms" ? "sms" : "email", enabled: body?.enabled === true });
+  }
+
+  @Get("templates")
+  async templates(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return listTemplates();
+  }
+
+  @Post("templates/:key/:channel/draft")
+  async draft(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    const id = await operator(req, "communications:templates_manage");
+    return { version: await saveDraft(id, { templateKey, channel, subject: body?.subject, body: String(body?.body ?? "") }) };
+  }
+
+  @Post("templates/:key/:channel/publish")
+  async publish(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    const id = await operator(req, "communications:templates_publish");
+    // A second switch, so a synthetic or test draft cannot reach recipients by a grant alone.
+    if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
+      throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
+    }
+    await publishDraft(id, { templateKey, channel }, Number(body?.version));
+  }
+
+  @Get("support/tickets")
+  async tickets(@Req() req: Request) {
+    return support.listAssignedTickets(await operator(req, "support:view"));
+  }
+
+  @Get("support/unassigned")
+  async unassigned(@Req() req: Request) {
+    await operator(req, "support:assign");
+    return support.listUnassignedTickets();
+  }
+
+  @Get("support/tickets/:id")
+  async ticket(@Req() req: Request, @Param("id") ticketId: string) {
+    return support.operatorConversation(await operator(req, "support:view"), ticketId);
+  }
+
+  @Post("support/tickets/:id/messages")
+  async message(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:handle");
+    return { id: await support.operatorMessage(id, ticketId, { body: body?.body, clientKey: body?.clientKey, internal: body?.internal === true }) };
+  }
+
+  @Post("support/tickets/:id/status")
+  async status(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:handle");
+    await support.setTicketStatus(id, ticketId, body?.status, Number(body?.version));
+  }
+
+  @Post("support/tickets/:id/assignee")
+  async assign(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:assign");
+    await support.assignTicket(id, ticketId, body?.assigneeId, Number(body?.version));
+  }
+
+  @Get("support/reports")
+  async reports(@Req() req: Request) {
+    await operator(req, "support:reports_view");
+    return support.ticketCounts();
+  }
+}

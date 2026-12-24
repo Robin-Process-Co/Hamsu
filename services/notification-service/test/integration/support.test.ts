@@ -10,7 +10,7 @@ const operator = randomUUID();
 const otherOperator = randomUUID();
 
 async function open(): Promise<string> {
-  await query("TRUNCATE customer_ticket_message, customer_ticket");
+  await query("TRUNCATE support_attachment, customer_ticket_message, customer_ticket");
   return support.createTicket(customer, { subject: "پرسش", body: "سلام", clientKey: randomUUID() });
 }
 const view = (id: string, after?: string) =>

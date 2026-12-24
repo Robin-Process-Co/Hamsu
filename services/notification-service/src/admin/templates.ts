@@ -89,3 +89,10 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
     await audit(db, operatorId, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, { version });
   });
 }
+
+export async function listTemplates() {
+  return query(
+    `SELECT template_key AS "templateKey", channel, locale, version, status, subject, body
+       FROM notification_template WHERE status <> 'retired' ORDER BY template_key, channel, version`,
+  );
+}

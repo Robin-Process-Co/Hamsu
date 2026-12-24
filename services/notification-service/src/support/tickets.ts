@@ -179,3 +179,44 @@ export async function setTicketStatus(operatorId: string, ticketId: string, stat
     await audit(db, operatorId, "ticket.status", "customer_ticket", ticketId, { from: ticket.status, to: status });
   });
 }
+
+/** An operator reads only tickets assigned to them; no queue exists to widen that. */
+export async function listAssignedTickets(operatorId: string) {
+  return query(
+    `SELECT ticket_id AS id, 'T-' || number AS reference, subject, status, row_version AS version,
+            updated_at AS "updatedAt"
+       FROM customer_ticket WHERE assignee_operator_id = $1 ORDER BY updated_at DESC LIMIT 100`,
+    [operatorId],
+  );
+}
+
+/** What an assigner needs: no subject and no message, because assigning grants no reading. */
+export async function listUnassignedTickets() {
+  return query(
+    `SELECT ticket_id AS id, 'T-' || number AS reference, status, row_version AS version, created_at AS "createdAt"
+       FROM customer_ticket WHERE assignee_operator_id IS NULL AND status <> 'closed' ORDER BY number LIMIT 100`,
+  );
+}
+
+export async function operatorConversation(operatorId: string, ticketId: string) {
+  const ticket = UUID_RE.test(ticketId) && (await query(
+    `SELECT ticket_id AS id, 'T-' || number AS reference, subject, status, row_version AS version
+       FROM customer_ticket WHERE ticket_id = $1 AND assignee_operator_id = $2`,
+    [ticketId, operatorId],
+  ))[0];
+  if (!ticket) throw notFound();
+  const messages = await query(
+    `SELECT seq::int AS seq, author_kind AS "from", internal, body, created_at AS "createdAt"
+       FROM customer_ticket_message WHERE ticket_id = $1 ORDER BY seq LIMIT 200`,
+    [ticketId],
+  );
+  return { ...ticket, messages };
+}
+
+/** Counts only: a report never carries ticket content. */
+export async function ticketCounts() {
+  return query(
+    `SELECT status, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE assignee_operator_id IS NULL)::int AS unassigned
+       FROM customer_ticket GROUP BY status ORDER BY status`,
+  );
+}

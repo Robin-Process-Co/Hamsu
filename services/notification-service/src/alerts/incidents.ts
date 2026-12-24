@@ -58,6 +58,7 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
     if (superseded) return "superseded";
 
     await createNotifications(db, alert);
+    if (alert.eventType === "config.sync_recovered") await cancelObsoleteAlerts(db);
     return "notified";
   });
 }
@@ -114,4 +115,21 @@ async function createNotifications(db: PoolClient, alert: SyncAlert): Promise<vo
         r.verified ? null : "CONTACT_UNVERIFIED");
     }
   }
+}
+
+/**
+ * Cancels alerts not yet handed to a provider whose incident has recovered. The recovery
+ * notice itself is kept. Off unless the owner approves the policy and sets the switch.
+ */
+export async function cancelObsoleteAlerts(db?: PoolClient): Promise<number> {
+  if (process.env.ALERT_CANCEL_OBSOLETE_ENABLED !== "true") return 0;
+  const rows = await query(
+    `UPDATE notification_record n SET status = 'cancelled', failure_code = 'SUPERSEDED_BY_RECOVERY'
+       FROM incident i
+      WHERE i.incident_id = n.incident_id AND i.recovered_at IS NOT NULL
+        AND n.status = 'pending' AND n.event_type <> 'config.sync_recovered'
+      RETURNING n.notification_id`,
+    [], db,
+  );
+  return rows.length;
 }

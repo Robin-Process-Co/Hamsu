@@ -5,7 +5,7 @@
 import { query } from "../infra/db";
 import { badRequest } from "../infra/errors";
 
-const STATUSES = ["pending", "sending", "accepted", "delivered", "failed", "expired", "unknown"];
+const STATUSES = ["pending", "sending", "accepted", "delivered", "failed", "expired", "unknown", "cancelled"];
 
 export type Page = { limit?: number; before?: string };
 
