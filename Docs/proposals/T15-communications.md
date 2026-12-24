@@ -49,9 +49,9 @@ Ticket and organization access is checked on every request, independently of the
 | M08 activation | deferred | after browser acceptance | — | — | `main-menu.md` | preview only |
 | Template publication authority | none | a second operator publishes | same operator | single-person changes to alerts | `rbac.md` | no publication |
 | Delivery record retention | D-133 covers registration mail only | 180 days | 365 days | personal data kept longer | `data-models.md` | nothing deleted |
-| Ticket lifecycle | none | new, in progress, waiting for customer, resolved, closed; reopen within 7 days | add assigned and internal review | more states, more rules | `state-machines.md` | not built |
+| Ticket lifecycle | none | new, in progress, waiting for customer, resolved, closed; reopen within 7 days | add assigned and internal review | more states, more rules | `state-machines.md` | candidate states built, routes closed (`CUSTOMER_SUPPORT_ENABLED` unset, no gateway route); no reopening |
 | Ticket categories and priorities | none | account, verification question, marketplace question, technical; normal and urgent | owner's list | — | `admin-panel.md` | not built |
-| Assignment | none | manual from an unassigned queue | round robin | — | `admin-panel.md` | not built |
+| Assignment | none | manual from an unassigned queue | round robin | — | `admin-panel.md` | manual assignment in the service layer; no Admin route |
 | Operating hours, SLA, escalation | none | show none until decided | — | a shown promise binds | `user-journeys.md` | not shown |
 | Chat availability | not a live-chat product (`prd-mvp.md`) | asynchronous conversation first | live chat | staffing commitment | `prd-mvp.md` | closed |
 | Ticket and chat retention | none | 2 years after closure | 5 years | personal data | `data-models.md` | no deletion |

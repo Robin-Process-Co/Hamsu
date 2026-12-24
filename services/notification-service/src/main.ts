@@ -5,10 +5,11 @@ import { HealthModule, setupOpenApi } from "@hamsu/shared";
 import { pingDb } from "./infra/db";
 import { startWorkers } from "./workers";
 import { NotificationsController } from "./http/notifications.controller";
+import { SupportController } from "./http/support.controller";
 
 @Module({
   imports: [HealthModule.forRoot("notification-service", [pingDb])],
-  controllers: [NotificationsController],
+  controllers: [NotificationsController, SupportController],
 })
 class AppModule {}
 
