@@ -18,6 +18,10 @@ require.cache[dbPath] = {
   filename: dbPath,
   loaded: true,
   exports: {
+    // Statements only; the integration test proves the rollback.
+    async withAdminTransaction(fn) {
+      return fn(this);
+    },
     async query(text, params = []) {
       db.statements.push(text.replace(/\s+/g, " ").trim());
       if (/FROM admin_super_admin_singleton/.test(text)) {
