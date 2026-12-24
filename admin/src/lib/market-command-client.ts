@@ -63,26 +63,17 @@ function baseUrl(service: MarketService): string {
   return required(service === "opportunity" ? "OPPORTUNITY_COMMAND_BASE_URL" : "COMPETITION_COMMAND_BASE_URL").replace(/\/$/, "");
 }
 
-/**
- * What the Admin backend verified for this operator, stated to the service. Exactly one:
- * a Permission Catalog key, or the singleton Super Admin authority for a command that no
- * key opens (Decision D-168).
- */
-type StatedAuthorization =
-  | { permission: string; authority?: never }
-  | { authority: "super_admin_singleton"; permission?: never };
-
-export type MarketDispatch = StatedAuthorization & {
+export type MarketDispatch = {
   service: MarketService;
   method: "GET" | "POST" | "PATCH" | "PUT";
   /** Path below `/internal/marketplace`, built by the server from validated identifiers. */
   path: string;
   /** Operator from the Admin session; never from the browser. */
   operatorId: string;
+  /** The Permission Catalog key the Admin backend just verified for this operator. */
+  permission: string;
   body?: unknown;
   requestId?: string;
-  /** Stays the same across retries of one operator action. */
-  idempotencyKey?: string;
 };
 
 /**
@@ -101,8 +92,7 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
         Accept: "application/json",
         Authorization: `Bearer ${token}`,
         "x-admin-operator-id": input.operatorId,
-        ...(input.authority ? { "x-admin-authority": input.authority } : { "x-admin-permission": input.permission }),
-        ...(input.idempotencyKey ? { "idempotency-key": input.idempotencyKey } : {}),
+        "x-admin-permission": input.permission,
         ...(input.requestId ? { "x-request-id": input.requestId } : {}),
         ...(input.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
@@ -121,7 +111,7 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
  * to the reviewer's browser as a download; they are never stored or logged by the Admin backend.
  */
 export async function fetchMarketContent(
-  input: Pick<MarketDispatch, "service" | "path" | "operatorId" | "requestId"> & { permission: string },
+  input: Pick<MarketDispatch, "service" | "path" | "operatorId" | "permission" | "requestId">,
 ): Promise<{ status: number; bytes: Buffer; contentType: string; disposition: string | null; body: unknown }> {
   if (!input.path.startsWith("/") || input.path.includes("..")) throw new MarketCommandUnavailable("Invalid command path");
   const token = await accessToken();

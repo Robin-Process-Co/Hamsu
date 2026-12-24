@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "crypto";
 import type { PoolClient } from "pg";
-import { Frac, mustNumeric } from "../domain/decimal";
+import { Frac, mustNumeric, parseDecimal } from "../domain/decimal";
 import { parseSchedule, selectTier, volumeWindow, VOLUME_TIME_ZONE, type Tier } from "../domain/tiered";
 import { query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, notFound, requireUuid } from "../infra/errors";
@@ -135,57 +135,97 @@ export async function recordClosedAllocated(db: PoolClient, opportunityId: strin
   await creditQualifying(db, "i.opportunity_id = $1", [opportunityId], clock);
 }
 
+export type PaymentConfirmationInput = {
+  invoiceId: string;
+  paymentConfirmationId: string;
+  /** Confirmation time recorded by the owner of the fact. Decides qualification (D-167). */
+  confirmedAt: string;
+  fullySettled: boolean;
+  eventId: string | null;
+  /** Optional statements of the event. When present they must agree with the invoice. */
+  paidAt?: string | null;
+  allocationId?: string | null;
+  tradingPartyId?: string | null;
+  amountIrr?: string | null;
+  currency?: string | null;
+};
+export type PaymentOutcome =
+  | "credited" | "recorded" | "ignored_partial" | "duplicate" | "conflict"
+  /** PROPOSED rule, not yet an owner decision: a confirmation or payment dated after this service's clock is refused. */
+  | "rejected_future_dated";
+
+/** A refused event leaves evidence and nothing else: no settlement, no status change, no volume. */
+async function refuse(db: PoolClient, input: PaymentConfirmationInput, eventType: string, reason: string, outcome: PaymentOutcome, detail: Record<string, unknown> = {}): Promise<{ outcome: PaymentOutcome }> {
+  await enqueueEvent(db, {
+    eventType,
+    aggregateId: input.invoiceId,
+    actorId: "system",
+    payload: { invoice_id: input.invoiceId, payment_confirmation_id: input.paymentConfirmationId, source_event_id: input.eventId, reason, ...detail },
+  });
+  return { outcome };
+}
+
 /**
- * DRAFT consumer contract. `payment.confirmed` is an event of contract-service (D-110) whose
- * payload is not final. A credit needs all of: `invoice_id`, `payment_confirmation_id`,
- * `confirmed_at` (the confirmation time recorded by the owner of the fact) and
- * `fully_settled: true`. A partial or unconfirmed payment credits nothing.
+ * DRAFT consumer contract (FEE-payment-confirmed-contract.md). `payment.confirmed` is an
+ * event of contract-service (D-110) whose payload is not final. A credit needs all of:
+ * `invoice_id`, `payment_confirmation_id`, `confirmed_at` and `fully_settled: true`.
+ * A partial or unconfirmed payment credits nothing. Statements about the allocation, the
+ * party, the amount and the currency are checked against this service's own invoice and
+ * refuse the event when they disagree; they never overwrite it.
  */
-export async function recordPaymentConfirmation(
-  input: { invoiceId: string; paymentConfirmationId: string; confirmedAt: string; fullySettled: boolean; eventId: string | null },
-  clockFn: ClockFn = dbClock,
-): Promise<{ outcome: "credited" | "recorded" | "ignored_partial" | "duplicate" | "conflict" }> {
+export async function recordPaymentConfirmation(input: PaymentConfirmationInput, clockFn: ClockFn = dbClock): Promise<{ outcome: PaymentOutcome }> {
   if (!input.fullySettled) return { outcome: "ignored_partial" };
   const confirmedMs = Date.parse(input.confirmedAt);
   if (!Number.isFinite(confirmedMs)) throw new Error("Event payload field confirmed_at is not a time");
+  const paidMs = input.paidAt === null || input.paidAt === undefined ? null : Date.parse(input.paidAt);
+  if (paidMs !== null && !Number.isFinite(paidMs)) throw new Error("Event payload field paid_at is not a time");
   if (!input.paymentConfirmationId || input.paymentConfirmationId.length > 200) throw new Error("Event payload field payment_confirmation_id is missing");
-  return withTransaction(async (db) => {
+  const statedAmount = input.amountIrr === null || input.amountIrr === undefined ? null : parseDecimal(input.amountIrr);
+  if (input.amountIrr !== null && input.amountIrr !== undefined && !statedAmount) throw new Error("Event payload field amount is not a decimal string");
+  return withTransaction(async (db): Promise<{ outcome: PaymentOutcome }> => {
     // An unknown invoice is retried: the confirmation may have overtaken the allocation.
     const known = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM invoice WHERE invoice_id = $1", [input.invoiceId], db))[0];
     if (!known) throw new Error("Invoice is not known yet");
     // The same lock as the transaction that decides `Closed, allocated`: whichever commits second sees the other.
     await lockCompetition(db, known.opportunity_id);
     const clock = await clockFn(db);
-    const invoice = (await query<{ invoice_id: string; status: string }>(
-      "SELECT invoice_id, status FROM invoice WHERE invoice_id = $1 FOR UPDATE", [input.invoiceId], db,
+    const invoice = (await query<{ invoice_id: string; status: string; allocation_id: string; liable_party_id: string; fee_amount_irr: string; currency: string }>(
+      "SELECT invoice_id, status, allocation_id, liable_party_id, fee_amount_irr::text, currency FROM invoice WHERE invoice_id = $1 FOR UPDATE", [input.invoiceId], db,
     ))[0];
     if (!invoice) throw new Error("Invoice is not known yet");
-    if (invoice.status === "voided") return { outcome: "conflict" as const };
+    if (invoice.status === "voided") return { outcome: "conflict" };
 
     const same = (await query<{ invoice_id: string }>(
       "SELECT invoice_id FROM invoice_settlement WHERE payment_confirmation_id = $1", [input.paymentConfirmationId], db,
     ))[0];
     if (same) {
-      if (same.invoice_id !== input.invoiceId) return { outcome: "conflict" as const };
+      if (same.invoice_id !== input.invoiceId) return { outcome: "conflict" };
       // A repeated delivery. The credit may still be missing if the competition closed since.
       const late = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
-      return { outcome: late.length ? ("credited" as const) : ("duplicate" as const) };
+      return { outcome: late.length ? "credited" : "duplicate" };
     }
+
+    // Times first: a record dated after now is never stored, so it cannot count today or later by accident.
+    const nowMs = Number(clock.ms);
+    if (confirmedMs > nowMs || (paidMs !== null && paidMs > nowMs)) {
+      return refuse(db, input, "fee.settlement_rejected", confirmedMs > nowMs ? "confirmation_time_in_future" : "payment_time_in_future", "rejected_future_dated", {
+        confirmed_at: new Date(confirmedMs).toISOString(), paid_at: paidMs === null ? null : new Date(paidMs).toISOString(), observed_at: clock.iso,
+      });
+    }
+    if (paidMs !== null && paidMs > confirmedMs) return refuse(db, input, "fee.settlement_conflict", "payment_after_confirmation", "conflict");
+    // The event may not disagree with the invoice it names.
+    if (input.allocationId && input.allocationId !== invoice.allocation_id) return refuse(db, input, "fee.settlement_conflict", "allocation_mismatch", "conflict");
+    if (input.tradingPartyId && input.tradingPartyId !== invoice.liable_party_id) return refuse(db, input, "fee.settlement_conflict", "trading_party_mismatch", "conflict");
+    if (input.currency && input.currency !== invoice.currency) return refuse(db, input, "fee.settlement_conflict", "currency_mismatch", "conflict");
+    if (statedAmount && !statedAmount.eq(mustNumeric(invoice.fee_amount_irr))) return refuse(db, input, "fee.settlement_conflict", "amount_mismatch", "conflict");
     // Decision D-110: at most one successful confirmation per invoice. A second one is evidence of a fault upstream.
     const other = await query(`SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = $1 AND ${UNWITHDRAWN}`, [input.invoiceId], db);
-    if (other.length > 0) {
-      await enqueueEvent(db, {
-        eventType: "fee.settlement_conflict",
-        aggregateId: input.invoiceId,
-        actorId: "system",
-        payload: { invoice_id: input.invoiceId, payment_confirmation_id: input.paymentConfirmationId, reason: "second_confirmation_for_invoice" },
-      });
-      return { outcome: "conflict" as const };
-    }
+    if (other.length > 0) return refuse(db, input, "fee.settlement_conflict", "second_confirmation_for_invoice", "conflict");
+
     await query(
-      `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, source_event_id, source, recorded_at)
-       VALUES ($1, $2, $3, $4, 'event', $5)`,
-      [input.paymentConfirmationId, input.invoiceId, new Date(confirmedMs).toISOString(), input.eventId, clock.iso],
+      `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, paid_at, source_event_id, source, recorded_at)
+       VALUES ($1, $2, $3, $4, $5, 'event', $6)`,
+      [input.paymentConfirmationId, input.invoiceId, new Date(confirmedMs).toISOString(), paidMs === null ? null : new Date(paidMs).toISOString(), input.eventId, clock.iso],
       db,
     );
     await query(
@@ -195,7 +235,7 @@ export async function recordPaymentConfirmation(
       db,
     );
     const credited = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
-    return { outcome: credited.length ? ("credited" as const) : ("recorded" as const) };
+    return { outcome: credited.length ? "credited" : "recorded" };
   });
 }
 
@@ -206,9 +246,12 @@ export const onPaymentConfirmed: EventHandler = async (envelope) => {
   if (typeof p.payment_confirmation_id !== "string" || typeof p.confirmed_at !== "string") {
     throw new Error("Event payload fields payment_confirmation_id and confirmed_at are required");
   }
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
   await recordPaymentConfirmation({
     invoiceId: requireUuid(p.invoice_id, "invoice_id"), paymentConfirmationId: p.payment_confirmation_id,
     confirmedAt: p.confirmed_at, fullySettled: true, eventId: envelope.event_id,
+    paidAt: text(p.paid_at), allocationId: text(p.allocation_id), tradingPartyId: text(p.trading_party_id),
+    amountIrr: text(p.amount), currency: text(p.currency),
   });
 };
 
@@ -223,6 +266,14 @@ export type TieredResult = { ok: true; byParty: Map<string, Determination> } | {
 /** Whether the historical import was approved and completed (Decision D-169). Without it the ledger is not a history. */
 export async function historyComplete(db: Db): Promise<boolean> {
   return (await query("SELECT 1 FROM volume_ledger_milestone WHERE milestone = 'history_complete'", [], db)).length > 0;
+}
+
+/**
+ * Whether the identity owner's party id is confirmed as the stable trading-party identity.
+ * This service has no way to establish that and no code here records it.
+ */
+export async function tradingPartyIdentityConfirmed(db: Db): Promise<boolean> {
+  return (await query("SELECT 1 FROM volume_ledger_milestone WHERE milestone = 'trading_party_identity_confirmed'", [], db)).length > 0;
 }
 
 /** A settled, finalized, closed invoice of the party that has no live credit: the ledger does not hold all of its volume. */
@@ -311,6 +362,8 @@ async function determine(db: PoolClient, partyId: string, conditions: TieredCond
  */
 export async function determineTiers(db: PoolClient, partyIds: string[], conditions: TieredConditions, clock: Clock): Promise<TieredResult> {
   if (!(await historyComplete(db))) return { ok: false, hold: "tiered_ledger_history_incomplete" };
+  // One company may still hold several party ids; a total per id would not be the party's volume (D-167).
+  if (!(await tradingPartyIdentityConfirmed(db))) return { ok: false, hold: "tiered_trading_party_identity_unconfirmed" };
   await lockParties(db, partyIds);
   const byParty = new Map<string, Determination>();
   for (const partyId of [...new Set(partyIds)].sort()) {
@@ -467,6 +520,7 @@ export async function withdrawPaymentConfirmation(input: CorrectionInput, clockF
 export type Reconciliation = {
   timeZone: string;
   historyComplete: boolean;
+  tradingPartyIdentityConfirmed: boolean;
   /** Settled, finalized, closed invoices without a live credit. */
   missingCredits: Array<{ invoiceId: string; allocationId: string; opportunityId: string; tradingPartyId: string; reason: string }>;
   /** Rows recorded on a later Tehran day than the day they qualified: they counted late. */
@@ -510,6 +564,7 @@ export async function reconcileLedger(db: Db): Promise<Reconciliation> {
   return {
     timeZone: VOLUME_TIME_ZONE,
     historyComplete: await historyComplete(db),
+    tradingPartyIdentityConfirmed: await tradingPartyIdentityConfirmed(db),
     missingCredits: missing.map((m) => ({
       invoiceId: m.invoice_id, allocationId: m.allocation_id, opportunityId: m.opportunity_id, tradingPartyId: m.liable_party_id,
       reason: m.transaction_currency !== "IRR" ? "non_irr_volume_disabled" : m.closed_allocated_at ? "credit_not_written" : "closed_time_not_recorded",

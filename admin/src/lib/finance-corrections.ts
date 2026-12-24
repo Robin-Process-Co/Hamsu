@@ -3,16 +3,20 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import { sessionIsSuperAdminSingleton } from "./admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
-import { MarketCommandUnavailable, dispatchMarketCommand } from "./market-command-client";
 
 /**
  * Withdrawal of an erroneous payment confirmation (Decision D-168).
  *
  * Only the singleton Super Admin may run it. It is not a Permission Catalog key: nobody can
  * be granted it, and holding every catalog key does not open it. The check is made here, on
- * the current session, on every request; the service is told the authority, never a key.
- * The Admin backend writes no financial data itself: the ledger service appends the
- * correction and its reversal.
+ * the current session, on every request.
+ *
+ * CLOSED. Nothing is sent to the ledger service: it can only learn who the operator is from
+ * the operator token of Decision D-161, which is not integrated for this command, and this
+ * backend does not state an authority in a header on the operator's behalf. Every request
+ * that passes the checks below is answered `503 FINANCIAL_COMMAND_DISABLED` and audited.
+ * The command opens with the operator token and the owner's approval of the workflow.
+ * The Admin backend writes no financial data itself.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTION = "admin.finance.payment_confirmation.withdraw";
@@ -82,24 +86,9 @@ export async function handleWithdrawPaymentConfirmation(req: NextApiRequest, res
     res.status(400).json({ code: "VALIDATION", message: "Confirmation, invoice, reason, evidence reference and an idempotency key are required" });
     return;
   }
-  const requestId = randomUUID();
-  const detail = { paymentConfirmationId: body.paymentConfirmationId, ledgerEntryId: body.ledgerEntryId, reason: body.reason, evidenceReference: body.evidence.reference, requestId };
-  try {
-    const result = await dispatchMarketCommand({
-      service: "competition", method: "POST", path: "/fees/payment-confirmations/withdraw",
-      operatorId: session.keycloakUserId, authority: "super_admin_singleton",
-      body, requestId, idempotencyKey,
-    });
-    const answer = (result.body ?? {}) as { correctionId?: unknown; replayed?: unknown; code?: unknown };
-    await audit(req, session.keycloakUserId, result.status < 300 ? "success" : "failure", body.invoiceId, {
-      ...detail, serviceStatus: result.status, correctionId: answer.correctionId ?? null, replayed: answer.replayed === true, code: answer.code ?? null,
-    });
-    res.status(result.status).json(result.body);
-  } catch (err) {
-    await audit(req, session.keycloakUserId, "failure", body.invoiceId, { ...detail, reason: "command_unavailable" });
-    res.status(503).json({
-      code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
-      message: "The correction service is unavailable. Nothing was changed.",
-    });
-  }
+  await audit(req, session.keycloakUserId, "failure", body.invoiceId, {
+    paymentConfirmationId: body.paymentConfirmationId, ledgerEntryId: body.ledgerEntryId, evidenceReference: body.evidence.reference,
+    requestId: randomUUID(), reason: "command_disabled",
+  });
+  res.status(503).json({ code: "FINANCIAL_COMMAND_DISABLED", message: "Financial corrections are not available yet. Nothing was changed." });
 }

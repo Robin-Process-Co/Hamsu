@@ -1035,7 +1035,9 @@ Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one 
 - `volume_irr` NUMERIC ≥ 0; `tier_index` INT; `fee_rate_percent` NUMERIC; `schedule` JSONB (the bound schedule)
 - `counted_entry_ids` JSONB; `counted_entries_sha256` TEXT; `determined_at` TIMESTAMPTZ
 
-`volume_ledger_milestone` — `history_complete` is written only by the approved historical import (D-169), with the SHA-256 of the approved dry-run report and the approval reference. Without it the ledger is incomplete and no Tiered fee is calculated.
+`volume_ledger_milestone` — the two prerequisites of a Tiered determination. `history_complete` is written only by the approved historical import (D-169), with the SHA-256 of the approved dry-run report and the approval reference. `trading_party_identity_confirmed` records that the identity owner's party id is confirmed as the stable trading-party identity (D-167); no code in the service writes it, and how it is recorded belongs to the identity contract (`Docs/proposals/FEE-settlement-integration.md` §A, PROPOSED). Without both, no Tiered fee is calculated and Fixed is not substituted.
+
+`invoice_settlement.paid_at` (nullable) is the payment time when the event states it: evidence only, never later than `confirmed_at` (CHECK), and never used for a window.
 
 ---
 

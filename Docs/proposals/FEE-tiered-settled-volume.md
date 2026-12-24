@@ -196,7 +196,7 @@ It selects no tariff model and adds no permission. The defaults do not publish t
 | Calendar window, Tehran boundaries, cutoff, tier selection (D-166, D-170) | `src/domain/tiered.ts`: pure functions on exact fractions. Day boundaries come from the `Asia/Tehran` zone rules, not from a fixed offset |
 | Append-only ledger, qualification, aggregation (D-167) | `flyway/sql/V9__settled_volume_ledger.sql`, `src/competition/volume-ledger.ts`. One credit per liable party and allocation, written when both conditions hold, in the transaction that makes the second one true |
 | Daily tier determination and evidence (D-029, D-166) | `party_tier_determination`: one row per party, Tehran day and bound configuration version; every Tiered invoice names its row |
-| Correction (D-168) | `POST /internal/marketplace/fees/payment-confirmations/withdraw` (service), `POST /api/finance/payment-confirmations/withdraw` (Admin backend). Singleton Super Admin only; no Permission Catalog key exists for it |
+| Correction (D-168) | The ledger function `withdrawPaymentConfirmation` is built and tested. **The command is closed:** `POST /internal/marketplace/fees/payment-confirmations/withdraw` and the reconciliation read answer `503 FINANCIAL_COMMAND_DISABLED` to every request, and the Admin route `POST /api/finance/payment-confirmations/withdraw` checks the singleton Super Admin session and answers the same without calling the service. No caller-stated authority header exists. It opens with the operator token of D-161 and the owner's approval of the workflow (`FEE-settlement-integration.md` §C) |
 | Reconciliation and historical import (D-169) | `src/tools/volume-ledger.ts`: `reconcile`, `plan` (dry run), `import --approved-report-sha256 … --approval-reference …`; `GET /internal/marketplace/fees/volume-ledger/reconciliation` |
 
 ### 10.2 `payment.confirmed` — DRAFT consumer contract
@@ -212,15 +212,17 @@ A credit needs all of the following in the payload. Anything else is ignored.
 
 A repeated event writes nothing. A second confirmation of an invoice that already has one is refused and reported as `fee.settlement_conflict`. An event for an invoice that is not known yet is retried.
 
+The optional fields `allocation_id`, `trading_party_id`, `amount`, `currency` and `paid_at` are checked against the invoice when present and refuse the event when they disagree. The full proposed contract, with the owner of every field, is `FEE-settlement-integration.md` §B. A confirmation or payment dated after the service clock is refused as `fee.settlement_rejected` (proposed rule, §D of that document). No producer of this event exists; the consumer has run only against events built by tests.
+
 ### 10.3 Consistency
 
 - Payment confirmation, closing and correction of one competition take the competition lock first, so whichever commits second sees the other and exactly one credit is written.
 - Ledger writes and tier determinations of one party take a party lock. A row is never recorded earlier than a determination of that party that could not see it; it then counts from the next Tehran day.
-- A tier determination is refused, and the allocation held, when the history is not approved (`tiered_ledger_history_incomplete`), when a settled and closed invoice of the party has no ledger row (`tiered_ledger_incomplete`), or when the bound window or schedule is unusable (`tariff_configuration_unavailable`). The earlier hold `tiered_tariff_inputs_unavailable` is no longer produced.
+- A tier determination is refused, and the allocation held, when the history is not approved (`tiered_ledger_history_incomplete`), when the trading-party identity is not confirmed (`tiered_trading_party_identity_unconfirmed`), when a settled and closed invoice of the party has no ledger row (`tiered_ledger_incomplete`), or when the bound window or schedule is unusable (`tariff_configuration_unavailable`). The earlier hold `tiered_tariff_inputs_unavailable` is no longer produced.
 
 ### 10.4 Events emitted
 
-`fee.volume_credited`, `fee.payment_confirmation_withdrawn`, `fee.settlement_conflict`. `fee.invoice_issued` of a Tiered invoice also carries `tier_determination_id`, `tier_index` and `settled_volume_irr`.
+`fee.volume_credited`, `fee.payment_confirmation_withdrawn`, `fee.settlement_conflict`, `fee.settlement_rejected`. `fee.invoice_issued` of a Tiered invoice also carries `tier_determination_id`, `tier_index` and `settled_volume_irr`.
 
 ### 10.5 Activation
 

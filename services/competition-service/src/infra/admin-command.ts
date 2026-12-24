@@ -116,21 +116,16 @@ export function requireCommandPermission(command: string, statedPermission: unkn
 }
 
 /**
- * Decision D-168: the withdrawal of a payment confirmation belongs to the singleton Super
- * Admin alone. It is not a Permission Catalog key and cannot be granted or delegated, so it
- * is not in the map above. The Admin backend confirms that the signed-in operator is the
- * current singleton and states exactly this authority; a permission key in its place is
- * refused.
+ * Decision D-168: withdrawing a payment confirmation belongs to the singleton Super Admin
+ * alone and is not a Permission Catalog key. A service can only know who the operator is
+ * from a token the Admin IdP signed for that operator (Decision D-161). That contract is
+ * not integrated in this service yet, and a header written by the caller proves nothing,
+ * so the financial commands are closed: every request is refused here, whatever it states.
+ * They open only together with the operator-token check and the owner's approval of the
+ * correction workflow.
  */
-export const SUPER_ADMIN_AUTHORITY = "super_admin_singleton";
-
-export function requireSuperAdminAuthority(statedAuthority: unknown, statedPermission: unknown): void {
-  if (statedPermission !== undefined) {
-    throw forbidden("SUPER_ADMIN_REQUIRED", "This command is not available through a permission key");
-  }
-  if (statedAuthority !== SUPER_ADMIN_AUTHORITY) {
-    throw forbidden("SUPER_ADMIN_REQUIRED", "Only the singleton Super Admin may run this command");
-  }
+export function refuseFinancialCommand(): never {
+  throw unavailable("FINANCIAL_COMMAND_DISABLED", "This command is not available until operator authentication is integrated");
 }
 
 export function requireOperatorId(value: unknown): string {

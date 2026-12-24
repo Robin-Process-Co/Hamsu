@@ -17,6 +17,9 @@ CREATE TABLE invoice_settlement (
   payment_confirmation_id TEXT PRIMARY KEY CHECK (length(payment_confirmation_id) BETWEEN 1 AND 200),
   invoice_id              UUID NOT NULL REFERENCES invoice (invoice_id),
   confirmed_at            TIMESTAMPTZ NOT NULL,
+  -- When the money was paid, if the owner of the fact states it. Evidence only: it never
+  -- decides a window. A payment cannot be later than its confirmation.
+  paid_at                 TIMESTAMPTZ NULL CHECK (paid_at IS NULL OR paid_at <= confirmed_at),
   source_event_id         UUID NULL,
   source                  TEXT NOT NULL CHECK (source IN ('event', 'import')),
   recorded_at             TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
@@ -121,10 +124,14 @@ ALTER TABLE invoice
   ADD CONSTRAINT invoice_tiered_has_determination
   CHECK (tariff_model <> 'tiered' OR tier_determination_id IS NOT NULL);
 
--- Ledger milestones. `history_complete` is written only by the approved historical import
--- (D-169). Until it exists the ledger is incomplete and no Tiered fee is calculated.
+-- Ledger prerequisites. Both must exist before any Tiered fee is calculated.
+-- `history_complete` is written only by the approved historical import (D-169).
+-- `trading_party_identity_confirmed` records that the identity owner's party id is confirmed
+-- as the stable trading-party identity (D-167). Nothing in this service writes it: it is
+-- recorded only under the approved identity contract. Until then volume could be split
+-- between several ids of one company, so no tier is determined.
 CREATE TABLE volume_ledger_milestone (
-  milestone          TEXT PRIMARY KEY CHECK (milestone IN ('history_complete')),
+  milestone          TEXT PRIMARY KEY CHECK (milestone IN ('history_complete', 'trading_party_identity_confirmed')),
   report_sha256      TEXT NOT NULL,
   approval_reference TEXT NOT NULL CHECK (length(approval_reference) BETWEEN 3 AND 500),
   detail             JSONB NOT NULL,

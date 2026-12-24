@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Post } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from "@nestjs/swagger";
 import { IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import { reconcileLedger, withdrawPaymentConfirmation } from "../competition/volume-ledger";
-import { requireMarketCommandCaller, requireOperatorId, requireSuperAdminAuthority } from "../infra/admin-command";
+import { refuseFinancialCommand, requireMarketCommandCaller } from "../infra/admin-command";
 import { getPool } from "../infra/db";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -34,27 +34,27 @@ export class WithdrawPaymentConfirmationDto {
 }
 
 /**
- * Financial corrections of the settled-volume ledger (Decision D-168). Internal network
- * only. The caller is the marketplace command client of the Admin backend, and the only
- * authority accepted is the singleton Super Admin: no Permission Catalog key opens these
- * routes, and none can be granted for them.
+ * Financial corrections of the settled-volume ledger (Decision D-168). Internal network only.
+ *
+ * CLOSED. These routes refuse every request until the operator-token contract (D-161) is
+ * integrated here and the owner has approved the correction workflow. No header stated by
+ * the caller is read as an authority. The handlers below show the intended contract; the
+ * gate never lets a request reach them.
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
-@ApiHeader({ name: "x-admin-operator-id", required: true })
-@ApiHeader({ name: "x-admin-authority", required: true, description: "Must be super_admin_singleton." })
 @Controller("internal/marketplace/fees")
 export class InternalFeesController {
+  /** The operator will come from the verified operator token (its `sub`), never from a header. */
   private async superAdmin(headers: HeaderBag): Promise<string> {
     await requireMarketCommandCaller(one(headers, "authorization"));
-    requireSuperAdminAuthority(one(headers, "x-admin-authority"), one(headers, "x-admin-permission"));
-    return requireOperatorId(one(headers, "x-admin-operator-id"));
+    return refuseFinancialCommand();
   }
 
   @Post("payment-confirmations/withdraw")
   @HttpCode(200)
   @ApiHeader({ name: "idempotency-key", required: true })
-  @ApiOperation({ summary: "Withdraw an erroneous payment confirmation (singleton Super Admin only; append-only, prospective)" })
+  @ApiOperation({ summary: "CLOSED (always 503). Withdraw an erroneous payment confirmation (singleton Super Admin only; append-only, prospective)" })
   async withdraw(@Headers() headers: HeaderBag, @Body() body: WithdrawPaymentConfirmationDto) {
     const actorId = await this.superAdmin(headers);
     return withdrawPaymentConfirmation({
@@ -70,7 +70,7 @@ export class InternalFeesController {
   }
 
   @Get("volume-ledger/reconciliation")
-  @ApiOperation({ summary: "Read-only comparison of the ledger with settled invoices (singleton Super Admin only)" })
+  @ApiOperation({ summary: "CLOSED (always 503). Read-only comparison of the ledger with settled invoices (singleton Super Admin only)" })
   async reconciliation(@Headers() headers: HeaderBag) {
     await this.superAdmin(headers);
     return reconcileLedger(getPool());

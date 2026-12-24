@@ -121,9 +121,19 @@ async function approveHistory(ms: number, exclude: string[] = []) {
   const plan = await planHistoricalImport(getPool(), exclude);
   return executeHistoricalImport({ approvedReportSha256: plan.reportSha256, approvalReference: "TEST-OWNER-APPROVAL-1", excludeOpportunityIds: exclude }, at(ms));
 }
-async function fresh(historyApprovedAt: number | null = tehran("2027-01-02")): Promise<void> {
+/**
+ * Test fixture only. The service has no code that records this prerequisite: it stands for the
+ * identity owner's confirmation that one trading party has one party id, which does not exist yet.
+ */
+const confirmIdentityForTest = () =>
+  query(
+    `INSERT INTO volume_ledger_milestone (milestone, report_sha256, approval_reference, detail)
+     VALUES ('trading_party_identity_confirmed', 'test-fixture', 'TEST-FIXTURE-NOT-AN-APPROVAL', '{"fixture": true}'::jsonb)`,
+  );
+async function fresh(historyApprovedAt: number | null = tehran("2027-01-02"), identityConfirmed = true): Promise<void> {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
+  if (identityConfirmed) await confirmIdentityForTest();
   if (historyApprovedAt !== null) assert.equal((await approveHistory(historyApprovedAt)).historyComplete, true);
 }
 const paymentEvent = (payload: Record<string, unknown>) => ({
@@ -614,4 +624,115 @@ test("foreign currency D-167: non-IRR volume is not calculated; the allocation i
     ),
     /check constraint/,
   );
+});
+
+test("prerequisite D-167: while the trading-party identity is unconfirmed no tier is determined, Fixed is not substituted, and Fixed competitions continue", async () => {
+  await fresh(tehran("2027-01-02"), false);
+  const bidder = actor();
+  const organizer = randomUUID();
+  // Volume exists and the history is approved; only the identity prerequisite is missing.
+  await settledDeal(organizer, bidder, 300_000, tehran("2027-03-05", "10:00:00.000"));
+  const held = await tieredAllocation(organizer, bidder, tehran("2027-03-10", "10:00:00.000"));
+  assert.equal(held.hold, "tiered_trading_party_identity_unconfirmed");
+  assert.deepEqual([held.organizerInvoice, held.participantInvoice, await count("party_tier_determination")], [undefined, undefined, 0]);
+  assert.equal(await count(`allocation WHERE opportunity_id = '${held.opportunityId}'`), 0);
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual([report.historyComplete, report.tradingPartyIdentityConfirmed], [true, false]);
+  // The Fixed model is independent: it allocates at its own rate, with no determination.
+  const fixed = await runToEnd({ organizer, bidder, amount: 1000, endMs: tehran("2027-03-10", "12:00:00.000") });
+  assert.deepEqual((await invoicesOf(fixed)).map((i) => [i.tariff_model, i.rate, i.tier_determination_id]), [["fixed", "1", null], ["fixed", "1", null]]);
+  // The retry of the held allocation stays held: time alone never opens Tiered.
+  await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, held.opportunityId), "w1", at(tehran("2027-03-11", "10:00:00.000")));
+  assert.equal(await holdOf(held.opportunityId), "tiered_trading_party_identity_unconfirmed");
+  assert.equal(await count("party_tier_determination"), 0);
+});
+
+test("future-dated confirmations (PROPOSED rule): a confirmation or payment dated after now is refused and leaves no settlement, status or volume", async () => {
+  await fresh();
+  const bidder = actor();
+  const now = tehran("2027-03-05", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: now - 2 * HOUR });
+  await close(opportunityId, bidder, now - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  const send = (invoice: InvoiceRow, confirmedMs: number, paidMs: number | null, clockMs: number, id = `pc-${invoice.invoice_id}`) =>
+    recordPaymentConfirmation(
+      { invoiceId: invoice.invoice_id, paymentConfirmationId: id, confirmedAt: iso(confirmedMs), paidAt: paidMs === null ? null : iso(paidMs), fullySettled: true, eventId: randomUUID() },
+      at(clockMs),
+    );
+  const untouched = async () =>
+    assert.deepEqual(
+      [await count("invoice_settlement"), await count("party_volume_entry"), (await invoicesOf(opportunityId)).map((i) => i.status)],
+      [0, 0, ["issued", "issued"]],
+    );
+
+  // Confirmation time one millisecond after the service clock, and far in the future.
+  assert.equal((await send(organizerInvoice, now + 1, null, now)).outcome, "rejected_future_dated");
+  assert.equal((await send(organizerInvoice, now + 40 * 24 * HOUR, null, now)).outcome, "rejected_future_dated");
+  // Confirmed now, but the payment itself is dated in the future.
+  assert.equal((await send(organizerInvoice, now, now + 1, now)).outcome, "rejected_future_dated");
+  // A payment later than its own confirmation, both in the past, is contradictory evidence.
+  assert.equal((await send(organizerInvoice, now - HOUR, now - 1000, now)).outcome, "conflict");
+  await untouched();
+  const rejected = await events("fee.settlement_rejected");
+  assert.deepEqual(rejected.map((e) => e.reason), ["confirmation_time_in_future", "confirmation_time_in_future", "payment_time_in_future"]);
+  assert.deepEqual([rejected[0].confirmed_at, rejected[0].observed_at, rejected[0].invoice_id], [iso(now + 1), iso(now), organizerInvoice.invoice_id]);
+  assert.deepEqual((await events("fee.settlement_conflict")).map((e) => e.reason), ["payment_after_confirmation"]);
+
+  // A refused record does not count today, and does not start counting when its date arrives:
+  // the party's tier on a later day is decided on zero volume.
+  const party = organizerInvoice.liable_party_id;
+  const later = await tieredAllocation(party, actor(), tehran("2027-04-20", "10:00:00.000"));
+  assert.deepEqual([(await determinationOf(later.organizerInvoice.tier_determination_id)).volume, later.organizerInvoice.rate], ["0", "1"]);
+  assert.deepEqual([await count("invoice_settlement"), await count("party_volume_entry")], [0, 0]);
+
+  // The boundary: a confirmation time equal to the clock is accepted; the payment time is kept as evidence only.
+  const boundary = tehran("2027-04-21", "10:00:00.000");
+  assert.equal((await send(organizerInvoice, boundary, boundary - 3 * 24 * HOUR, boundary)).outcome, "credited");
+  const stored = (await query<{ confirmed_at: Date; paid_at: Date; recorded_at: Date }>("SELECT confirmed_at, paid_at, recorded_at FROM invoice_settlement"))[0];
+  assert.deepEqual([stored.confirmed_at.getTime(), stored.paid_at.getTime(), stored.recorded_at.getTime()], [boundary, boundary - 3 * 24 * HOUR, boundary]);
+  // Qualification follows the confirmation, never the earlier payment time (D-167).
+  assert.equal((await entries(party))[0].qualified_at.getTime(), boundary);
+  assert.equal((await send(organizerInvoice, boundary, boundary - 3 * 24 * HOUR, boundary + HOUR)).outcome, "duplicate");
+
+  // Publication time is a third, unrelated time: an envelope stamped in the past does not make a
+  // confirmation dated after the real clock acceptable.
+  const published = { ...paymentEvent({ invoice_id: participantInvoice.invoice_id, payment_confirmation_id: "pc-real-clock", confirmed_at: "2099-01-01T00:00:00.000Z", fully_settled: true }), timestamp: "2000-01-01T00:00:00.000Z" };
+  await onPaymentConfirmed(published);
+  assert.equal((await invoicesOf(opportunityId))[1].status, "issued");
+  assert.equal(await count("invoice_settlement"), 1);
+  // The database rule behind the service: a payment after its confirmation cannot be stored at all.
+  await assert.rejects(
+    query(
+      `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, paid_at, source, recorded_at)
+       VALUES ('pc-direct', $1, '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z', 'event', '2027-01-03T00:00:00Z')`,
+      [participantInvoice.invoice_id],
+    ),
+    /check/i,
+  );
+});
+
+test("payment event statements: an allocation, party, currency or amount that disagrees with the invoice refuses the event", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-05", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [invoice, participantInvoice] = await invoicesOf(opportunityId);
+  const base = { invoiceId: invoice.invoice_id, paymentConfirmationId: "pc-stated", confirmedAt: iso(when), fullySettled: true, eventId: randomUUID() };
+  const outcome = async (extra: Record<string, string>) => (await recordPaymentConfirmation({ ...base, ...extra }, at(when))).outcome;
+
+  assert.equal(await outcome({ allocationId: randomUUID() }), "conflict");
+  assert.equal(await outcome({ tradingPartyId: participantInvoice.liable_party_id }), "conflict");
+  assert.equal(await outcome({ currency: "USD" }), "conflict");
+  // One rial less than the invoice, and an amount that differs only far below one rial.
+  assert.equal(await outcome({ amountIrr: (BigInt(invoice.fee) - 1n).toString() }), "conflict");
+  assert.equal(await outcome({ amountIrr: `${invoice.fee}.0000000001` }), "conflict");
+  await assert.rejects(recordPaymentConfirmation({ ...base, amountIrr: "6e2" }, at(when)), /decimal/);
+  assert.deepEqual((await events("fee.settlement_conflict")).map((e) => e.reason), ["allocation_mismatch", "trading_party_mismatch", "currency_mismatch", "amount_mismatch", "amount_mismatch"]);
+  assert.deepEqual([await count("invoice_settlement"), await count("party_volume_entry"), (await invoicesOf(opportunityId))[0].status], [0, 0, "issued"]);
+
+  // Statements that agree are accepted; the credited volume is the allocation amount, not the fee paid.
+  assert.equal(await outcome({ allocationId: invoice.allocation_id, tradingPartyId: invoice.liable_party_id, currency: "IRR", amountIrr: `${invoice.fee}.00` }), "credited");
+  const entry = (await entries(invoice.liable_party_id))[0];
+  assert.deepEqual([entry.amount, invoice.fee, invoice.basis], ["60000", "600", "60000"]);
 });
