@@ -350,6 +350,8 @@ Times are ISO-8601 UTC with milliseconds.
 6. **Nothing reopens a closed incident.** A stale or blocked event that arrives after the recovery of its own incident is recorded and raises no alert.
 7. A recovery whose incident the consumer has never seen (its stale event is still in transit) is kept as the closure of that incident, so the late stale event raises no alert.
 8. An emitted event is not a delivered alert. Delivery to a recipient is proven only by the provider's own evidence, recorded per recipient by the notification platform. Nothing in these services reports an SMS as sent.
+9. **Restriction.** `restriction_active` is true exactly when `restricted_operations` is not empty; both are built from one list in the sending service, and a test in each service checks it. A reader states a restriction from `restricted_operations`.
+10. **Older version-2 events** (sent before 2026-12-25) have no `restricted_operations`, and those of `competition-service` carry a wrong `restriction_active: true` on `config.sync_blocked`. For an event without the field, the reader may state the publication and activation restriction only when `affected_service` is `opportunity-service` and the event is `config.sync_blocked`; for any other such event it states none. Such events exist only in test environments: nothing was deployed with this contract.
 
 ### 14.5 Representative payloads
 
