@@ -29,10 +29,10 @@ if profile == "dev":
         "competition-service",
         "contract-service",
         "notification-service",
+        "vault-agent-notification",
         "audit-service",
         "config-service",
         "vault-agent-identity",
-        "vault-agent-notification",
     )
 elif profile == "lab":
     allowed = {("vault", "18200"), ("mailpit", "11025"), ("mailpit", "18025")}
