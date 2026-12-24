@@ -522,7 +522,7 @@ A later valid reconfirmation is simply the next `standing` entry of `confirmatio
 
 **What `history` does not hold today.** Only two causes exist because only two things change an invoice status in the code: a confirmation and a withdrawal. Nothing posts debt (C.3) and nothing voids an invoice, so no row with `debt_posted` or `voided` as the result of its own event exists, and the invoice has no date for either. The screen must not infer one. When debt posting or voiding is built, it appends its own `history` row with its own cause (`debt_posted`, `voided`), and `recorded_at` is its date; the read needs no further field (E-6).
 
-**What a list row cannot show today.** `competition-service` holds no opportunity title: its copy of the opportunity carries the locked parameters only. An invoice has no human-readable number; `invoice_id` is its only identifier (E-7, E-8).
+**What a list row can and cannot show today.** `competition-service` holds the opportunity title in its copy of the opportunity (`competition_opportunity.title`, from `opportunity.published`; null for opportunities published before that field was sent). The read can return it as `opportunity_title`, nullable (E-7). An invoice has no human-readable number; `invoice_id` is its only identifier (E-8).
 
 **Never in a Main answer:** `reason`, `evidence_reference`, `justification`, `actor_id`, `confirmed_by_actor_id`, `withdrawn_by_actor_id`, `withdrawal_id`, `correction_id`, `request_id`, `correlation_id`, `causation_id`, `source_event_id`, `before_state`, ledger entries, tier evidence, anything about the other party of the allocation (D-113).
 
@@ -565,7 +565,7 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 | E-3 | Whether Main shows `payment_confirmation_id` to the payer | Shown: it lets support and the payer refer to one record. It identifies no person | Owner |
 | E-5 | Audience and client for the `contract-service` reads and commands | A separate audience for `contract-service`, provisioned by the infrastructure owner (Agent1) after PR #42 is merged, with no permission granted by default. Recommended by Agent1; not provisioned | Owner, with Agent1 |
 | E-6 | Causes and dates for debt posting and voiding in `history` | Added by the work that builds them: one appended row each, cause `debt_posted` or `voided`. Until then such rows do not exist and the answer says nothing about them | Follows the debt-posting work (C.3) |
-| E-7 | Opportunity title on an invoice row | D-113 does not forbid it: the payer is a party to its own allocation. It needs the title in the opportunity event that `competition-service` already consumes, or a composed read; neither exists | Owner for the choice; then Agent2 |
+| E-7 | Opportunity title on an invoice row | Add `opportunity_title` (nullable) to the Main and Admin items. D-113 does not forbid it: the payer is a party to its own allocation, and the title is public. The value is already stored | Agent2, with the routes |
 | E-8 | A human-readable invoice number | None is defined in any document. Not invented here or in the interface | Owner |
 | E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The routes are not built and no navigation is activated by this contract | Owner |
 
