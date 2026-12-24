@@ -1,14 +1,10 @@
 import { Controller, Get, Headers } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { reconcileLedger } from "../competition/volume-ledger";
-import { refuseFinancialCommand, requireMarketCommandCaller } from "../infra/admin-command";
+import { refuseFinancialCommand } from "../infra/admin-command";
 import { getPool } from "../infra/db";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
-const one = (headers: HeaderBag, name: string) => {
-  const value = headers[name];
-  return Array.isArray(value) ? value[0] : value;
-};
 
 /**
  * Read-only reconciliation of the settled-volume ledger. Internal network only.
@@ -17,16 +13,16 @@ const one = (headers: HeaderBag, name: string) => {
  * withdrawn in contract-service, where it lives, and the ledger follows the
  * `payment.confirmation_withdrawn` event. Two commands could leave two different states.
  *
- * CLOSED. The route refuses every request until the operator-token contract (D-161) is
- * integrated here. No header stated by the caller is read as an authority.
+ * CLOSED. The route refuses every request, before reading any header, until a check exists
+ * that the operator of a verified operator token (D-161) is the singleton Super Admin.
+ * No header stated by the caller is read as an authority.
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
 @Controller("internal/marketplace/fees")
 export class InternalFeesController {
   /** The operator will come from the verified operator token (its `sub`), never from a header. */
-  private async superAdmin(headers: HeaderBag): Promise<string> {
-    await requireMarketCommandCaller(one(headers, "authorization"));
+  private async superAdmin(_headers: HeaderBag): Promise<string> {
     return refuseFinancialCommand();
   }
 

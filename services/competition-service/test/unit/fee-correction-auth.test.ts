@@ -24,10 +24,9 @@ test("financial commands D-168: closed until operator authentication is integrat
 test("financial routes D-168, D-177: the only handler goes through the closed gate before it reads anything, and no correction route exists", () => {
   const source = read("http/fees-internal.controller.ts");
   const gate = source.slice(source.indexOf("private async superAdmin"), source.indexOf("@Get("));
-  const caller = gate.indexOf("requireMarketCommandCaller(");
   const refuse = gate.indexOf("return refuseFinancialCommand();");
-  assert.ok(caller > 0 && refuse > caller);
-  // Nothing follows the refusal inside the gate.
+  // The refusal is the gate's only statement: nothing is read before it and nothing follows it.
+  assert.match(gate.slice(0, refuse), /^private async superAdmin\(_headers: HeaderBag\): Promise<string> \{\n    $/);
   assert.match(gate.slice(refuse), /^return refuseFinancialCommand\(\);\n  \}\n/);
   const handlers = source.slice(source.indexOf("@Get(")).split(/\n  async /).slice(1);
   assert.equal(handlers.length, 1);
