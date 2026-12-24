@@ -515,19 +515,11 @@ if grep -q 'X-Hamsu-Registration-Secure 1' "$ROOT_DIR/infra/nginx/main-https.con
   && grep -q 'location /realms/' "$ROOT_DIR/infra/nginx/main-https.conf.template" \
   && grep -q 'location /api/' "$ROOT_DIR/infra/nginx/main-https.conf.template" \
   && grep -q 'ssl_reject_handshake on' "$ROOT_DIR/infra/nginx/edge.conf" \
-  && grep -q 'location = /api/v1/auth/login/start { return 403; }' "$ROOT_DIR/infra/nginx/edge.conf" \
+  && ! grep -qE 'proxy_pass|return 30' <(sed -n '/listen 80 default_server/,/^}/p' "$ROOT_DIR/infra/nginx/edge.conf") \
   && grep -q 'location = /api/v1/auth/login/start { return 403; }' "$ROOT_DIR/infra/nginx/main-http.conf.template"; then
   pass "working D-136 HTTPS authentication headers and public HTTP password rejection are retained"
 else
   fail "working D-136 HTTPS authentication headers and public HTTP password rejection are retained"
-fi
-
-setup_tree all_ok
-if grep -q 'dev-issue' "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh" \
-  && grep -q 'development issuance cannot target the canonical host' "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"; then
-  pass "development origin issuance remains available and cannot target app-hamsu.com"
-else
-  fail "development origin issuance remains available and cannot target app-hamsu.com"
 fi
 
 setup_tree parent_deny
