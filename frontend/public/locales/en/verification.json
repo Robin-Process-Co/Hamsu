@@ -84,7 +84,7 @@
     "title": "Passport details",
     "body": "Enter the passport you registered with. Support reviews your identity and mobile separately.",
     "country": "Country of issuance",
-    "countryHelp": "Two- or three-letter country code, for example DE or DEU",
+    "countryHelp": "Two-letter country code, for example DE",
     "number": "Passport number",
     "submit": "Submit for review",
     "submitted": "Your passport details are recorded."

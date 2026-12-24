@@ -10,7 +10,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { HttpException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
-import { query } from "../db";
+import { query, withTransaction } from "../db";
 import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test-helper";
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
@@ -20,6 +20,7 @@ import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness"
 import { applyIdentitySchemaBootstrap, listIdentityFlywaySqlFiles } from "../schema-bootstrap";
 import { SupportService } from "../support.service";
 import { ParticipationContextService, type ParticipationContext } from "./participation-context.service";
+import { addVerifiedIdentifier, createParty, type PartyType, type VerifiedIdentifier } from "./trading-party";
 
 const COMPANY = "10101010101";
 const CEO = "0087654321";
@@ -129,11 +130,98 @@ async function migrationKeepsHistory() {
 
   const sql = readFileSync(join(SQL_DIR, "..", "..", "..", "..", "infra", "postgres", "trading-party-duplicate-assessment.sql"), "utf8");
   const found = Object.fromEntries((await query<{ measure: string; total: string }>(sql)).rows.map((r) => [r.measure, Number(r.total)]));
-  assert.equal(Object.keys(found).length, 14);
+  assert.equal(Object.keys(found).length, 16);
   assert.equal(found.organizations, 2);
   assert.equal(found.organizations_approved_but_not_linked, 2);
   assert.equal(found.company_national_ids_approved_on_several_organizations, 1);
   assert.equal(found.approved_companies_whose_last_registry_answer_did_not_pass, 2);
+}
+
+/**
+ * The evidence model for foreign parties. Their review procedure is not approved, so no request
+ * reaches it; the resolver is called directly with evidence that stands in for a verified case.
+ */
+async function foreignParties() {
+  const account = await user("non_iranian_individual");
+  assertClosed(await contexts.forAccount(account), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
+  await kyc.submitPassport(account, { countryOfIssuance: "DE", passportNumber: "C01X00T47" });
+  assert.equal(await code(() => decide(account, "non_iranian_identity")), "CASE_KIND_NOT_REVIEWABLE");
+  const evidenceCase = await caseId(account, "non_iranian_identity");
+  const create = (type: PartyType, ...evidence: VerifiedIdentifier[]) => withTransaction((c) => createParty(c, type, evidenceCase, evidence));
+  const add = (to: string, evidence: VerifiedIdentifier) => withTransaction((c) => addVerifiedIdentifier(c, to, evidenceCase, evidence));
+  const evidenceOf = async (id: string) =>
+    (await query<{ id: string; value: string; replaces: string | null }>(
+      `SELECT trading_party_identifier_id AS id, identifier_value AS value, replaces_identifier_id AS replaces
+       FROM trading_party_identifier WHERE trading_party_id = $1`, [id])).rows;
+  const passport = (value: string, issuingCountry = "DE", more: Partial<VerifiedIdentifier> = {}): VerifiedIdentifier =>
+    ({ scheme: "passport", issuingCountry, value, ...more });
+  const taken = "TRADING_PARTY_ALREADY_EXISTS";
+  const refused = "PARTY_IDENTITY_NOT_VERIFIABLE";
+
+  // One person: an expired passport, its renewal, a second nationality and a residence permit.
+  const person = await create("natural_person", passport("C01X00T47", "DE", { expiresOn: "2020-01-01" }));
+  const [old] = await evidenceOf(person);
+  await add(person, passport("C99Y11R22", "DE", { replaces: old.id }));
+  await add(person, passport("C99Y11R22", "TR"));
+  await add(person, { scheme: "residence_identifier", issuingCountry: "IR", authority: "REG-R", value: "\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6" });
+  await add(person, passport("c99 y11-r22", "de"));
+  const history = await evidenceOf(person);
+  assert.deepEqual(history.map((h) => h.value).sort(), ["123456", "C01X00T47", "C99Y11R22", "C99Y11R22"], "history is kept, one row per document");
+  assert.equal(history.filter((h) => h.replaces === old.id).length, 1);
+
+  // Any document of a known person, the expired one too, never opens a second party.
+  const before = await parties();
+  for (const value of ["C01X00T47", "C99Y11R22", "c01-x00 t47"]) assert.equal(await code(() => create("natural_person", passport(value))), taken);
+  assert.equal(await code(() => create("natural_person", passport("NEW00001"), passport("C01X00T47"))), taken);
+  assert.equal(await parties(), before, "a refusal leaves no party behind");
+  assert.equal(
+    (await query(`SELECT 1 FROM trading_party_identifier WHERE identifier_value = 'NEW00001'`)).rows.length, 0, "nor part of its evidence");
+
+  // The same number from another country, or as another kind of document, is another identifier.
+  const stranger = await create("natural_person", passport("C01X00T47", "FR"));
+  await create("natural_person", { scheme: "national_identity_document", issuingCountry: "DE", authority: "REG-N", value: "C01X00T47" });
+  assert.notEqual(stranger, person);
+  // Proof that two parties are one person merges nothing.
+  assert.equal(await code(() => add(stranger, passport("C99Y11R22"))), taken);
+  assert.equal(await code(() => add(stranger, passport("FR00002", "FR", { replaces: old.id }))), refused, "a document replaces only one of the same party");
+
+  const race = await Promise.all([
+    code(() => create("natural_person", passport("RACE0001"), passport("RACE0002"))),
+    code(() => create("natural_person", passport("RACE0002"), passport("RACE0001"))),
+  ]);
+  assert.deepEqual(race.sort(), [taken, "ok"], "concurrent approvals: exactly one wins");
+
+  // Companies: country, jurisdiction, authority, kind and number together.
+  const register = (value: string, jurisdiction?: string, authority?: string, issuingCountry = "US"): VerifiedIdentifier =>
+    ({ scheme: "company_registration", issuingCountry, jurisdiction, authority, value });
+  const delaware = await create("legal_entity", register("12-34567", "US-DE", "REG-A"));
+  await create("legal_entity", register("1234567", "US-NY", "REG-B"));
+  await add(delaware, register("HRB 1234", "DE", "REG-C", "DE"));
+  assert.equal((await evidenceOf(delaware)).length, 2, "one company, two registers");
+  assert.equal(await code(() => create("legal_entity", register("1234567", "us-de", "reg-a"))), taken);
+
+  for (const [type, evidence] of [
+    ["legal_entity", register("1", undefined, "REG-A")],
+    ["legal_entity", register("1", "US-DE")],
+    ["legal_entity", register("1", "DE", "REG-A")],
+    ["legal_entity", register("1", "IR", "REG-A", "IR")],
+    ["legal_entity", passport("P0000001")],
+    ["natural_person", passport("P0000001", "DEU")],
+    ["natural_person", passport("P0000001", "IR")],
+    ["natural_person", passport("\u0421012345")],
+    ["natural_person", passport("--")],
+    ["natural_person", passport("C01X00T47", "DE", { authority: "REG-N" })],
+    ["natural_person", { scheme: "national_identity_document", issuingCountry: "DE", value: "C01X00T47" }],
+  ] as Array<[PartyType, VerifiedIdentifier]>) {
+    assert.equal(await code(() => create(type, evidence)), refused, JSON.stringify([type, evidence]));
+  }
+  assert.equal(await code(() => create("natural_person")), refused, "no party without evidence");
+
+  // The context follows the same rule for a foreign person, and stays closed.
+  await query(`UPDATE user_account SET trading_party_id = $2 WHERE user_account_id = $1`, [account, person]);
+  const waiting = await contexts.forAccount(account);
+  assert.deepEqual([waiting.partyId, waiting.verified], [person, false]);
+  assertClosed(waiting, "IDENTITY_NOT_VERIFIED");
 }
 
 async function run() {
@@ -157,7 +245,9 @@ async function run() {
   assert.equal(await parties(), 1);
   const first = race[0] === "ok";
   const [rep, org, other, otherOrg] = first ? [u1, o1, u2, o2] : [u2, o2, u1, o1];
-  assert.equal(await partyOf(org), org, "the id keeps the D-114 value");
+  const party = (await partyOf(org))!;
+  assert.match(party, /^[0-9a-f]{8}-[0-9a-f]{4}-4/);
+  assert.equal([org, otherOrg, rep, other].includes(party), false, "the id is generated, not taken from a record or an account");
   assert.equal(await partyOf(otherOrg), null);
   const status = await query<{ status: string }>(`SELECT status FROM verification_case WHERE verification_case_id = $1`, [await caseId(other, "company_kyb")]);
   assert.equal(status.rows[0].status, "under_review", "the refused approval left nothing behind");
@@ -182,7 +272,7 @@ async function run() {
   await authorize(rep, org);
   const ctx = await contexts.forAccount(rep);
   assert.deepEqual(ctx, {
-    contractVersion: 1, userAccountId: rep, accountActive: true, partyType: "legal_entity", partyId: org, organizationId: org,
+    contractVersion: 1, userAccountId: rep, accountActive: true, partyType: "legal_entity", partyId: party, organizationId: org,
     representative: { required: true, authorized: true }, verified: true,
     organizer: { allowed: false, reasons: CLOSED }, participant: { allowed: false, reasons: CLOSED },
   });
@@ -191,7 +281,7 @@ async function run() {
   // ---------- The representative changes; the party does not ----------
   const next = await user();
   await authorize(next, org);
-  assert.equal((await contexts.forAccount(next)).partyId, org);
+  assert.equal((await contexts.forAccount(next)).partyId, party);
   assert.equal((await contexts.forAccount(rep)).partyId, null, "a replaced representative loses the party at once");
   await query(`UPDATE organization_membership SET status = 'inactive' WHERE user_account_id = $1`, [next]);
   assertClosed(await contexts.forAccount(next), "REPRESENTATIVE_NOT_AUTHORIZED");
@@ -201,13 +291,13 @@ async function run() {
   assert.deepEqual([disabled.accountActive, disabled.partyId], [false, null]);
   assertClosed(disabled, "ACCOUNT_NOT_ACTIVE");
   await query(`UPDATE user_account SET status = 'active' WHERE user_account_id = $1`, [next]);
-  assert.equal((await contexts.forAccount(next)).partyId, org, "the same party after reactivation");
+  assert.equal((await contexts.forAccount(next)).partyId, party, "the same party after reactivation");
   await query(`UPDATE representative_authority SET signing_authority_status = 'rejected' WHERE user_account_id = $1`, [next]);
   assertClosed(await contexts.forAccount(next), "REPRESENTATIVE_NOT_AUTHORIZED");
   await query(`UPDATE representative_authority SET signing_authority_status = 'established' WHERE user_account_id = $1`, [next]);
   await query(`UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1`, [await caseId(rep, "ceo_kyc")]);
   const unverified = await contexts.forAccount(next);
-  assert.deepEqual([unverified.partyId, unverified.verified], [org, false]);
+  assert.deepEqual([unverified.partyId, unverified.verified], [party, false]);
   assertClosed(unverified, "IDENTITY_NOT_VERIFIED");
 
   // An authorized representative of an unverified company, and of two companies.
@@ -220,12 +310,14 @@ async function run() {
   const denied = (sql: string, params: unknown[] = []) => assert.rejects(() => query(sql, params), /immutable|cannot change|trading_party_identifier/);
   await denied(`UPDATE organization SET company_national_id = '30303030303' WHERE organization_id = $1`, [org]);
   await denied(`UPDATE organization SET trading_party_id = NULL WHERE organization_id = $1`, [org]);
-  await denied(`UPDATE trading_party SET identifier_value = '30303030303'`);
-  await denied(`DELETE FROM trading_party`);
+  await denied(`UPDATE trading_party SET party_type = 'natural_person'`);
+  await denied(`DELETE FROM trading_party_identifier`);
+  await denied(`UPDATE trading_party_identifier SET identifier_value = '30303030303'`);
   await denied(
-    `INSERT INTO trading_party SELECT $1, party_type, identifier_scheme, identifier_value, verification_case_id, NOW() FROM trading_party LIMIT 1`, [uuidv4()]);
+    `INSERT INTO trading_party_identifier (trading_party_id, party_type, identifier_scheme, issuing_country, identifier_value, verification_case_id)
+     SELECT trading_party_id, party_type, identifier_scheme, issuing_country, identifier_value, verification_case_id FROM trading_party_identifier LIMIT 1`);
   await query(`UPDATE organization SET legal_name = 'Renamed Co' WHERE organization_id = $1`, [org]);
-  assert.equal(await partyOf(org), org, "a renamed company stays the same party");
+  assert.equal(await partyOf(org), party, "a renamed company stays the same party");
 
   // ---------- An identifier cannot be replaced behind a finished check ----------
   const racer = await user();
@@ -241,8 +333,7 @@ async function run() {
   await submit(foreign, "60606060606");
   assert.equal(await code(() => decide(foreign, "company_kyb")), "PARTY_IDENTITY_NOT_VERIFIABLE");
   await authorize(foreign, foreignOrg);
-  assertClosed(await contexts.forAccount(foreign), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED", "FOREIGN_PARTY_RULES_UNRESOLVED");
-  assertClosed(await contexts.forAccount(await user("non_iranian_individual")), "FOREIGN_PARTY_RULES_UNRESOLVED");
+  assertClosed(await contexts.forAccount(foreign), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
 
   // ---------- Persons ----------
   const person = await user("iranian_individual");
@@ -255,13 +346,19 @@ async function run() {
   assertClosed(await contexts.forAccount(person), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
   await decide(person, "iranian_individual_kyc");
   const personal = await contexts.forAccount(person);
-  assert.deepEqual([personal.partyId, personal.organizationId, personal.verified, personal.representative], [person, null, true, { required: false, authorized: false }]);
+  assert.deepEqual([personal.organizationId, personal.verified, personal.representative], [null, true, { required: false, authorized: false }]);
+  assert.ok(personal.partyId && personal.partyId !== person, "a person's party is not the account");
   assertClosed(personal);
+  await query(`UPDATE user_account SET email = 'moved@example.test' WHERE user_account_id = $1`, [person]);
+  assert.equal((await contexts.forAccount(person)).partyId, personal.partyId, "a changed contact changes nothing");
+  await denied(`UPDATE user_account SET trading_party_id = NULL WHERE user_account_id = $1`, [person]);
   await denied(`UPDATE iranian_national_identity SET national_id_number = '0011111111' WHERE user_account_id = $1`, [person]);
   await assert.rejects(async () =>
     query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0012345678',NOW())`, [await user("iranian_individual")]),
     /iranian_national_id_uq/, "a second account cannot claim the same person");
   assert.equal(await code(() => contexts.forAccount(uuidv4())), "ACCOUNT_NOT_FOUND");
+
+  await foreignParties();
 
   // ---------- The market services' own adapters read this contract ----------
   await query(`UPDATE representative_authority SET is_active_v1 = FALSE, status = 'superseded'`);
@@ -279,7 +376,7 @@ async function run() {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { httpIdentityPort } = require(adapter) as { httpIdentityPort: { participationContext(id: string): Promise<{ partyId: string; organizer: { allowed: boolean }; participant: { allowed: boolean } }> } };
     const read = await httpIdentityPort.participationContext(next);
-    assert.deepEqual([read.partyId, read.organizer.allowed, read.participant.allowed], [org, false, false], service);
+    assert.deepEqual([read.partyId, read.organizer.allowed, read.participant.allowed], [party, false, false], service);
     await assert.rejects(() => httpIdentityPort.participationContext(rep), "no established party is refused, not guessed");
   }
   await new Promise((r) => server.close(r));

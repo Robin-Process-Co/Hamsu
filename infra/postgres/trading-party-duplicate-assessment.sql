@@ -30,8 +30,13 @@ SELECT measure, total FROM (
   UNION ALL SELECT 12, 'active_representatives', count(*) FROM representative_authority WHERE is_active_v1
   UNION ALL SELECT 13, 'accounts_representing_several_organizations', count(*) FROM (
       SELECT 1 FROM representative_authority WHERE is_active_v1 GROUP BY user_account_id HAVING count(*) > 1) d
-  UNION ALL SELECT 14, 'persons_approved_but_not_linked', count(*) FROM iranian_national_identity i
-    WHERE i.trading_party_id IS NULL AND EXISTS (
-      SELECT 1 FROM verification_case c WHERE c.user_account_id = i.user_account_id
-        AND c.case_kind = 'iranian_individual_kyc' AND c.status = 'approved')
+  UNION ALL SELECT 14, 'persons_approved_but_not_linked', count(*) FROM user_account u
+    WHERE u.trading_party_id IS NULL AND EXISTS (
+      SELECT 1 FROM verification_case c WHERE c.user_account_id = u.user_account_id
+        AND c.case_kind IN ('iranian_individual_kyc', 'non_iranian_identity') AND c.status = 'approved')
+  -- "DE" and "DEU" are one country; such a passport may be recorded twice.
+  UNION ALL SELECT 15, 'passports_with_a_three_letter_country', count(*) FROM passport_document WHERE length(country_of_issuance) <> 2
+  -- A signal for manual review only: two countries may issue the same number.
+  UNION ALL SELECT 16, 'passport_numbers_on_several_accounts', count(*) FROM (
+      SELECT 1 FROM passport_document GROUP BY passport_number HAVING count(DISTINCT user_account_id) > 1) d
 ) t ORDER BY n;

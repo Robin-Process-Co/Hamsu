@@ -799,7 +799,8 @@ export class KycService {
     await this.requireCategory(userAccountId, "non_iranian_individual");
     const country = input.countryOfIssuance.trim().toUpperCase();
     const number = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
-    if (!/^[A-Z]{2,3}$/.test(country)) {
+    // One spelling per country: "DE" and "DEU" would let one passport be recorded twice (D-172).
+    if (!/^[A-Z]{2}$/.test(country)) {
       throw new BadRequestException({ code: "VALIDATION", message: "Country of issuance is invalid", field: "countryOfIssuance" });
     }
     if (!/^[A-Z0-9]{5,20}$/.test(number)) {
