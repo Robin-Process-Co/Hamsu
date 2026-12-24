@@ -32,6 +32,8 @@ The ledger records the party id that `identity-service` supplies on the invoice 
 
 ### A.3 Proposed contract (for the identity owner to specify and the owner to approve)
 
+**Update 2026-12-24 (reported by the identity owner; not verified by Agent2):** the identity contract is `Docs/proposals/trading-party-identity.md` on `feature/trading-party-identity` (draft PR #45), which the identity owner reports as recording an owner decision under D-172: a company party is established when its KYB is approved with a passed registry answer, a person party when the individual KYC is approved; the party id is unique, permanent and opaque, and the ledger aggregates by it only. That document is the authority for A-1 and A-2 once merged; this part then only states the ledger's needs. A-3 stays open (automatic merging is forbidden) and the return of a closed account stays open. The ledger prerequisite `trading_party_identity_confirmed` is not recorded: no real party exists, existing records are not assessed, and the participation endpoint is not reachable.
+
 1. `identity-service` owns a **trading-party identifier**, distinct from account, representative and membership ids, and is the only component that resolves it.
 2. A trading party is bound to a **verified** identifier of the entity: the company national id for a legal entity, the national id for a natural person. Which verification makes it "verified", and at which KYC or KYB state the binding happens, is the identity owner's rule to propose.
 3. The participation context and `opportunity.published` carry that identifier for the organizer and for each participant. An entity without a resolved trading party is not eligible; nothing is substituted.
