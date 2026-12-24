@@ -50,11 +50,11 @@ async function run() {
   for (const controller of [SupportController, KycCommandController]) {
     assert.match(String(Reflect.getMetadata(PATH_METADATA, controller)), /^internal\/identity\//);
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    const handlers = Object.getOwnPropertyNames(proto).filter((name) => Reflect.hasMetadata(PATH_METADATA, proto[name]));
+    const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);
     for (const name of handlers) {
       const untouchable = new Proxy({}, { get: () => { throw new Error("the service was reached"); } });
-      await assert.rejects(async () => proto[name].call({ support: untouchable }, { headers: {} }, {}), (e: any) => e.getStatus?.() === 401, name);
+      await assert.rejects(async () => proto[name].call({ support: untouchable }, { headers: {} }, { headers: {} }), (e: any) => e.getStatus?.() === 401, name);
     }
   }
   await getPool().end();
