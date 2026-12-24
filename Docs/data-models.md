@@ -1001,7 +1001,7 @@ Added columns:
 - `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
 - `invoice.number_year` INT NOT NULL, `invoice.number_seq` BIGINT NOT NULL, `invoice.invoice_number` TEXT generated from the two (`INV-<year>-<number, six digits minimum>`); UNIQUE (`number_year`, `number_seq`), UNIQUE (`invoice_number`); immutable after insert (Decision D-180, `V10`). The UUID `invoice_id` stays the technical identifier.
 
-`invoice_number_counter` (Decision D-180) — `solar_year` INT PK, `last_value` BIGINT NOT NULL (≥ 1). One row per Solar Hijri year, increased in the transaction that issues an invoice. It only grows: decrease, reset, delete and truncate are refused by the database.
+`invoice_number_counter` (Decision D-180) — `solar_year` INT PK, `last_value` BIGINT NOT NULL (≥ 1). One row per Solar Hijri year, increased in the transaction that issues an invoice. It moves by exactly one, a year starts at 1, and each step must be carried by an invoice when its transaction commits; decrease, jump, reset, delete and truncate are refused by the database for every role.
 
 `invoice_settlement` — one authorized payment confirmation of one invoice, as stated by `contract-service` (D-110). The system of record stays `PG-contract` (D-063); this is the consumer's copy of the fact.
 

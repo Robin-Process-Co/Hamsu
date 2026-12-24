@@ -437,7 +437,7 @@ Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PR
 
 ---
 
-## E. Financial read contract (D-179) — visibility and terminology APPROVED; the contract below is PROPOSED
+## E. Financial read contract (D-179) — visibility and terminology APPROVED; architecture of E.3 and E.4 accepted 2026-12-25 subject to final contract validation (TASK 17)
 
 **Owner decision 2026-12-25 (D-179):** what a payer may see, what stays confidential, what Admin may see, and the Persian and English labels (E.2, E.5) are approved. The routes, field names and paging below are a proposal coordinated with the UI owner (Agent4). **Nothing in this part is built:** no route, no serializer, no screen. Part C.2 is the reference for the states (the matrix the owner approved as "C.6").
 
@@ -478,7 +478,9 @@ Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PR
 
 The separation is made by the service that answers: Main and Admin have different response types, each an explicit list of fields. A field is not hidden by the browser. The same rule covers error messages, logs, notifications and exports: a confidential value is never put in any of them for a Main caller, and no export exists.
 
-### E.3 Main (payer) — proposed
+### E.3 Main (payer) — implemented on PR #44 (not merged, not deployed; menu item M07 stays inactive)
+
+**Status 2026-12-25.** The owner accepted this architecture for continued work, subject to final contract validation under TASK 17. `GET /api/v1/invoices` (which already existed and is routed by the gateway) now returns the fields below and takes the filters; `GET /api/v1/invoices/{invoiceId}` is new. Both are in `competition-service` (`src/competition/invoice-reads.ts`). Field names in the responses are camelCase, as in the rest of that service's public API (`invoiceNumber`, `opportunityTitle`, `outstandingAmount`, `statusNotice`, `confirmationSequence`, …); the snake_case names below are the same fields. `statusNotice` carries the code `payment_confirmation_withdrawn`, set only while the invoice is unpaid because its last confirmation was withdrawn; the approved text of E.5 is shown by the client for that code. The list also keeps the fields it returned before (`feeBasisAmount`, `feeRatePercent`, `tariffModel`, `allocationId`): they are the payer's own invoice data and were already public; whether they stay is part of the TASK 17 validation. Still as designed and not changed: the party comes from identity's participation context and a party barred from new trading still reads its own invoices; the answer for another party's invoice and for an unknown one is the same 404.
 
 `GET /api/v1/invoices` and `GET /api/v1/invoices/{invoiceId}`, in `competition-service`, behind the gateway with the Main session.
 
@@ -530,7 +532,9 @@ A later valid reconfirmation is simply the next `standing` entry of `confirmatio
 
 **Never in a Main answer:** `payment_confirmation_id`, `reason`, `evidence_reference`, `justification`, `actor_id`, `confirmed_by_actor_id`, `withdrawn_by_actor_id`, `withdrawal_id`, `correction_id`, `request_id`, `correlation_id`, `causation_id`, `source_event_id`, `before_state`, ledger entries, tier evidence, anything about the other party of the allocation (D-113).
 
-### E.4 Admin — proposed
+### E.4 Admin — architecture accepted 2026-12-25; not built
+
+**Status 2026-12-25.** Not built: it needs the permission keys of I-2 (proposed names, not approved), the `contract-service` read audience of I-4, and an internal read in `contract-service`. Rules fixed by the owner: the Admin backend joins the internal reads; internal reads stay off every public gateway route; permissions are enforced in the backend that owns the data; the ordinary financial read never carries correction details, directly or through joined history or ledger rows; and when one of the two sources is unavailable the response says so (an explicit unavailable state for that part, or an error), never a silently shortened record.
 
 - `GET /internal/marketplace/fees/invoices` and `/invoices/{invoiceId}` in `competition-service`: the Main fields for any invoice, plus `liable_party_id`, `fee_rate_percent`, `fee_basis_amount`, `tariff_model`, `tariff_config_version_id`, `tier_determination_id`, `debt_posted_at`, the full `invoice_status_transition` rows and the ledger entries of the invoice. Filters: `status`, `liable_party_id`, `opportunity_id`. Same paging.
 - `GET /internal/contract/payment-confirmations?invoice_id=` in `contract-service`: each confirmation with `payment_confirmation_id`, `status`, `paid_at`, `confirmed_at`, `created_at`, `confirmed_by_actor_id`, `justification`, `amount`, `currency`, and its withdrawal if any: `withdrawal_id`, `withdrawn_at`, `withdrawn_by_actor_id`, `reason`, `evidence_reference`.
@@ -591,7 +595,7 @@ D-179 confirms the business policy: what the payer sees, what stays confidential
 | E-6 | Causes and dates for debt posting and voiding in `history` | Added by the work that builds them: one appended row each, cause `debt_posted` or `voided`. Until then such rows do not exist and the answer says nothing about them | Follows the debt-posting work (C.3) |
 | E-7 | Opportunity title on an invoice row | **Decided:** shown in list and detail; identifier as labelled fallback; no invented title | Closed; built with the routes |
 | E-8 | A human-readable invoice number | **Decided as a requirement (D-180).** Design and migration: part H, a proposal; nothing is built | Design review; historical strategy with the owner |
-| E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The routes are not built and no navigation is activated by this contract | Owner |
+| E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The two Main reads are built on PR #44; no navigation is activated, and M07 stays Deferred until the integration and acceptance gates pass | Owner |
 
 ### E.8 Acceptance tests required before any route is opened
 
@@ -686,18 +690,21 @@ Order stays V6 (PR #42), V7, V8 (PR #40), V9 (PR #44), then V10. No applied migr
 | Step or object | Definition | Purpose |
 |---|---|---|
 | Gate | `LOCK TABLE invoice IN ACCESS EXCLUSIVE MODE`, then `count(*)`. Any row, or a count that cannot be established: `RAISE EXCEPTION` with the number of rows found | No invoice can be created between the check and the schema change. The migration is one transaction, so a refusal leaves nothing behind |
-| `invoice_number_counter` | `solar_year INT PRIMARY KEY CHECK (solar_year BETWEEN 1300 AND 9999)`, `last_value BIGINT NOT NULL CHECK (last_value >= 1)`; triggers refuse a decrease, an unchanged value, a change of year, a delete and a truncate | The annual counter; it only grows |
+| `invoice_number_counter` | `solar_year INT PRIMARY KEY CHECK (solar_year BETWEEN 1300 AND 9999)`, `last_value BIGINT NOT NULL CHECK (last_value >= 1)`. Row guard: a year starts at 1; an update is exactly +1; no change of year, delete or truncate. Commit guard (deferred constraint trigger): the number taken by each step must be carried by an invoice when the transaction commits | The annual counter. It cannot be advanced, reset or lowered on its own by any role that can write it; a number that is taken is issued or rolled back |
 | `invoice.number_year` | `INT NOT NULL CHECK (number_year BETWEEN 1300 AND 9999)` | Solar Hijri issuance year |
 | `invoice.number_seq` | `BIGINT NOT NULL CHECK (number_seq >= 1)` | Annual number |
 | `invoice.invoice_number` | `TEXT GENERATED ALWAYS AS ('INV-' \|\| number_year::text \|\| '-' \|\| CASE WHEN number_seq < 1000000 THEN lpad(number_seq::text, 6, '0') ELSE number_seq::text END) STORED` | The readable number. Built only from immutable functions of the two parts, so it cannot disagree with them and cannot be written directly |
 | Uniqueness | `UNIQUE (number_year, number_seq)`, `UNIQUE (invoice_number)` | In the database |
-| Guard on `invoice` | Insert: the number must be covered by the counter of its year. Update: neither part may change | A number is never invented and a committed number never changes |
+| Guard on `invoice` | Insert: the number must equal the counter of its year as the inserting transaction sees it, and the year must fit `issued_at` (Tehran date before 19 March: Gregorian year − 622; after 21 March: − 621; on 19 to 21 March either, because PostgreSQL has no Solar Hijri calendar and the exact year is computed and verified by the service). Update: neither part may change | Only the number just taken can be written; a transaction that took none meets the unique constraint. A committed number never changes |
 
 - **Nothing existing is numbered, changed, deleted or recreated**, and no issuance time is written. With rows present the migration stops; the historical step of H.5 is separate and needs its own approval.
 - **Deployment gate.** The infrastructure owner counts the invoice rows on the target under their own authorization before V10 is offered to it. The count of 2026-12-24 (zero) is a snapshot and not that check. The migration repeats the check itself under the lock.
 - **Order of deployment.** Migration and code go together: the previous code writes no number and would be refused by `NOT NULL` (issuance fails closed, nothing is lost); the new code needs the columns.
 - **Rollback.** Forward-only. A refused V10 needs no repair: nothing was written, and the same command passes once the table is empty or the historical step has run.
-- **Database role (open point, infrastructure).** These protections are constraints and triggers. They hold against every statement the service issues; they do not hold against a role that may alter or drop them. The service must therefore run with a role that has data privileges only and does not own the tables. By the repository's development Compose file, `competition-service` connects as the same user the PostgreSQL container is initialized with, which the official image creates as a superuser; so as configured the service is **not** limited to data and could disable the triggers, drop the constraints or truncate. The host was not checked. A separate migration owner and a data-only role per service is infrastructure work, affects every service, and needs its own owner approval; no role or grant is created here. It is a blocker for activation.
+- **No privileged execution.** No function of V10 is `SECURITY DEFINER`; every rule is a constraint or a trigger that runs with the caller's own rights. The earlier rule "number ≤ counter" did not prove that a number came from issuance and is replaced by the two guards above (owner review of 2026-12-25).
+- **Database role (owner decision 2026-12-25: a runtime service must not connect as a superuser).** The platform-wide role architecture belongs to the infrastructure owner; this service creates no roles. What `competition-service` needs at runtime: `SELECT`, `INSERT`, `UPDATE` on its tables (`DELETE` only on non-financial working tables), `USAGE` on its sequences; **no** `DELETE` or `TRUNCATE` on `invoice`, `invoice_number_counter`, `invoice_settlement`, `invoice_status_transition`, `party_volume_entry`, `party_tier_determination`, `volume_correction`; not the owner of any object; no `CREATE` on the schema; no membership in the migration role; no access to the migration history. By the repository's development Compose file the service today connects as the container's initial user, a superuser; the host was not checked. Until the roles exist this is a blocker for activation.
+- **Tested under a restricted role.** CI creates a throwaway role with exactly those rights (a test fixture, not the role design) and, connected as that role: runs the service's own publication, offer, end, allocation and invoice issuance; then attempts direct insertion of an untaken and of a committed number, a wrong year, changing a number, arbitrary and single-step counter movement, opening a year, delete and truncate of each protected table, disabling and dropping triggers, dropping constraints, replacing and dropping the guard functions, creating objects, changing ownership, `SET ROLE`, `SET SESSION AUTHORIZATION`, `session_replication_role`, `ALTER ROLE … SUPERUSER`, role grants, and reading the migration history. All are refused and nothing changes.
+- **Old code on the new schema.** V7, V8 and V9 are additive. V10 is not: code without numbering cannot insert an invoice (`NOT NULL`). The effect is fail-closed: the end-of-competition transaction rolls back and its job retries; nothing is half-written. V10 and the numbering code are therefore released together, and a release that reverts later code keeps both the migration files and the numbering code.
 - Confirmation, withdrawal, reconfirmation, debt restoration, voiding and later changes of the opportunity do not touch the three columns; the guard refuses any attempt.
 
 ### H.4 Solar Hijri year
@@ -749,6 +756,9 @@ The year changes at Nowruz. The business rule uses the calendar date in `Asia/Te
 | 27 | Populated table | V10 stops with the number of rows found; schema dump, migration history and the row are identical before and after; a second attempt stops the same way |
 | 28 | Valid retry | After the refusal the same `migrate` passes once the table is empty, without repair, baseline or clean |
 | 29 | Payment correction and status changes | Confirmation, withdrawal, reconfirmation, debt posting, voiding and a later change of the opportunity leave number and counter unchanged |
+| 30 | Restricted runtime role | The service's issuance works as a role that is not a superuser and owns nothing; every bypass attempt listed in H.3 is refused |
+| 31 | Integrated sequence | A database at the deployed baseline (V5) takes V6 (PR #42), V7, V8 (PR #40), V9, V10 in order, for `opportunity` and `competition`; `validate` passes; no repair, baseline, clean or out-of-order |
+| 32 | Service image calendar | The built `competition-service` image gives the right year at every known year start |
 
 ### H.7 Where each case is verified (PR #44)
 
@@ -757,21 +767,61 @@ The year changes at Nowruz. The business rule uses the calendar date in `Asia/Te
 | `test/integration/invoice-number.test.ts` (competition-service, PostgreSQL service container) | 1 to 4, 6 to 10, 17, 19 to 26 | REAL database. Case 7: two independent connection pools in one test process stand for two instances (SIMULATED instances, real locking). Case 24: the long transaction is shown by the single clock reading (SIMULATED passage of time). Case 10: the counter of a far year is moved forward by the test |
 | `test/integration/volume-ledger.test.ts`, test "invoice number D-180: confirmation, withdrawal…" | 11 to 13, 29 | REAL database; the payment events are stated by the test (no producer runs); voiding is a direct status change because no void command exists |
 | `test/unit/invoice-number.test.ts` | 5, 18 (year source is the issuance instant only), 23, 25 and the format | REAL runtime calendar of the CI Node.js version; the unusable calendars are MOCK formatters |
-| CI job `build-backend`, steps "Flyway — V1 baseline…", "competition V2 with existing rows…", "competition V10 refuses…" | 16, 27, 28 | REAL Flyway and PostgreSQL in CI. The valid retry removes the synthetic row in the throwaway database |
-| Not tested | 15 (no read route exists); the service's container image calendar data (the check of case 25 runs at first issuance); any live database | NOT TESTED |
+| CI job `marketplace`, steps "Flyway — V1 baseline…", "competition V2 with existing rows…", "competition V10 refuses…" | 16, 27, 28 | REAL Flyway and PostgreSQL in CI. The valid retry removes the synthetic row in the throwaway database |
+| `test/integration/restricted-role.test.ts` | 30 | REAL PostgreSQL and the service's real code under a non-superuser role. The role itself is a CI fixture (SIMULATED role design); the platform's roles do not exist yet |
+| CI job `marketplace`, step "the deployed baseline (V5) takes the whole integrated sequence" | 31 | REAL Flyway and PostgreSQL. The baseline is an isolated representation built from the repository's V1 to V5, whose checksums matched the host's on 2026-12-24; the host itself was not touched |
+| CI job `marketplace`, step "The competition-service image has a usable Solar Hijri calendar" | 32 | REAL: the image built from the service's Dockerfile at the tested commit |
+| `test/integration/volume-ledger.test.ts`, test "invoice read D-179…" | 15 | REAL database: another party's number and an unused number find nothing; another party's invoice answers like an unknown one |
+| Not tested | Any live database; the roles the platform will really use | NOT TESTED |
 
-## I. Decisions still pending — consolidated proposal (nothing here is approved or built)
+## I. Remaining decisions — state after the owner's directive of 2026-12-25
 
-No permission key, audience, recipient or route below exists. Names are left to the owner of the catalogue; none is invented here.
+No permission is granted and nothing below is activated. Names of permissions are proposals until the owner approves them.
 
-| # | Decision | Proposal | Depends on |
-|---|---|---|---|
-| I-1 | Final financial read paths and schemas | Main: the two reads of E.3 as written, including `invoice_number` and `opportunity_title`. Admin: the two internal reads of E.4, joined by the Admin backend. The existing invoice lists of `competition-service` are **not** changed until this is approved, so no response carries `invoice_number` yet | D-179; Agent4 for the screens |
-| I-2 | Admin read permission keys and resource scopes | Two separate grants to be named by the owner: reading invoices with their confirmations, and reading the correction detail (reason, operator, evidence). Scope: all invoices, read-only, no implicit grant to any role including the Super Admin's business permissions | `rbac.md` catalogue; E-1 |
-| I-3 | Financial export | None exists and none is proposed. If wanted: one export per approved read, the same fields as that read under E.2, its own permission, and an audit record per export | I-1, I-2 |
-| I-4 | `contract-service` authentication (E-5) | The existing operator-token mechanism of D-161 with audiences separate from the marketplace ones, one for reads and one for the two commands, as the identity owner proposed; the withdrawal stays bound to the singleton Super Admin, verified from identity, never from a caller's claim. No second mechanism | PR #42, PR #50, PR #45 |
-| I-5 | Held-competition visibility | A read-only Admin view of part F under one permission to be named by the owner; no action on the page | Part F; I-2 pattern |
-| I-6 | Held-competition escalation | Recipients, thresholds and wording are the owner's to set; the event shape of part F is ready for the shared notification platform. Nothing is sent until approved | Agent3 (PR #46) |
-| I-7 | Historical invoice numbers | Only if the gate count is not zero: option B of H.5, as a separately approved step with its own dry-run report | Gate count by the infrastructure owner |
-| I-8 | Production activation | After: PR #42, PR #40, PR #44 on `main` in that order; the gate count; a data-only database role for the service (H.3); the image's calendar check; the read contract (I-1) | All of the above |
+| # | Subject | Owner's direction (2026-12-25) | State | Still needed |
+|---|---|---|---|---|
+| I-1 | Financial read contracts | Proceed with E.3 and E.4, subject to final contract validation under TASK 17 | Main: built on PR #44 (E.3). Admin: not built | TASK 17 validation; I-2 and I-4 for Admin |
+| I-2 | Admin read permissions | Three independent permissions in the existing Admin role and permission management; no holder hard-coded, none granted automatically; correction-detail access never follows from confirmation authority; the withdrawal command stays with the singleton Super Admin | Names proposed by the catalogue owner (Agent1), unused: `invoice:view` (invoices and payment confirmations), `payment_correction:view` (correction details), `competition_hold:view` (held competitions) | Owner approval of the three names; then catalogue entry and backend enforcement |
+| I-3 | Financial export | Prepare a proposal for authorized Excel export; do not build or activate | Proposal in part J | Owner approval of part J |
+| I-4 | `contract-service` authentication | The canonical dual-token architecture (D-161/D-163), with distinct read and command audiences that are not the marketplace ones; current operator status, session, permission, audience and service identity validated; fail closed; no automatic replay of a command with unknown outcome; authoritative reconciliation for ambiguous outcomes | Not built. Audience names proposed earlier by the identity owner: `hamsu-contract-finance-read`, `hamsu-contract-command` | Provisioning by the identity owner; the commands' routes; a command-outcome read by idempotency key in `contract-service` |
+| I-5 | Held-competition visibility | Proceed with the read-only design of part F, with the ten listed items; no manual release, override or forced finalization; lifecycle unchanged | Design in part F; not built | `competition_hold:view` (I-2); Admin screen with Agent4 |
+| I-6 | Held-competition escalation | Through the shared communications platform; recipients, thresholds and channels configurable in the existing Admin configuration; no named recipients in development; default thresholds and exact texts to be proposed | Proposal in part K | Owner approval of thresholds and texts; nothing is sent meanwhile |
+| I-7 | Historical invoice numbers | None authorized. If the gate finds invoices: stop V10, keep every record, produce the read-only assessment, ask before any backfill | Not needed unless the gate count is not zero | The count, by the infrastructure owner inside the authorized deployment run |
+| I-8 | Activation | Coordinated with the infrastructure owner under the existing deployment authorization; Tiered, partial payments, refunds and non-IRR stay disabled; no incomplete financial route or command is activated | PR #40 ready for the infrastructure owner's gate; PR #44 draft | Restricted database roles; gate count; reviews; the acceptance work of part G |
+
+## J. Financial export to Excel — PROPOSAL (nothing built, nothing activated)
+
+| Subject | Proposal |
+|---|---|
+| Permissions | Two export permissions, separate from the read permissions and from each other: one for invoices with their confirmations, one for payment-correction details. Holding a read permission does not allow export. Names to be set with the catalogue owner |
+| Field sets | Invoices export: invoice number, opportunity title and identifier, liable side, party display name as Admin already shows it, amount, currency, status, outstanding amount, issued, settled, and per confirmation its position, payment time, confirmation time, state and withdrawal time. Correction export adds, per withdrawal: reason, operator, recorded time. Never: evidence files, bank details, identity documents, ledger entries, internal event identifiers |
+| Resource authorization | The same filter the operator's read permission allows, evaluated in the backend that owns the data; an export never returns a row the same operator could not read on screen |
+| Sensitive separation | Correction details are a separate export with their own permission and their own file; the invoices export has no column for them |
+| Audit | One audit record per export: operator, permission used, filters, row count, file hash, time; the file is not stored in the audit record |
+| File security | Generated on request in the Admin backend, streamed to the operator's session, not written to shared storage, no public link, `Cache-Control: no-store`; no external preview |
+| Formula injection | Every text cell is written as a string cell; a value that begins with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with an apostrophe; numbers are written as numbers only from numeric columns |
+| Limits | Synchronous up to a row limit to be approved (proposed 10 000 rows per file), a date range is mandatory, one running export per operator, a time limit after which the export fails without a partial file |
+| Dependency | Writing `.xlsx` needs a library; selecting one is a D-132 task (latest supported stable, scan, pin) and is not done here |
+
+## K. Held-competition escalation — PROPOSAL (nothing sent, no template active)
+
+Delivery belongs to the shared communications platform. This part proposes what it would be asked to send.
+
+| Subject | Proposal |
+|---|---|
+| Incident | One incident per (`opportunity_id`, `reason_code`, hold start), the correlation key of part F: `allocation-hold:<opportunity_id>:<reason_code>:<started_at>`. Every message of the incident carries it |
+| Deduplication | One message per incident and stage. A retry that fails again for the same reason is the same incident and sends nothing new |
+| Stages and default thresholds (to be approved; configurable in the Admin configuration) | Stage 1 when the hold has lasted 15 minutes; stage 2 at 2 hours; stage 3 at 24 hours. Three failed retries reach stage 1 early. The thresholds are settings, not constants |
+| Recipients and channels | Configured per stage in the existing Admin configuration; none named here. In development: no recipient, nothing sent |
+| Recovery | When the allocation completes, one recovery message per incident that had reached a stage, and pending messages of that incident are cancelled |
+| Obsolete messages | A pending message is cancelled when its incident ends, when the reason changes (a new incident starts), or when the competition is cancelled |
+| Content rules | Operational only: title, identifier, reason, duration, next retry, what is needed. No amounts, parties, offers or allocation results |
+
+Texts proposed for review (operators; placeholders in braces):
+
+| | Persian | English |
+|---|---|---|
+| Stage 1 | تخصیص رقابت «{title}» ({opportunity_id}) متوقف مانده است. دلیل: {reason}. مدت: {duration}. تلاش بعدی: {next_retry}. | Allocation of competition "{title}" ({opportunity_id}) is on hold. Reason: {reason}. Duration: {duration}. Next attempt: {next_retry}. |
+| Stage 2 and 3 | تخصیص رقابت «{title}» ({opportunity_id}) همچنان متوقف است. دلیل: {reason}. مدت: {duration}. اقدام لازم: {required_action}. | Allocation of competition "{title}" ({opportunity_id}) is still on hold. Reason: {reason}. Duration: {duration}. Action needed: {required_action}. |
+| Recovery | تخصیص رقابت «{title}» ({opportunity_id}) پس از {duration} توقف انجام شد. | Allocation of competition "{title}" ({opportunity_id}) completed after {duration} on hold. |
 
