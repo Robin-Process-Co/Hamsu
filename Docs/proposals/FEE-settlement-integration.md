@@ -480,7 +480,15 @@ The separation is made by the service that answers: Main and Admin have differen
 
 `GET /api/v1/invoices` and `GET /api/v1/invoices/{invoiceId}`, in `competition-service`, behind the gateway with the Main session.
 
-**Authorization and ownership.** The caller's canonical trading party is taken from the identity participation context (PR #45), never from the request. An invoice is returned only when its `liable_party_id` is that party. Any other invoice, and an identifier that does not exist, give the same `404`. Every authorized representative of the party sees the party's invoices; which representatives are authorized is identity's answer. While the participation context is unavailable the routes answer `503` and return nothing.
+**Authorization and ownership.** The caller's canonical trading party is the `partyId` of identity's participation context for the session's user account (`GET /internal/identity/participation-context/{userAccountId}`, PR #45). It is never taken from the request, and `organizationId` is never used: it is not an aggregation key. An invoice is returned only when its `liable_party_id` is that party. Any other invoice, and an identifier that does not exist, give the same `404`. Every authorized representative of the party sees the party's invoices; which representatives are authorized is identity's answer.
+
+| Identity answers | Read answers |
+|---|---|
+| Context unavailable or not configured | `503`, nothing returned |
+| `accountActive` false, or `partyId` null (the account may act for no party) | `403 NO_TRADING_PARTY`, nothing returned |
+| A `partyId` | That party's invoices |
+
+Reading is **not** gated on `participant.allowed` or `organizer.allowed`. Those answer whether new participation is permitted; a party barred for debt must still see the invoice that bars it. Today no company account is authorized (the signing-authority procedure is not approved), so a company user gets `NO_TRADING_PARTY`, and the services realm is not provisioned, so the live answer would be `503`. The interface needs both states.
 
 **List.** Order: `issued_at` descending, then `invoice_id`. Cursor paging: `limit` (default 20, maximum 100) and an opaque `cursor`; the answer carries `items` and `next_cursor` (null at the end). Filter: `status` (one of the four codes), `outstanding` (true or false). No total count.
 
@@ -520,7 +528,8 @@ A later valid reconfirmation is simply the next `standing` entry of `confirmatio
 - `GET /internal/contract/payment-confirmations?invoice_id=` in `contract-service`: each confirmation with `payment_confirmation_id`, `status`, `paid_at`, `confirmed_at`, `created_at`, `confirmed_by_actor_id`, `justification`, `amount`, `currency`, and its withdrawal if any: `withdrawal_id`, `withdrawn_at`, `withdrawn_by_actor_id`, `reason`, `evidence_reference`.
 - The Admin backend joins the two by `payment_confirmation_id` and adds, per invoice, `actions`: `confirm_payment` and `withdraw_confirmation`, each `{ allowed: boolean, reason_code }`. The screen does not infer who may act. `withdraw_confirmation.allowed` is true only for the singleton Super Admin, as the Admin backend already determines it; both are false while the commands are closed (`reason_code: command_disabled`).
 - Operator labels are resolved by the Admin backend from its own operator directory; the services return identifiers only.
-- Authorization is the dual-token contract of PR #42: a service token and the verified operator. No header stated by the caller is an authority. Both internal routes are outside every public gateway prefix.
+- Authorization is the dual-token contract of PR #42: a service token and the verified operator. No header stated by the caller is an authority. The operator token must carry exactly the audience of the API it calls. `competition-service` has its marketplace command audience in PR #42; `contract-service` has no audience, client list or signing-key mount, and the marketplace audience is not reused for it (E-5).
+- Both internal routes are outside every public gateway prefix; a test proves that neither Kong nor the edge reaches them.
 
 ### E.5 Status representation and approved labels
 
@@ -550,6 +559,7 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 | E-1 | Which approved Admin permission lets an operator read invoices and confirmations, and which lets them read correction details (reason, operator, evidence) | No key exists for either. Until one is approved the Admin reads are refused for everyone except the singleton Super Admin. `payment:confirm` is a permission to confirm; it is not read as a permission to view corrections | Owner |
 | E-2 | Wording of the generic notice | fa: «تأیید پرداخت این فاکتور لغو شده و فاکتور دوباره پرداخت‌نشده است.» en: "The payment confirmation for this invoice was withdrawn. The invoice is unpaid again." | Owner, with Agent4 |
 | E-3 | Whether Main shows `payment_confirmation_id` to the payer | Shown: it lets support and the payer refer to one record. It identifies no person | Owner |
+| E-5 | Audience and client for the `contract-service` reads and commands | A separate audience for `contract-service`, provisioned by the infrastructure owner (Agent1) after PR #42 is merged, with no permission granted by default. Recommended by Agent1; not provisioned | Owner, with Agent1 |
 | E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The routes are not built and no navigation is activated by this contract | Owner |
 
 ### E.8 Acceptance tests required before any route is opened
@@ -560,3 +570,5 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 - `outstanding` follows the status through confirm, withdraw and reconfirm.
 - Admin reads are refused without the operator token, with a caller-stated role, and for an operator without the approved permission.
 - Paging is stable while invoices are added.
+- Identity unavailable gives `503`; an inactive account or an account with no party gives `403` and no invoice; a party barred from new participation still reads its invoices.
+- Neither internal route is reachable through Kong or the edge; an operator token with another API's audience is refused.
