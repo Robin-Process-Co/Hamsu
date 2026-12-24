@@ -72,6 +72,8 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
+  TRADING_PARTY_ALREADY_EXISTS: "این شناسهٔ ملی پیش‌تر برای پروندهٔ دیگری تأیید شده است. این پرونده تأیید نمی‌شود؛ نمایندهٔ جدید باید از مسیر احراز نمایندگی اقدام کند.",
+  PARTY_IDENTITY_NOT_VERIFIABLE: "پاسخ معتبر مرجع برای شناسهٔ ملی ایرانی در این پرونده ثبت نشده است؛ تأیید ممکن نیست.",
   KYC_COMMAND_UNAVAILABLE: "ارتباط با سرویس هویت فعلاً برقرار نیست. تغییری اعمال نشد.",
   IDENTITY_READ_UNAVAILABLE: "خواندن پرونده ممکن نشد. تغییری اعمال نشد.",
   NOT_FOUND: "پرونده پیدا نشد.",

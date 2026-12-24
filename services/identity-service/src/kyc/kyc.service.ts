@@ -52,6 +52,13 @@ function providerUnavailable(): ServiceUnavailableException {
   });
 }
 
+function identifiersLocked(): ConflictException {
+  return new ConflictException({
+    code: "IDENTIFIERS_LOCKED",
+    message: "The company identifiers cannot change after a corporate case was submitted",
+  });
+}
+
 /** Provider operation names recorded on each corporate check. */
 const OPERATION_NAMES: Record<string, string> = {
   company_registration: "kyb_company_info",
@@ -566,10 +573,7 @@ export class KycService {
       (stored.company_national_id && stored.company_national_id !== companyNationalId) ||
       (stored.ceo_national_code && stored.ceo_national_code !== ceoNationalCode);
     if (changing && actionable.size !== kinds.length) {
-      throw new ConflictException({
-        code: "IDENTIFIERS_LOCKED",
-        message: "The company identifiers cannot change after a corporate case was submitted",
-      });
+      throw identifiersLocked();
     }
 
     let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
@@ -591,6 +595,24 @@ export class KycService {
 
     const result = await withTransaction(async (client) => {
       for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
+      // Another submission may have finished during the provider calls. An identifier that a
+      // submitted case was checked against must not be replaced (D-172).
+      const locked = await client.query<{ company_national_id: string | null; ceo_national_code: string | null }>(
+        `SELECT o.company_national_id, op.ceo_national_code
+         FROM organization_operator op JOIN organization o USING (organization_id)
+         WHERE op.user_account_id = $1 FOR UPDATE`,
+        [userAccountId],
+      );
+      const current = locked.rows[0];
+      const replaces =
+        (current?.company_national_id && current.company_national_id !== companyNationalId) ||
+        (current?.ceo_national_code && current.ceo_national_code !== ceoNationalCode);
+      if (replaces) {
+        for (const kind of kinds) {
+          const latest = await this.latestCase(client, userAccountId, kind);
+          if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) throw identifiersLocked();
+        }
+      }
       await client.query(`UPDATE organization SET company_national_id = $2, updated_at = NOW() WHERE organization_id = $1`, [
         organizationId,
         companyNationalId,

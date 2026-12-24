@@ -279,6 +279,12 @@ services:
       # D-141 internal final-KYC command caller (client id and audience are not secrets).
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
       KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
+      # D-172 participation context for the market services: tokens of the hamsu-services realm
+      # (D-163). That realm is not provisioned yet; while these are empty every caller is refused.
+      PARTICIPATION_OIDC_ISSUER: ${PARTICIPATION_OIDC_ISSUER:-}
+      PARTICIPATION_JWKS_URL: ${PARTICIPATION_JWKS_URL:-}
+      PARTICIPATION_AUDIENCE: ${PARTICIPATION_AUDIENCE:-}
+      PARTICIPATION_CLIENTS: ${PARTICIPATION_CLIENTS:-}
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.

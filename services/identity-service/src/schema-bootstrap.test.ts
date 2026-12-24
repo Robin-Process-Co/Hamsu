@@ -27,8 +27,9 @@ async function run() {
   assert.ok(files.includes("V8__verification_decision_audit.sql"));
   assert.equal(files.includes("V8__verification_check.sql"), false);
   assert.deepEqual(files, [...files].sort(compareFlywaySqlFiles));
-  assert.equal(files[files.length - 1], "V10__structured_legal_entity_registration.sql");
-  assert.equal(files[files.length - 2], "V9__kyc_kyb_provider_evidence.sql");
+  assert.equal(files[files.length - 1], "V12__trading_party.sql");
+  assert.equal(files[files.length - 2], "V10__structured_legal_entity_registration.sql");
+  assert.equal(files[files.length - 3], "V9__kyc_kyb_provider_evidence.sql");
   // Ordering beyond V9: numeric, not lexical; same-version files keep name order.
   assert.deepEqual(
     ["V10__next.sql", "V9__kyc.sql", "V7__b.sql", "V100__later.sql", "V7__a.sql", "V2__x.sql"].sort(compareFlywaySqlFiles),

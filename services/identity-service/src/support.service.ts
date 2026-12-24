@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 import type { AdminActor } from "./admin-auth";
+import { establishTradingParty } from "./participation/trading-party";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
 const REVIEW_CHECK_PURPOSE: Record<string, string> = {
@@ -157,6 +158,7 @@ export class SupportService {
          ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
         [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", input.outcome],
       );
+      if (input.outcome === "approved") await establishTradingParty(client, c);
       if (c.case_kind === "authority") {
         // Records the reviewed signing-authority outcome only. Activation as
         // representative (is_active_v1) is a separate TASK 10 procedure.

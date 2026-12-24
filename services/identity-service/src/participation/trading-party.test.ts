@@ -1,0 +1,297 @@
+/**
+ * Canonical trading party and participation context (D-172) on an isolated database.
+ * Synthetic identities and a fake provider only.
+ */
+import { strict as assert } from "assert";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "fs";
+import { createServer } from "http";
+import type { AddressInfo } from "net";
+import { tmpdir } from "os";
+import { join } from "path";
+import { HttpException } from "@nestjs/common";
+import { v4 as uuidv4 } from "uuid";
+import { query } from "../db";
+import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test-helper";
+import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
+import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
+import { KycService } from "../kyc/kyc.service";
+import { OtpChallengeService } from "../otp/otp-challenge.service";
+import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { applyIdentitySchemaBootstrap, listIdentityFlywaySqlFiles } from "../schema-bootstrap";
+import { SupportService } from "../support.service";
+import { ParticipationContextService, type ParticipationContext } from "./participation-context.service";
+
+const COMPANY = "10101010101";
+const CEO = "0087654321";
+const CLOSED = ["ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED"];
+const SQL_DIR = join(__dirname, "..", "..", "flyway", "sql");
+
+const support = new SupportService();
+const contexts = new ParticipationContextService();
+const kyc = new KycService(new OtpChallengeService());
+
+async function code(fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+    return "ok";
+  } catch (err) {
+    if (!(err instanceof HttpException)) throw err;
+    return (err.getResponse() as { code: string }).code;
+  }
+}
+
+let seq = 0;
+async function user(category = "legal_entity_operator"): Promise<string> {
+  const id = uuidv4();
+  await query(
+    `INSERT INTO user_account (user_account_id, account_category, email, email_verified_at, password_set_at, password_hash,
+       registration_lifecycle, status, is_foreign, created_at, updated_at)
+     VALUES ($1,$2,$3,NOW(),NOW(),'x','active_restricted','active',FALSE,NOW(),NOW())`,
+    [id, category, `party${(seq += 1)}@example.test`],
+  );
+  return id;
+}
+async function organization(operator: string, country = "IR"): Promise<string> {
+  const id = uuidv4();
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1,'Synthetic Co',$2,'synthetic',NOW(),NOW())`, [id, country]);
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`, [operator, id]);
+  return id;
+}
+async function caseId(userId: string, kind: string): Promise<string> {
+  const { rows } = await query<{ id: string }>(
+    `SELECT verification_case_id AS id FROM verification_case WHERE user_account_id = $1 AND case_kind = $2 ORDER BY created_at DESC LIMIT 1`, [userId, kind]);
+  return rows[0].id;
+}
+const decide = async (userId: string, kind: string, outcome: "approved" | "rejected" = "approved") =>
+  support.decideVerificationCase("op", { verificationCaseId: await caseId(userId, kind), outcome, reason: "Reviewed" });
+const submit = (userId: string, company = COMPANY) => kyc.submitCompanyVerification(userId, { companyNationalId: company, ceoNationalCode: CEO });
+const partyOf = async (org: string) =>
+  (await query<{ p: string | null }>(`SELECT trading_party_id AS p FROM organization WHERE organization_id = $1`, [org])).rows[0].p;
+const parties = async () => Number((await query<{ n: string }>(`SELECT count(*) AS n FROM trading_party`)).rows[0].n);
+
+/** Stands in for the representative activation procedure, which is not approved or built. */
+async function authorize(userId: string, org: string) {
+  await query(
+    `INSERT INTO organization_membership (membership_id, organization_id, user_account_id, status, created_at, updated_at)
+     VALUES ($1,$2,$3,'active',NOW(),NOW()) ON CONFLICT (organization_id, user_account_id) DO UPDATE SET status = 'active'`, [uuidv4(), org, userId]);
+  await query(`UPDATE representative_authority SET is_active_v1 = FALSE, status = 'superseded' WHERE organization_id = $1 AND is_active_v1`, [org]);
+  await query(
+    `INSERT INTO representative_authority (representative_authority_id, organization_id, user_account_id, status, is_active_v1,
+       signing_authority_status, created_at, updated_at) VALUES ($1,$2,$3,'active',TRUE,'established',NOW(),NOW())`, [uuidv4(), org, userId]);
+}
+function assertClosed(c: ParticipationContext, ...reasons: string[]) {
+  for (const role of [c.organizer, c.participant]) assert.deepEqual(role, { allowed: false, reasons: [...reasons, ...CLOSED] });
+}
+
+let beforeAnswer: (() => Promise<void>) | null = null;
+function fakeProvider() {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  setFinnotechKycFetch(async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/oauth2/token")) return json({ status: "DONE", result: { value: "synthetic", lifeTime: 600_000 } });
+    const hook = beforeAnswer;
+    beforeAnswer = null;
+    await hook?.();
+    const name = pathname.split("/").pop();
+    if (name === "companyInfo") return json({ status: "DONE", result: { companyId: Number(searchParams.get("companyId")), title: "نمونه", registrationNo: "1", status: "فعال" } });
+    if (name === "boardMembers") return json({ status: "DONE", result: { boardMembers: [{ nationalId: CEO, roleName: "مدیرعامل" }], shareHolders: [] } });
+    if (name === "authorizedSignatories") return json({ status: "DONE", result: { companyTitle: "نمونه", signholdersStatus: { obligatorySignature: { holders: [{ nationalId: CEO, title: "مدیرعامل" }] } } } });
+    throw new Error(`unexpected ${name}`);
+  });
+}
+
+async function migrationKeepsHistory() {
+  // A database at V10 with two approved records of one company, then the new migration.
+  const old = mkdtempSync(join(tmpdir(), "party-"));
+  for (const f of listIdentityFlywaySqlFiles(SQL_DIR).filter((f) => Number(/^V(\d+)/.exec(f)![1]) <= 10)) copyFileSync(join(SQL_DIR, f), join(old, f));
+  await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;`);
+  await applyIdentitySchemaBootstrap(old);
+  rmSync(old, { recursive: true });
+  for (let i = 0; i < 2; i += 1) {
+    const u = await user();
+    const org = await organization(u);
+    await query(`UPDATE organization SET company_national_id = $2 WHERE organization_id = $1`, [org, COMPANY]);
+    await query(
+      `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+       VALUES ($1,'legal_entity',$2,$3,'company_kyb','approved',NOW(),NOW())`, [uuidv4(), org, u]);
+  }
+  const snapshot = async () => (await query<{ j: string }>(
+    `SELECT string_agg((to_jsonb(o) - 'trading_party_id')::text, '|' ORDER BY organization_id) ||
+            (SELECT string_agg(to_jsonb(c)::text, '|' ORDER BY verification_case_id) FROM verification_case c) AS j FROM organization o`)).rows[0].j;
+  const before = await snapshot();
+  await applyIdentitySchemaBootstrap(SQL_DIR);
+  assert.equal(await snapshot(), before, "existing records are untouched");
+  assert.equal(await parties(), 0, "no existing record is mapped");
+
+  const sql = readFileSync(join(SQL_DIR, "..", "..", "..", "..", "infra", "postgres", "trading-party-duplicate-assessment.sql"), "utf8");
+  const found = Object.fromEntries((await query<{ measure: string; total: string }>(sql)).rows.map((r) => [r.measure, Number(r.total)]));
+  assert.equal(Object.keys(found).length, 14);
+  assert.equal(found.organizations, 2);
+  assert.equal(found.organizations_approved_but_not_linked, 2);
+  assert.equal(found.company_national_ids_approved_on_several_organizations, 1);
+  assert.equal(found.approved_companies_whose_last_registry_answer_did_not_pass, 2);
+}
+
+async function run() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for trading-party.test.ts");
+  await migrationKeepsHistory();
+
+  await resetIdentitySchemaForTests();
+  const vault = await startFakeVault();
+  putFinnotechBundle(vault, { nid: "0099999999", secret: "synthetic", services: { companyInfo: true, boardMembers: true, authorizedSignatories: true } });
+  clearIdentityFinnotechTokenCache();
+  fakeProvider();
+
+  // ---------- Two accounts register one company ----------
+  const [u1, u2] = [await user(), await user()];
+  const [o1, o2] = [await organization(u1), await organization(u2)];
+  const [s1, s2] = await Promise.all([submit(u1), submit(u2)]);
+  assert.deepEqual(s1, s2);
+  assert.equal(await parties(), 0, "an unverified identifier creates nothing");
+  const race = await Promise.all([u1, u2].map((u) => code(() => decide(u, "company_kyb"))));
+  assert.deepEqual([...race].sort(), ["TRADING_PARTY_ALREADY_EXISTS", "ok"], "concurrent approvals: exactly one wins");
+  assert.equal(await parties(), 1);
+  const first = race[0] === "ok";
+  const [rep, org, other, otherOrg] = first ? [u1, o1, u2, o2] : [u2, o2, u1, o1];
+  assert.equal(await partyOf(org), org, "the id keeps the D-114 value");
+  assert.equal(await partyOf(otherOrg), null);
+  const status = await query<{ status: string }>(`SELECT status FROM verification_case WHERE verification_case_id = $1`, [await caseId(other, "company_kyb")]);
+  assert.equal(status.rows[0].status, "under_review", "the refused approval left nothing behind");
+  assert.equal(await code(() => decide(other, "company_kyb")), "TRADING_PARTY_ALREADY_EXISTS");
+
+  // ---------- No enumeration: a taken and a free identifier answer alike ----------
+  const [probeTaken, probeFree] = [await user(), await user()];
+  await organization(probeTaken);
+  await organization(probeFree);
+  assert.deepEqual(await submit(probeTaken), await submit(probeFree, "20202020202"));
+
+  // ---------- Knowing or registering a company gives no access ----------
+  await decide(rep, "ceo_kyc");
+  await decide(rep, "authority");
+  for (const u of [rep, other, probeTaken]) {
+    const c = await contexts.forAccount(u);
+    assert.deepEqual([c.partyId, c.organizationId, c.representative, c.verified], [null, null, { required: true, authorized: false }, false]);
+    assertClosed(c, "REPRESENTATIVE_NOT_AUTHORIZED");
+  }
+
+  // ---------- An authorized representative ----------
+  await authorize(rep, org);
+  const ctx = await contexts.forAccount(rep);
+  assert.deepEqual(ctx, {
+    contractVersion: 1, userAccountId: rep, accountActive: true, partyType: "legal_entity", partyId: org, organizationId: org,
+    representative: { required: true, authorized: true }, verified: true,
+    organizer: { allowed: false, reasons: CLOSED }, participant: { allowed: false, reasons: CLOSED },
+  });
+  assert.equal(JSON.stringify(ctx).includes(COMPANY) || JSON.stringify(ctx).includes(CEO), false, "no national identifier leaves identity");
+
+  // ---------- The representative changes; the party does not ----------
+  const next = await user();
+  await authorize(next, org);
+  assert.equal((await contexts.forAccount(next)).partyId, org);
+  assert.equal((await contexts.forAccount(rep)).partyId, null, "a replaced representative loses the party at once");
+  await query(`UPDATE organization_membership SET status = 'inactive' WHERE user_account_id = $1`, [next]);
+  assertClosed(await contexts.forAccount(next), "REPRESENTATIVE_NOT_AUTHORIZED");
+  await query(`UPDATE organization_membership SET status = 'active' WHERE user_account_id = $1`, [next]);
+  await query(`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, [next]);
+  const disabled = await contexts.forAccount(next);
+  assert.deepEqual([disabled.accountActive, disabled.partyId], [false, null]);
+  assertClosed(disabled, "ACCOUNT_NOT_ACTIVE");
+  await query(`UPDATE user_account SET status = 'active' WHERE user_account_id = $1`, [next]);
+  assert.equal((await contexts.forAccount(next)).partyId, org, "the same party after reactivation");
+  await query(`UPDATE representative_authority SET signing_authority_status = 'rejected' WHERE user_account_id = $1`, [next]);
+  assertClosed(await contexts.forAccount(next), "REPRESENTATIVE_NOT_AUTHORIZED");
+  await query(`UPDATE representative_authority SET signing_authority_status = 'established' WHERE user_account_id = $1`, [next]);
+  await query(`UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1`, [await caseId(rep, "ceo_kyc")]);
+  const unverified = await contexts.forAccount(next);
+  assert.deepEqual([unverified.partyId, unverified.verified], [org, false]);
+  assertClosed(unverified, "IDENTITY_NOT_VERIFIED");
+
+  // An authorized representative of an unverified company, and of two companies.
+  await authorize(other, otherOrg);
+  assertClosed(await contexts.forAccount(other), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
+  await authorize(other, org);
+  assertClosed(await contexts.forAccount(other), "REPRESENTED_PARTY_AMBIGUOUS");
+
+  // ---------- The database itself refuses ----------
+  const denied = (sql: string, params: unknown[] = []) => assert.rejects(() => query(sql, params), /immutable|cannot change|trading_party_identifier/);
+  await denied(`UPDATE organization SET company_national_id = '30303030303' WHERE organization_id = $1`, [org]);
+  await denied(`UPDATE organization SET trading_party_id = NULL WHERE organization_id = $1`, [org]);
+  await denied(`UPDATE trading_party SET identifier_value = '30303030303'`);
+  await denied(`DELETE FROM trading_party`);
+  await denied(
+    `INSERT INTO trading_party SELECT $1, party_type, identifier_scheme, identifier_value, verification_case_id, NOW() FROM trading_party LIMIT 1`, [uuidv4()]);
+  await query(`UPDATE organization SET legal_name = 'Renamed Co' WHERE organization_id = $1`, [org]);
+  assert.equal(await partyOf(org), org, "a renamed company stays the same party");
+
+  // ---------- An identifier cannot be replaced behind a finished check ----------
+  const racer = await user();
+  const racerOrg = await organization(racer);
+  beforeAnswer = async () => { await submit(racer, "40404040404"); };
+  assert.equal(await code(() => submit(racer, "50505050505")), "IDENTIFIERS_LOCKED");
+  const kept = await query<{ id: string }>(`SELECT company_national_id AS id FROM organization WHERE organization_id = $1`, [racerOrg]);
+  assert.equal(kept.rows[0].id, "40404040404");
+
+  // ---------- Foreign companies follow no Iranian rule ----------
+  const foreign = await user();
+  const foreignOrg = await organization(foreign, "AE");
+  await submit(foreign, "60606060606");
+  assert.equal(await code(() => decide(foreign, "company_kyb")), "PARTY_IDENTITY_NOT_VERIFIABLE");
+  await authorize(foreign, foreignOrg);
+  assertClosed(await contexts.forAccount(foreign), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED", "FOREIGN_PARTY_RULES_UNRESOLVED");
+  assertClosed(await contexts.forAccount(await user("non_iranian_individual")), "FOREIGN_PARTY_RULES_UNRESOLVED");
+
+  // ---------- Persons ----------
+  const person = await user("iranian_individual");
+  const openPersonCase = (u: string) => query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     VALUES ($1,'natural_person',$2,$2,'iranian_individual_kyc','under_review',NOW(),NOW())`, [uuidv4(), u]);
+  await openPersonCase(person);
+  assert.equal(await code(() => decide(person, "iranian_individual_kyc")), "PARTY_IDENTITY_NOT_VERIFIABLE", "no national ID recorded");
+  await query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0012345678',NOW())`, [person]);
+  assertClosed(await contexts.forAccount(person), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
+  await decide(person, "iranian_individual_kyc");
+  const personal = await contexts.forAccount(person);
+  assert.deepEqual([personal.partyId, personal.organizationId, personal.verified, personal.representative], [person, null, true, { required: false, authorized: false }]);
+  assertClosed(personal);
+  await denied(`UPDATE iranian_national_identity SET national_id_number = '0011111111' WHERE user_account_id = $1`, [person]);
+  await assert.rejects(async () =>
+    query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0012345678',NOW())`, [await user("iranian_individual")]),
+    /iranian_national_id_uq/, "a second account cannot claim the same person");
+  assert.equal(await code(() => contexts.forAccount(uuidv4())), "ACCOUNT_NOT_FOUND");
+
+  // ---------- The market services' own adapters read this contract ----------
+  await query(`UPDATE representative_authority SET is_active_v1 = FALSE, status = 'superseded'`);
+  await authorize(next, org);
+  const server = createServer((req, res) => {
+    void contexts.forAccount(req.url!.split("/").pop()!).then((c) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(c));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  process.env.IDENTITY_INTERNAL_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  for (const service of ["opportunity-service", "competition-service"]) {
+    const adapter = join(__dirname, "..", "..", "..", service, "src", "infra", "identity");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { httpIdentityPort } = require(adapter) as { httpIdentityPort: { participationContext(id: string): Promise<{ partyId: string; organizer: { allowed: boolean }; participant: { allowed: boolean } }> } };
+    const read = await httpIdentityPort.participationContext(next);
+    assert.deepEqual([read.partyId, read.organizer.allowed, read.participant.allowed], [org, false, false], service);
+    await assert.rejects(() => httpIdentityPort.participationContext(rep), "no established party is refused, not guessed");
+  }
+  await new Promise((r) => server.close(r));
+
+  setFinnotechKycFetch(null);
+  await vault.close();
+  await closePool();
+  console.log("trading-party.test.ts: ok");
+}
+
+run().catch(async (err) => {
+  console.error(err);
+  await closePool().catch(() => undefined);
+  process.exit(1);
+});
