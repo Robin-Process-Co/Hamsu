@@ -1165,6 +1165,7 @@ Physical schema: `services/notification-service/flyway/sql`. Implemented first f
 - `operational_contact`, `recipient_group`, `recipient_group_member`, `alert_route`: encrypted phone and email, masked form, verification time per channel. An unverified channel is not sent to.
 - `notification_template`: versioned by key, channel and locale; one active version.
 - `communication_audit`: append-only operational audit of this service, without contact values.
+- The Main notification center reads `in_app_inbox_item` (§7.3) scoped to the session's account. Its routes under `/api/v1/notifications` are a DRAFT and answer only where `NOTIFICATION_CENTER_ENABLED=true` (M08 stays deferred).
 
 Template/class authoritative published values live in `PG-config`; optional local read-model allowed.
 

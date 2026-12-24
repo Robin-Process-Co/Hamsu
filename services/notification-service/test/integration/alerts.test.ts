@@ -34,7 +34,7 @@ async function reset(): Promise<void> {
   const key = () => randomBytes(32).toString("base64");
   writeFileSync(path, JSON.stringify({ active: "v1", keys: { v1: key() }, index: key() }));
   process.env.CONTACT_KEYS_FILE = path;
-  await query(`TRUNCATE delivery_attempt, notification_record, incident, event_inbox, alert_route,
+  await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
     recipient_group_member, recipient_group, operational_contact, communication_audit`);
 }
 

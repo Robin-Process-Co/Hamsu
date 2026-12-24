@@ -409,6 +409,9 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       # SMS provider mapping OPEN (D-121); resolve dynamically when SMS capability is built (D-127)
       SMS_PROVIDER: ${SMS_PROVIDER:-}
+      # Main session checks; the notification center (M08) stays off until it is activated.
+      IDENTITY_BASE_URL: http://identity-service:3001
+      NOTIFICATION_CENTER_ENABLED: ${NOTIFICATION_CENTER_ENABLED:-false}
     volumes:
       - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro

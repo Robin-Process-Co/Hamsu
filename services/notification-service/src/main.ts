@@ -4,9 +4,11 @@ import { NestFactory } from "@nestjs/core";
 import { HealthModule, setupOpenApi } from "@hamsu/shared";
 import { pingDb } from "./infra/db";
 import { startWorkers } from "./workers";
+import { NotificationsController } from "./http/notifications.controller";
 
 @Module({
   imports: [HealthModule.forRoot("notification-service", [pingDb])],
+  controllers: [NotificationsController],
 })
 class AppModule {}
 

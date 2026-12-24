@@ -13,7 +13,7 @@ const publisher = randomUUID();
 const ref = { templateKey: "config.sync_stale", channel: "sms" as const };
 
 async function reset(): Promise<void> {
-  await query(`TRUNCATE delivery_attempt, notification_record, incident, event_inbox, alert_route,
+  await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
     recipient_group_member, recipient_group, operational_contact, communication_audit`);
   await query("DELETE FROM notification_template WHERE version > 1");
   await query("UPDATE notification_template SET status = 'active' WHERE version = 1");
