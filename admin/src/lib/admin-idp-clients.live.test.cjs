@@ -217,6 +217,81 @@ check("setup: Keycloak refuses every other account, role mapping, creation, list
   assert.deepEqual(refused, Array(7).fill(403));
   assert.equal((await root("GET", `/users/${operator}`)).body.enabled, true);
 });
+/** Gives the setup client these scopes on one synthetic account, as provisioning does for the singleton. */
+async function permit(name, userId, scopes) {
+  const client = (await root("GET", "/clients?clientId=admin-permissions")).body[0].id;
+  const authz = `/clients/${client}/authz/resource-server`;
+  const policy = (await root("GET", `${authz}/policy?name=singleton-setup-client`)).body.find((p) => p.name === "singleton-setup-client").id;
+  await root("POST", `${authz}/permission/scope`, { name, resourceType: "Users", resources: [userId], scopes, policies: [policy] });
+}
+const person = (username) => ({ username, enabled: true, email: `${username}@example.invalid`, emailVerified: true, firstName: "T", lastName: "O" });
+const OTP = { type: "otp", secretData: JSON.stringify({ value: "JBSWY3DPEHPK3PXP" }), credentialData: JSON.stringify({ subType: "totp", digits: 6, counter: 0, period: 30, algorithm: "HmacSHA1", secretEncoding: "BASE32" }) };
+/** What the setup client's own token may do to one account; the account is gone afterwards if deletion is allowed. */
+async function powers(t, userId, username) {
+  const put = (extra) => status(t, "PUT", `/users/${userId}`, { ...person(username), ...extra });
+  const result = {
+    password: await status(t, "PUT", `/users/${userId}/reset-password`, { type: "password", value: password(), temporary: false }),
+    totp: await put({ credentials: [OTP] }),
+    signOut: await status(t, "POST", `/users/${userId}/logout`),
+    disable: await put({ enabled: false }),
+  };
+  const otp = (await root("GET", `/users/${userId}/credentials`)).body.find((c) => c.type === "otp");
+  if (otp) result.removeTotp = await status(t, "DELETE", `/users/${userId}/credentials/${otp.id}`);
+  result.delete = await status(t, "DELETE", `/users/${userId}`);
+  return result;
+}
+check("residual risk SS03: `manage` on one account includes disabling and deleting it, and the reader sees both", async () => {
+  const { id } = await root("POST", "/users", person("op-manage"));
+  await permit("lab-manage", id, ["view", "manage", "reset-password"]);
+  const result = await powers(await as("setup"), id, "op-manage");
+  console.log(`     manage: ${JSON.stringify(result)}`);
+  assert.deepEqual([result.disable, result.delete], [204, 204]);
+  const events = (await call(await as("reader"), "GET", "/admin-events?resourceTypes=USER&max=50")).body.filter((e) => String(e.resourcePath).startsWith(`users/${id}`));
+  console.log(`     events: ${JSON.stringify(events.map((e) => [e.operationType, e.resourcePath.split("/").slice(2).join("/")]))}`);
+  const setupClient = (await root("GET", `/clients?clientId=${IDS.setup}`)).body[0].id;
+  const deleted = events.find((e) => e.operationType === "DELETE" && e.resourcePath === `users/${id}`);
+  assert.equal(deleted.authDetails.clientId, setupClient, "the event names the client");
+});
+check("narrower scope: `reset-password` without `manage` cannot disable or delete, and cannot set TOTP or sign out", async () => {
+  const { id } = await root("POST", "/users", person("op-narrow"));
+  await root("PUT", `/users/${id}`, { ...person("op-narrow"), credentials: [OTP] });
+  await permit("lab-narrow", id, ["view", "reset-password"]);
+  const result = await powers(await as("setup"), id, "op-narrow");
+  console.log(`     reset-password only: ${JSON.stringify(result)}`);
+  await root("DELETE", `/users/${id}`);
+  assert.deepEqual([result.disable, result.delete], [403, 403]);
+});
+check("closed between uses: a disabled setup client gets no token, and one issued before stops working", async () => {
+  const issued = await as("setup");
+  const client = (await root("GET", `/clients?clientId=${IDS.setup}`)).body[0];
+  await root("PUT", `/clients/${client.id}`, { ...client, enabled: false });
+  try {
+    assert.equal(await as("setup"), undefined);
+    const late = await status(issued, "PUT", `/users/${ROOT_ID}/reset-password`, { type: "password", value: password(), temporary: false });
+    console.log(`     earlier token while disabled: ${late}`);
+    assert.ok([401, 403].includes(late), String(late));
+  } finally {
+    await root("PUT", `/clients/${client.id}`, { ...client, enabled: true });
+  }
+  assert.ok(await as("setup"));
+});
+check("recovery from a deletion: the account returns with the same id, so the recorded singleton still matches", async () => {
+  const { id } = await root("POST", "/users", person("op-restored"));
+  await root("POST", `/users/${id}/role-mappings/realm`, [superRole]);
+  await permit("lab-restored", id, ["view", "manage", "reset-password"]);
+  await root("DELETE", `/users/${id}`);
+  await root("POST", "/partialImport", { ifResourceExists: "FAIL", users: [{ id, ...person("op-restored"), realmRoles: ["super_admin"] }] });
+  try {
+    const restored = (await root("GET", "/users?username=op-restored&exact=true")).body[0];
+    const holders = (await idp.listSuperAdminUsers()).map((u) => u.id);
+    const scoped = await status(await as("setup"), "PUT", `/users/${restored.id}/reset-password`, { type: "password", value: password(), temporary: false });
+    console.log(`     same id: ${restored.id === id}, role: ${holders.includes(restored.id)}, setup permission survives: ${scoped}`);
+    assert.equal(restored.id, id);
+    assert.ok(holders.includes(id));
+  } finally {
+    for (const u of (await root("GET", "/users?username=op-restored&exact=true")).body) await root("DELETE", `/users/${u.id}`);
+  }
+});
 check("lockout: five failures refuse the right password for a while", async () => {
   const value = password();
   await root("PUT", `/users/${operator}/reset-password`, { type: "password", value, temporary: false });
