@@ -49,8 +49,8 @@ const dashboard = (lang) => async (page) => {
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
 const INVOICES = [["INV-1405-000001", "INV-1405-000002"], ["INV-1405-000003"], ["INV-1405-1000000", "INV-1404-000417"]];
 /** The painted place of every character, wherever the layout puts the number: a cell, a card title or a fact. */
-const paintedLtr = async (page, number) => {
-  const seen = await page.evaluate((text) => {
+const paintedLtr = async (page, number, oneLine = true) => {
+  const seen = await page.evaluate(([text, whole]) => {
     const found = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -69,14 +69,14 @@ const paintedLtr = async (page, number) => {
         const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
         return b.left >= 0 && b.right <= innerWidth && Boolean(hit) && (el.contains(hit) || hit.contains(el));
       };
-      const ordered = boxes.every((b, i) => i === 0 || (Math.abs(b.top - boxes[0].top) < 2 && b.left >= boxes[i - 1].right - 1));
+      const ordered = boxes.every((b, i) => i === 0 || (Math.abs(b.top - boxes[i - 1].top) < 2 ? b.left >= boxes[i - 1].right - 1 : !whole && b.top > boxes[i - 1].top && b.left < boxes[i - 1].left));
       found.push({ ordered, shown: boxes.every(shown), size: parseFloat(getComputedStyle(el).fontSize) });
     }
     scrollTo(0, 0);
     return found;
-  }, number);
+  }, [number, oneLine]);
   check(seen.length > 0, `${number} on the page`);
-  check(seen.every((s) => s.ordered), `${number} painted from left to right on one line`);
+  check(seen.every((s) => s.ordered), `${number} painted from left to right${oneLine ? " on one line" : ""}`);
   check(seen.every((s) => s.shown), `${number} complete and not covered or cut`);
   check(seen.every((s) => s.size >= 12), `${number} at 12px or more`);
 };
@@ -93,7 +93,7 @@ const financeDetail = (lang, name, number, label) => async (page) => {
   await page.getByRole("tab").nth(2).click();
   await page.getByRole("button", { name }).locator("visible=true").first().click();
   await page.locator("dt").getByText(label, { exact: true }).waitFor();
-  await paintedLtr(page, number);
+  await paintedLtr(page, number, number.startsWith("INV-")); // a 36-character identifier may take two lines
 };
 
 const admin = (route) => async (page) => {
@@ -722,10 +722,9 @@ if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
 
 /**
  * Contrast of an element's text against the colours painted behind it, or null when a background
- * image or an unknown colour format makes the arithmetic unreliable. `paint` measures another colour,
- * such as an outline, on the same background. Runs in the browser.
+ * image or an unknown colour format makes the arithmetic unreliable. Runs in the browser.
  */
-function textContrast(el, paint) {
+function textContrast(el) {
   const rgba = (value) => {
     const parts = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null;
     return parts && [parts[0], parts[1], parts[2], parts[3] ?? 1];
@@ -745,7 +744,7 @@ function textContrast(el, paint) {
     if (!faded && Number(style.opacity) < 1) faded = { back, opacity: Number(style.opacity) };
     back = over(color, back, color[3]);
   }
-  const color = rgba(paint ?? chain.at(-1).color);
+  const color = rgba(chain.at(-1).color);
   if (!color) return null;
   let text = over(color, back, color[3]);
   if (faded) [text, back] = [text, back].map((c) => over(c, faded.back, faded.opacity));
@@ -813,18 +812,40 @@ function focusState() {
       if (permanent || !outlined(box)) box = null;
     }
   }
-  const contrast = box ? window.textContrast(box.parentElement ?? box, getComputedStyle(box).outlineColor) : null;
+  /** The outline against what is painted just outside the element, whoever paints it; null on an image or gradient. */
+  const outlineContrast = (node) => {
+    const rgba = (value) => { const p = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null; return p && [p[0], p[1], p[2], p[3] ?? 1]; };
+    const light = (c) => { const [x, y, z] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
+    const b = node.getBoundingClientRect();
+    const at = [[b.left - 4, (b.top + b.bottom) / 2], [b.right + 4, (b.top + b.bottom) / 2], [(b.left + b.right) / 2, b.top - 4], [(b.left + b.right) / 2, b.bottom + 4]]
+      .find(([x, y]) => x > 0 && y > 0 && x < innerWidth && y < innerHeight);
+    const ring = rgba(getComputedStyle(node).outlineColor);
+    if (!at || !ring) return null;
+    let back = [255, 255, 255];
+    for (const layer of document.elementsFromPoint(...at).reverse()) {
+      const style = getComputedStyle(layer);
+      const color = rgba(style.backgroundColor);
+      if (!color || style.backgroundImage !== "none" || layer.tagName === "IMG") return null;
+      back = back.map((c, i) => color[i] * color[3] + c * (1 - color[3]));
+    }
+    const [x, y] = [light(ring.slice(0, 3)), light(back)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const contrast = box ? outlineContrast(box) : null;
   const r = el.getBoundingClientRect();
   const label = el.closest("label") ?? el.labels?.[0] ?? null;
+  // A reveal or calendar button inside the same field is not a cover; anything fixed or sticky is.
+  const besideInField = (hit) => el.matches("input") && el.parentElement.contains(hit) && !["fixed", "sticky"].includes(getComputedStyle(hit).position);
   const points = [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.8], [0.9, 0.8]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y])
     .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
-  const free = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (el.contains(hit) || hit.contains(el) || label?.contains(hit)); });
+  const free = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (el.contains(hit) || hit.contains(el) || label?.contains(hit) || besideInField(hit)); });
   const seen = r.width <= 1 || r.height <= 1 || el.closest(".visually-hidden") ? null : points.length === 0 ? "none" : free.length === 0 ? "none" : free.length < points.length ? "part" : "all";
   return {
     name: (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40),
     shown: Boolean(box) || getComputedStyle(el).boxShadow !== "none",
     contrast: contrast === null ? null : Number(contrast.toFixed(2)),
     seen,
+    by: points.map(([x, y]) => document.elementFromPoint(x, y)).filter((hit) => hit && !el.contains(hit) && !hit.contains(el)).map((hit) => `${hit.tagName}.${hit.className}`.slice(0, 60))[0] ?? null,
   };
 }
 
@@ -832,20 +853,24 @@ function focusState() {
 async function focusStops(page) {
   const focusOrder = [];
   const focusWithoutIndicator = [];
+  const focusContrastUnsure = [];
   const focusCovered = [];
   for (const key of ["Tab", "Shift+Tab"]) {
     for (let i = 0; i < 40; i += 1) {
       await page.keyboard.press(key);
+      // The reduced-motion rule leaves a transition of one frame.
+      await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
       const stop = await page.evaluate(focusState);
       if (!stop) break;
       if (key === "Tab") {
         focusOrder.push(stop.name);
+        if (stop.shown && stop.contrast === null) focusContrastUnsure.push(stop.name);
         if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) focusWithoutIndicator.push(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
       }
-      if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen });
+      if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen, by: stop.by });
     }
   }
-  return { focusOrder, focusWithoutIndicator, focusCovered };
+  return { focusOrder, focusWithoutIndicator, focusContrastUnsure, focusCovered };
 }
 
 /**
