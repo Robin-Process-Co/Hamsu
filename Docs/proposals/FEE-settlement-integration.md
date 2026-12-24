@@ -287,7 +287,7 @@ Consumer side (`competition-service`, test "producer contract v1"): the producer
 | Permission | `payment:confirm` (D-005) is approved in `rbac.md` and in the Admin catalog; day-one holders `super_admin` and `finance`. The operator token carries no permission claim: the Admin backend checks the grant and the service compares the stated key with its own fixed command map, trusting it through the verified service token. The command must be called as sensitive (single-use operator token) and must not be authorized from realm roles |
 | Admin side | No grant and revoke interface for the key, no finance role model and no payment screen exist. Today only the singleton Super Admin could hold the key |
 | Reconciliation against funds | `rbac.md` requires it before confirmation. No procedure or evidence model exists beyond `payment_receipt` in the data model |
-| "Nobody confirms their own payment" | Needs a link between an Admin operator and a trading party. None exists (D-056 keeps the identities apart; open item O-8). **Owner decision.** Until then the command stays unrouted; nothing is inferred from an email or a name |
+| "Nobody confirms their own payment" | **Closed as a separate dependency** (reported by the identity owner on 2026-12-24 as an owner clarification, recorded as an amendment of D-165 on PR #39, unmerged; not verified by Agent2). The Super Admin may not trade or take part in marketplace transactions in any role, and D-056 is enforced as it stands by identity. No own-payment check, conflict-of-interest engine, ownership model or extra financial permission is built here |
 | Service reads | Proposed audiences, one per interface: `hamsu-competition-invoice-read` (caller `svc-contract-service`) and `hamsu-contract-confirmation-read` (caller `svc-competition-service`). The `hamsu-services` realm does not exist; clients and audiences need the owner's authorization and are provisioned by Agent1 after PR #42 |
 | Command client | `contract-service` needs its own Admin command audience and client: a further provisioning step, also subject to the owner |
 | Broker | The development compose file already gives `contract-service` a broker address with the shared development user. Configuration only; no connection was tested |
@@ -298,7 +298,7 @@ Consumer side (`competition-service`, test "producer contract v1"): the producer
 |---|---|
 | B-1 | Resolved in part: Agent2 prepares the producer (B.6). Open: approval of payload version 1 and of the added columns; the confirming command and its authorization (after PR #42); the publisher's broker credentials (Agent1) |
 | B-2 | Whether `causation_id` joins the shared envelope |
-| B-5 | How "nobody confirms their own payment" is enforced, given that Admin operators and trading parties are separate identities (O-8) |
+| B-5 | Closed: see B.7. No own-payment check is built; D-056 and the D-165 amendment (PR #39) govern |
 | B-6 | Authorization of the `svc-contract-service` client and the two read audiences of B.7 |
 | B-3 | Two service reads, both needing the service-token realm that is not provisioned: the invoice read from `competition-service` that the producer requires, and the read of confirmations by period from `contract-service` for reconciliation |
 | B-4 | Whether `amount` means the fee settled under this confirmation (assumed here). A partial payment is not a confirmation (D-032: debt clears only by full settlement) |
