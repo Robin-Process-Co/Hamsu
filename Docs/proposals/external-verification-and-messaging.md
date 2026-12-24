@@ -130,16 +130,11 @@ Also required: a stable message key checked before every attempt; per-provider r
 
 ## 3. Configuration synchronization alerts
 
-Agent2 owns the events (D-157, D-171, PR #40). This section only fixes what a consumer must respect.
+Agent2 owns the events `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` (D-157, D-171). Their contract, payload version 2, is `proposals/CFG-operational-configuration.md` §14 on PR #40 and is not repeated here. What it means for delivery:
 
-| Event | When | Payload |
-|---|---|---|
-| `config.sync_stale` | 300 s without a successful synchronization | `service`, `age_seconds` (null if never synchronized), `applied_version_no` |
-| `config.sync_blocked` | 900 s; new publications and activations are refused | same |
-| `config.sync_recovered` | After a successful validated synchronization | same |
-
-- Each event is written once per outage and level, in the outbox, with a unique `event_id`. That id is the duplicate key per recipient and channel. `aggregate_id` is a fixed service value and identifies no outage.
-- Two services report on their own, so one cause can raise two alerts.
+- `dedupe_key` allows one notification per key. Each recipient and channel records its own delivery under it.
+- `incident_id` joins the events of one outage; `config.sync_recovered` closes it.
+- Two services report on their own, so one cause can raise two incidents.
 - Channels: in-app, organizational email **and** SMS. One channel failing does not stop the others, and an emitted event is not a delivered alert.
 - The notification service must not depend on `config-service` to deliver these events, or the alert fails together with what it reports.
 - If the reporting service, the message broker or the notification service is itself down, no alert is sent. Covering that needs a monitor outside this path, which is not decided.
@@ -149,7 +144,7 @@ Agent2 owns the events (D-157, D-171, PR #40). This section only fixes what a co
 | Work | Owner | Waits for |
 |---|---|---|
 | KYC and KYB integration, Vault roles and credential store | Agent1 | §1.4 |
-| Alert events | Agent2 | PR #40 |
+| Alert events (payload version 2) | Agent2 | PR #40 |
 | Notification service, both SMS adapters, recipients, delivery records | Agent3 (not started) | §2.6 and the decisions below |
 
 Admin commands that Agent3 adds must use the operator contract of D-161. No service opens its own route around it.
