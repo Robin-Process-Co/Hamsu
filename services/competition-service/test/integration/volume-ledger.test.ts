@@ -807,3 +807,43 @@ test("international parties D-172: the ledger knows only the opaque party id; Ir
   assert.equal(usd.hold, "fee_fx_rate_unavailable");
   assert.deepEqual([await count(`invoice WHERE opportunity_id = '${usd.opportunityId}'`), await count("party_tier_determination")], [0, determinations]);
 });
+
+test("producer contract v1: the payload contract-service writes is consumed as it stands; a redelivery after a consumer restart and a delayed event for the other party credit once each", async () => {
+  // Dates before the real clock: the handler uses the service clock, as it does in operation.
+  await fresh(tehran("2026-11-01"));
+  const bidder = actor();
+  const when = tehran("2026-11-10", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  // Exactly the fields of services/contract-service/src/payment/payment-confirmation.ts. Built here: no producer runs.
+  const produced = (invoice: InvoiceRow) => paymentEvent({
+    payment_confirmation_id: randomUUID(), invoice_id: invoice.invoice_id, allocation_id: invoice.allocation_id,
+    trading_party_id: invoice.liable_party_id, amount: `${invoice.fee}.00`, currency: "IRR",
+    paid_at: iso(when), confirmed_at: iso(when + HOUR), fully_settled: true, causation_id: randomUUID(),
+  });
+
+  const first = produced(participantInvoice);
+  await onPaymentConfirmed(first);
+  // The consumer stopped before acknowledging: the broker delivers the same envelope again.
+  await onPaymentConfirmed(first);
+  await onPaymentConfirmed(first);
+  assert.deepEqual(
+    (await entries()).map((e) => [e.trading_party_id, e.side, e.entry_type, e.amount, e.payment_confirmation_id]),
+    [[participantInvoice.liable_party_id, "winning_participant", "credit", "60000", first.payload.payment_confirmation_id]],
+  );
+
+  // The organizer's confirmation arrives later and independently.
+  const late = produced(organizerInvoice);
+  await onPaymentConfirmed(late);
+  await onPaymentConfirmed(first);
+  assert.deepEqual([await count("invoice_settlement"), await count("party_volume_entry")], [2, 2]);
+  const stored = await query<{ payment_confirmation_id: string; paid_at: Date; confirmed_at: Date; source_event_id: string }>(
+    "SELECT payment_confirmation_id, paid_at, confirmed_at, source_event_id FROM invoice_settlement ORDER BY recorded_at",
+  );
+  assert.deepEqual(
+    stored.map((s) => [s.payment_confirmation_id, iso(s.paid_at.getTime()), iso(s.confirmed_at.getTime()), s.source_event_id]),
+    [first, late].map((e) => [e.payload.payment_confirmation_id, iso(when), iso(when + HOUR), e.event_id]),
+  );
+  assert.equal((await events("fee.settlement_conflict")).length + (await events("fee.settlement_rejected")).length, 0);
+});
