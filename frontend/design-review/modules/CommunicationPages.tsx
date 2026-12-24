@@ -12,7 +12,8 @@ const viewState = (data: DataState) => (data === "loading" ? "loading" : data ==
 export function NotificationsReview({ lang, data, onRetry }: Props) {
   const fa = lang === "fa";
   const [items, setItems] = useState<NotificationItem[]>(data === "empty" ? [] : [
-    { id: "n1", read: false, createdAt: at(-1), title: fa ? "پاسخ تازه پشتیبانی (نمونه)" : "New support reply (sample)", body: fa ? "برای دیدن پاسخ به بخش پشتیبانی بروید." : "Open Support to read the reply." },
+    { id: "n1", read: false, createdAt: at(-1), title: fa ? "پاسخ تازه پشتیبانی (نمونه)" : "New support reply (sample)", body: fa ? "برای دیدن پاسخ به بخش پشتیبانی بروید." : "Open Support to read the reply.",
+      action: { label: fa ? "رفتن به پشتیبانی" : "Go to Support", open: () => { window.location.hash = "M10"; } } },
     { id: "n2", read: false, createdAt: at(-20), title: fa ? "نیاز به تکمیل اطلاعات (نمونه)" : "More information needed (sample)", body: fa ? "برای مشاهده جزئیات وارد بخش احراز هویت شوید." : "Open Verification to see the details." },
     { id: "n3", read: true, createdAt: at(-90), title: fa ? "درخواست دریافت شد (نمونه)" : "Request received (sample)", body: fa ? "درخواست شما ثبت شد." : "Your request was recorded." },
   ]);

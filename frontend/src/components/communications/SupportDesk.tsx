@@ -3,10 +3,12 @@
  * conversation. Files can be added only where `onAttach` is given; uploads are not activated,
  * so the product passes none. The service checks every limit again.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { FileField, fileFieldLabels } from "@/components/ui/FileField";
+import { TextField } from "@/components/ui/TextField";
 import { formatMoment, type ViewState } from "./shared";
 import styles from "./comms.module.css";
 
@@ -30,7 +32,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   onReopen: (ticketId: string, reason: string) => Promise<unknown>; onOpen?: (ticketId: string) => void;
   onAttach?: (ticketId: string, file: File) => Promise<AttachError | null>;
 }) {
-  const { t, i18n } = useTranslation("communications");
+  const { t, i18n } = useTranslation(["communications", "common"]);
   const [view, setView] = useState<{ kind: "list" } | { kind: "new" } | { kind: "ticket"; id: string }>({ kind: "list" });
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -39,8 +41,18 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const viewKey = view.kind === "ticket" ? view.id : view.kind;
+  const shownView = useRef(viewKey);
+  // A new view takes focus to its heading; the first render does not move it.
+  useEffect(() => {
+    if (shownView.current !== viewKey) heading.current?.focus();
+    shownView.current = viewKey;
+  }, [viewKey]);
   const ticket = view.kind === "ticket" ? tickets.find((x) => x.id === view.id) : undefined;
-  const go = (next: typeof view) => { setSubject(""); setBody(""); setSubmitted(false); setSendFailed(false); setAttachError(null); setView(next); };
+  const go = (next: typeof view) => { setSubject(""); setBody(""); setSubmitted(false); setLeaving(false); setSendFailed(false); setAttachError(null); setView(next); };
   const status = (s: TicketStatus) => <span className={styles.tag} data-tone={TONE[s]}>{t(`support.status.${s}`)}</span>;
 
   // The typed text stays until the command succeeds, and a second submit waits for the first.
@@ -61,7 +73,10 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   function create(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
-    if (!subject.trim() || !body.trim()) return;
+    if (!subject.trim() || !body.trim()) {
+      form.current?.querySelector<HTMLElement>(subject.trim() ? "textarea" : "input")?.focus();
+      return;
+    }
     void send(() => onCreate(subject.trim(), body.trim()), () => go({ kind: "list" }));
   }
 
@@ -77,9 +92,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
     void send(() => onReopen(ticket.id, body.trim()), () => setBody(""));
   }
 
-  async function attach(input: HTMLInputElement) {
-    const file = input.files?.[0];
-    input.value = "";
+  async function attach(file: File | null) {
     if (!ticket || !file || !onAttach) return;
     setAttachError(null);
     setUploading(true);
@@ -90,13 +103,22 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1>{view.kind === "new" ? t("support.newTitle") : ticket ? ticket.subject : t("support.title")}</h1>
+        <h1 ref={heading} tabIndex={-1}>{view.kind === "new" ? t("support.newTitle") : ticket ? ticket.subject : t("support.title")}</h1>
         {view.kind === "list" ? (
           readOnly ? null : <Button onClick={() => go({ kind: "new" })}>{t("support.newAction")}</Button>
         ) : (
-          <Button variant="tertiary" disabled={sending} onClick={() => go({ kind: "list" })}>{t("support.back")}</Button>
+          <Button variant="tertiary" disabled={sending} onClick={() => (subject.trim() || body.trim() ? setLeaving(true) : go({ kind: "list" }))}>{t("support.back")}</Button>
         )}
       </header>
+      {leaving ? (
+        <Alert tone="warning" title={t("support.discardTitle")}>
+          <p>{t("support.discardBody")}</p>
+          <div className={styles.actions}>
+            <Button variant="secondary" onClick={() => setLeaving(false)}>{t("support.keep")}</Button>
+            <Button variant="tertiary" onClick={() => go({ kind: "list" })}>{t("support.discard")}</Button>
+          </div>
+        </Alert>
+      ) : null}
       {state === "loading" ? <p className={styles.muted} role="status">{t("loading")}</p> : null}
       {state === "error" ? (
         <Alert tone="error" title={t("errorTitle")}><p>{t("errorBody")}</p><Button variant="tertiary" onClick={onRetry}>{t("retry")}</Button></Alert>
@@ -126,15 +148,14 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
       ) : null}
 
       {state === "ready" && view.kind === "new" ? (
-        <form className={`${styles.card} ${styles.form}`} onSubmit={create} noValidate>
-          <label className={styles.field}>{t("support.subject")}
-            <input value={subject} readOnly={sending} maxLength={200} required aria-invalid={submitted && !subject.trim()} onChange={(e) => setSubject(e.target.value)} />
-          </label>
+        <form ref={form} className={`${styles.card} ${styles.form}`} onSubmit={create} noValidate>
+          <TextField id="support-subject" label={t("support.subject")} value={subject} readOnly={sending} maxLength={200} required
+            error={submitted && !subject.trim() ? t("support.subjectRequired") : undefined} onChange={(e) => setSubject(e.target.value)} />
           <label className={styles.field}>{t("support.message")}
-            <textarea value={body} readOnly={sending} rows={6} maxLength={4000} required aria-invalid={submitted && !body.trim()} onChange={(e) => setBody(e.target.value)} />
+            <textarea value={body} readOnly={sending} rows={6} maxLength={4000} required aria-invalid={submitted && !body.trim()}
+              aria-describedby={submitted && !body.trim() ? "support-body-error" : undefined} onChange={(e) => setBody(e.target.value)} />
           </label>
-          {submitted && (!subject.trim() || !body.trim()) ? <p className={styles.error} role="alert">{t("support.required")}</p> : null}
-          <p className={styles.muted}>{t("support.async")}</p>
+          {submitted && !body.trim() ? <p id="support-body-error" className={styles.error} role="alert">{t("support.messageRequired")}</p> : null}
           <div className={styles.actions}><Button type="submit" disabled={sending}>{t("support.send")}</Button></div>
         </form>
       ) : null}
@@ -161,9 +182,8 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
             ) : null}
             {onAttach ? (
               <>
-                <label className={styles.field}>{t("support.files.add")}
-                  <input type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={uploading || readOnly} onChange={(e) => void attach(e.target)} />
-                </label>
+                <FileField id="support-file" label={t("support.files.add")} labels={fileFieldLabels(t)} file={null}
+                  accept=".pdf,.jpg,.jpeg,.png" disabled={uploading || readOnly} onChange={(file) => void attach(file)} />
                 <p className={styles.muted}>{t("support.files.limits")}</p>
                 {uploading ? <p className={styles.muted} role="status">{t("support.files.uploading")}</p> : null}
                 {attachError ? <p className={styles.error} role="alert">{t(`support.files.error.${attachError}`)}</p> : null}

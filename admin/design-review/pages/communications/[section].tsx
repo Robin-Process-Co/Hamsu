@@ -40,10 +40,15 @@ const CONTACTS: Contact[] = [
 ];
 const GROUPS: Group[] = [{ groupId: "g1", name: "عملیات", members: ["c1"] }, { groupId: "g2", name: "فنی", members: ["c2"] }];
 const ROUTES: Route[] = [{ eventType: "config.sync_blocked", groupId: "g1", channel: "sms" }, { eventType: "config.sync_blocked", groupId: "g1", channel: "email" }];
-const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) => [
-  { templateKey: "config.sync_blocked", channel, version: 2, status: "active" as const, subject: channel === "sms" ? null : "توقف عملیات", body: "همسو: همگام‌سازی پیکربندی سرویس {{service_name}} متوقف است (متن نمونه)." },
-  { templateKey: "config.sync_recovered", channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : "رفع مشکل", body: "همسو: همگام‌سازی سرویس {{service_name}} برقرار شد (پیش‌نویس نمونه)." },
-]);
+// The wording the owner approved on 2026-12-25. Still drafts: nothing is published.
+const APPROVED: [string, string, string][] = [
+  ["config.sync_stale", "هشدار: همگام‌سازی پیکربندی متوقف شده است", "همسو: همگام‌سازی تنظیمات سرویس {{service_name}} از {{started_at}} با مشکل مواجه شده است. آخرین نسخه معتبر: {{version_no}}."],
+  ["config.sync_blocked", "بحرانی: انتشار و فعال‌سازی متوقف شد", "همسو: به دلیل تداوم اختلال در همگام‌سازی تنظیمات سرویس {{service_name}}، انتشار فرصت‌های جدید و فعال‌سازی رقابت‌ها موقتاً متوقف شده است. آخرین نسخه معتبر: {{version_no}}."],
+  ["config.sync_reminder", "یادآوری: اختلال همگام‌سازی پیکربندی ادامه دارد", "همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} که از {{started_at}} آغاز شده، همچنان ادامه دارد. لطفاً وضعیت سرویس را بررسی کنید."],
+  ["config.sync_recovered", "رفع شد: همگام‌سازی پیکربندی برقرار است", "همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} در {{recovered_at}} برطرف شد. نسخه معتبر فعلی: {{version_no}}."],
+];
+const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) =>
+  APPROVED.map(([templateKey, subject, body]) => ({ templateKey, channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : subject, body })));
 const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
 const TICKETS: Ticket[] = [
   { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
@@ -70,7 +75,7 @@ export default function CommunicationsReview() {
   const title = SECTIONS.find((s) => s.id === section)!.label;
 
   return (
-    <AdminShell title={title} support="ارتباطات و پشتیبانی">
+    <AdminShell title={title} support={SECTIONS.find((s) => s.id === section)!.note}>
       <Head><title>{`${title} | بازبینی`}</title></Head>
       <div className={styles.stack}>
         <SectionLinks current={section} />

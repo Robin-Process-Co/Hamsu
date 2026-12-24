@@ -5,6 +5,7 @@
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Button } from "../ui/Button";
 import { StatusBanner } from "../ui/StatusBanner";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import styles from "./comms.module.css";
@@ -12,14 +13,14 @@ import styles from "./comms.module.css";
 export type Can = (key: string) => boolean;
 
 export const SECTIONS = [
-  { id: "overview", label: "نمای کلی" },
-  { id: "incidents", label: "رخدادها" },
-  { id: "contacts", label: "گیرندگان" },
-  { id: "templates", label: "قالب‌ها" },
-  { id: "routing", label: "مسیر کانال‌ها" },
-  { id: "delivery", label: "پایش تحویل" },
-  { id: "support", label: "صندوق پشتیبانی" },
-  { id: "reports", label: "گزارش پشتیبانی" },
+  { id: "overview", note: "رخدادهای باز و ارسال‌های ناموفق", label: "نمای کلی ارتباطات" },
+  { id: "incidents", note: "تاریخچهٔ اختلال همگام‌سازی و یادآوری", label: "رخدادها" },
+  { id: "contacts", note: "گیرندگان هشدار، گروه‌ها و تأیید نشانی", label: "گیرندگان" },
+  { id: "templates", note: "متن پیام‌ها و انتشار دونفره", label: "قالب‌ها" },
+  { id: "routing", note: "تعیین گروه گیرنده برای هر رخداد و کانال", label: "مسیر کانال‌ها" },
+  { id: "delivery", note: "وضعیت هر ارسال و علت آن", label: "پایش تحویل" },
+  { id: "support", note: "تیکت‌های ارجاع‌شده و بدون مسئول", label: "صندوق پشتیبانی" },
+  { id: "reports", note: "شمار تیکت‌ها بر پایهٔ وضعیت", label: "گزارش پشتیبانی" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -40,6 +41,19 @@ const CAPABILITY: Record<string, string> = {
   "communications:delivery_retry": "ارسال دوباره", "support:view": "دیدن تیکت‌ها", "support:handle": "رسیدگی به تیکت‌ها",
   "support:assign": "ارجاع تیکت‌ها", "support:manage": "مدیریت پشتیبانی", "support:reports_view": "دیدن گزارش پشتیبانی",
 };
+
+/** Says what an action does before it is done. */
+export function Confirm({ text, action, onConfirm, onCancel }: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div className={styles.stack} role="alertdialog" aria-label={action} aria-describedby="confirm-text">
+      <StatusBanner tone="warning"><span id="confirm-text">{text}</span></StatusBanner>
+      <div className={styles.row}>
+        <Button onClick={onConfirm}>{action}</Button>
+        <Button variant="ghost" autoFocus onClick={onCancel}>انصراف</Button>
+      </div>
+    </div>
+  );
+}
 
 export function Gate({ allowed, permission, children }: { allowed: boolean; permission: string; children: ReactNode }) {
   if (allowed) return <>{children}</>;
@@ -64,11 +78,11 @@ export function DataTable<T>({ label, rows, columns, rowKey, empty }: {
   if (!rows.length) return <p className={styles.muted}>{empty}</p>;
   return (
     <div className={styles.wrapTable} role="region" aria-label={label} tabIndex={0}>
-      <table className={styles.table}>
-        <thead><tr>{columns.map((c) => <th key={c.label} scope="col">{c.label}</th>)}</tr></thead>
-        <tbody>
+      <table className={styles.table} role="table">
+        <thead role="rowgroup"><tr role="row">{columns.map((c) => <th key={c.label} role="columnheader" scope="col">{c.label}</th>)}</tr></thead>
+        <tbody role="rowgroup">
           {rows.map((row) => (
-            <tr key={rowKey(row)}>{columns.map((c) => <td key={c.label} data-label={c.label}><span>{c.cell(row)}</span></td>)}</tr>
+            <tr key={rowKey(row)} role="row">{columns.map((c) => <td key={c.label} role="cell" data-label={c.label}><span>{c.cell(row)}</span></td>)}</tr>
           ))}
         </tbody>
       </table>

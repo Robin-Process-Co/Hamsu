@@ -50,8 +50,8 @@ async function openMain(page, fragment, lang) {
 for (const width of WIDTHS) {
   for (const lang of ["fa", "en"]) {
     const t = lang === "fa"
-      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع و شرح درخواست را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
-      : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject and a description.", subject: "Subject", message: "Describe your request" };
+      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
+      : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject.", subject: "Subject", message: "Describe your request" };
 
     await step(`main-notifications-${lang}`, width, async (page) => {
       await openMain(page, "#M08", lang);
@@ -66,6 +66,8 @@ for (const width of WIDTHS) {
       await page.getByRole("button", { name: t.newAction }).click();
       await page.getByRole("button", { name: t.send, exact: true }).click();
       await must(page.getByRole("alert").filter({ hasText: t.required }));
+      // Focus goes to the first invalid field.
+      if (!(await page.getByLabel(t.subject).evaluate((e) => e === document.activeElement))) throw new Error("invalid field not focused");
       await page.getByLabel(t.subject).fill("sample subject");
       await page.getByLabel(t.message).fill("sample body");
       await page.getByRole("button", { name: t.send, exact: true }).click();
@@ -114,15 +116,19 @@ for (const width of WIDTHS) {
         await failSwitch.evaluate((input) => input.click());
         await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
-        await must(page.getByRole("alert").filter({ hasText: "ثبت نشد" }));
+        await must(page.getByRole("alert").filter({ hasText: "مشخص نیست" }));
         if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "پاسخ نمونه") throw new Error("text lost on failure");
         if (await page.getByRole("button", { name: "ارسال پاسخ" }).isDisabled()) throw new Error("button stays disabled");
         await failSwitch.evaluate((input) => input.click());
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));
+        await page.getByRole("button", { name: "تغییر به «حل‌شده»" }).click();
+        await page.getByRole("button", { name: "تغییر به «بسته»" }).click();
+        await must(page.getByRole("alertdialog", { name: "بستن تیکت" }));
+        await page.getByRole("button", { name: "انصراف" }).click();
       }
       if (section === "contacts") {
-        await page.getByRole("button", { name: "ثبت مخاطب" }).click();
+        await page.getByRole("button", { name: "ثبت گیرنده" }).click();
         await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
         await page.getByRole("button", { name: "ارسال کد به ایمیل" }).first().click();
         await page.getByLabel("کد تأیید").fill("000000");

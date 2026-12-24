@@ -10,7 +10,11 @@ import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { formatMoment, type ViewState } from "./shared";
 import styles from "./comms.module.css";
 
-export type NotificationItem = { id: string; title: string; body: string; createdAt: string; read: boolean };
+export type NotificationItem = {
+  id: string; title: string; body: string; createdAt: string; read: boolean;
+  /** Present only when the caller has a destination this account may open. */
+  action?: { label: string; open: () => void };
+};
 
 export function NotificationCenter({ items, state, onRead, onReadAll, onRetry }: {
   items: NotificationItem[]; state: ViewState;
@@ -52,7 +56,12 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry }:
                           <span className={styles.meta}>{formatMoment(item.createdAt, i18n.language)}{item.read ? "" : ` · ${t("notifications.new")}`}</span>
                         </span>
                       </button>
-                      {expanded ? <p className={styles.detail} dir="auto">{item.body}</p> : null}
+                      {expanded ? (
+                        <div className={styles.detail}>
+                          <p dir="auto">{item.body}</p>
+                          {item.action ? <Button variant="tertiary" onClick={item.action.open}>{item.action.label}</Button> : null}
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}

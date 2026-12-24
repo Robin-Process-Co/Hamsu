@@ -22,7 +22,6 @@
     "message": "Describe your request",
     "reply": "Your reply",
     "send": "Send",
-    "required": "Enter a subject and a description.",
     "async": "Support replies appear on this page. Do not write passwords or verification codes.",
     "empty": "You have not sent a request yet.",
     "conversation": "Conversation",
@@ -60,7 +59,13 @@
         "failed": "The upload did not finish."
       }
     },
-    "sendFailed": "Sending failed. Your text is kept; try again.",
-    "sending": "Sending…"
+    "sendFailed": "We cannot tell whether it was sent. Check the request before sending again. Your text is kept.",
+    "sending": "Sending…",
+    "subjectRequired": "Enter a subject.",
+    "messageRequired": "Enter a description.",
+    "discardTitle": "Unsent text",
+    "discardBody": "Leaving removes what you wrote.",
+    "keep": "Keep writing",
+    "discard": "Discard and leave"
   }
 }

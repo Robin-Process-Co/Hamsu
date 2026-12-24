@@ -1,11 +1,11 @@
 /** Support inbox, assignment, conversation and counts. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea } from "../ui/Field";
 import { Panel } from "../ui/Panel";
 import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
-import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
+import { Confirm, DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
 export type TicketStatus = "new" | "in_progress" | "waiting_for_customer" | "resolved" | "closed";
@@ -44,6 +44,10 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
   const mine = view ? tickets.filter((t) => t.assigneeId === me) : [];
   const unassigned = tickets.filter((t) => !t.assigneeId && t.status !== "closed");
   const open = mine.find((t) => t.id === openId) ?? null;
+  const [closing, setClosing] = useState<string | null>(null);
+  const conversation = useRef<HTMLDivElement>(null);
+  const opened = open?.id;
+  useEffect(() => { if (opened) conversation.current?.focus(); }, [opened]);
 
   // Choosing is not assigning: a keyboard walks through options without acting on them.
   const assignSelect = (t: Ticket) => {
@@ -78,7 +82,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
     <Gate allowed={view || assign} permission="support:view">
       <div className={styles.stack}>
         {sending ? <p className={styles.muted} role="status">در حال ثبت…</p> : null}
-        {sendFailed ? <StatusBanner tone="error">ثبت نشد. متن شما نگه داشته شده است؛ دوباره تلاش کنید.</StatusBanner> : null}
+        {sendFailed ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی تیکت را بررسی کنید.{draft.trim() ? " متن شما نگه داشته شده است." : ""}</StatusBanner> : null}
         <Tabs label="صف تیکت‌ها" idBase="inbox" value={tab} onChange={setTab}
           items={[{ id: "mine", label: "ارجاع‌شده به من", count: mine.length }, { id: "unassigned", label: "بدون مسئول", count: assign ? unassigned.length : null }]} />
         <TabPanel idBase="inbox" id="mine" active={tab === "mine"}>
@@ -97,14 +101,19 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
               />
             </Panel>
             {open ? (
+              <div ref={conversation} tabIndex={-1} aria-label={`گفتگوی ${open.reference}`} role="region">
               <Panel title={`${open.reference} — ${open.subject}`}>
                 <div className={styles.stack}>
                   <div className={styles.row}>
                     {tag(open.status)}
                     {can("support:handle") ? NEXT[open.status].map((s) => (
-                      <Button key={s} variant="secondary" disabled={sending} onClick={() => void run(() => onStatus(open.id, s))}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
+                      <Button key={s} variant="secondary" disabled={sending} onClick={() => (s === "closed" ? setClosing(open.id) : void run(() => onStatus(open.id, s)))}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
                     )) : null}
                   </div>
+                  {closing === open.id ? (
+                    <Confirm text="تیکت بسته می‌شود و از پنل وضعیت آن دیگر تغییر نمی‌کند. مشتری تا هفت روز پس از حل‌شدن می‌تواند آن را بازگشایی کند." action="بستن تیکت"
+                      onConfirm={() => { setClosing(null); void run(() => onStatus(open.id, "closed")); }} onCancel={() => setClosing(null)} />
+                  ) : null}
                   {assign ? assignSelect(open) : null}
                   {open.assignments?.length ? (
                     <ul className={styles.muted} aria-label="تاریخچه ارجاع">
@@ -130,6 +139,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   ) : null}
                 </div>
               </Panel>
+              </div>
             ) : null}
           </div>
         </TabPanel>
