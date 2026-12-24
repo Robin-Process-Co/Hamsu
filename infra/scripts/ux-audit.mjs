@@ -47,14 +47,53 @@ const dashboard = (lang) => async (page) => {
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
+const INVOICES = [["INV-1405-000001", "INV-1405-000002"], ["INV-1405-000003"], ["INV-1405-1000000", "INV-1404-000417"]];
+/** The painted place of every character, wherever the layout puts the number: a cell, a card title or a fact. */
+const paintedLtr = async (page, number) => {
+  const seen = await page.evaluate((text) => {
+    const found = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const start = node.data.indexOf(text);
+      const el = node.parentElement;
+      if (start < 0 || !el.checkVisibility() || el.closest(".visually-hidden") || !el.getClientRects().length) continue;
+      el.scrollIntoView({ block: "center" });
+      const boxes = [...text].map((_, i) => {
+        const range = document.createRange();
+        range.setStart(node, start + i);
+        range.setEnd(node, start + i + 1);
+        return range.getBoundingClientRect();
+      });
+      const shown = (b) => {
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return b.left >= 0 && b.right <= innerWidth && Boolean(hit) && (el.contains(hit) || hit.contains(el));
+      };
+      const ordered = boxes.every((b, i) => i === 0 || (Math.abs(b.top - boxes[0].top) < 2 && b.left >= boxes[i - 1].right - 1));
+      found.push({ ordered, shown: boxes.every(shown), size: parseFloat(getComputedStyle(el).fontSize) });
+    }
+    scrollTo(0, 0);
+    return found;
+  }, number);
+  check(seen.length > 0, `${number} on the page`);
+  check(seen.every((s) => s.ordered), `${number} painted from left to right on one line`);
+  check(seen.every((s) => s.shown), `${number} complete and not covered or cut`);
+  check(seen.every((s) => s.size >= 12), `${number} at 12px or more`);
+};
 const finance = (lang) => async (page) => {
   await review("#M07", lang)(page);
-  for (const tab of [2, 0]) {
+  for (const tab of [1, 2, 0]) {
     await page.getByRole("tab").nth(tab).click();
-    const number = page.locator('[dir="ltr"], .ltr-isolate').filter({ hasText: /^INV-1405-(000001|1000000)$/ }).locator("visible=true").first();
-    await number.waitFor();
-    check((await number.evaluate((el) => getComputedStyle(el).direction)) === "ltr", "a left-to-right invoice number");
+    for (const number of INVOICES[tab]) await paintedLtr(page, number);
   }
+};
+/** The detail view of the longest number, and of an invoice from before numbering. */
+const financeDetail = (lang, name, number, label) => async (page) => {
+  await review("#M07", lang)(page);
+  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("button", { name }).locator("visible=true").first().click();
+  await page.locator("dt").getByText(label, { exact: true }).waitFor();
+  await paintedLtr(page, number);
 };
 
 const admin = (route) => async (page) => {
@@ -100,7 +139,7 @@ async function commandForm(page, form, answer) {
     if (pathname === "/api/auth/logout") {
       server.signedIn = false;
       await page.context().clearCookies(); // as the real route does; the middleware reads this cookie
-      return json(200, {});
+      return json(200, { ok: true, identityProviderSignedOut: server.identityProviderSignedOut });
     }
     if (r.request().method() === "POST") { server.sent += 1; return answer(server, json, r); }
     if (pathname === "/api/auth/review-enter") return r.fallback();
@@ -317,6 +356,15 @@ const signedOut = async (page) => {
   check((await page.getByLabel(/^دلیل/).inputValue()) === "" && (await page.locator("[data-command-hold]").count()) === 0, "no text and no hold after sign-out");
 };
 
+/** The panel session ended but the identity provider did not confirm: never shown as a full sign-out. */
+const signOutUnconfirmed = async (page) => {
+  const { server } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  server.identityProviderSignedOut = false;
+  await page.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.getByText("سامانهٔ هویت پایان نشست خود را تأیید نکرد").waitFor();
+  check(server.sent === 0, "no command");
+};
+
 /**
  * The low-emphasis button beside a decision (UX-19) must be readable in every state. The disabled
  * state is exempt from the WCAG ratio; it only has to differ from its background.
@@ -402,7 +450,7 @@ const simulatedAccount = (id) => ({
 });
 
 async function mainForm(page, lang, route) {
-  const server = { signedIn: true, account: "account-one", failReads: false, commands: [] };
+  const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -411,13 +459,25 @@ async function mainForm(page, lang, route) {
     if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
     if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     if (r.request().method() !== "GET") {
-      server.commands.push(r.request().postDataJSON());
+      const body = r.request().postDataJSON();
+      server.commands.push({ ...body, key: r.request().headers()["idempotency-key"] });
+      if (server.answer !== "lost") {
+        server.offer = {
+          versionId: "00000000-0000-4000-8000-0000000007d1", versionNo: 1, unitPrice: body.unitPrice, quantity: body.quantity, allOrNothing: false,
+          minAcceptableQuantity: null, submissionTime: new Date().toISOString(), registrationNumber: "SYN-1", automatic: false, effective: true,
+        };
+      }
+      if (server.answer !== "accept") return r.abort();
       return json(200, { status: "accepted", versionNo: 1, registrationNumber: "SYN-1", submissionTime: new Date().toISOString(), rank: 1 });
     }
     if (server.failReads) return json(503, { code: "UNAVAILABLE" });
+    if (server.denied) return json(403, { code: "FORBIDDEN" });
     if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
     if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
-    if (pathname.endsWith("/my-offer")) return json(200, { offer: null, automaticBidding: null, versions: [], rejections: [] });
+    if (pathname.endsWith("/my-offer")) {
+      const mine = server.offer && { offerId: "00000000-0000-4000-8000-0000000007e1", status: "active", alias: "P-1", rank: 1, exitReason: null, exitedAt: null, currentVersionId: server.offer.versionId };
+      return json(200, { offer: mine, automaticBidding: null, versions: server.offer ? [server.offer] : [], rejections: [] });
+    }
     if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return json(200, simulatedCompetition());
     return json(503, { code: "UNAVAILABLE" });
   });
@@ -494,15 +554,91 @@ const draftSignedOutElsewhere = async (page) => {
   await page.waitForURL(/\/auth\/login\?logged_out=1/);
   await other.close();
 };
-/** An offer refused by an ended session: sent once only, by the user, after the review. */
-const offerHeld = (lang, finish) => async (page) => {
+/** Signing out from the held page itself drops the text, also for the next sign-in. */
+const draftSignedOut = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  await page.locator('[class*="accountButton"]').click();
+  await page.locator('[class*="accountButton"] + div').getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/auth\/login\?logged_out=1/);
+  f.server.signedIn = true;
+  await page.goto(`${BASE}/opportunities/new`, { waitUntil: "load" });
+  await page.waitForFunction(() => document.body.textContent.includes("account-one@example.test"));
+  check((await f.title.inputValue()) === "" && (await page.locator("[data-session-hold]").count()) === 0, "no text and no hold after sign-out");
+};
+/** The step row at every phone and tablet width: no overflow, no overlap, whole numbers, full touch targets. */
+const draftSteps = (lang) => async (page) => {
+  await mainForm(page, lang, "/opportunities/new");
+  const { height } = page.viewportSize();
+  const { width: chosen } = page.viewportSize();
+  for (const width of [320, 344, 360, 361, 375, 390, 412, 430, 480, 481, 540, 600, 767, 768, 900, 1024, 1180, 1181, 1440, chosen]) {
+    await page.setViewportSize({ width, height });
+    const steps = await page.locator('ol:has(button[aria-current="step"]) button').evaluateAll((els) => els.map((el) => {
+      const box = (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }; };
+      return { button: box(el), number: box(el.querySelector('span[aria-hidden="true"]')) };
+    }));
+    check(steps.length === 6, `six stages at ${width}`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `no sideways scrolling at ${width}`);
+    for (const { button, number } of steps) {
+      check(button.width >= 43.5 && button.height >= 43.5, `a full touch target at ${width}, got ${button.width}x${button.height}`);
+      check(number.left >= button.left - 0.5 && number.right <= button.right + 0.5, `the number inside its stage at ${width}`);
+      check(button.left >= 0 && button.right <= width, `the stage inside the page at ${width}`);
+    }
+    const row = steps.map((s) => s.button).sort((a, b) => a.left - b.left);
+    check(row.every((b, i) => i === 0 || b.left >= row[i - 1].right), `stages that do not overlap at ${width}`);
+  }
+};
+const filledOffer = async (page, lang) => {
   const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
   const price = page.locator("#offer-price");
   await price.fill("123");
   await page.locator("#offer-quantity").fill("100");
   await page.locator("#offer-rules").check();
+  return { ...f, price, send: page.getByRole("button", { name: words[lang].offer, exact: true }) };
+};
+/** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
+const offerRevoked = async (page) => {
+  const f = await filledOffer(page, "fa");
   f.server.signedIn = false;
-  const send = page.getByRole("button", { name: words[lang].offer, exact: true });
+  await f.send.click();
+  await f.held("ended", f.price, "123");
+  Object.assign(f.server, { signedIn: true, denied: true });
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.price.waitFor({ state: "detached" });
+  check(f.server.commands.length === 0, "no offer after the right was withdrawn");
+};
+/** No answer and nothing recorded: the state is read, the text stays, and a repeat carries the same key. */
+const offerLost = async (page) => {
+  const f = await filledOffer(page, "fa");
+  f.server.answer = "lost";
+  await f.send.dblclick();
+  await page.locator('form [role="alert"]').waitFor();
+  await page.waitForFunction(() => ![...document.querySelectorAll("form button[type=submit]")].some((b) => b.disabled));
+  check((await f.price.inputValue()) === "123" && f.server.commands.length === 1, "the text kept and one command");
+  await page.waitForTimeout(500);
+  check(f.server.commands.length === 1, "no automatic repeat");
+  f.server.answer = "accept";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  const keys = f.server.commands.map((c) => c.key);
+  check(keys.length === 2 && keys[0] && keys[0] === keys[1], "a repeat by the user with the same idempotency key");
+};
+/** No answer, but the offer was recorded: the page shows it instead of inviting a second one. */
+const offerLostRecorded = async (page) => {
+  const f = await filledOffer(page, "fa");
+  f.server.answer = "lost-recorded";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  await page.locator('[aria-labelledby="position-title"]').getByText(/[۱1][۲2][۳3]/).first().waitFor();
+  check(f.server.commands.length === 1, "one command");
+};
+/** An offer refused by an ended session: sent once only, by the user, after the review. */
+const offerHeld = (lang, finish) => async (page) => {
+  const f = await filledOffer(page, lang);
+  const { price, send } = f;
+  f.server.signedIn = false;
   await send.click();
   await f.held("ended", price, "123");
   f.server.signedIn = true; // signed in again in another tab; the page has not been reviewed
@@ -514,7 +650,7 @@ const offerHeld = (lang, finish) => async (page) => {
   await f.held("review", price, "123");
   check(f.server.commands.length === 0, "no automatic replay");
   await page.getByRole("button", { name: f.confirm }).click();
-  await send.click();
+  await send.dblclick();
   await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
   check(f.server.commands.length === 1 && f.server.commands[0].unitPrice === "123", "one offer, sent by the user");
 };
@@ -540,9 +676,11 @@ const SURFACES = {
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
+      ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
       ["draft-signed-out-elsewhere", draftSignedOutElsewhere], ["offer-resumed-fa", offerHeld("fa", true)],
       ["offer-resumed-en", offerHeld("en", true)], ["identity-not-kept", identityNotKept],
     ].map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("draft-steps", draftSteps).map(([name, go]) => [name, go, new Set([390])]),
   ],
   "main-review": () => [
     ...both("dashboard", dashboard),
@@ -550,6 +688,9 @@ const SURFACES = {
     ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["verification", "/verification"]]
       .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
     ...both("finance", finance),
+    ["finance-detail-fa", financeDetail("fa", /INV-1405-1000000/, "INV-1405-1000000", "شماره صورتحساب")],
+    ["finance-detail-en", financeDetail("en", /INV-1405-1000000/, "INV-1405-1000000", "Invoice number")],
+    ["finance-unnumbered-fa", financeDetail("fa", /بدون شماره/, "00000000-0000-4000-8000-000000000a01", "شناسه صورتحساب")],
     ["market-empty-fa", review("#M02", "fa", "empty")],
   ],
   "admin-review": () => [
@@ -571,7 +712,7 @@ const SURFACES = {
     ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],
     ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
     ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
-    ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS],
+    ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
@@ -581,9 +722,10 @@ if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
 
 /**
  * Contrast of an element's text against the colours painted behind it, or null when a background
- * image or an unknown colour format makes the arithmetic unreliable. Runs in the browser.
+ * image or an unknown colour format makes the arithmetic unreliable. `paint` measures another colour,
+ * such as an outline, on the same background. Runs in the browser.
  */
-function textContrast(el) {
+function textContrast(el, paint) {
   const rgba = (value) => {
     const parts = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null;
     return parts && [parts[0], parts[1], parts[2], parts[3] ?? 1];
@@ -603,7 +745,7 @@ function textContrast(el) {
     if (!faded && Number(style.opacity) < 1) faded = { back, opacity: Number(style.opacity) };
     back = over(color, back, color[3]);
   }
-  const color = rgba(chain.at(-1).color);
+  const color = rgba(paint ?? chain.at(-1).color);
   if (!color) return null;
   let text = over(color, back, color[3]);
   if (faded) [text, back] = [text, back].map((c) => over(c, faded.back, faded.opacity));
@@ -652,24 +794,84 @@ function measure() {
   };
 }
 
-/** Tabs through the page: the order of the stops, and those that show no outline or shadow. */
+/**
+ * The focused element: does it show its focus, and is it covered (a sticky header or footer)? Its own
+ * outline or shadow counts, or the outline of a frame around it, but a frame only when that outline
+ * is absent without the focus. Runs in the browser.
+ */
+function focusState() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const outlined = (node) => { const s = getComputedStyle(node); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; };
+  let box = outlined(el) ? el : null;
+  if (!box) {
+    for (let node = el.parentElement, i = 0; node && i < 3 && !box; node = node.parentElement, i += 1) if (outlined(node)) box = node;
+    if (box) {
+      el.blur();
+      const permanent = outlined(box);
+      el.focus({ preventScroll: true });
+      if (permanent || !outlined(box)) box = null;
+    }
+  }
+  const contrast = box ? window.textContrast(box.parentElement ?? box, getComputedStyle(box).outlineColor) : null;
+  const r = el.getBoundingClientRect();
+  const label = el.closest("label") ?? el.labels?.[0] ?? null;
+  const points = [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.8], [0.9, 0.8]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y])
+    .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+  const free = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (el.contains(hit) || hit.contains(el) || label?.contains(hit)); });
+  const seen = r.width <= 1 || r.height <= 1 || el.closest(".visually-hidden") ? null : points.length === 0 ? "none" : free.length === 0 ? "none" : free.length < points.length ? "part" : "all";
+  return {
+    name: (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40),
+    shown: Boolean(box) || getComputedStyle(el).boxShadow !== "none",
+    contrast: contrast === null ? null : Number(contrast.toFixed(2)),
+    seen,
+  };
+}
+
+/** Tabs through the page and back: the order, stops without a clear indicator (WCAG 2.4.7, 1.4.11) and covered stops (2.4.11). */
 async function focusStops(page) {
   const focusOrder = [];
   const focusWithoutIndicator = [];
-  for (let i = 0; i < 40; i += 1) {
-    await page.keyboard.press("Tab");
-    const stop = await page.evaluate(() => {
-      const el = document.activeElement;
-      if (!el || el === document.body) return null;
-      const s = getComputedStyle(el);
-      const shown = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none";
-      return { shown, name: (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40) };
-    });
-    if (!stop) break;
-    focusOrder.push(stop.name);
-    if (!stop.shown) focusWithoutIndicator.push(stop.name);
+  const focusCovered = [];
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press(key);
+      const stop = await page.evaluate(focusState);
+      if (!stop) break;
+      if (key === "Tab") {
+        focusOrder.push(stop.name);
+        if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) focusWithoutIndicator.push(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
+      }
+      if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen });
+    }
   }
-  return { focusOrder, focusWithoutIndicator };
+  return { focusOrder, focusWithoutIndicator, focusCovered };
+}
+
+/**
+ * Target size while the page is scrolled. A sticky header always slides over some content, so each
+ * target axe reports there is scrolled into view and checked again: what is still too small or
+ * covered is a defect. Both lists are recorded. Runs in the browser.
+ */
+async function scrolledTargets() {
+  const options = { runOnly: { type: "rule", values: ["target-size"] } };
+  const passing = new Set();
+  const defects = new Set();
+  const end = document.documentElement.scrollHeight - innerHeight;
+  if (end < 40) return { scrolled: false, passing: [], defects: [] };
+  for (const part of [0.15, 0.4, 0.7, 1]) {
+    scrollTo(0, end * part);
+    const run = await window.axe.run(document, options);
+    for (const node of run.violations.flatMap((v) => v.nodes)) {
+      const name = node.target.join(" ");
+      document.querySelector(node.target[0])?.scrollIntoView({ block: "nearest" });
+      const again = await window.axe.run(document, options);
+      (again.violations.some((v) => v.nodes.some((n) => n.target.join(" ") === name)) ? defects : passing).add(name);
+      scrollTo(0, end * part);
+    }
+  }
+  scrollTo(0, 0);
+  return { scrolled: true, passing: [...passing], defects: [...defects] };
 }
 
 mkdirSync(OUT, { recursive: true });
@@ -695,7 +897,12 @@ async function capture({ name, go, width }) {
   try {
     await go(page);
     await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => scrollTo(0, 0)); // a sticky header would be painted over the middle of a full-page image
     await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
+      await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
+    }
+    await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
     if (width <= 768) {
       const cdp = await context.newCDPSession(page);
@@ -714,6 +921,7 @@ async function capture({ name, go, width }) {
       });
       result.axe = axe.violations;
       result.axeContrastUnsure = axe.unsure;
+      result.scrolledTargets = await page.evaluate(scrolledTargets);
       Object.assign(result, await focusStops(page));
     }
     result.captured = true;
@@ -728,13 +936,13 @@ await browser.close();
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
 const failed = results.filter((r) => !r.captured);
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|"];
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
-  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | |`); continue; }
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
-  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.pageErrors.length || r.cspViolations.length)
-    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
+  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.focusCovered?.length || r.scrolledTargets?.defects.length || r.pageErrors.length || r.cspViolations.length)
+    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.focusCovered?.length ?? ""} | ${r.scrolledTargets?.defects.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
