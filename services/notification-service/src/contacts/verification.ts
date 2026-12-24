@@ -11,6 +11,7 @@ import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
 import type { Providers, SendResult } from "../delivery/providers";
+import { renderTemplate } from "../delivery/templates";
 import { ContactKeysUnavailable, openContact, verificationCodeHash } from "./crypto";
 
 /** Proposed values. Verification stays off until the owner approves them. */
@@ -42,7 +43,14 @@ export async function requestVerification(
   const name = column(channel);
   const id = randomUUID();
   const code = String(randomInt(0, 10 ** CODE.digits)).padStart(CODE.digits, "0");
+  let message: { subject: string | null; body: string };
   const to = await withTransaction(async (db) => {
+    // Only a published text is sent, and an email needs a published subject too.
+    const text = await renderTemplate(db, "contact.verification", channel, { code });
+    if (!text || (channel === "email" && !text.subject)) {
+      throw unavailable("VERIFICATION_TEXT_NOT_APPROVED", "The verification message is not published");
+    }
+    message = text;
     const contact = (await query<{ cipher: string | null; index: string | null; active: boolean }>(
       `SELECT ${name}_cipher AS cipher, ${name}_index AS index, active FROM operational_contact
         WHERE contact_id = $1 FOR UPDATE`, [contactId], db,
@@ -79,10 +87,9 @@ export async function requestVerification(
 
   let result: SendResult;
   try {
-    // Proposed wording, part of the text approval.
     result = await providers[channel].send({
-      to, subject: channel === "email" ? "کد تأیید همسو" : null,
-      text: `همسو: کد تأیید این نشانی ${code} است و تا ${CODE.ttlMinutes} دقیقه اعتبار دارد.`,
+      to, subject: channel === "email" ? message!.subject : null,
+      text: message!.body,
       messageKey: id,
     });
   } catch {

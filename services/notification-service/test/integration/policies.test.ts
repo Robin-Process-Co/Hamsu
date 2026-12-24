@@ -192,6 +192,10 @@ test("verification: disabled by default; code is single use, limited, expiring a
   delete process.env.NOTIFICATION_EMAIL_ENABLED;
   await assert.rejects(requestVerification(operator, contact, "email", providers), /Email delivery is not activated/);
   const code = () => /\d{6}/.exec(sms.sent[sms.sent.length - 1].text)![0];
+  await query("UPDATE notification_template SET status = 'retired' WHERE template_key = 'contact.verification'");
+  await assert.rejects(requestVerification(operator, contact, "sms", providers), /not published/);
+  assert.equal(sms.sent.length, 0);
+  await resetTemplates();
   const wrong = () => (code() === "000000" ? "000001" : "000000");
   const later = () => query("UPDATE contact_verification SET created_at = created_at - interval '2 minutes'");
 
@@ -204,6 +208,11 @@ test("verification: disabled by default; code is single use, limited, expiring a
   assert.equal((await registry.listContacts())[0].phoneVerified, true);
   const stored = JSON.stringify(await query("SELECT * FROM contact_verification"));
   assert.ok(!stored.includes(`"${code()}"`));
+  // The code is in no delivery record and no audit entry.
+  for (const table of ["notification_record", "delivery_attempt", "communication_audit"]) {
+    const dump = await query(`SELECT * FROM ${table}`);
+    assert.ok(!JSON.stringify(dump).includes(code()), table);
+  }
 
   await later();
   const locked = await requestVerification(operator, contact, "sms", providers);
@@ -380,6 +389,11 @@ test("attachments: quarantine, rescan and downloads fail closed", async () => {
   const id = await newTicket(customer);
   const state = storage();
 
+  state.scan = { verdict: "infected", signatureVersion: null };
+  const bad = await storeAttachment(customer, id, file());
+  assert.equal(bad.status, "rejected");
+  await assert.rejects(issueDownload(viewer, bad.id), /Not found/);
+
   state.scan = { verdict: "error", signatureVersion: null };
   const waiting = await storeAttachment(customer, id, file());
   assert.equal(waiting.status, "quarantined");
@@ -549,20 +563,74 @@ test("competition outage: redelivery adds nothing; recovery cancels what is unse
   assert.deepEqual((await critical()).filter((r) => r.channel !== "in_app").map((r) => r.status), ["cancelled", "cancelled"]);
 });
 
-test("restrictions: a partial, unknown or contradicting list gets no text that would overstate it", async () => {
-  for (const [service, operations] of [
-    ["opportunity-service", ["opportunity.publication"]],
-    ["opportunity-service", []],
-    ["competition-service", ["competition.activation"]],
-    ["opportunity-service", ["opportunity.publication", "competition.activation", "something.else"]],
+// The owner's single-operation wording of 2026-12-25, typed here again.
+const SINGLE: [string, string, string, string, string][] = [
+  ["opportunity.publication", "config.sync_blocked.publication",
+    "توقف موقت انتشار فرصت‌های جدید",
+    "همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، انتشار فرصت‌های جدید موقتاً متوقف شده است.",
+    "به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، انتشار فرصت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است."],
+  ["competition.activation", "config.sync_blocked.activation",
+    "توقف موقت فعال‌سازی رقابت‌های جدید",
+    "همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است.",
+    "به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است."],
+];
+
+test("single restriction: the approved text of exactly that operation, on every channel", async () => {
+  for (const [operation, key, title, sms, long] of SINGLE) {
+    await reset();
+    await recipient();
+    await query("UPDATE notification_template SET status = 'retired' WHERE template_key = $1", [key]);
+    await query(
+      `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_by, published_at)
+       SELECT $1, c, 'fa-IR', 2, 'active', CASE WHEN c = 'sms' THEN NULL ELSE $2 END, CASE WHEN c = 'sms' THEN $3 ELSE $4 END,
+              gen_random_uuid(), now() FROM unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
+      [key, title, sms, long]);
+    await apply(syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service", restricted_operations: [operation] }));
+    assert.deepEqual((await critical()).map((r) => [r.channel, r.subject, r.body]),
+      [["email", title, long], ["in_app", title, long], ["sms", null, sms]]);
+    const providers = both();
+    await dispatchDue(providers);
+    assert.deepEqual(providers.sent().map((m) => m.text).sort(), [long, sms].sort());
+  }
+});
+
+test("restrictions: an unknown, repeated or contradicting list gets no critical text", async () => {
+  for (const [overrides, unclear] of [
+    [{ affected_service: "opportunity-service", restricted_operations: [] }, false],
+    [{ affected_service: "opportunity-service", restricted_operations: ["something.else"] }, false],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication", "competition.activation", "something.else"] }, false],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication", "opportunity.publication"] }, true],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication"], restriction_active: false }, true],
+    [{ affected_service: "competition-service", restricted_operations: ["competition.activation"] }, true],
+    [{ affected_service: "competition-service", restriction_active: true }, true],
   ] as const) {
     await reset();
     await recipient();
-    await publishUnrestricted();
-    await apply(syncEnvelope("config.sync_blocked", { affected_service: service, restricted_operations: operations }));
-    assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""));
-    const open = await query("SELECT 1 FROM incident WHERE blocked_at IS NOT NULL AND recovered_at IS NULL");
-    assert.equal(open.length, 1);
+    await apply(syncEnvelope("config.sync_blocked", overrides));
+    assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""), JSON.stringify(overrides));
+    const [incident] = (await listIncidents()) as { restricted: boolean | null; blockedAt: Date | null }[];
+    assert.ok(incident.blockedAt);
+    assert.equal(incident.restricted === null, unclear);
+  }
+});
+
+test("enabling email: expired, unrouted and superseded history stays unsent", async () => {
+  for (const [change, code] of [
+    ["UPDATE notification_record SET expires_at = now()", "TTL_EXPIRED"],
+    ["DELETE FROM alert_route", "RECIPIENT_NOT_ROUTED"],
+    ["UPDATE notification_template SET status = 'retired'", "TEMPLATE_SUPERSEDED"],
+    ["UPDATE operational_contact SET active = false", "CONTACT_INACTIVE"],
+  ]) {
+    await reset();
+    await recipient();
+    delete process.env.NOTIFICATION_EMAIL_ENABLED;
+    await apply(syncEnvelope("config.sync_stale"));
+    await query(change);
+    process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+    const providers = both();
+    await dispatchDue(providers);
+    assert.equal(providers.sent().length, 0, change);
+    assert.deepEqual((await rows("config.sync_stale")).filter((r) => r.channel === "email").map((r) => r.failure_code), [code]);
   }
 });
 

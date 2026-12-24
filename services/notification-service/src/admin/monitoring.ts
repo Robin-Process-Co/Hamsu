@@ -26,6 +26,7 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
             i.blocked_at AS "blockedAt", i.recovered_at AS "recoveredAt",
             -- An event without the list is read as CFG §14.4 rule 10 says.
             CASE WHEN i.blocked_at IS NULL THEN false
+                 WHEN i.restriction_unclear THEN NULL
                  ELSE COALESCE(cardinality(i.restricted_operations) > 0, i.affected_service = 'opportunity-service')
             END AS "restricted",
             i.restricted_operations AS "restrictedOperations",

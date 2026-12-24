@@ -21,6 +21,9 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "config.sync_blocked": OUTAGE,
   "config.sync_reminder": OUTAGE,
   "config.sync_blocked.unrestricted": BASE,
+  "config.sync_blocked.publication": BASE,
+  "config.sync_blocked.activation": BASE,
+  "contact.verification": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
 };
 
@@ -51,6 +54,9 @@ export async function saveDraft(
   const body = text(ref.body, ref.channel === "sms" ? 500 : 4000, "body");
   const subject = ref.channel === "sms" ? null : text(ref.subject ?? "", 200, "subject");
   previewTemplate(ref.templateKey, subject, body);
+  if (ref.templateKey === "contact.verification" && !/\{\{\s*code\s*\}\}/.test(body)) {
+    throw badRequest("VALIDATION_FAILED", "The text must contain the code");
+  }
   const actor = operatorId.toLowerCase();
   return withTransaction(async (db) => {
     // Serializes writers of one template.

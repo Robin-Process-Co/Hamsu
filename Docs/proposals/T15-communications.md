@@ -56,23 +56,93 @@ Email and in-app subjects are carried over from the earlier drafts and are **not
 - SMS: همسو: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۱۵ دقیقه با اختلال مواجه شده است. این اختلال به‌خودی‌خود موجب توقف رقابت‌های جاری نمی‌شود. بررسی فنی ضروری است.
 - In-app and email: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۹۰۰ ثانیه با اختلال مواجه شده است. این رخداد به‌خودی‌خود موجب اعمال محدودیت عملیاتی در سرویس رقابت‌ها نمی‌شود. بررسی علت اختلال و بازیابی همگام‌سازی معتبر ضروری است.
 
-**Which critical text is used.** The publisher's `restricted_operations` decides (CFG §14.3, corrected on PR #40 at `b58992a`, not merged). Publication and activation both listed: the restriction text. Empty list from `competition-service`: the notice above. Any other list (one operation only, an unknown one, or none from `opportunity-service`): `NO_APPROVED_TEXT`; the incident stays visible and the warning, reminder and recovery are unaffected. **Wording for a single restricted operation is not approved.** A version-2 payload without the list follows CFG §14.4 rule 10 (agreed with Agent2): restriction only for `opportunity-service`. Such events exist only in test environments.
+**Single restriction** (owner, 2026-12-25; migration V12, drafts):
 
-### Proposed matrices (not approved, nothing consumes them)
+| Key | Title (in-app, email) | SMS | In-app and email |
+|---|---|---|---|
+| `config.sync_blocked.publication` | توقف موقت انتشار فرصت‌های جدید | همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، انتشار فرصت‌های جدید موقتاً متوقف شده است. | به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، انتشار فرصت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است. |
+| `config.sync_blocked.activation` | توقف موقت فعال‌سازی رقابت‌های جدید | همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است. | به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است. |
 
-| Event | Recipient | Channel |
-|---|---|---|
-| `payment.confirmed` | paying party's authorized representative | in-app |
-| `payment.confirmation_withdrawn` | paying party's authorized representative | in-app, email; no amount in the message |
-| identity: application received, more information needed, approved, rejected | the applicant only | in-app, email; the text only asks to sign in |
+**Verification code** (owner, 2026-12-25; V12, drafts). `contact.verification`: «همسو: کد تأیید اطلاعات تماس سازمانی شما: {{code}}. این کد را در اختیار دیگران قرار ندهید.» and "Hamsu: Your organizational contact verification code is {{code}}. Do not share this code with anyone." A code is sent only from a published text; an email also needs a published subject, and none is approved. Only `fa-IR` can be published: the English draft is registered and nothing sends it.
+
+**Which critical text is used.** The publisher's `restricted_operations` decides (CFG §14.3, on PR #40, not merged):
+
+| List | Text |
+|---|---|
+| publication and activation | the both-operation restriction |
+| publication only, or activation only | that single text |
+| empty, from `competition-service` | the notice without a restriction |
+| empty from `opportunity-service`; an unknown name | none (`NO_APPROVED_TEXT`) |
+| repeated name, `restriction_active` disagreeing, or any entry from `competition-service` | none; the panel shows the restriction as unknown |
+| absent (older payload, CFG §14.4 rule 10) | both for `opportunity-service`, the unrestricted notice for `competition-service` |
+
+The incident stays visible in every case, and warning, reminder, recovery and cancellation are unaffected.
+
+## 2A. Message and recipient matrix for owner review
+
+Nothing here grants a permission, names a recipient or activates a route. "Proposed" text is not approved.
+
+**Operational alerts** — producer: the sending service (`config.*`, payload version 2). Recipients (proposed principle): explicitly authorized operational contacts in routed groups; contact active and channel verified at send time. In-app: the Admin feed. Priority critical. Expiry 24 h. At most 5 attempts (after 60 s, 5 min, 15 min, 1 h) for a refused or unavailable send; `unknown` is never resent. Escalation: one reminder at 60 minutes, nothing further (proposed: none). Deduplication: `<incident_id>:<event_type>`. Recovery cancels every unsent outage message. Content: service name, times, configuration version; no personal or financial data.
+
+| Key | Persian title | Proposed English title | Persian body | Proposed English body |
+|---|---|---|---|---|
+| `config.sync_stale` | هشدار: همگام‌سازی پیکربندی متوقف شده است (not approved) | Warning: configuration synchronization is failing | approved, §2 | Hamsu: configuration synchronization of {{service_name}} has been failing since {{started_at}}. Last valid version: {{version_no}}. |
+| `config.sync_blocked` | بحرانی: انتشار و فعال‌سازی متوقف شد (not approved) | Critical: publication and activation stopped | approved, §2 | Hamsu: because synchronization of {{service_name}} keeps failing, new publications and competition activations are temporarily stopped. Last valid version: {{version_no}}. |
+| `config.sync_blocked.publication` | approved above | New opportunity publication temporarily stopped | approved above | Hamsu: publication of new opportunities is temporarily stopped because configuration synchronization keeps failing. |
+| `config.sync_blocked.activation` | approved above | New competition activation temporarily stopped | approved above | Hamsu: activation of new competitions is temporarily stopped because configuration synchronization keeps failing. |
+| `config.sync_blocked.unrestricted` | approved above | Persistent synchronization failure in the competition service | approved above | Hamsu: configuration synchronization of the competition service has been failing for more than 15 minutes. This alone stops no running competition. Technical review is required. |
+| `config.sync_reminder` | یادآوری: اختلال همگام‌سازی پیکربندی ادامه دارد (not approved) | Reminder: synchronization failure continues | approved, §2 | Hamsu: synchronization of {{service_name}}, failing since {{started_at}}, is still failing. Please check the service. |
+| `config.sync_recovered` | رفع شد: همگام‌سازی پیکربندی برقرار است (not approved) | Resolved: configuration synchronization restored | approved, §2 | Hamsu: the synchronization failure of {{service_name}} was resolved at {{recovered_at}}. Current valid version: {{version_no}}. |
+
+Channels: SMS, organizational email, in-app (SMS has no title).
+
+**Other messages** — none is consumed or sent; no authoritative event contract or mapping is accepted for payment or identity.
+
+| Event (producer) | Recipient and authorization | Channel, priority | Title fa / en (proposed) | Body fa / en (proposed) | Expiry, retry, dedupe | Cancel | Never contains |
+|---|---|---|---|---|---|---|---|
+| `payment.confirmed` (finance, contract not accepted) | authorized payer, checked at send | in-app; normal | تأیید پرداخت / Payment confirmed | پرداخت شما تأیید شد. برای مشاهده وارد همسو شوید. / Your payment was confirmed. Sign in to Hamsu to view it. | 24 h, 5 attempts, event id | by withdrawal | amounts, other parties, references |
+| `payment.confirmation_withdrawn` (finance) | authorized payer | in-app, email; critical | تغییر وضعیت پرداخت / Payment status changed | تأیید پرداخت شما برداشته شد. برای مشاهده وارد همسو شوید. / The confirmation of your payment was withdrawn. Sign in to Hamsu to view it. | same | unsent confirmation | correction reason, amounts (D-179) |
+| identity: received, information needed, approved, rejected (identity) | the applicant only | in-app, email; normal | وضعیت درخواست شما / Your application | وضعیت درخواست شما تغییر کرد. برای مشاهده وارد همسو شوید. / Your application changed. Sign in to Hamsu to view it. | 24 h, 5 attempts, application and state | by a later state | identity data, reasons |
+| support reply (this service) | participants authorized for the ticket now | in-app; normal | پاسخ پشتیبانی / Support replied | به درخواست شما پاسخ داده شد. / Your request has a reply. | no expiry proposed, message id | ticket closed | message text, attachments, internal notes |
+| `contact.verification` (this service) | the contact being verified | that channel | subject not approved / Verification code | approved above | code valid 10 min, no automatic resend | a newer code | anything but the code |
 
 ### Still open
 
-Alert subjects; critical wording for a single restricted operation; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
+Alert subjects and the English texts above; the verification email subject; recipients, groups and routing; escalation; monitoring (§3); SMS (§3A); key lifecycle (§3B); support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity contracts and mappings; live chat.
 
 ## 3. Outages the alert path cannot report
 
 `infra/scripts/notification-monitor.mjs` probes the broker, the service (`/internal/v1/ops/status`, no gateway route), its consumer and delivery worker, the backlog and the dead-letter queue, and reports new and recovered failures. It runs outside the service and needs no SSH login. A probe on the same host cannot report a host outage, and a stopped probe is noticed only by a receiver that expects its reports. Coordinated with Agent1: place it off the host with its own notification path. Nothing is deployed or scheduled.
+
+### Monitoring proposal (needs approval; nothing is bought, provisioned or deployed)
+
+| Item | Proposal |
+|---|---|
+| Placement | a small host of another provider, outside the Hamsu host and its network |
+| Connectivity | the monitor connects in over an authenticated private tunnel that exposes only the two read endpoints; no public route; outbound notification through its own provider account |
+| Authentication | a read-only broker user with the `monitoring` tag on one vhost; a separate credential for the status route (today it has none: add one before exposing it) |
+| Covers | host reachability, broker, service readiness, consumer, delivery-worker heartbeat, backlog, oldest due message, dead letters |
+| Interval | every 60 s; a failure is reported after 3 consecutive runs, a recovery after 2 |
+| Thresholds | heartbeat 120 s, oldest due 900 s, queue 100, any dead letter |
+| Monitor failure | the monitor sends a heartbeat to an independent dead-man receiver that alerts when it is missing for 5 minutes |
+| Deduplication, recovery | one open alert per failure name; recovery closes only that name |
+| Escalation and recipients | first contact at once, second after 15 minutes without acknowledgement; named people are the owner's choice |
+| Cost | one small virtual host and, if not self-hosted, one heartbeat service; no price is quoted here |
+| Failure behaviour | an unreadable answer counts as a failure; the probe changes nothing in Hamsu |
+
+The script today reports on the first failing run and does not require 3; that is work for after approval.
+
+## 3A. SMS adapter acceptance (Finnotech and Magfa: BLOCKED without official documents)
+
+Each adapter must show, against the provider's documented test facility: acceptance with a provider message id; refusal; throttling reported as not sent and retried within the 5 attempts; a timeout after the request left reported `unknown` and never resent; reconciliation of `unknown` by message id or callback, with authenticated callbacks; no duplicate on worker restart or redelivery; no number or text in logs; credentials only from Vault. Delivery status is claimed only if the provider reports it. No automatic failover until a policy is approved. International numbers stay refused. Authentication OTP is not touched.
+
+## 3B. Contact keys: rotation proposal (no key is rotated)
+
+- **Encryption key:** add `v(n+1)`, move `active`, then re-encrypt rows in batches (a tool to be built), verify that no row names `v(n)`, keep `v(n)` as long as a restorable backup may hold rows sealed with it, then remove it.
+- **Duplicate-index key:** it cannot rotate by adding. Rotation recomputes every index from the decrypted value in one maintenance window with contact changes closed; pending verification codes are invalidated, because their hash key derives from it.
+- **Backup and restore:** keys are backed up by the secret store, apart from database backups. A restore drill must open a contact restored from the database backup with the restored key file.
+- **Compromise:** close verification and contact changes, replace both keys, re-encrypt, re-index, review access logs, and treat stored addresses as disclosed if the database may have been read too.
+- **Open:** rotation period, key custodian, how long backups are kept.
 
 ## 4. Settings `notification-service` reads (names only)
 

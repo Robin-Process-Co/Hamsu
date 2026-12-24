@@ -12,23 +12,24 @@ export type ApplyResult = "notified" | "duplicate" | "superseded";
 /** Delivery TTL (Decision D-094). */
 export const DELIVERY_TTL_HOURS = 24;
 
-const STOPPED_BY_TEXT = ["opportunity.publication", "competition.activation"];
+const PUBLICATION = "opportunity.publication";
+const ACTIVATION = "competition.activation";
 /** The approved 900-second notice that names competition-service and claims no stop. */
 export const UNRESTRICTED_TEMPLATE = "config.sync_blocked.unrestricted";
 
 /**
  * The approved text that is true for a critical event, or none. The publisher's list of
- * refused operations decides; a partial or unknown list has no approved wording. A payload
- * without the list is read as agreed for CFG §14.4 rule 10: publication and activation are
- * stopped by opportunity-service and nothing by competition-service.
+ * refused operations decides; an unknown, repeated or contradicting list has no text. A
+ * payload without the list is read as agreed for CFG §14.4 rule 10: publication and
+ * activation are stopped by opportunity-service and nothing by competition-service.
  */
-function criticalTemplate(service: string, operations: string[] | null): string | null {
-  const stopsBoth = operations
-    ? operations.length === STOPPED_BY_TEXT.length && STOPPED_BY_TEXT.every((o) => operations.includes(o))
-    : service === "opportunity-service";
-  if (stopsBoth) return "config.sync_blocked";
-  const stopsNothing = operations ? operations.length === 0 : true;
-  return stopsNothing && service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
+function criticalTemplate(service: string, operations: string[] | null, unclear: boolean): string | null {
+  if (unclear) return null;
+  const list = operations ?? (service === "opportunity-service" ? [PUBLICATION, ACTIVATION] : []);
+  if (!list.length) return service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
+  if (list.some((o) => o !== PUBLICATION && o !== ACTIVATION)) return null;
+  if (list.length === 2) return "config.sync_blocked";
+  return list[0] === PUBLICATION ? "config.sync_blocked.publication" : "config.sync_blocked.activation";
 }
 
 const SERVICE_NAMES: Record<string, string> = {
@@ -74,10 +75,12 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
 
     await db.query(
       `UPDATE incident SET ${column} = $2, failure_started_at = COALESCE(failure_started_at, $3), updated_at = clock_timestamp(),
-              restricted_operations = COALESCE($4, restricted_operations)
+              restricted_operations = COALESCE($4, restricted_operations),
+              restriction_unclear = restriction_unclear OR $5
         WHERE incident_id = $1`,
       [alert.incidentId, alert.recoveredAt ?? alert.observedAt, alert.failureStartedAt,
-        alert.eventType === "config.sync_blocked" ? alert.restrictedOperations : null],
+        alert.eventType === "config.sync_blocked" ? alert.restrictedOperations : null,
+        alert.eventType === "config.sync_blocked" && alert.restrictionUnclear],
     );
     if (superseded) return "superseded";
 
@@ -89,6 +92,7 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
       messageClass: alert.eventType === "config.sync_recovered" ? "non_critical" : "critical",
       affectedService: alert.affectedService,
       restrictedOperations: alert.restrictedOperations,
+      restrictionUnclear: alert.restrictionUnclear,
       ...(alert.eventType === "config.sync_recovered"
         ? { recoveredAt: alert.recoveredAt ?? alert.observedAt }
         : { startedAt: alert.failureStartedAt ?? alert.incidentStartedAt }),
@@ -111,6 +115,7 @@ type Notice = {
   messageClass: "critical" | "non_critical";
   affectedService: string;
   restrictedOperations?: string[] | null;
+  restrictionUnclear?: boolean;
   /** Start of the outage; for a recovery notice, `recoveredAt` is set instead. */
   startedAt?: Date;
   recoveredAt?: Date;
@@ -135,7 +140,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
     failureCode: string | null,
   ) => {
     const templateKey = notice.eventType === "config.sync_blocked"
-      ? criticalTemplate(notice.affectedService, notice.restrictedOperations ?? null)
+      ? criticalTemplate(notice.affectedService, notice.restrictedOperations ?? null, notice.restrictionUnclear ?? false)
       : notice.eventType;
     const message = templateKey ? await renderTemplate(db, templateKey, channel, variables) : null;
     // Without an approved, accurate text nothing is sent; the record says why.

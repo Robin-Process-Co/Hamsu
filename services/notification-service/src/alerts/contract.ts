@@ -23,6 +23,8 @@ export type SyncAlert = {
   recoveredAt: Date | null;
   /** What the sending service refuses now; null when the publisher does not say (CFG §14.3). */
   restrictedOperations: string[] | null;
+  /** The list repeats itself, denies `restriction_active`, or comes from a service that stops nothing. */
+  restrictionUnclear: boolean;
 };
 
 /** A message that can never be processed. It is dead-lettered, not retried. */
@@ -42,6 +44,14 @@ const operations = (value: unknown): string[] | null => {
   if (value === undefined) return null;
   return Array.isArray(value) && value.every((v) => typeof v === "string") ? value : fail("restricted_operations");
 };
+
+/** CFG §14.4 rule 9, and §14.3: competition-service refuses nothing. */
+function unclear(service: string, list: unknown, active: unknown): boolean {
+  if (!Array.isArray(list)) return false;
+  return new Set(list).size !== list.length
+    || (typeof active === "boolean" && active !== list.length > 0)
+    || (service === "competition-service" && list.length > 0);
+}
 
 /** Unknown fields are ignored, so the publisher can add fields without breaking delivery. */
 export function parseSyncAlert(envelope: unknown): SyncAlert {
@@ -75,5 +85,6 @@ export function parseSyncAlert(envelope: unknown): SyncAlert {
     failureStartedAt: optionalTime(p.failure_started_at, "failure_started_at"),
     recoveredAt,
     restrictedOperations: operations(p.restricted_operations),
+    restrictionUnclear: unclear(affectedService, p.restricted_operations, p.restriction_active),
   };
 }
