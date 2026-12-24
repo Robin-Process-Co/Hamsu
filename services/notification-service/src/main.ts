@@ -2,9 +2,11 @@ import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { HealthModule, setupOpenApi } from "@hamsu/shared";
+import { pingDb } from "./infra/db";
+import { startWorkers } from "./workers";
 
 @Module({
-  imports: [HealthModule.forRoot("notification-service", [])],
+  imports: [HealthModule.forRoot("notification-service", [pingDb])],
 })
 class AppModule {}
 
@@ -18,5 +20,6 @@ async function bootstrap() {
   const port = Number(process.env.PORT || 3005);
   await app.listen(port, "0.0.0.0");
   console.log(JSON.stringify({ service: "notification-service", port, event: "listening" }));
+  startWorkers();
 }
 bootstrap();
