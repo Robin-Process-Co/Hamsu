@@ -550,13 +550,28 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 - A withdrawn confirmation is not a voided invoice, not a bank refund and not a cancelled contract; no label or text may say so.
 - `status_notice: confirmation_withdrawn` is shown as one fixed, generic text in each language. **Its wording is not approved yet** (E.7).
 - Times are sent in UTC and shown in the Tehran calendar; amounts are sent as exact strings and formatted by the interface. Main is Persian and English; Admin is Persian.
+- **Existing presentation.** `admin/src/lib/market-admin-labels.ts` (`INVOICE_STATUS_LABELS`) is the only place where invoice status labels exist today; it is used by one read-only table on the Admin competition page. It differs from the approved labels for `debt_posted` and `voided` and is corrected by the UI owner (Agent4), not here. Main has no invoice label or screen.
+- **Finding on `partially_paid`.** It is an unused presentation mapping, not an exposed capability and not a historical requirement: the label exists in that map and the value is allowed by the `invoice.status` check, but no code writes it, no filter or action offers it, and the host had no invoice row on 2026-12-24. `contract-service` accepts a full confirmation for an invoice in that status, which enables nothing partial. The schema value is kept (it is not deleted merely because the function is inactive).
 - `partially_paid` is not one of the codes. Nothing writes it and partial payment is disabled. Should a row ever carry it, the read reports the unpaid status the facts give (`debt_posted` when debt was posted, otherwise `issued`), because a partial payment reduces no debt (D-030), and reconciliation lists the row.
 
 ### E.6 Outstanding debt
 
 `outstanding` and `outstanding_amount` are computed by `competition-service` from the invoice status, which is itself computed from the confirmations that still stand (D-177). They state what is owed on this invoice. They are not the eligibility decision: the participation and organizer bars are identity's (C.3), and a settled invoice is not a permission to take part.
 
-### E.7 Open points
+### E.7 Pending decisions (consolidated proposal)
+
+D-179 confirms the business policy: what the payer sees, what stays confidential, what Admin may see with approved permissions, the labels of E.5, and that the financial services are the source of financial state. It does **not** approve this part as a technical contract. Everything in the table is pending; a proposed answer is a proposal.
+
+| Group | Pending | Rows |
+|---|---|---|
+| Routes and response contracts | Final routes, field names, paging, error codes of E.3 and E.4 | all of E.3, E.4; E-3, E-6, E-7, E-8 |
+| Admin read permission keys | A key to read invoices and confirmations | E-1 |
+| Correction-detail boundary | A separate key, or none, for the reason, the operator and the evidence | E-1 |
+| Generic explanation | The localized text for a status change caused by a withdrawal | E-2 |
+| Navigation | Activation of Main menu item M07 | E-4 |
+| Audience | Separate audiences for the `contract-service` read and commands | E-5 |
+| Export | No export of financial data exists and none is proposed. Any export needs its own decision and applies E.2 | none |
+
 
 | # | Point | Proposed | Decided by |
 |---|---|---|---|
@@ -579,3 +594,42 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 - Paging is stable while invoices are added.
 - Identity unavailable gives `503`; an inactive account or an account with no party gives `403` and no invoice; a party barred from new participation still reads its invoices.
 - Neither internal route is reachable through Kong or the edge; an operator token with another API's audience is refused.
+
+---
+
+## F. Visibility of held competitions — PROPOSAL, nothing built, nothing activated
+
+A competition whose allocation cannot be invoiced correctly is held (CFG-operational-configuration.md §14.6). The hold and its retry are durable and stay as they are. What is missing is that an operator can see a hold. No threshold, recipient, wording, override command or recovery permission is proposed here: each is an owner decision.
+
+| Item | What exists today | Proposed |
+|---|---|---|
+| Hold reason | `competition_opportunity.finalization_hold_reason`: `fee_conditions_not_bound`, `tariff_configuration_unavailable`, `deadline_configuration_unavailable`, `tiered_tariff_inputs_unavailable`, `fee_fx_rate_unavailable`, and the ledger holds of FEE-tiered-settled-volume.md | Shown as stored, with a fixed Persian text per code |
+| Hold start and duration | Not stored as such. The closure record has the end of the competition; the hold reason is written at each attempt | Add a `hold_started_at` written once when a hold begins and cleared with it (a migration, with the build) |
+| Last recovery attempt | The pending `allocation_resume` job: `attempt_count`, `run_at` (next attempt), `last_error`; `updated_at` of the competition row changes at each attempt | Shown from those; no new store |
+| Current recovery state | Derivable: held and retrying, or released (`finalization_hold_reason` null) | `held_retrying` \| `released` |
+| Required dependency | Follows from the reason: bound fee conditions, Tiered inputs, an FX rate | A fixed mapping from reason to dependency and to the owner of that dependency |
+| Operator visibility | None | A read-only list and detail in Admin. **Which permission key: owner decision.** Until then nobody but the singleton Super Admin |
+| Escalation | None | An event when a hold begins and one when it ends (`allocation.hold_started`, `allocation.hold_released`), carrying reason, times and the opportunity id, no financial amounts and no party data. **Whether, when and to whom anything is sent: owner decision, with Agent3** |
+| Recovery | The retry job releases the hold when the input exists; the allocation and its invoices are created once | Unchanged. No manual release, no override |
+| Incident closure | None | The hold-released event closes it; a hold that ends in `closed_no_winner` or cancellation closes it too |
+
+Not proposed: any change to a held competition's financial conditions, any substitute rate, any state of the invoice or the competition.
+
+---
+
+## G. Financial integration — implementation and acceptance plan (not started; depends on others)
+
+The financial workflow is **not operational**. Built and tested in CI against PostgreSQL only: the two commands as functions, the ledger, the consumer functions. Not built: routes, authorization, a running publisher, any real broker delivery.
+
+| Step | Work | Needs first | Acceptance (real components, synthetic data) |
+|---|---|---|---|
+| 1 | Synchronize PR #40, then PR #44, with `main`; take `admin-idp.ts`, `operator-token.ts`, session refresh and token acquisition from PR #42 and PR #50 unchanged, keep no second implementation; use `command-delivery.ts` | PR #42 (and #50) on `main` | CI; Flyway order V6, V7, V8, V9 in one database |
+| 2 | Routes for `confirmPayment` and `withdrawPaymentConfirmation` in `contract-service` with the dual-token contract; withdrawal only for the singleton Super Admin, no delegable key | Step 1; an approved audience and client (E-5) | Unauthorized, non-Super-Admin, revoked role, revoked session, expired and forged tokens, replay, direct access, against real Keycloak |
+| 3 | Unknown outcome: a command without an answer is `504 COMMAND_OUTCOME_UNKNOWN`. It is not shown as failed or unchanged and is never replayed automatically; the operator reads the state, and a repeat uses the same request id, which the command replays without a second effect | Step 2 | Connection cut after commit: one confirmation, one event, the repeat returns the first result |
+| 4 | Outbox publisher in `contract-service`; invoice read from `competition-service` before confirming | Service credentials | Commit and outbox in one transaction; publisher restart; nothing lost, nothing sent twice as a new fact |
+| 5 | Real RabbitMQ delivery of both events to the ledger consumer | Step 4 | Duplicate, delayed and out-of-order delivery, dead-letter, consumer restart; invoice recomputation and reversal exactly once |
+| 6 | Canonical trading party from identity in the ledger and the reads | PR #45 on `main`; services realm | Aggregation by party across representatives; `403`/`503` cases of E.3 |
+| 7 | Debt posting and the eligibility bars | Owner of that work (C.3) | Debt restored after a withdrawal bars participation; reconfirmation clears it |
+| 8 | Read routes of part E | E.7 decided; Agent4's review | E.8 |
+
+Not part of the plan: partial payments, refunds, Tiered activation, non-IRR operations, historical import or backfill. The identity half of the historical data assessment is pending with the infrastructure owner.
