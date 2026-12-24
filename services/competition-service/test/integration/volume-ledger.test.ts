@@ -8,7 +8,8 @@ import {
   executeHistoricalImport, onPaymentConfirmed, planHistoricalImport, reconcileLedger, recordPaymentConfirmation,
   withdrawPaymentConfirmation, type CorrectionInput,
 } from "../../src/competition/volume-ledger";
-import { getPool, query } from "../../src/infra/db";
+import { planIdentityMapping, type PartyResolution } from "../../src/competition/identity-mapping-plan";
+import { getPool, query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
@@ -846,4 +847,106 @@ test("producer contract v1: the payload contract-service writes is consumed as i
     [first, late].map((e) => [e.payload.payment_confirmation_id, iso(when), iso(when + HOUR), e.event_id]),
   );
   assert.equal((await events("fee.settlement_conflict")).length + (await events("fee.settlement_rejected")).length, 0);
+});
+
+test("identity mapping dry run (PROPOSED, A.7): read-only report of mapped, unmapped and colliding ids; totals are preserved and nothing is written", async () => {
+  await fresh();
+  // Synthetic ids. Two ids recorded before the contract belong to party P; U has no approved mapping;
+  // L3 and L4 would both become Q although they are the two sides of one allocation.
+  const [P, L1, L2, U, Q, L3, L4, orgA, orgB] = Array.from({ length: 9 }, () => randomUUID());
+  await settledDeal(orgA, actor(L1), 40_000, tehran("2027-03-10", "09:00:00.000"));
+  await settledDeal(orgB, actor(L2), 30_000, tehran("2027-03-10", "10:00:00.000"));
+  const withUnmapped = await settledDeal(P, actor(U), 20_000, tehran("2027-03-10", "11:00:00.000"));
+  const selfDeal = await settledDeal(L3, actor(L4), 10_000, tehran("2027-03-10", "12:00:00.000"));
+
+  const step = (partyId: string, kind = "pre_contract_id") => ({ mappingId: randomUUID(), kind, partyId, effectiveAt: "2027-03-12T00:00:00.000+03:30" });
+  const answers = new Map<string, Omit<PartyResolution, "contractVersion" | "recordedId">>([
+    [P, { status: "canonical", partyId: P, reason: null, steps: [] }],
+    [orgA, { status: "canonical", partyId: orgA, reason: null, steps: [] }],
+    [orgB, { status: "canonical", partyId: orgB, reason: null, steps: [] }],
+    [L1, { status: "mapped", partyId: P, reason: null, steps: [step(P)] }],
+    // Two steps: first to an intermediate party, then joined to P. Identity names the final party.
+    [L2, { status: "mapped", partyId: P, reason: null, steps: [step(randomUUID()), step(P, "party_join")] }],
+    [L3, { status: "mapped", partyId: Q, reason: null, steps: [step(Q)] }],
+    [L4, { status: "mapped", partyId: Q, reason: null, steps: [step(Q)] }],
+  ]);
+  let asked: string[] = [];
+  const resolve = async (recordedId: string): Promise<PartyResolution> => {
+    asked.push(recordedId);
+    // An id identity does not know answers like an unmapped one.
+    return { contractVersion: 1, recordedId, ...(answers.get(recordedId) ?? { status: "unmapped", partyId: null, reason: "NO_APPROVED_MAPPING", steps: [] }) };
+  };
+  const tables = ["party_volume_entry", "invoice", "invoice_settlement", "volume_ledger_milestone", "party_tier_determination", "outbox_message", "volume_correction"];
+  const snapshot = async () => Promise.all(tables.map((t) => count(t)));
+  const before = await snapshot();
+
+  // The dry run works inside a read-only transaction: it cannot write.
+  const plan = await withTransaction(async (db) => {
+    await db.query("SET TRANSACTION READ ONLY");
+    return planIdentityMapping(db, resolve);
+  });
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual([...asked].sort(), [P, L1, L2, U, L3, L4, orgA, orgB].sort());
+
+  const row = (id: string) => plan.rows.find((r) => r.recordedId === id)!;
+  assert.deepEqual([row(L1).classification, row(L1).partyId, row(L1).netVolumeIrr, row(L1).mappingVersion, row(L1).mappingKind], ["mapped", P, "40000", 1, "pre_contract_id"]);
+  assert.deepEqual([row(L2).classification, row(L2).partyId, row(L2).mappingVersion, row(L2).mappingKind, row(L2).effectiveAt], ["mapped", P, 2, "party_join", "2027-03-11T20:30:00.000Z"]);
+  assert.equal(row(L2).mappingId, answers.get(L2)!.steps[1].mappingId);
+  assert.deepEqual([row(U).classification, row(U).partyId, row(U).reason, row(U).netVolumeIrr], ["unmapped", null, "NO_APPROVED_MAPPING", "20000"]);
+  assert.deepEqual([row(P).classification, row(P).invoices, row(P).ledgerEntries], ["canonical", 1, 1]);
+
+  // Impact: P's own 20,000 plus 40,000 and 30,000 recorded under its earlier ids. U is not attributed to anyone.
+  const impact = (id: string) => plan.impactByParty.find((p) => p.partyId === id)!;
+  assert.deepEqual([impact(P).recordedIds, impact(P).volumeUnderOwnIdIrr, impact(P).volumeAfterMappingIrr], [[P, L1, L2].sort(), "20000", "90000"]);
+  assert.deepEqual([impact(Q).volumeUnderOwnIdIrr, impact(Q).volumeAfterMappingIrr], ["0", "20000"]);
+  // Reconciliation checkpoint: the mapping moves volume between views and never creates or loses any.
+  assert.deepEqual(
+    [plan.checkpoints.totalNetVolumeIrr, plan.checkpoints.totalAfterMappingIrr, plan.checkpoints.recordedIds, plan.checkpoints.canonical, plan.checkpoints.mapped, plan.checkpoints.unmapped, plan.checkpoints.refused],
+    ["200000", "200000", 8, 3, 4, 1, 0],
+  );
+  // Both sides of one allocation would be one party: reported, never resolved here.
+  assert.deepEqual(plan.collisions, [{ kind: "both_sides_of_one_allocation", allocationId: selfDeal.organizerInvoice.allocation_id, partyId: Q, recordedIds: [L3, L4].sort() }]);
+  assert.equal(plan.checkpoints.complete, false);
+
+  // The same data and answers give the same report; a changed answer gives another.
+  asked = [];
+  assert.equal((await planIdentityMapping(getPool(), resolve)).reportSha256, plan.reportSha256);
+  answers.set(U, { status: "mapped", partyId: P, reason: null, steps: [step(P)] });
+  const withU = await planIdentityMapping(getPool(), resolve);
+  assert.notEqual(withU.reportSha256, plan.reportSha256);
+  // U was the participant of a competition P organized: mapping it to P is the same collision.
+  assert.deepEqual(withU.collisions.map((c) => [c.kind, "allocationId" in c ? c.allocationId : null]).sort(), [
+    ["both_sides_of_one_allocation", selfDeal.organizerInvoice.allocation_id], ["both_sides_of_one_allocation", withUnmapped.organizerInvoice.allocation_id],
+  ].sort());
+  answers.delete(U);
+
+  // Answers that cannot be trusted are refused per id, and the plan is incomplete.
+  const invalid: Array<[string, Omit<PartyResolution, "contractVersion" | "recordedId">]> = [
+    ["the last step does not lead to the party", { status: "mapped", partyId: P, reason: null, steps: [step(randomUUID())] }],
+    ["mapped answer without steps", { status: "mapped", partyId: P, reason: null, steps: [] }],
+    ["canonical answer names another party or carries steps", { status: "canonical", partyId: P, reason: null, steps: [] }],
+    ["unmapped answer carries a party", { status: "unmapped", partyId: P, reason: null, steps: [] }],
+    ["unknown step kind", { status: "mapped", partyId: P, reason: null, steps: [step(P, "merged_by_name")] }],
+  ];
+  for (const [detail, answer] of invalid) {
+    answers.set(L1, answer);
+    const refused = await planIdentityMapping(getPool(), resolve);
+    assert.deepEqual(refused.collisions.filter((c) => c.kind === "identity_answer_invalid"), [{ kind: "identity_answer_invalid", recordedId: L1, detail }], detail);
+    assert.deepEqual([refused.rows.find((r) => r.recordedId === L1)!.classification, refused.checkpoints.refused, refused.checkpoints.totalAfterMappingIrr], ["refused", 1, "200000"], detail);
+  }
+  // One mapping decision cannot be the last step of two ids.
+  const shared = step(P);
+  answers.set(L1, { status: "mapped", partyId: P, reason: null, steps: [shared] });
+  answers.set(L2, { status: "mapped", partyId: P, reason: null, steps: [shared] });
+  assert.deepEqual((await planIdentityMapping(getPool(), resolve)).collisions.filter((c) => c.kind === "mapping_id_reused"), [{ kind: "mapping_id_reused", mappingId: shared.mappingId, recordedIds: [L1, L2].sort() }]);
+  // A target that identity itself reports as mapped elsewhere is not final.
+  answers.set(L1, { status: "mapped", partyId: L2, reason: null, steps: [step(L2)] });
+  answers.set(L2, { status: "mapped", partyId: P, reason: null, steps: [step(P)] });
+  assert.deepEqual((await planIdentityMapping(getPool(), resolve)).collisions.filter((c) => c.kind === "target_not_final"), [{ kind: "target_not_final", recordedId: L1, partyId: L2 }]);
+
+  // Identity unreachable, or another contract version: no report at all, or every id refused. Nothing is guessed.
+  await assert.rejects(planIdentityMapping(getPool(), async () => { throw new Error("identity unavailable"); }), /identity unavailable/);
+  const wrongVersion = await planIdentityMapping(getPool(), async (recordedId) => ({ ...(await resolve(recordedId)), contractVersion: 2 }));
+  assert.deepEqual([wrongVersion.checkpoints.refused, wrongVersion.checkpoints.complete, wrongVersion.impactByParty.length], [8, false, 0]);
+  assert.deepEqual(await snapshot(), before);
 });

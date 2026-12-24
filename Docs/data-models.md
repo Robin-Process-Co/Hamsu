@@ -1100,6 +1100,8 @@ Indexes: `(invoice_id)`.
 
 On success, emit `payment.confirmed` carrying at least `invoice_id` for eventual invoice status sync in `PG-competition`.
 
+**Implementation note (2026-12-24, PR #44, not merged):** migration `V2__payment_confirmation.sql` of `contract-service` creates this table and `outbox_message` (§0). It also carries `paid_at`, `amount`, `currency`, `request_id`, `correlation_id` and `created_at`, which the `payment.confirmed` contract needs persisted. **Those six columns are PROPOSED, not part of this approved model:** see `proposals/FEE-settlement-integration.md` §B.6. Rows are append-only. No route writes the table yet.
+
 ### 5.5 `payment_receipt`
 
 - `receipt_id` UUID PK

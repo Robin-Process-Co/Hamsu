@@ -153,13 +153,74 @@ Each alias holds the identity reference, the report hash and the approval. The d
 
 **Wrong mapping.** Ended by a further record (`supersedes_alias_id`) from a further identity decision, effective from the next Tehran day; past determinations stay as issued.
 
+### A.8 Integration contract for the mapping (ledger side) — PROPOSED
+
+`identity-service` is the only authority for the canonical party. The ledger stores what identity states and compares ids; it reads no name, document or account.
+
+| Item | Source | In the ledger (proposed alias record, A.7.2) |
+|---|---|---|
+| Original party id | The id on the ledger row or invoice | `recorded_id`. Never rewritten |
+| Canonical party id | `partyId` of the resolution answer (final party) | `trading_party_id` |
+| Mapping decision identifier | `mappingId` of the last step | `identity_mapping_reference`, unique |
+| Mapping version | Number of approved steps for the id; a later join adds a step | A new alias record that supersedes the earlier one; the count is kept in the report |
+| Effective timestamp | `effectiveAt` of the step | Stored as stated. Aggregation follows the alias from the later of that time and the Tehran day after the ledger recorded it |
+| Resolution status | `canonical`, `mapped`, `unmapped` | Only `mapped` creates an alias. `unmapped` and an invalid answer create nothing |
+| Audit reference | `mappingId` (identity audit record), the dry-run report SHA-256, the owner's approval reference | On every alias and in its outbox event |
+| Conflict detection | A.7.3, computed by the dry run | Any collision stops the run |
+| Idempotent processing | Unique `mappingId`; one active alias per `recorded_id` | A repeated answer writes nothing |
+| Reconciliation checkpoints | Totals before and after, per party and overall | The total net volume must be identical before and after; the dry run reports both |
+
+**Financial policy proposed (not approved):** original entries are kept; recorded ids are never rewritten; eligible historical volume is read under the approved canonical party for future determinations only; no entry is counted twice; issued fees, determinations and invoices stay as they are; a mapping never moves permissions, account ownership, contractual rights or funds — it changes only which rows one future tier determination adds up.
+
+**Dry run (built, read-only, not run on real data):** `services/competition-service/src/competition/identity-mapping-plan.ts`. It lists the recorded ids of invoices and ledger rows, asks identity for each through a supplied read, and reports per id the classification, party, mapping identifier, version and effective time; the collisions of A.7.3; per party the volume under its own id and after mapping; the checkpoints; and a SHA-256 of the report. It writes nothing (tested inside a read-only transaction), creates no alias table and changes no aggregation. Identity is a test double in its test: the resolution read has no caller credentials yet.
+
+### A.9 Decisions A-6 to A-9 — alternatives and financial consequences
+
+**A-6. Approval of the mapping strategy and of each run.**
+
+| Alternative | Consequence |
+|---|---|
+| a. Approve the strategy once; every run needs approval of its own dry-run report by hash (proposed) | The owner sees the exact ids, amounts and collisions before anything changes. Slower; nothing moves without a named report |
+| b. Approve the strategy and let runs execute when the dry run is clean | Faster. A wrong identity mapping would change fees from the next day without a person having seen the amounts |
+| c. No historical mapping; volume starts at the contract | Simplest. Every party begins in the first tier (highest rate) regardless of earlier trading; parties with history pay more than the approved rule intends |
+
+**A-7. An id that cannot be mapped, once Tiered is active.**
+
+| Alternative | Consequence |
+|---|---|
+| a. Hold only the determinations that need that id; no fee is issued for them until it is mapped (proposed) | No wrong fee is issued. Allocations of that party wait, which delays its invoices and the platform's revenue from them |
+| b. Treat its volume as zero | The party pays the first-tier rate. If it really had volume, it is overcharged and the invoice cannot be recalculated later (D-028, D-029). Contradicts "missing is not zero" (D-169) |
+| c. Charge the Fixed rate instead | Forbidden by the approved rule: Fixed is never a fallback for Tiered |
+| d. Keep Tiered inactive for everyone until every id is mapped | No party is treated differently. One unresolvable id blocks the tariff for all |
+
+**A-8. Both sides of one allocation resolve to one party.**
+
+| Alternative | Consequence |
+|---|---|
+| a. Count neither side for that party until the owner rules on the case (proposed) | The party's volume is lower until ruled, so it may sit in a tier with a higher rate. No volume is created by a party trading with itself |
+| b. Count it once | Half of the recorded amount counts. Needs a rule for which side |
+| c. Count both sides | A party could raise its own tier by trading with itself: the fee rate falls for all its later trades |
+| d. Refuse the identity mapping itself | The duplicate stays split; the collision is returned to identity for another decision |
+
+**A-9. Who approves a mapping run.**
+
+| Alternative | Consequence |
+|---|---|
+| a. The singleton Super Admin only, not delegable (proposed; same as D-168 corrections) | One accountable person for a change that moves fee rates. Runs wait for that person |
+| b. A dedicated grantable permission | More people can approve; a new permission key must be approved and assigned (none is invented here) |
+| c. Maker-checker between two operators | Two people see each run. Needs the roles to be defined |
+
+In every alternative the approval is of one report by its hash, and the mapping itself still comes from identity under its own approval (PR #45, TP-3 and TP-7).
+
 ## B. `payment.confirmed` — proposed contract
 
-**DRAFT.** `contract-service` is the system of record (D-063) and owns this event; D-110 fixes only that it carries `invoice_id`. No producer exists. The consumer in `competition-service` is built against the draft below and has been exercised only with events constructed by tests. **That is not an operational integration.**
+**Ownership (established 2026-12-24 from the decisions and the code, not from the service name):** D-063 makes `contract-service` / `PG-contract` the system of record of payment confirmation; D-110 keys the confirmation by `invoice_id` with at most one success per invoice; `data-models.md` §5.4 places the `payment_confirmation` table there; D-005 names who may confirm. `competition-service` owns the invoice and must not become a second confirmation authority (`fees-invoices-payment.md` §7). In the code `contract-service` was an empty skeleton (health endpoint and a placeholder migration): no table, no command and no outbox. No session had it as its task; the owner assigned its resolution to Agent2 on 2026-12-24.
+
+**State: PREPARED, NOT OPERATIONAL.** The producer's transaction exists in `contract-service` (B.6). It has no route, no operator authorization, no invoice read and no running publisher, so no real `payment.confirmed` can be produced. The consumer in `competition-service` has been exercised only with events constructed by tests. **This is not an operational integration.**
 
 ### B.1 Envelope
 
-The standard envelope (D-065): `event_id` (unique), `event_type: "payment.confirmed"`, `schema_version`, `timestamp` (publication time), `aggregate_id`, `actor_id`, `correlation_id`, plus a proposed `causation_id` (the event or command that caused this one). `causation_id` is not part of the envelope today; adding it is a shared-contract change.
+The standard envelope (D-065): `event_id` (unique), `event_type: "payment.confirmed"`, `schema_version`, `timestamp` (publication time), `aggregate_id`, `actor_id`, `correlation_id`, plus `causation_id` (the event or command that caused this one). `causation_id` is not part of the shared envelope; the producer therefore carries it in the payload (the request id of the confirming command) until B-2 is decided. `schema_version` is 1.
 
 ### B.2 Payload and ownership of every field
 
@@ -169,11 +230,12 @@ The standard envelope (D-065): `event_id` (unique), `event_type: "payment.confir
 | `payment_confirmation_id` | string | `contract-service` | Idempotency identity of the fact |
 | `allocation_id` | UUID | `competition-service` issued it; echoed | Must equal the invoice's allocation, else refused |
 | `trading_party_id` | opaque | `identity-service`; echoed | Must equal the invoice's liable party, else refused |
-| `amount` | decimal string | `contract-service`: the amount confirmed as settled | Must equal the invoice's fee amount exactly, else refused |
-| `currency` | string | `contract-service` | Must equal the invoice's currency, else refused |
+| `amount` | decimal string | `competition-service` owns the invoice's fee amount; `contract-service` reads it, stores it with the confirmation and echoes it | Must equal the invoice's fee amount exactly, else refused |
+| `currency` | string | The invoice (`competition-service`); stored and echoed. Only `IRR` can be confirmed | Must equal the invoice's currency, else refused |
 | `paid_at` | time | `contract-service`: when the money was paid | Evidence only. Never decides a window |
 | `confirmed_at` | time | `contract-service`: when the confirmation was authorized (D-005) | The settlement time of D-167 |
 | `fully_settled` | boolean | `contract-service` | Only `true` can credit volume |
+| `causation_id` | UUID | `contract-service`: the request id of the confirming command | Not read |
 
 Echoed fields are checks, not sources: the ledger takes the allocation, the party, the fee and the basis from its own invoice. The credited volume is the allocation's transaction amount, never the fee paid. Amounts are decimal strings and are compared exactly.
 
@@ -198,14 +260,34 @@ Echoed fields are checks, not sources: the ledger takes the allocation, the part
 
 The ledger's reconciliation compares settled invoices with credits inside `competition-service`. It cannot see a confirmation that `contract-service` holds and never delivered. A complete reconciliation needs a read of confirmations by period from `contract-service`; that interface does not exist and is the producer's to define.
 
+### B.6 The producer in `contract-service` (built on this branch; not wired)
+
+- **Migration `V2__payment_confirmation.sql`:** `payment_confirmation` as in `data-models.md` §5.4, and `outbox_message` as in §0. Added to the documented columns, because the owner's contract requires them to be persisted before they can be published: `paid_at`, `amount`, `currency`, `request_id`, `correlation_id`, `created_at`. **These additions are proposed; recording them in `data-models.md` needs the owner's approval and a decision identifier.** Constraints: one success per invoice; `paid_at` not later than `confirmed_at`; `IRR` only; a successful row is complete; rows cannot be updated or deleted.
+- **`confirmPayment`** (`src/payment/payment-confirmation.ts`): validates the command; replays a repeated `request_id`; sets `confirmed_at` from the service clock; refuses a payment time later than that clock (PROPOSED rule, part D); reads allocation, liable party, amount, currency and status from the invoice owner; inserts the confirmation and the outbox event in one transaction. The event is built from the stored row.
+- **No second source of truth:** the service keeps no invoice. The amount comes from the invoice owner at confirmation time and is checked again by the consumer against the invoice.
+- **Fail closed:** the invoice read is a port whose default refuses with `INVOICE_SOURCE_UNAVAILABLE`. No approved read from `competition-service` exists (B-3), so in a deployed service nothing could be confirmed.
+- **Not built, deliberately:** an HTTP route; the operator authorization (waits for PR #42; D-005 permission and the Admin flow); the broker publisher process and its credentials (infrastructure, Agent1); receipts (`payment_receipt`); rejection records; the withdrawal of part C.
+
+| Test (`contract-service/test/integration/payment-confirmation.test.ts`, PostgreSQL in CI) | Shows |
+|---|---|
+| Confirmation and event are one transaction | Row and event agree field by field; three independent times |
+| Authoritative state | No invoice answer, unknown invoice, wrong currency, closed invoice, invalid amount: nothing stored, no event |
+| Duplicates | Replay of a command; reuse of a request id refused; second confirmation refused; ten concurrent commands confirm once |
+| Rollback | When the event cannot be written the confirmation does not exist; the command can be repeated |
+| Producer restart | An unacknowledged event is sent again with the same `event_id`, in order; a published one is not repeated |
+| Immutability | Update and delete are refused |
+| Payment time | Future and offset-less times refused; the boundary accepted; UTC storage of a Tehran statement |
+
+Consumer side (`competition-service`, test "producer contract v1"): the producer's exact payload is consumed; a redelivery after a consumer restart and a delayed event for the other party credit once each. Duplicate, out-of-order and concurrent cases are in the tests of B.3. In all of them the event is constructed by the test.
+
 ### B.5 Decisions and work needed
 
 | # | Item |
 |---|---|
-| B-1 | An implementer for `contract-service` payment confirmation, and the final payload |
+| B-1 | Resolved in part: Agent2 prepares the producer (B.6). Open: approval of payload version 1 and of the added columns; the confirming command and its authorization (after PR #42); the publisher's broker credentials (Agent1) |
 | B-2 | Whether `causation_id` joins the shared envelope |
-| B-3 | The reconciliation read from `contract-service` |
-| B-4 | Whether `amount` means the fee settled under this confirmation (assumed here) |
+| B-3 | Two service reads, both needing the service-token realm that is not provisioned: the invoice read from `competition-service` that the producer requires, and the read of confirmations by period from `contract-service` for reconciliation |
+| B-4 | Whether `amount` means the fee settled under this confirmation (assumed here). A partial payment is not a confirmation (D-032: debt clears only by full settlement) |
 
 ---
 
@@ -251,6 +333,51 @@ The invoice statuses are `issued`, `debt_posted`, `partially_paid`, `settled`, `
 | **b (proposed)** | Back to the status it had before the confirmation (`issued` or `debt_posted`), with `settled_at` cleared and the transition recorded | The debt and eligibility consequences of an unpaid invoice return; these belong to rules outside the ledger and must be confirmed |
 | c | A new status such as `settlement_withdrawn` | Changes the approved status list |
 
+### C.6 State transition matrix — PROPOSED, for owner approval before any activation
+
+Two records, each with its own owner. Neither is ever edited: every transition appends.
+
+**Payment confirmation (`contract-service`)**
+
+| # | From | Operation | To | Effect |
+|---|---|---|---|---|
+| P1 | none | Authorized confirmation of full settlement | `succeeded` | `payment.confirmed` |
+| P2 | none | Evidence reviewed and not accepted | `rejected` | No event |
+| P3 | `succeeded` | **Administrative revocation**: the confirmation was wrong (wrong invoice, wrong party, funds never arrived) | `succeeded` row unchanged + withdrawal record | `payment.confirmation_withdrawn`, reason `confirmed_in_error` |
+| P4 | `succeeded` | **Correction of evidence** (wrong payment time or reference; the payment itself is valid) | Withdrawal record, then a new confirmation with a new id | Withdrawn, then confirmed again; never an edit of the first |
+| P5 | `succeeded` | **Actual bank refund**: the funds were received and later returned | `succeeded` row unchanged + withdrawal record, reason `funds_returned`, with the refund time and bank reference | `payment.confirmation_withdrawn` |
+| P6 | withdrawn | New valid payment | New `succeeded` row (the partial unique rule counts only confirmations that are not withdrawn) | `payment.confirmed` with a new id |
+| P7 | withdrawn | A second withdrawal of the same confirmation | Refused | Same request id: the first result. Another request: refused |
+| P8 | `rejected` | Any withdrawal | Refused | Nothing to withdraw |
+
+**Fee invoice (`competition-service`)**
+
+| # | From | Event | To (proposed, option b of C.4) | Ledger | Debt and eligibility |
+|---|---|---|---|---|---|
+| I1 | `issued` / `debt_posted` | `payment.confirmed`, full | `settled` | Credit when the competition is `Closed, allocated` | Debt cleared (existing rule) |
+| I2 | `issued` / `debt_posted` | Partial payment | `partially_paid` — **no producer, no rule; not built** | Nothing. A partial payment is never volume | Debt stays (D-032: only full settlement clears it) |
+| I3 | `partially_paid` | Further payments reaching the full amount, then confirmation | `settled` | One credit, at the confirmation | Cleared |
+| I4 | `settled` | `payment.confirmation_withdrawn` (P3, P5) | The status before the confirmation, `settled_at` cleared | Reversal row of the same amount, counting from the next Tehran day | **Open (C-2):** the debt and the restriction return |
+| I5 | status after I4 | `payment.confirmed` with a new id (P6) | `settled` | A new credit, from its own time | Cleared |
+| I6 | `settled` | A second `payment.confirmed` with another id | unchanged | Refused: `fee.settlement_conflict` | — |
+| I7 | `voided` | Any confirmation | unchanged | Refused | — |
+| I8 | any | Withdrawal of a confirmation the ledger never received | unchanged | Recorded; nothing to reverse; reported by reconciliation | — |
+
+**Rules that hold in every row**
+
+| Topic | Rule proposed |
+|---|---|
+| Revocation and refund | Both exclude the volume from future determinations. They differ only in the recorded reason and evidence; a refund also carries the bank's return time |
+| Multiple payments for one invoice | The confirmation is one fact about full settlement. Individual transfers are evidence (`payment_receipt`), not confirmations; their sum is checked by the confirming operator, not added by the ledger |
+| Concurrent corrections | One withdrawal per confirmation (unique rule); the second concurrent command is refused or replayed |
+| Duplicate commands | Request id: same request replays, different request refused |
+| History | Fees, invoices amounts and past tier determinations are never recalculated; the reversal counts from the next Tehran day |
+| Contracts, allocations, commitments | Never cancelled or changed by a correction. Any consequence for them is a separate, authorized decision |
+| Authority | Singleton Super Admin only, verified from the operator token (PR #42) and the current session; no caller-stated authority |
+| Reconciliation | Read-only comparison of confirmations and withdrawals in `contract-service` with settlements, corrections and ledger rows in `competition-service`; a difference is reported, never repaired automatically |
+
+Nothing in this matrix is active. The existing ledger function implements I4 as "invoice unchanged" (option a) and stays closed.
+
 ### C.5 Decisions needed
 
 | # | Decision |
@@ -259,6 +386,8 @@ The invoice statuses are `issued`, `debt_posted`, `partially_paid`, `settled`, `
 | C-2 | Invoice state after a withdrawal (C.4), and its effect on debt and eligibility |
 | C-3 | Approval of the rules in C.3 |
 | C-4 | Authorization to open the command, after the operator-token integration is accepted |
+| C-5 | Approval of the matrix of C.6, in particular P4 to P6 (a withdrawn confirmation frees the invoice for a new one) and I2 (partial payments stay unsupported) |
+| C-6 | Whether a bank refund (P5) has consequences beyond the ledger: debt, eligibility, the contract. Proposed: debt returns, nothing is cancelled automatically |
 
 ---
 
@@ -270,6 +399,7 @@ The invoice statuses are `issued`, `debt_posted`, `partially_paid`, `settled`, `
 |---|---|---|
 | Payment time (`paid_at`) | `contract-service`, from the payment evidence | Evidence only |
 | Confirmation time (`confirmed_at`) | `contract-service`, when the confirmation is authorized | Settlement time of D-167 |
+| Record time (`created_at`) | `contract-service`, when the row is written | Audit only |
 | Publication time (envelope `timestamp`) | The publisher | Nothing in the ledger |
 
 The ledger adds a fourth, its own: the time it recorded the fact, which decides the cutoff of D-166.
@@ -281,8 +411,11 @@ The ledger adds a fourth, its own: the time it recorded the fact, which decides 
 3. `paid_at` later than `confirmed_at` is contradictory and refused as a conflict. The database also refuses to store it.
 4. A refused confirmation is not kept for later: it does not begin to count when its date arrives. The producer must send a correct one.
 5. No tolerance for clock difference is applied. Whether a tolerance is wanted, and how large, is a decision.
+6. The producer applies the same rule first: `confirmed_at` is its own clock and is never taken from the caller; a `paid_at` later than that clock is refused with `PAYMENT_DATED_IN_FUTURE`, and a time without an offset is refused instead of being read as local time.
+7. A **scheduled** payment (one that is planned for a later date) is not a completed payment and cannot be confirmed. Nothing stores it as a pending confirmation; it is confirmed when it has happened.
+8. Times are stored in UTC. Tehran calendar days are computed from the UTC instant (D-166); a payment stated in Tehran time is the same instant.
 
-Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PROPOSED rule)": one millisecond after the clock, far in the future, a future payment time, payment after confirmation, the exact boundary, a later allocation proving zero volume, and an event whose publication time is in the past while its confirmation time is in the future.
+Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PROPOSED rule)": one millisecond after the clock, far in the future, a future payment time, payment after confirmation, the exact boundary, a later allocation proving zero volume, and an event whose publication time is in the past while its confirmation time is in the future. Producer: `contract-service/test/integration/payment-confirmation.test.ts`, "payment time (PROPOSED rule)".
 
 ### D.3 Decisions needed
 
