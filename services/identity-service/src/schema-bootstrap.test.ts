@@ -205,7 +205,7 @@ async function run() {
   const dir = mkdtempSync(join(tmpdir(), "identity-sql-"));
   for (const f of files) copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(dir, f));
   writeFileSync(
-    join(dir, "V11__synthetic_after_v10.sql"),
+    join(dir, "V99__synthetic_later.sql"),
     "ALTER TABLE organization ADD COLUMN synthetic_probe TEXT;\nALTER TABLE organization ADD COLUMN no_such_type_probe NOT_A_TYPE;\n",
   );
   await assert.rejects(applyIdentitySchemaBootstrap(dir));
@@ -214,16 +214,16 @@ async function run() {
        WHERE table_name = 'organization' AND column_name = 'synthetic_probe') AS exists`,
   );
   assert.equal(probe[0].exists, false, "a failed migration file leaves no partial change");
-  const { rows: notRecorded } = await query(`SELECT 1 FROM schema_bootstrap WHERE filename = 'V11__synthetic_after_v10.sql'`);
+  const { rows: notRecorded } = await query(`SELECT 1 FROM schema_bootstrap WHERE filename = 'V99__synthetic_later.sql'`);
   assert.equal(notRecorded.length, 0);
   writeFileSync(
-    join(dir, "V11__synthetic_after_v10.sql"),
+    join(dir, "V99__synthetic_later.sql"),
     "ALTER TABLE organization ADD COLUMN IF NOT EXISTS synthetic_probe TEXT;\n",
   );
-  assert.deepEqual((await applyIdentitySchemaBootstrap(dir)).applied, ["V11__synthetic_after_v10.sql"]);
+  assert.deepEqual((await applyIdentitySchemaBootstrap(dir)).applied, ["V99__synthetic_later.sql"]);
   await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
-  const freshEleven = await applyIdentitySchemaBootstrap(dir);
-  assert.deepEqual(freshEleven.applied, [...files, "V11__synthetic_after_v10.sql"]);
+  const freshLater = await applyIdentitySchemaBootstrap(dir);
+  assert.deepEqual(freshLater.applied, [...files, "V99__synthetic_later.sql"]);
   assert.equal((await applyIdentitySchemaBootstrap(dir)).applied.length, 0);
   rmSync(dir, { recursive: true, force: true });
 
