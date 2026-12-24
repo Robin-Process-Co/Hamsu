@@ -344,9 +344,94 @@ Times are ISO-8601 UTC with milliseconds.
 1. One notification per `dedupe_key`. The publisher already emits each event once; the key protects against redelivery.
 2. `config.sync_recovered` closes the incident. A later outage has another `incident_id`.
 3. The two services are independent: both may report the same outage of `config-service`, each with its own incident.
-4. An emitted event is not a delivered alert. Delivery to a recipient is proven only by the provider's own evidence, recorded per recipient by the notification platform. Nothing in these services reports an SMS as sent.
+4. **Order is not guaranteed between events.** The consumer orders by content, never by arrival: incidents of one service by `incident_started_at`; inside one incident `config.sync_stale`, then `config.sync_blocked`, then `config.sync_recovered`.
+5. **A recovery closes only the incident it names.** `config.sync_recovered` with `incident_id` X closes X and nothing else. A recovery of an older incident that arrives after a newer incident of the same service has opened leaves the newer one open.
+6. **Nothing reopens a closed incident.** A stale or blocked event that arrives after the recovery of its own incident is recorded and raises no alert.
+7. A recovery whose incident the consumer has never seen (its stale event is still in transit) is kept as the closure of that incident, so the late stale event raises no alert.
+8. An emitted event is not a delivered alert. Delivery to a recipient is proven only by the provider's own evidence, recorded per recipient by the notification platform. Nothing in these services reports an SMS as sent.
 
-### 14.5 State
+### 14.5 Representative payloads
+
+One outage of `competition-service`, running on configuration version 7. The last successful synchronization was at 10:00:00; the first reconciliation past 300 s reported it at 10:05:20, the first past 900 s at 10:15:20, and synchronization succeeded again at 10:21:40. Envelope fields other than `event_type` and `schema_version` are omitted.
+
+```json
+{
+  "event_type": "config.sync_stale",
+  "schema_version": 2,
+  "payload": {
+    "incident_id": "config-sync:competition-service:2027-01-10T10:05:20.000Z",
+    "dedupe_key": "config-sync:competition-service:2027-01-10T10:05:20.000Z:config.sync_stale",
+    "affected_service": "competition-service",
+    "severity": "warning",
+    "applied_version_no": 7,
+    "applied_config_version_id": "0b9d3c1e-5a52-4f0e-9c7e-2f1d6a8b4c10",
+    "incident_started_at": "2027-01-10T10:05:20.000Z",
+    "observed_at": "2027-01-10T10:05:20.000Z",
+    "failure_started_at": "2027-01-10T10:00:00.000Z",
+    "failure_duration_seconds": 320,
+    "restriction_active": false,
+    "recovered_at": null,
+    "incident_duration_seconds": null,
+    "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
+    "service": "competition-service",
+    "age_seconds": 320.412
+  }
+}
+```
+
+```json
+{
+  "event_type": "config.sync_blocked",
+  "schema_version": 2,
+  "payload": {
+    "incident_id": "config-sync:competition-service:2027-01-10T10:05:20.000Z",
+    "dedupe_key": "config-sync:competition-service:2027-01-10T10:05:20.000Z:config.sync_blocked",
+    "affected_service": "competition-service",
+    "severity": "critical",
+    "applied_version_no": 7,
+    "applied_config_version_id": "0b9d3c1e-5a52-4f0e-9c7e-2f1d6a8b4c10",
+    "incident_started_at": "2027-01-10T10:05:20.000Z",
+    "observed_at": "2027-01-10T10:15:20.000Z",
+    "failure_started_at": "2027-01-10T10:00:00.000Z",
+    "failure_duration_seconds": 920,
+    "restriction_active": true,
+    "recovered_at": null,
+    "incident_duration_seconds": null,
+    "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
+    "service": "competition-service",
+    "age_seconds": 920.398
+  }
+}
+```
+
+```json
+{
+  "event_type": "config.sync_recovered",
+  "schema_version": 2,
+  "payload": {
+    "incident_id": "config-sync:competition-service:2027-01-10T10:05:20.000Z",
+    "dedupe_key": "config-sync:competition-service:2027-01-10T10:05:20.000Z:config.sync_recovered",
+    "affected_service": "competition-service",
+    "severity": "info",
+    "applied_version_no": 8,
+    "applied_config_version_id": "6e0f7a44-1c3b-4d59-8a16-93b2c5d7e021",
+    "incident_started_at": "2027-01-10T10:05:20.000Z",
+    "observed_at": "2027-01-10T10:21:41.000Z",
+    "failure_started_at": null,
+    "failure_duration_seconds": null,
+    "restriction_active": false,
+    "recovered_at": "2027-01-10T10:21:40.000Z",
+    "incident_duration_seconds": 980,
+    "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
+    "service": "competition-service",
+    "age_seconds": 1.207
+  }
+}
+```
+
+These are illustrations of the shape. The values a service emits are fixed by the integration tests "sync alert contract v2", not by this text. A service that never synchronized emits `failure_started_at`, `failure_duration_seconds` and `age_seconds` as null.
+
+### 14.6 State
 
 Payload version 2 is implemented and tested in both services (integration tests "sync alert contract v2"). Nothing consumes the events yet. Recipients, message texts, provider contracts and credentials do not exist.
 
