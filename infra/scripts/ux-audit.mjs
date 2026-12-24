@@ -76,7 +76,11 @@ async function commandForm(page, form, answer) {
   await page.route("**/api/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (pathname === "/api/auth/logout") { server.signedIn = false; return json(200, {}); }
+    if (pathname === "/api/auth/logout") {
+      server.signedIn = false;
+      await page.context().clearCookies(); // as the real route does; the middleware reads this cookie
+      return json(200, {});
+    }
     if (r.request().method() === "POST") { server.sent += 1; return answer(server, json, r); }
     if (pathname === "/api/auth/review-enter") return r.fallback();
     if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });

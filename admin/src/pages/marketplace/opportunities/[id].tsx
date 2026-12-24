@@ -113,7 +113,7 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   }
 
   return (
-    <form onSubmit={(event: FormEvent) => event.preventDefault()}>
+    <form className={styles.stack} onSubmit={(event: FormEvent) => event.preventDefault()}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
       {mayReject || mayCancel ? (
