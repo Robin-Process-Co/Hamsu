@@ -1,5 +1,6 @@
 import { logInfo } from "@hamsu/shared";
 import { ContractViolation, SYNC_EVENTS } from "../alerts/contract";
+import { setConsumerConnected } from "../ops/status";
 
 const EXCHANGE = "hamsu.domain";
 export const ALERT_QUEUE = "notification.config-sync";
@@ -29,6 +30,7 @@ export async function startAlertConsumer(
     connection = await amqp.connect(url);
     connection.on("error", () => undefined);
     connection.on("close", () => {
+      setConsumerConnected(false);
       if (!stopped) reconnect();
     });
     const channel = await connection.createChannel();
@@ -63,6 +65,7 @@ export async function startAlertConsumer(
         channel.nack(message, false, !permanent);
       }
     });
+    setConsumerConnected(true);
   };
 
   function reconnect(): void {

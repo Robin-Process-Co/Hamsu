@@ -3,7 +3,10 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { adminAuthority, type Permission } from "../admin/authority";
 import { listDeliveries, listIncidents } from "../admin/monitoring";
 import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/templates";
-import { createContact, createGroup, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute } from "../contacts/registry";
+import { createContact, createGroup, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
+import { confirmVerification, requestVerification } from "../contacts/verification";
+import { smtpEmail } from "../delivery/email";
+import { unconfiguredSms } from "../delivery/providers";
 import { conflict } from "../infra/errors";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
@@ -55,6 +58,28 @@ export class AdminController {
     await setContactActive(id, contactId, body?.active === true, Number(body?.version));
   }
 
+  @Post("contacts/:id/address")
+  @ApiOperation({ summary: "Change a phone or email; the verification of the changed channel is lost" })
+  async address(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    await updateContactAddress(id, contactId, { phone: body?.phone, email: body?.email }, Number(body?.version));
+  }
+
+  @Post("contacts/:id/verification")
+  @ApiOperation({ summary: "Send a one-time code (off until CONTACT_VERIFICATION_ENABLED)" })
+  async verification(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage");
+    return requestVerification(id, contactId, body?.channel, { sms: unconfiguredSms, email: smtpEmail });
+  }
+
+  @Post("contacts/:id/verification/:verificationId")
+  async confirm(
+    @Req() req: Request, @Param("id") contactId: string, @Param("verificationId") verificationId: string, @Body() body: Fields,
+  ) {
+    const id = await operator(req, "communications:recipients_manage");
+    await confirmVerification(id, contactId, verificationId, String(body?.code ?? ""));
+  }
+
   @Post("groups")
   async addGroup(@Req() req: Request, @Body() body: Fields) {
     const id = await operator(req, "communications:recipients_manage");
@@ -88,7 +113,11 @@ export class AdminController {
   @Post("templates/:key/:channel/draft")
   async draft(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
     const id = await operator(req, "communications:templates_manage");
-    return { version: await saveDraft(id, { templateKey, channel, subject: body?.subject, body: String(body?.body ?? "") }) };
+    return {
+      version: await saveDraft(id, {
+        templateKey, channel, subject: body?.subject, body: String(body?.body ?? ""), expectedVersion: Number(body?.expectedVersion),
+      }),
+    };
   }
 
   @Post("templates/:key/:channel/publish")
@@ -121,6 +150,11 @@ export class AdminController {
   async message(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
     const id = await operator(req, "support:handle");
     return { id: await support.operatorMessage(id, ticketId, { body: body?.body, clientKey: body?.clientKey, internal: body?.internal === true }) };
+  }
+
+  @Post("support/tickets/:id/read")
+  async seen(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    await support.operatorMarkRead(await operator(req, "support:view"), ticketId, body?.seq);
   }
 
   @Post("support/tickets/:id/status")

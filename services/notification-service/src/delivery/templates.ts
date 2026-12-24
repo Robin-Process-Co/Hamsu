@@ -22,13 +22,14 @@ export async function renderTemplate(
   templateKey: string,
   channel: string,
   variables: Record<string, string>,
-): Promise<{ locale: string; version: number; subject: string | null; body: string }> {
+): Promise<{ locale: string; version: number; subject: string | null; body: string } | null> {
   const row = (await query<{ version: number; subject: string | null; body: string }>(
     `SELECT version, subject, body FROM notification_template
       WHERE template_key = $1 AND channel = $2 AND locale = $3 AND status = 'active'`,
     [templateKey, channel, DELIVERY_LOCALE], db,
   ))[0];
-  if (!row) throw new Error(`No active template: ${templateKey}/${channel}`);
+  // Only an approved (published) version is ever rendered.
+  if (!row) return null;
   return {
     locale: DELIVERY_LOCALE,
     version: row.version,

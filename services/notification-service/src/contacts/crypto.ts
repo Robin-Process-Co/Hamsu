@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "crypto";
 import { readFileSync } from "fs";
 
 /**
@@ -59,4 +59,10 @@ export function openContact(sealed: string, context: string): string {
 
 export function contactIndex(value: string): string {
   return createHmac("sha256", keyring().index).update(value).digest("hex");
+}
+
+/** A verification code is hashed with a key of its own, derived from `index`, and bound to one attempt. */
+export function verificationCodeHash(verificationId: string, contactId: string, code: string): string {
+  const key = Buffer.from(hkdfSync("sha256", keyring().index, "", "hamsu/notification/contact-code/v1", 32));
+  return createHmac("sha256", key).update(`${verificationId}|${contactId}|${code}`).digest("hex");
 }

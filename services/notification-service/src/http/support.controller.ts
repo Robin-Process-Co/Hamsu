@@ -1,7 +1,7 @@
 import { Body, CanActivate, Controller, Get, Injectable, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { notFound } from "../infra/errors";
-import { createTicket, customerReply, listOwnTickets, ownConversation } from "../support/tickets";
+import { createTicket, customerReply, listOwnTickets, markRead, ownConversation, reopenTicket } from "../support/tickets";
 import { account, CsrfGuard, type Request } from "./session";
 
 /** Support policies are not approved: closed unless set on purpose, and Kong has no route. */
@@ -13,7 +13,7 @@ export class SupportEnabledGuard implements CanActivate {
   }
 }
 
-type Message = { subject?: unknown; body?: unknown; clientKey?: unknown };
+type Message = { subject?: unknown; body?: unknown; clientKey?: unknown; organizationRef?: unknown };
 
 @ApiTags("support")
 @UseGuards(SupportEnabledGuard, CsrfGuard)
@@ -38,5 +38,16 @@ export class SupportController {
   @Post(":id/messages")
   async reply(@Req() req: Request, @Param("id") id: string, @Body() body: Message) {
     return { id: await customerReply(await account(req), id, body ?? {}) };
+  }
+
+  @Post(":id/reopen")
+  @ApiOperation({ summary: "Reopen within 7 days of resolution (DRAFT)" })
+  async reopen(@Req() req: Request, @Param("id") id: string, @Body() body: { reason?: unknown }) {
+    await reopenTicket(await account(req), id, body ?? {});
+  }
+
+  @Post(":id/read")
+  async read(@Req() req: Request, @Param("id") id: string, @Body() body: { seq?: unknown }) {
+    await markRead(await account(req), id, body?.seq);
   }
 }

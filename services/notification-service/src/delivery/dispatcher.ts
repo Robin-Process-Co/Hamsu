@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
+import { cancelObsoleteAlerts } from "../alerts/incidents";
 import type { Providers, SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
@@ -17,6 +18,11 @@ type Claimed = {
   subject: string | null;
   body: string;
   attempt_count: number;
+  event_type: string;
+  route_event_type: string | null;
+  incident_id: string | null;
+  locale: string;
+  template_version: number;
 };
 
 /**
@@ -61,19 +67,49 @@ async function claimOne(): Promise<Claimed | undefined> {
            AND next_attempt_at <= clock_timestamp() AND expires_at > clock_timestamp()
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING notification_id, channel, contact_id, subject, body, attempt_count`,
+      RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
+        event_type, route_event_type, incident_id, locale, template_version`,
     [openChannels()], db,
   ))[0]);
 }
 
-async function send(item: Claimed, providers: Providers): Promise<{ provider: string | null; result: SendResult; final?: string }> {
+/**
+ * Checked again immediately before the provider call, because a queued record can outlive
+ * the facts it was made from. Returns why it must not be sent, or nothing.
+ */
+async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boolean } | undefined> {
+  const now = (await query<{ recovered: boolean; approved: boolean; routed: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM incident WHERE incident_id = $1 AND recovered_at IS NOT NULL) AS recovered,
+            EXISTS (SELECT 1 FROM notification_template
+                     WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
+                       AND published_at IS NOT NULL) AS approved,
+            EXISTS (SELECT 1 FROM alert_route r
+                      JOIN recipient_group g ON g.group_id = r.group_id AND g.active
+                      JOIN recipient_group_member m ON m.group_id = g.group_id
+                     WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
+    [item.incident_id, item.event_type, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
+  ))[0];
+  if (now.recovered && item.event_type !== "config.sync_recovered") return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
+  if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
+  if (!now.routed) return { code: "RECIPIENT_NOT_ROUTED" };
+  return undefined;
+}
+
+type Sent = { provider: string | null; result: SendResult; final?: string; cancel?: boolean };
+
+async function send(item: Claimed, providers: Providers): Promise<Sent> {
   const column = item.channel === "sms" ? "phone" : "email";
-  const contact = (await query<{ active: boolean; cipher: string | null }>(
-    `SELECT active, ${column}_cipher AS cipher FROM operational_contact WHERE contact_id = $1`,
+  const contact = (await query<{ active: boolean; verified: boolean; cipher: string | null }>(
+    `SELECT active, ${column}_verified_at IS NOT NULL AS verified, ${column}_cipher AS cipher
+       FROM operational_contact WHERE contact_id = $1`,
     [item.contact_id],
   ))[0];
-  const stop = (code: string) => ({ provider: null, result: { outcome: "unavailable", errorCode: code } as SendResult, final: code });
+  const stop = (code: string, cancel = false): Sent =>
+    ({ provider: null, result: { outcome: "unavailable", errorCode: code }, final: code, cancel });
+  const blocked = await revalidate(item);
+  if (blocked) return stop(blocked.code, blocked.cancel);
   if (!contact?.active || !contact.cipher) return stop("CONTACT_INACTIVE");
+  if (!contact.verified) return stop("CONTACT_UNVERIFIED");
   let to: string;
   try {
     to = openContact(contact.cipher, `${item.contact_id}:${column}`);
@@ -92,10 +128,10 @@ async function send(item: Claimed, providers: Providers): Promise<{ provider: st
   }
 }
 
-async function record(item: Claimed, provider: string | null, result: SendResult, final?: string): Promise<void> {
+async function record(item: Claimed, { provider, result, final, cancel }: Sent): Promise<void> {
   let status: string;
   if (result.outcome === "accepted" || result.outcome === "unknown") status = result.outcome;
-  else status = final || item.attempt_count >= MAX_ATTEMPTS ? "failed" : "pending";
+  else status = cancel ? "cancelled" : final || item.attempt_count >= MAX_ATTEMPTS ? "failed" : "pending";
   const errorCode = result.outcome === "accepted" ? null : result.errorCode;
   const delay = BACKOFF_SECONDS[Math.min(item.attempt_count, BACKOFF_SECONDS.length) - 1];
   await withTransaction(async (db) => {
@@ -103,12 +139,14 @@ async function record(item: Claimed, provider: string | null, result: SendResult
     const settled = await query(
       `UPDATE notification_record
           SET status = $2, failure_code = $3, claimed_at = NULL, updated_at = clock_timestamp(),
+              cancelled_at = CASE WHEN $2 = 'cancelled' THEN clock_timestamp() END,
               next_attempt_at = clock_timestamp() + make_interval(secs => $4)
         WHERE notification_id = $1 AND status = 'sending' AND attempt_count = $5
         RETURNING notification_id`,
       [item.notification_id, status, errorCode, delay, item.attempt_count], db,
     );
-    if (!settled.length) return;
+    // A cancellation before any provider call is no delivery attempt.
+    if (!settled.length || status === "cancelled") return;
     await db.query(
       `INSERT INTO delivery_attempt (delivery_attempt_id, notification_id, attempt_no, provider, provider_message_id, outcome, error_code)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -121,6 +159,8 @@ async function record(item: Claimed, provider: string | null, result: SendResult
 /** One pass of the delivery worker. Several instances may run; a row is claimed by one. */
 export async function dispatchDue(providers: Providers, limit = 20): Promise<number> {
   await settleAbandoned();
+  // Also catches a record returned to the queue after its incident recovered.
+  await cancelObsoleteAlerts();
   await query(
     `UPDATE notification_record SET status = 'expired', failure_code = COALESCE(failure_code, 'TTL_EXPIRED'), updated_at = clock_timestamp()
       WHERE status = 'pending' AND expires_at <= clock_timestamp()`,
@@ -129,8 +169,7 @@ export async function dispatchDue(providers: Providers, limit = 20): Promise<num
   while (handled < limit) {
     const item = await claimOne();
     if (!item) break;
-    const { provider, result, final } = await send(item, providers);
-    await record(item, provider, result, final);
+    await record(item, await send(item, providers));
     handled++;
   }
   return handled;

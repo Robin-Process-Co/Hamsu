@@ -1,12 +1,16 @@
 import { logInfo } from "@hamsu/shared";
 import { startAlertConsumer } from "./infra/amqp";
 import { parseSyncAlert } from "./alerts/contract";
-import { applySyncAlert } from "./alerts/incidents";
+import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
 import { unconfiguredSms } from "./delivery/providers";
+import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
+import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
+import { beat } from "./ops/status";
 
 const DISPATCH_EVERY_MS = 15_000;
+const CLEAN_EVERY_MS = 24 * 3600 * 1000;
 
 /** Nothing here reads config-service: an alert about it must not depend on it. */
 export function startWorkers(): void {
@@ -21,9 +25,18 @@ export function startWorkers(): void {
   });
 
   const providers = { sms: unconfiguredSms, email: smtpEmail };
+  let cleanedAt = 0;
   const tick = async () => {
     try {
+      await sendDueReminders();
       await dispatchDue(providers);
+      await beat("delivery");
+      if (attachmentPorts()) await rescanDue();
+      if (process.env.RETENTION_CLEANUP_ENABLED === "true" && Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
+        cleanedAt = Date.now();
+        await cleanDeliveryRecords();
+        await cleanClosedTickets();
+      }
     } catch (err) {
       logInfo("notification-service", "dispatch_error", { error: String((err as Error).message).slice(0, 200) });
     }

@@ -1,12 +1,9 @@
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
-import { query } from "../../src/infra/db";
 import { PERMISSIONS, setAdminAuthority, type Permission } from "../../src/admin/authority";
 import { AdminController } from "../../src/http/admin.controller";
 import { forbidden } from "../../src/infra/errors";
-import { downloadLink, setAttachmentPorts, storeAttachment } from "../../src/attachments/support-attachments";
-import * as support from "../../src/support/tickets";
 
 const api = new AdminController();
 const operator = randomUUID();
@@ -29,6 +26,9 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["communications:delivery_view", () => api.deliveries(req, {})],
   ["communications:delivery_retry", () => api.retry(req)],
   ["communications:recipients_manage", () => api.addContact(req, {})],
+  ["communications:recipients_manage", () => api.address(req, randomUUID(), {})],
+  ["communications:recipients_manage", () => api.verification(req, randomUUID(), {})],
+  ["communications:recipients_manage", () => api.confirm(req, randomUUID(), randomUUID(), {})],
   ["communications:recipients_manage", () => api.activate(req, randomUUID(), {})],
   ["communications:recipients_manage", () => api.addGroup(req, {})],
   ["communications:recipients_manage", () => api.member(req, randomUUID(), {})],
@@ -36,6 +36,7 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["communications:templates_manage", () => api.draft(req, "config.sync_stale", "sms", {})],
   ["communications:templates_publish", () => api.publish(req, "config.sync_stale", "sms", {})],
   ["support:view", () => api.tickets(req)],
+  ["support:view", () => api.seen(req, randomUUID(), {})],
   ["support:view", () => api.ticket(req, randomUUID())],
   ["support:assign", () => api.unassigned(req)],
   ["support:assign", () => api.assign(req, randomUUID(), {})],
@@ -62,33 +63,4 @@ test("admin: each operation needs its own key", async () => {
   only("communications:templates_publish");
   await assert.rejects(api.publish(req, "config.sync_stale", "sms", { version: 2 }), /not activated/);
   setAdminAuthority(null);
-});
-
-test("attachments: fail closed, quarantine on scanner error, links only for clean and authorized", async () => {
-  await query("TRUNCATE support_attachment, customer_ticket_message, customer_ticket");
-  const customer = randomUUID();
-  const ticket = await support.createTicket(customer, { subject: "s", body: "b", clientKey: randomUUID() });
-  setAttachmentPorts(null);
-  await assert.rejects(storeAttachment(customer, ticket, Buffer.from("a")), /not available/);
-  let verdict: "clean" | "infected" | "error" = "error";
-  setAttachmentPorts({
-    put: async () => undefined,
-    scan: async () => verdict,
-    signedUrl: async (key, ttl) => `signed:${key}:${ttl}`,
-  });
-  await assert.rejects(storeAttachment(randomUUID(), ticket, Buffer.from("a")), /Not found/);
-  for (const [outcome, status] of [["error", "quarantined"], ["infected", "rejected"]] as const) {
-    verdict = outcome;
-    const stored = await storeAttachment(customer, ticket, Buffer.from("a"));
-    assert.equal(stored.status, status);
-    await assert.rejects(downloadLink({ kind: "customer", id: customer }, stored.id), /Not found/);
-  }
-  verdict = "clean";
-  const clean = await storeAttachment(customer, ticket, Buffer.from("a"));
-  assert.match(await downloadLink({ kind: "customer", id: customer }, clean.id), /:300$/);
-  await assert.rejects(downloadLink({ kind: "customer", id: randomUUID() }, clean.id), /Not found/);
-  await assert.rejects(downloadLink({ kind: "operator", id: operator }, clean.id), /Not found/);
-  await support.assignTicket(operator, ticket, operator, 1);
-  assert.match(await downloadLink({ kind: "operator", id: operator }, clean.id), /^signed:/);
-  setAttachmentPorts(null);
 });

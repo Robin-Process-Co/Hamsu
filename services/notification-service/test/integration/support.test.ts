@@ -10,7 +10,7 @@ const operator = randomUUID();
 const otherOperator = randomUUID();
 
 async function open(): Promise<string> {
-  await query("TRUNCATE support_attachment, customer_ticket_message, customer_ticket");
+  await query("TRUNCATE customer_ticket CASCADE");
   return support.createTicket(customer, { subject: "پرسش", body: "سلام", clientKey: randomUUID() });
 }
 const view = (id: string, after?: string) =>
@@ -44,5 +44,5 @@ test("support: repeated sends are stored once; transitions and versions are enfo
   await assert.rejects(support.setTicketStatus(operator, id, "closed", 3), /not possible/);
   await assert.rejects(support.setTicketStatus(operator, id, "resolved", 1), /changed/);
   await support.setTicketStatus(operator, id, "resolved", 3);
-  await assert.rejects(support.customerReply(customer, id, { body: "x", clientKey: randomUUID() }), /no longer/);
+  await assert.rejects(support.customerReply(customer, id, { body: "x", clientKey: randomUUID() }), /Reopen/);
 });

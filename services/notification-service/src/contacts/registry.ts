@@ -22,6 +22,8 @@ export type MaskedContact = {
   email: string | null;
   phoneVerified: boolean;
   emailVerified: boolean;
+  phoneVerifiedAt: Date | null;
+  emailVerifiedAt: Date | null;
   active: boolean;
   version: number;
 };
@@ -73,10 +75,42 @@ export async function setContactActive(operatorId: string, contactId: string, ac
   });
 }
 
+/** A changed address loses its verification and every code sent to the old one. */
+export async function updateContactAddress(
+  operatorId: string, contactId: string, input: { phone?: string; email?: string }, expectedVersion: number,
+): Promise<void> {
+  const changes = [
+    ...(input.phone ? [{ name: "phone", channel: "sms", value: normalizePhone(input.phone), mask: maskPhone }] : []),
+    ...(input.email ? [{ name: "email", channel: "email", value: normalizeEmail(input.email), mask: maskEmail }] : []),
+  ];
+  if (!changes.length) throw badRequest("VALIDATION_FAILED", "A phone number or an email address is required");
+  await command(async (db) => {
+    const current = await query<{ row_version: number }>(
+      "SELECT row_version FROM operational_contact WHERE contact_id = $1 FOR UPDATE", [contactId], db,
+    );
+    if (current[0]?.row_version !== expectedVersion) throw conflict("VERSION_CONFLICT", "The contact changed or does not exist");
+    for (const c of changes) {
+      await db.query(
+        `UPDATE operational_contact SET ${c.name}_cipher = $2, ${c.name}_index = $3, ${c.name}_masked = $4,
+                ${c.name}_verified_at = NULL, updated_at = clock_timestamp() WHERE contact_id = $1`,
+        [contactId, sealContact(c.value, `${contactId}:${c.name}`), contactIndex(c.value), c.mask(c.value)],
+      );
+      await db.query(
+        `UPDATE contact_verification SET invalidated_at = clock_timestamp()
+          WHERE contact_id = $1 AND channel = $2 AND consumed_at IS NULL AND invalidated_at IS NULL`,
+        [contactId, c.channel],
+      );
+    }
+    await db.query("UPDATE operational_contact SET row_version = row_version + 1 WHERE contact_id = $1", [contactId]);
+    await audit(db, operatorId, "contact.change_address", "operational_contact", contactId, { changed: changes.map((c) => c.name) });
+  });
+}
+
 export async function listContacts(): Promise<MaskedContact[]> {
   return query<MaskedContact>(
     `SELECT contact_id AS "contactId", label, phone_masked AS phone, email_masked AS email,
             phone_verified_at IS NOT NULL AS "phoneVerified", email_verified_at IS NOT NULL AS "emailVerified",
+            phone_verified_at AS "phoneVerifiedAt", email_verified_at AS "emailVerifiedAt",
             active, row_version AS version
        FROM operational_contact ORDER BY label, contact_id`,
   );

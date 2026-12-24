@@ -1,8 +1,11 @@
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
-import { renderTemplate } from "../delivery/templates";
+import { DELIVERY_LOCALE, renderTemplate } from "../delivery/templates";
 import type { SyncAlert } from "./contract";
+
+/** One reminder while the disruption continues (D-178). */
+export const REMINDER_AFTER_MINUTES = 60;
 
 export type ApplyResult = "notified" | "duplicate" | "superseded";
 
@@ -57,7 +60,17 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
     );
     if (superseded) return "superseded";
 
-    await createNotifications(db, alert);
+    await createNotifications(db, {
+      eventType: alert.eventType,
+      routeEventType: alert.eventType,
+      incidentId: alert.incidentId,
+      dedupeKey: alert.dedupeKey,
+      messageClass: alert.eventType === "config.sync_recovered" ? "non_critical" : "critical",
+      affectedService: alert.affectedService,
+      since: alert.recoveredAt ?? alert.failureStartedAt ?? alert.incidentStartedAt,
+      versionNo: alert.appliedVersionNo,
+      eventId: alert.eventId,
+    });
     if (alert.eventType === "config.sync_recovered") await cancelObsoleteAlerts(db);
     return "notified";
   });
@@ -65,14 +78,26 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
 
 type Recipient = { contact_id: string; verified: boolean };
 
-async function createNotifications(db: PoolClient, alert: SyncAlert): Promise<void> {
-  const since = alert.recoveredAt ?? alert.failureStartedAt ?? alert.incidentStartedAt;
+type Notice = {
+  eventType: string;
+  /** The alert whose routes name the recipients; a reminder has no routes of its own. */
+  routeEventType: string;
+  incidentId: string;
+  dedupeKey: string;
+  messageClass: "critical" | "non_critical";
+  affectedService: string;
+  since: Date;
+  versionNo: number;
+  eventId: string | null;
+};
+
+/** One record per channel and recipient: Admin in-app, SMS and email. */
+async function createNotifications(db: PoolClient, notice: Notice): Promise<void> {
   const variables = {
-    service_name: SERVICE_NAMES[alert.affectedService],
-    since: tehranTime.format(since),
-    version_no: new Intl.NumberFormat("fa-IR").format(alert.appliedVersionNo),
+    service_name: SERVICE_NAMES[notice.affectedService],
+    since: tehranTime.format(notice.since),
+    version_no: new Intl.NumberFormat("fa-IR").format(notice.versionNo),
   };
-  const messageClass = alert.eventType === "config.sync_recovered" ? "non_critical" : "critical";
 
   const insert = async (
     channel: "in_app" | "email" | "sms",
@@ -81,16 +106,20 @@ async function createNotifications(db: PoolClient, alert: SyncAlert): Promise<vo
     status: "pending" | "delivered" | "failed",
     failureCode: string | null,
   ) => {
-    const message = await renderTemplate(db, alert.eventType, channel, variables);
+    const message = await renderTemplate(db, notice.eventType, channel, variables);
+    // Without an approved text nothing is sent; the record says why.
+    const refused = !message && status !== "failed";
     await db.query(
       `INSERT INTO notification_record
          (notification_id, class, event_type, dedupe_key, incident_id, recipient_kind, contact_id, channel, locale,
-          template_version, subject, body, status, failure_code, expires_at, correlation_event_id)
+          template_version, subject, body, status, failure_code, expires_at, correlation_event_id, route_event_type)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-               clock_timestamp() + make_interval(hours => $15), $16)
+               clock_timestamp() + make_interval(hours => $15), $16, $17)
        ON CONFLICT DO NOTHING`,
-      [randomUUID(), messageClass, alert.eventType, alert.dedupeKey, alert.incidentId, recipientKind, contactId, channel,
-        message.locale, message.version, message.subject, message.body, status, failureCode, DELIVERY_TTL_HOURS, alert.eventId],
+      [randomUUID(), notice.messageClass, notice.eventType, notice.dedupeKey, notice.incidentId, recipientKind, contactId,
+        channel, message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
+        refused ? "failed" : status, refused ? "TEMPLATE_NOT_APPROVED" : failureCode, DELIVERY_TTL_HOURS,
+        notice.eventId, notice.routeEventType],
     );
   };
 
@@ -106,7 +135,7 @@ async function createNotifications(db: PoolClient, alert: SyncAlert): Promise<vo
          JOIN recipient_group_member m ON m.group_id = g.group_id
          JOIN operational_contact c ON c.contact_id = m.contact_id AND c.active AND c.${cipherColumn} IS NOT NULL
         WHERE r.event_type = $1 AND r.channel = $2`,
-      [alert.eventType, channel], db,
+      [notice.routeEventType, channel], db,
     );
     // A mandatory channel without a recipient is a visible failure, never a silent skip.
     if (!recipients.length) await insert(channel, "none", null, "failed", "NO_RECIPIENT");
@@ -118,13 +147,50 @@ async function createNotifications(db: PoolClient, alert: SyncAlert): Promise<vo
 }
 
 /**
- * Cancels alerts not yet handed to a provider whose incident has recovered. The recovery
- * notice itself is kept. Off unless the owner approves the policy and sets the switch.
+ * The single reminder of an unresolved incident, due 60 minutes after the observation time
+ * of its first alert. The due time is derived from stored data and the marker is set in the
+ * same transaction, so restarts, redelivery and several instances make one reminder.
+ */
+export async function sendDueReminders(): Promise<number> {
+  return withTransaction(async (db) => {
+    const due = await query<{
+      incident_id: string; affected_service: string; since: Date; blocked_at: Date | null; applied_version_no: string;
+    }>(
+      `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, blocked_at, applied_version_no
+         FROM incident
+        WHERE recovered_at IS NULL AND reminder_sent_at IS NULL
+          AND COALESCE(stale_at, blocked_at) <= clock_timestamp() - make_interval(mins => $1)
+        ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
+      [REMINDER_AFTER_MINUTES], db,
+    );
+    for (const incident of due) {
+      await db.query("UPDATE incident SET reminder_sent_at = clock_timestamp() WHERE incident_id = $1", [incident.incident_id]);
+      await createNotifications(db, {
+        eventType: "config.sync_reminder",
+        routeEventType: incident.blocked_at ? "config.sync_blocked" : "config.sync_stale",
+        incidentId: incident.incident_id,
+        dedupeKey: `${incident.incident_id}:config.sync_reminder`,
+        messageClass: "critical",
+        affectedService: incident.affected_service,
+        since: incident.since,
+        versionNo: Number(incident.applied_version_no),
+        eventId: null,
+      });
+    }
+    return due.length;
+  });
+}
+
+/**
+ * Cancels failure alerts and reminders that no provider has taken and whose incident has
+ * recovered. Rows and attempts stay; the recovery notice is not touched; a message already
+ * handed over, or with an unknown outcome, is never reported as cancelled.
  */
 export async function cancelObsoleteAlerts(db?: PoolClient): Promise<number> {
-  if (process.env.ALERT_CANCEL_OBSOLETE_ENABLED !== "true") return 0;
   const rows = await query(
-    `UPDATE notification_record n SET status = 'cancelled', failure_code = 'SUPERSEDED_BY_RECOVERY'
+    `UPDATE notification_record n
+        SET status = 'cancelled', failure_code = 'SUPERSEDED_BY_RECOVERY',
+            cancelled_at = clock_timestamp(), updated_at = clock_timestamp()
        FROM incident i
       WHERE i.incident_id = n.incident_id AND i.recovered_at IS NOT NULL
         AND n.status = 'pending' AND n.event_type <> 'config.sync_recovered'

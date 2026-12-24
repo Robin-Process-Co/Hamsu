@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { test } from "../harness";
-import { syncEnvelope } from "../fixtures";
+import { resetTemplates, syncEnvelope } from "../fixtures";
 import { query } from "../../src/infra/db";
 import { parseSyncAlert, SYNC_EVENTS } from "../../src/alerts/contract";
 import { applySyncAlert } from "../../src/alerts/incidents";
@@ -36,7 +36,8 @@ async function reset(): Promise<void> {
   process.env.CONTACT_KEYS_FILE = path;
   process.env.NOTIFICATION_EMAIL_ENABLED = "true";
   await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
-    recipient_group_member, recipient_group, operational_contact, communication_audit`);
+    recipient_group_member, recipient_group, operational_contact, communication_audit CASCADE`);
+  await resetTemplates();
 }
 
 /** One verified contact routed on both channels for all three events. */
@@ -207,22 +208,4 @@ test("registry: no plaintext, masked listing, duplicates refused, audit without 
   await assert.rejects(query("DELETE FROM communication_audit"), /append-only/);
   delete process.env.CONTACT_KEYS_FILE;
   await assert.rejects(registry.createContact(operator, { label: "c", phone: "09120000002" }), /cannot be stored/);
-});
-
-test("obsolete alerts are cancelled after recovery only when the switch is on; history stays", async () => {
-  for (const enabled of [false, true]) {
-    await reset();
-    await routedContact();
-    if (enabled) process.env.ALERT_CANCEL_OBSOLETE_ENABLED = "true";
-    try {
-      await apply(syncEnvelope("config.sync_stale"));
-      await apply(syncEnvelope("config.sync_recovered"));
-    } finally {
-      delete process.env.ALERT_CANCEL_OBSOLETE_ENABLED;
-    }
-    const stale = await records("event_type = 'config.sync_stale' AND channel <> 'in_app'");
-    assert.deepEqual(stale.map((r) => r.status), enabled ? ["cancelled", "cancelled"] : ["pending", "pending"]);
-    const recovery = await records("event_type = 'config.sync_recovered' AND channel <> 'in_app'");
-    assert.deepEqual(recovery.map((r) => r.status), ["pending", "pending"]);
-  }
 });

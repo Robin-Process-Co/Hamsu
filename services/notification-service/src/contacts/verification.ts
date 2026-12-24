@@ -1,0 +1,142 @@
+/**
+ * Proof that a team phone or mailbox receives messages (D-178): a one-time code sent to the
+ * channel and entered in Admin. It is not the authentication OTP, shares nothing with it,
+ * and sends only through channels that are already activated.
+ *
+ * `operatorId` must come from a verified operator token; the caller checks the permission.
+ */
+import { randomInt, randomUUID, timingSafeEqual } from "crypto";
+import { query, withTransaction } from "../infra/db";
+import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
+import { audit } from "../admin/audit";
+import type { Providers, SendResult } from "../delivery/providers";
+import { ContactKeysUnavailable, openContact, verificationCodeHash } from "./crypto";
+
+/** Proposed values. Verification stays off until the owner approves them. */
+export const CODE = { digits: 6, ttlMinutes: 10, maxAttempts: 5, resendSeconds: 60, maxSendsPerHour: 5 } as const;
+
+export type VerificationChannel = "sms" | "email";
+
+const column = (channel: VerificationChannel) => (channel === "sms" ? "phone" : "email");
+
+function assertOpen(channel: VerificationChannel): void {
+  if (process.env.CONTACT_VERIFICATION_ENABLED !== "true") {
+    throw unavailable("VERIFICATION_DISABLED", "Contact verification is not activated");
+  }
+  if (channel !== "sms" && channel !== "email") throw badRequest("VALIDATION_FAILED", "channel must be sms or email");
+  if (channel === "email" && process.env.NOTIFICATION_EMAIL_ENABLED !== "true") {
+    throw unavailable("CHANNEL_DISABLED", "Email delivery is not activated");
+  }
+}
+
+const keysDown = (err: unknown): never => {
+  if (err instanceof ContactKeysUnavailable) throw unavailable("CONTACT_KEYS_UNAVAILABLE", "Contact data cannot be read now");
+  throw err;
+};
+
+export async function requestVerification(
+  operatorId: string, contactId: string, channel: VerificationChannel, providers: Providers,
+): Promise<{ verificationId: string; outcome: SendResult["outcome"] }> {
+  assertOpen(channel);
+  const name = column(channel);
+  const id = randomUUID();
+  const code = String(randomInt(0, 10 ** CODE.digits)).padStart(CODE.digits, "0");
+  const to = await withTransaction(async (db) => {
+    const contact = (await query<{ cipher: string | null; index: string | null; active: boolean }>(
+      `SELECT ${name}_cipher AS cipher, ${name}_index AS index, active FROM operational_contact
+        WHERE contact_id = $1 FOR UPDATE`, [contactId], db,
+    ))[0];
+    if (!contact?.active || !contact.cipher || !contact.index) throw notFound("The contact has no such active channel");
+    const recent = (await query<{ sends: number; too_soon: boolean }>(
+      `SELECT COUNT(*)::int AS sends,
+              COALESCE(MAX(created_at) > clock_timestamp() - make_interval(secs => $3), FALSE) AS too_soon
+         FROM contact_verification
+        WHERE contact_id = $1 AND channel = $2 AND created_at > clock_timestamp() - interval '1 hour'`,
+      [contactId, channel, CODE.resendSeconds], db,
+    ))[0];
+    if (recent.too_soon || recent.sends >= CODE.maxSendsPerHour) {
+      throw conflict("VERIFICATION_RATE_LIMITED", "Wait before another code is sent");
+    }
+    const address = openContact(contact.cipher, `${contactId}:${name}`);
+    if (channel === "sms" && !address.startsWith("+98")) {
+      throw conflict("INTERNATIONAL_SMS_DISABLED", "International SMS is not activated");
+    }
+    // Only the newest code of a channel can be used.
+    await db.query(
+      `UPDATE contact_verification SET invalidated_at = clock_timestamp()
+        WHERE contact_id = $1 AND channel = $2 AND consumed_at IS NULL AND invalidated_at IS NULL`,
+      [contactId, channel],
+    );
+    await db.query(
+      `INSERT INTO contact_verification (verification_id, contact_id, channel, address_index, code_hash, requested_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7))`,
+      [id, contactId, channel, contact.index, verificationCodeHash(id, contactId, code), operatorId, CODE.ttlMinutes],
+    );
+    await audit(db, operatorId, "contact.verification_request", "operational_contact", contactId, { channel });
+    return address;
+  }).catch(keysDown);
+
+  let result: SendResult;
+  try {
+    // Proposed wording, part of the text approval.
+    result = await providers[channel].send({
+      to, subject: channel === "email" ? "کد تأیید همسو" : null,
+      text: `همسو: کد تأیید این نشانی ${code} است و تا ${CODE.ttlMinutes} دقیقه اعتبار دارد.`,
+      messageKey: id,
+    });
+  } catch {
+    result = { outcome: "unknown", errorCode: "ADAPTER_ERROR" };
+  }
+  // A code that certainly never left cannot be entered; an unknown outcome may have arrived.
+  await query(
+    `UPDATE contact_verification SET send_outcome = $2,
+            invalidated_at = CASE WHEN $3 THEN clock_timestamp() ELSE invalidated_at END
+      WHERE verification_id = $1`,
+    [id, result.outcome, result.outcome === "refused" || result.outcome === "unavailable"],
+  );
+  return { verificationId: id, outcome: result.outcome };
+}
+
+export async function confirmVerification(
+  operatorId: string, contactId: string, verificationId: string, code: string,
+): Promise<void> {
+  const outcome = await withTransaction(async (db) => {
+    const row = (await query<{
+      channel: VerificationChannel; code_hash: string; failed_attempts: number; address_index: string;
+      spent: boolean; expired: boolean;
+    }>(
+      `SELECT channel, code_hash, failed_attempts, address_index,
+              consumed_at IS NOT NULL OR invalidated_at IS NOT NULL AS spent, expires_at <= clock_timestamp() AS expired
+         FROM contact_verification WHERE verification_id = $1 AND contact_id = $2 FOR UPDATE`,
+      [verificationId, contactId], db,
+    ))[0];
+    if (!row) throw notFound();
+    const name = column(row.channel);
+    const current = (await query<{ index: string | null }>(
+      `SELECT ${name}_index AS index FROM operational_contact WHERE contact_id = $1 AND active FOR UPDATE`, [contactId], db,
+    ))[0];
+    let result: "verified" | "VERIFICATION_UNUSABLE" | "VERIFICATION_EXPIRED" | "VERIFICATION_CODE_WRONG";
+    if (row.spent || row.failed_attempts >= CODE.maxAttempts || current?.index !== row.address_index) {
+      result = "VERIFICATION_UNUSABLE";
+    } else if (row.expired) {
+      result = "VERIFICATION_EXPIRED";
+    } else {
+      const expected = Buffer.from(row.code_hash, "hex");
+      const given = Buffer.from(verificationCodeHash(verificationId, contactId, String(code)), "hex");
+      result = timingSafeEqual(expected, given) ? "verified" : "VERIFICATION_CODE_WRONG";
+    }
+    if (result === "verified") {
+      await db.query("UPDATE contact_verification SET consumed_at = clock_timestamp() WHERE verification_id = $1", [verificationId]);
+      await db.query(
+        `UPDATE operational_contact SET ${name}_verified_at = clock_timestamp(), row_version = row_version + 1,
+                updated_at = clock_timestamp() WHERE contact_id = $1`, [contactId],
+      );
+    } else if (result === "VERIFICATION_CODE_WRONG") {
+      await db.query("UPDATE contact_verification SET failed_attempts = failed_attempts + 1 WHERE verification_id = $1", [verificationId]);
+    }
+    await audit(db, operatorId, "contact.verification_attempt", "operational_contact", contactId, { channel: row.channel, result });
+    return result;
+  }).catch(keysDown);
+  // Thrown after the commit, so a failed attempt stays counted.
+  if (outcome !== "verified") throw conflict(outcome, "The contact was not verified");
+}

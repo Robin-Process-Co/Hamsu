@@ -1,6 +1,7 @@
 /** Synthetic alert events in the shape of the payload version 2 contract. */
 import { randomUUID } from "crypto";
-import type { SyncEventType } from "../src/alerts/contract";
+import { SYNC_EVENTS, type SyncEventType } from "../src/alerts/contract";
+import { query } from "../src/infra/db";
 
 export function syncEnvelope(
   eventType: SyncEventType,
@@ -28,4 +29,16 @@ export function syncEnvelope(
       ...overrides,
     } as Record<string, unknown>,
   };
+}
+
+/** Synthetic approved texts for every channel: independent of the seeded drafts. */
+export async function resetTemplates(): Promise<void> {
+  await query("TRUNCATE notification_template");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_by, published_at)
+     SELECT k, c, 'fa-IR', 1, 'active', CASE WHEN c = 'sms' THEN NULL ELSE 'synthetic' END,
+            'synthetic {{service_name}} {{since}} {{version_no}}', gen_random_uuid(), now()
+       FROM unnest($1::text[]) AS k CROSS JOIN unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
+    [[...SYNC_EVENTS, "config.sync_reminder"]],
+  );
 }

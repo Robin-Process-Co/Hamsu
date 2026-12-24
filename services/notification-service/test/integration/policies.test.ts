@@ -1,0 +1,452 @@
+/** Owner policies of D-178. Synthetic providers, storage, scanner and representation. */
+import { strict as assert } from "assert";
+import { randomBytes, randomUUID } from "crypto";
+import { mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { test } from "../harness";
+import { resetTemplates, syncEnvelope } from "../fixtures";
+import { query } from "../../src/infra/db";
+import { parseSyncAlert, SYNC_EVENTS } from "../../src/alerts/contract";
+import { applySyncAlert, sendDueReminders } from "../../src/alerts/incidents";
+import { publishDraft, saveDraft } from "../../src/admin/templates";
+import * as registry from "../../src/contacts/registry";
+import { confirmVerification, requestVerification } from "../../src/contacts/verification";
+import { dispatchDue } from "../../src/delivery/dispatcher";
+import type { ChannelProvider, OutboundMessage, SendResult } from "../../src/delivery/providers";
+import * as support from "../../src/support/tickets";
+import { setRepresentation } from "../../src/support/representation";
+import {
+  issueDownload, readDownload, rescanDue, setAttachmentPorts, storeAttachment, type ScanResult,
+} from "../../src/attachments/support-attachments";
+import { MAX_FILE_BYTES } from "../../src/attachments/file-policy";
+import { cleanClosedTickets, cleanDeliveryRecords, placeHold, releaseHold } from "../../src/retention/retention";
+
+const operator = randomUUID();
+const second = randomUUID();
+const apply = (envelope: unknown) => applySyncAlert(parseSyncAlert(envelope));
+const accepted: SendResult = { outcome: "accepted", providerMessageId: "m" };
+
+function fake(result: SendResult = accepted, during?: () => Promise<unknown>) {
+  const sent: OutboundMessage[] = [];
+  const provider: ChannelProvider = {
+    name: "fake",
+    send: async (message) => {
+      sent.push(message);
+      await during?.();
+      return result;
+    },
+  };
+  return { sent, provider };
+}
+const both = () => {
+  const sms = fake();
+  const email = fake();
+  return { sms: sms.provider, email: email.provider, sent: () => [...sms.sent, ...email.sent] };
+};
+
+async function reset(): Promise<void> {
+  const path = join(mkdtempSync(join(tmpdir(), "keys-")), "contact-keys.json");
+  const key = () => randomBytes(32).toString("base64");
+  writeFileSync(path, JSON.stringify({ active: "v1", keys: { v1: key() }, index: key() }));
+  process.env.CONTACT_KEYS_FILE = path;
+  process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+  delete process.env.CONTACT_VERIFICATION_ENABLED;
+  await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
+    recipient_group_member, recipient_group, operational_contact, communication_audit, customer_ticket,
+    retention_hold, retention_run, support_upload_slot CASCADE`);
+  await resetTemplates();
+  setAttachmentPorts(null);
+  setRepresentation(null);
+}
+
+async function recipient(verified = true): Promise<string> {
+  const id = await registry.createContact(operator, { label: "on call", phone: "09120000001", email: "oncall@example.com" });
+  if (verified) await query("UPDATE operational_contact SET phone_verified_at = now(), email_verified_at = now()");
+  const group = await registry.createGroup(operator, "operations");
+  await registry.setMembership(operator, group, id, true);
+  for (const eventType of SYNC_EVENTS) {
+    for (const channel of ["sms", "email"] as const) await registry.setRoute(operator, { eventType, groupId: group, channel, enabled: true });
+  }
+  return id;
+}
+
+const rows = (eventType: string) => query<{ channel: string; status: string; failure_code: string | null }>(
+  "SELECT channel, status, failure_code FROM notification_record WHERE event_type = $1 ORDER BY channel", [eventType],
+);
+const statuses = async (eventType: string) => (await rows(eventType)).map((r) => [r.channel, r.status]);
+const pastAnHour = () => query("UPDATE incident SET stale_at = now() - interval '61 minutes'");
+
+test("reminder: one after 60 minutes, once across restarts, instances and redelivery", async () => {
+  await reset();
+  await recipient();
+  const envelope = syncEnvelope("config.sync_stale");
+  await apply(envelope);
+  await query("UPDATE incident SET stale_at = now() - interval '59 minutes'");
+  assert.equal(await sendDueReminders(), 0);
+  await pastAnHour();
+  const counts = await Promise.all([sendDueReminders(), sendDueReminders()]);
+  assert.equal(counts[0] + counts[1], 1);
+  await apply(envelope);
+  assert.equal(await sendDueReminders(), 0);
+  assert.deepEqual(await statuses("config.sync_reminder"), [["email", "pending"], ["in_app", "delivered"], ["sms", "pending"]]);
+});
+
+test("recovery: no reminder after it; queued alerts and reminder cancelled with history; three channels", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  await apply(syncEnvelope("config.sync_recovered"));
+  await pastAnHour();
+  assert.equal(await sendDueReminders(), 0);
+  assert.deepEqual(await statuses("config.sync_stale"), [["email", "cancelled"], ["in_app", "delivered"], ["sms", "cancelled"]]);
+  assert.deepEqual(await statuses("config.sync_recovered"), [["email", "pending"], ["in_app", "delivered"], ["sms", "pending"]]);
+  const [cancelled] = await query<{ n: number }>("SELECT count(*)::int AS n FROM notification_record WHERE cancelled_at IS NOT NULL AND failure_code = 'SUPERSEDED_BY_RECOVERY'");
+  assert.equal(cancelled.n, 2);
+
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  await pastAnHour();
+  await sendDueReminders();
+  await apply(syncEnvelope("config.sync_recovered"));
+  assert.deepEqual((await statuses("config.sync_reminder")).filter(([c]) => c !== "in_app"), [["email", "cancelled"], ["sms", "cancelled"]]);
+});
+
+test("cancellation: a recovery during a send keeps that outcome and stops the retry; unknown stays unknown", async () => {
+  for (const [outcome, final] of [
+    [accepted, "accepted"],
+    [{ outcome: "unknown", errorCode: "TIMEOUT" }, "unknown"],
+    [{ outcome: "refused", errorCode: "NO" }, "cancelled"],
+  ] as const) {
+    await reset();
+    await recipient();
+    delete process.env.NOTIFICATION_EMAIL_ENABLED;
+    await apply(syncEnvelope("config.sync_stale"));
+    const sms = fake(outcome, () => apply(syncEnvelope("config.sync_recovered")));
+    await dispatchDue({ sms: sms.provider, email: fake().provider }, 1);
+    await dispatchDue({ sms: fake().provider, email: fake().provider });
+    assert.equal((await rows("config.sync_stale")).find((r) => r.channel === "sms")?.status, final);
+  }
+});
+
+test("enabling email later releases no obsolete message", async () => {
+  await reset();
+  await recipient();
+  delete process.env.NOTIFICATION_EMAIL_ENABLED;
+  await apply(syncEnvelope("config.sync_stale"));
+  await apply(syncEnvelope("config.sync_recovered"));
+  process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+  const sms = fake();
+  const email = fake();
+  await dispatchDue({ sms: sms.provider, email: email.provider });
+  assert.equal(email.sent.length, 1);
+  assert.equal(sms.sent.length, 1);
+  assert.deepEqual((await statuses("config.sync_stale")).filter(([c]) => c === "email"), [["email", "cancelled"]]);
+});
+
+test("before sending, route, verification and template approval are checked again", async () => {
+  for (const [change, code] of [
+    ["DELETE FROM alert_route", "RECIPIENT_NOT_ROUTED"],
+    ["UPDATE operational_contact SET phone_verified_at = NULL, email_verified_at = NULL", "CONTACT_UNVERIFIED"],
+    ["TRUNCATE notification_template", "TEMPLATE_NOT_APPROVED"],
+  ]) {
+    await reset();
+    await recipient();
+    await apply(syncEnvelope("config.sync_stale"));
+    await query(change);
+    const providers = both();
+    await dispatchDue(providers);
+    assert.equal(providers.sent().length, 0);
+    assert.deepEqual((await rows("config.sync_stale")).filter((r) => r.channel !== "in_app").map((r) => r.failure_code), [code, code]);
+  }
+});
+
+test("templates: drafts send nothing; no writer of a revision can publish it; published text is fixed", async () => {
+  await reset();
+  await recipient();
+  await query("TRUNCATE notification_template");
+  const ref = { templateKey: "config.sync_stale", channel: "sms" as const };
+  const first = await saveDraft(operator, { ...ref, body: "a {{version_no}}", expectedVersion: 0 });
+  await apply(syncEnvelope("config.sync_stale"));
+  assert.ok((await rows("config.sync_stale")).every((r) => r.status === "failed" && r.failure_code === "TEMPLATE_NOT_APPROVED"));
+  await assert.rejects(saveDraft(second, { ...ref, body: "b", expectedVersion: 0 }), /draft changed/);
+  const edited = await saveDraft(second, { ...ref, body: "b", expectedVersion: first });
+  await assert.rejects(publishDraft(operator, ref, edited), /writer/);
+  await assert.rejects(publishDraft(second.toUpperCase(), ref, edited), /writer/);
+  const approver = randomUUID();
+  await assert.rejects(publishDraft(approver, ref, first), /no longer exists/);
+  await publishDraft(approver, ref, edited);
+  await assert.rejects(query("UPDATE notification_template SET body = 'x' WHERE version = $1", [edited]), /immutable/);
+  await assert.rejects(query("DELETE FROM notification_template WHERE version = $1", [edited]), /immutable/);
+});
+
+test("verification: disabled by default; code is single use, limited, expiring and bound to the address", async () => {
+  await reset();
+  const contact = await recipient(false);
+  const sms = fake();
+  const providers = { sms: sms.provider, email: fake().provider };
+  await assert.rejects(requestVerification(operator, contact, "sms", providers), /not activated/);
+  process.env.CONTACT_VERIFICATION_ENABLED = "true";
+  delete process.env.NOTIFICATION_EMAIL_ENABLED;
+  await assert.rejects(requestVerification(operator, contact, "email", providers), /Email delivery is not activated/);
+  const code = () => /\d{6}/.exec(sms.sent[sms.sent.length - 1].text)![0];
+  const wrong = () => (code() === "000000" ? "000001" : "000000");
+  const later = () => query("UPDATE contact_verification SET created_at = created_at - interval '2 minutes'");
+
+  const one = await requestVerification(operator, contact, "sms", providers);
+  await assert.rejects(requestVerification(operator, contact, "sms", providers), /Wait before/);
+  await assert.rejects(confirmVerification(operator, contact, one.verificationId, wrong()), /not verified/);
+  await assert.rejects(confirmVerification(operator, randomUUID(), one.verificationId, code()), /Not found/);
+  await confirmVerification(operator, contact, one.verificationId, code());
+  await assert.rejects(confirmVerification(operator, contact, one.verificationId, code()), /not verified/);
+  assert.equal((await registry.listContacts())[0].phoneVerified, true);
+  const stored = JSON.stringify(await query("SELECT * FROM contact_verification"));
+  assert.ok(!stored.includes(`"${code()}"`));
+
+  await later();
+  const locked = await requestVerification(operator, contact, "sms", providers);
+  for (let i = 0; i < 5; i++) await assert.rejects(confirmVerification(operator, contact, locked.verificationId, wrong()));
+  await assert.rejects(confirmVerification(operator, contact, locked.verificationId, code()), /not verified/);
+
+  await later();
+  const expired = await requestVerification(operator, contact, "sms", providers);
+  await query("UPDATE contact_verification SET expires_at = now() WHERE verification_id = $1", [expired.verificationId]);
+  await assert.rejects(confirmVerification(operator, contact, expired.verificationId, code()), /not verified/);
+
+  await later();
+  const moved = await requestVerification(operator, contact, "sms", providers);
+  const version = (await registry.listContacts())[0].version;
+  await registry.updateContactAddress(operator, contact, { phone: "09120000002" }, version);
+  assert.equal((await registry.listContacts())[0].phoneVerified, false);
+  await assert.rejects(confirmVerification(operator, contact, moved.verificationId, code()), /not verified/);
+});
+
+test("delivery retention: 180 days after the final state; holds and unknown records stay", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  await query("UPDATE notification_record SET status = 'unknown' WHERE channel = 'sms'");
+  await query("UPDATE notification_record SET updated_at = now() - interval '179 days'");
+  assert.equal(await cleanDeliveryRecords(), 0);
+  await query("UPDATE notification_record SET updated_at = now() - interval '181 days'");
+  // email is still pending, so only the Admin notice is final.
+  const [held] = await query<{ incident_id: string }>("SELECT incident_id FROM incident");
+  const hold = await placeHold(operator, "incident", held.incident_id, "investigation");
+  assert.equal(await cleanDeliveryRecords(), 0);
+  await releaseHold(operator, hold);
+  assert.equal(await cleanDeliveryRecords(1), 1);
+  assert.equal(await cleanDeliveryRecords(), 0);
+  assert.deepEqual((await statuses("config.sync_stale")).sort(), [["email", "pending"], ["sms", "unknown"]]);
+});
+
+const newTicket = (account: string, organizationRef?: string) =>
+  support.createTicket(account, { subject: "s", body: "b", clientKey: randomUUID(), organizationRef });
+
+async function resolvedTicket(customer: string): Promise<string> {
+  const id = await newTicket(customer);
+  await support.assignTicket(operator, id, operator, 1);
+  await support.setTicketStatus(operator, id, "resolved", 2);
+  return id;
+}
+
+test("reopening: within seven days of resolution, once, by an authorized account, with history", async () => {
+  await reset();
+  const at = new Date("2027-01-01T00:00:00Z");
+  assert.ok(support.withinReopenWindow(at, new Date("2027-01-08T00:00:00.000Z")));
+  assert.ok(!support.withinReopenWindow(at, new Date("2027-01-08T00:00:00.001Z")));
+  const customer = randomUUID();
+  const id = await resolvedTicket(customer);
+  await assert.rejects(support.reopenTicket(randomUUID(), id, { reason: "r" }), /Not found/);
+  await assert.rejects(support.reopenTicket(customer, id, {}), /reason/);
+  const results = await Promise.allSettled([1, 2].map(() => support.reopenTicket(customer, id, { reason: "still broken" })));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const seen = await support.operatorConversation(operator, id);
+  assert.equal(seen.status, "in_progress");
+  assert.deepEqual(seen.history.map((h) => (h as { action: string }).action), ["assign", "status", "reopen"]);
+
+  const late = await resolvedTicket(customer);
+  await query("UPDATE customer_ticket SET resolved_at = now() - interval '8 days' WHERE ticket_id = $1", [late]);
+  await assert.rejects(support.reopenTicket(customer, late, { reason: "r" }), /new ticket/);
+});
+
+test("conversation: unread counts skip internal notes and follow the reader", async () => {
+  await reset();
+  const customer = randomUUID();
+  const id = await newTicket(customer);
+  await support.assignTicket(operator, id, operator, 1);
+  await support.operatorMessage(operator, id, { body: "note", clientKey: randomUUID(), internal: true });
+  await support.operatorMessage(operator, id, { body: "answer", clientKey: randomUUID() });
+  assert.equal((await support.listOwnTickets(customer))[0].unread, 1);
+  const last = (await support.ownConversation(customer, id)).messages.at(-1) as { seq: number };
+  await support.markRead(customer, id, last.seq);
+  await support.markRead(customer, id, 0);
+  assert.equal((await support.listOwnTickets(customer))[0].unread, 0);
+});
+
+test("organization tickets: explicit access only, checked on every request, ended with representation", async () => {
+  await reset();
+  const [creator, colleague, organization] = [randomUUID(), randomUUID(), randomUUID()];
+  await assert.rejects(newTicket(creator, organization), /cannot open/);
+  const current = new Set([creator, colleague]);
+  setRepresentation({ isCurrentRepresentative: async (account, ref) => ref === organization && current.has(account) });
+  const id = await newTicket(creator, organization);
+  await assert.rejects(support.ownConversation(colleague, id), /Not found/);
+  assert.deepEqual(await support.listOwnTickets(colleague), []);
+  await assert.rejects(support.setTicketAccess(operator, id, randomUUID(), true), /does not represent/);
+  await support.setTicketAccess(operator, id, colleague, true);
+  assert.equal((await support.listOwnTickets(colleague)).length, 1);
+  await support.customerReply(colleague, id, { body: "x", clientKey: randomUUID() });
+  await support.setTicketAccess(operator, id, colleague, false);
+  await assert.rejects(support.ownConversation(colleague, id), /Not found/);
+  current.delete(creator);
+  await assert.rejects(support.ownConversation(creator, id), /Not found/);
+  assert.deepEqual(await support.listOwnTickets(creator), []);
+});
+
+const PDF = Buffer.from("%PDF-1.7\n");
+const file = (bytes: Buffer = PDF, fileName = "a.pdf", contentType = "application/pdf") => ({ fileName, contentType, bytes });
+
+function storage() {
+  const objects = new Map<string, Buffer>();
+  const state = {
+    objects,
+    scan: { verdict: "clean", signatureVersion: null } as ScanResult,
+    wait: undefined as Promise<void> | undefined,
+    failDelete: false,
+  };
+  setAttachmentPorts({
+    put: async (key, bytes) => {
+      await state.wait;
+      objects.set(key, bytes);
+    },
+    get: async (key) => objects.get(key)!,
+    delete: async (key) => {
+      if (state.failDelete) throw new Error("storage away");
+      objects.delete(key);
+    },
+    scan: async () => state.scan,
+  });
+  return state;
+}
+
+test("attachments: closed without storage; type, content and size are checked; five files per ticket", async () => {
+  await reset();
+  const customer = randomUUID();
+  const id = await newTicket(customer);
+  await assert.rejects(storeAttachment(customer, id, file()), /not available/);
+  storage();
+  await assert.rejects(storeAttachment(randomUUID(), id, file()), /Not found/);
+  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.exe")), /Only PDF/);
+  await assert.rejects(storeAttachment(customer, id, file(Buffer.from("MZ\x90\x00"))), /not what its name says/);
+  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.png", "image/png")), /not what its name says/);
+  const sized = (n: number) => file(Buffer.concat([PDF, Buffer.alloc(n - PDF.length)]));
+  await assert.rejects(storeAttachment(customer, id, sized(MAX_FILE_BYTES + 1)), /5 MiB/);
+  assert.equal((await storeAttachment(customer, id, sized(MAX_FILE_BYTES))).status, "clean");
+  for (let i = 0; i < 3; i++) await storeAttachment(customer, id, file());
+  const last = await Promise.allSettled([storeAttachment(customer, id, file()), storeAttachment(customer, id, file())]);
+  assert.equal(last.filter((r) => r.status === "fulfilled").length, 1);
+  await assert.rejects(storeAttachment(customer, id, file()), /five files/);
+});
+
+test("attachments: two uploads at once per account; an abandoned slot expires", async () => {
+  await reset();
+  const customer = randomUUID();
+  const id = await newTicket(customer);
+  const state = storage();
+  let release!: () => void;
+  state.wait = new Promise<void>((resolve) => (release = resolve));
+  const running = [storeAttachment(customer, id, file()), storeAttachment(customer, id, file())];
+  for (let i = 0; i < 100 && (await query("SELECT 1 FROM support_upload_slot")).length < 2; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await assert.rejects(storeAttachment(customer, id, file()), /already running/);
+  release();
+  await Promise.all(running);
+  assert.equal((await query("SELECT 1 FROM support_upload_slot")).length, 0);
+  state.wait = undefined;
+  await query("INSERT INTO support_upload_slot SELECT gen_random_uuid(), $1, now() FROM generate_series(1, 2)", [customer]);
+  await storeAttachment(customer, id, file());
+});
+
+test("attachments: quarantine, rescan and downloads fail closed", async () => {
+  await reset();
+  process.env.SUPPORT_DOWNLOAD_SIGNING_KEY = "k".repeat(32);
+  const customer = randomUUID();
+  const viewer = { kind: "customer" as const, id: customer };
+  const id = await newTicket(customer);
+  const state = storage();
+
+  state.scan = { verdict: "error", signatureVersion: null };
+  const waiting = await storeAttachment(customer, id, file());
+  assert.equal(waiting.status, "quarantined");
+  await assert.rejects(issueDownload(viewer, waiting.id), /Not found/);
+  state.scan = { verdict: "clean", signatureVersion: "1" };
+  await query("UPDATE support_attachment SET rescan_claimed_at = NULL");
+  assert.equal(await rescanDue(), 1);
+
+  const link = await issueDownload(viewer, waiting.id);
+  assert.deepEqual((await readDownload(viewer, waiting.id, link.expires, link.signature)).bytes, PDF);
+  await assert.rejects(readDownload(viewer, waiting.id, link.expires + 1, link.signature), /not valid/);
+  const other = { kind: "customer" as const, id: randomUUID() };
+  await assert.rejects(issueDownload(other, waiting.id), /Not found/);
+  await assert.rejects(readDownload(other, waiting.id, link.expires, link.signature), /not valid/);
+  await assert.rejects(issueDownload({ kind: "operator", id: operator }, waiting.id), /Not found/);
+  const now = Date.now;
+  Date.now = () => now() + 301_000;
+  try {
+    await assert.rejects(readDownload(viewer, waiting.id, link.expires, link.signature), /expired/);
+  } finally {
+    Date.now = now;
+  }
+
+  // Overdue after 30 days, and it stays blocked while the scanner is away.
+  await query("UPDATE support_attachment SET scanned_at = now() - interval '31 days'");
+  await assert.rejects(issueDownload(viewer, waiting.id), /security scan/);
+  state.scan = { verdict: "error", signatureVersion: null };
+  assert.equal(await rescanDue(), 1);
+  assert.equal(await rescanDue(), 0);
+  await assert.rejects(issueDownload(viewer, waiting.id), /security scan/);
+
+  // New signatures make earlier verdicts due.
+  state.scan = { verdict: "clean", signatureVersion: "1" };
+  await query("UPDATE support_attachment SET scanned_at = now(), rescan_claimed_at = NULL");
+  assert.equal(await rescanDue("1"), 0);
+  state.scan = { verdict: "infected", signatureVersion: "2" };
+  assert.equal(await rescanDue("2"), 1);
+  await assert.rejects(issueDownload(viewer, waiting.id), /Not found/);
+});
+
+test("support retention: two years after closure; reopened and held tickets stay; storage failure loses nothing", async () => {
+  await reset();
+  const customer = randomUUID();
+  const state = storage();
+  const closed = async (age: string) => {
+    const id = await newTicket(customer);
+    await storeAttachment(customer, id, file());
+    await support.assignTicket(operator, id, operator, 1);
+    await support.setTicketStatus(operator, id, "resolved", 2);
+    await support.setTicketStatus(operator, id, "closed", 3);
+    await query("UPDATE customer_ticket SET closed_at = now() - $2::interval WHERE ticket_id = $1", [id, age]);
+    return id;
+  };
+  await closed("2 years -1 day");
+  const reopened = await closed("2 years 1 day");
+  await support.reopenTicket(customer, reopened, { reason: "r" });
+  const held = await closed("2 years 1 day");
+  await placeHold(operator, "ticket", held, "legal");
+  const due = await closed("2 years 1 day");
+
+  setAttachmentPorts(null);
+  assert.equal(await cleanClosedTickets(), 0);
+  const restored = storage();
+  for (const [key, bytes] of state.objects) restored.objects.set(key, bytes);
+  restored.failDelete = true;
+  await assert.rejects(cleanClosedTickets(), /storage away/);
+  assert.equal((await query("SELECT 1 FROM customer_ticket")).length, 4);
+  restored.failDelete = false;
+  assert.equal(await cleanClosedTickets(), 1);
+  assert.equal(await cleanClosedTickets(), 0);
+  assert.equal((await query("SELECT 1 FROM customer_ticket WHERE ticket_id = $1", [due])).length, 0);
+  assert.equal(restored.objects.size, 3);
+});

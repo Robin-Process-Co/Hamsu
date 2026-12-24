@@ -1,7 +1,7 @@
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
-import { syncEnvelope } from "../fixtures";
+import { resetTemplates, syncEnvelope } from "../fixtures";
 import { query } from "../../src/infra/db";
 import { parseSyncAlert } from "../../src/alerts/contract";
 import { applySyncAlert } from "../../src/alerts/incidents";
@@ -14,17 +14,16 @@ const ref = { templateKey: "config.sync_stale", channel: "sms" as const };
 
 async function reset(): Promise<void> {
   await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
-    recipient_group_member, recipient_group, operational_contact, communication_audit`);
-  await query("DELETE FROM notification_template WHERE version > 1");
-  await query("UPDATE notification_template SET status = 'active' WHERE version = 1");
+    recipient_group_member, recipient_group, operational_contact, communication_audit CASCADE`);
+  await resetTemplates();
 }
 
 test("templates: unknown variables refused, the author cannot publish, records keep their version", async () => {
   await reset();
-  await assert.rejects(saveDraft(author, { ...ref, body: "{{phone}}" }), /variable/);
+  await assert.rejects(saveDraft(author, { ...ref, body: "{{phone}}", expectedVersion: 0 }), /variable/);
   await applySyncAlert(parseSyncAlert(syncEnvelope("config.sync_stale")));
-  const version = await saveDraft(author, { ...ref, body: "تازه {{version_no}}" });
-  await assert.rejects(publishDraft(author, ref, version), /author/);
+  const version = await saveDraft(author, { ...ref, body: "تازه {{version_no}}", expectedVersion: 0 });
+  await assert.rejects(publishDraft(author, ref, version), /writer/);
   await publishDraft(publisher, ref, version);
   await assert.rejects(publishDraft(publisher, ref, version), /no longer exists/);
   await applySyncAlert(parseSyncAlert(syncEnvelope("config.sync_stale", {}, "2027-01-11T08:00:00.000Z")));

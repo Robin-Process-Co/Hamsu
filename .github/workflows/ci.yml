@@ -422,6 +422,10 @@ jobs:
           fly migrate | tee /tmp/flyway-repeat.log
           grep -q "No migration necessary" /tmp/flyway-repeat.log
           fly validate
+          # No template is active after a fresh or upgraded database: the wording is unapproved.
+          active=$(docker exec -e PGPASSWORD=test "${{ job.services.postgres.id }}" \
+            psql -U hamsu -d notification -At -c "SELECT count(*) FROM notification_template WHERE status = 'active'")
+          test "$active" = "0"
       - run: npm ci
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/notification-service
@@ -431,3 +435,5 @@ jobs:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/notification
           RABBITMQ_URL: amqp://guest:guest@localhost:5672
       - run: npm run build -w @hamsu/notification-service
+      - name: Independent monitor evaluation (synthetic answers)
+        run: node --test infra/scripts/notification-monitor.test.mjs
