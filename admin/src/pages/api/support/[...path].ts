@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { sessionIsSuperAdminSingleton } from "../../../lib/admin-rbac";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../lib/operator-refusal";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../lib/command-delivery";
 import { OperatorTokenRefused } from "../../../lib/operator-token";
 import { identitySupportCommand } from "../../../lib/support-api";
 import { adminMutationOriginAllowed, requireSession } from "../../../lib/http";
@@ -58,6 +59,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (err instanceof OperatorTokenRefused) {
       await endRefusedOperatorSession(session);
       res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    if (err instanceof CommandOutcomeUnknown) {
+      res.status(504).json(OUTCOME_UNKNOWN_BODY);
       return;
     }
     res.status(503).json({ code: "ADMIN_IDP_OR_IDENTITY_UNAVAILABLE", message: "Support commands are unavailable" });

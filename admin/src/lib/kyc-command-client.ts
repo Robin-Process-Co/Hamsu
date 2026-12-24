@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, answerIsProof, neverSent } from "./command-delivery";
 import { operatorToken } from "./operator-token";
 
 /**
@@ -130,6 +131,7 @@ export async function sendIdentityCommand(
   let response: Response;
   try {
     response = await fetch(url, {
+      redirect: "manual", // A redirect could resend the command or its tokens elsewhere.
       method: input.method ?? "POST",
       headers: {
         Accept: "application/json",
@@ -141,10 +143,12 @@ export async function sendIdentityCommand(
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
+  } catch (err) {
+    if ((input.method ?? "POST") !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("Identity did not answer the command");
     throw new KycCommandUnavailable("Identity KYC command endpoint is unreachable");
   }
   const body = await response.json().catch(() => ({}));
+  if ((input.method ?? "POST") !== "GET" && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("Identity gave no usable answer to the command");
   return { status: response.status, body };
 }
 

@@ -41,6 +41,45 @@ export async function withAdminTransaction<T>(
   }
 }
 
+/** Renewals at the identity provider that may run at the same time in this process. */
+export const RENEWAL_CONNECTIONS = 4;
+const RENEWAL_WAIT_MS = 10_000;
+let renewalPool: Pool | null = null;
+
+/**
+ * Runs `fn` while no other process or request renews the same session. The wait for the identity
+ * provider happens inside, so it has connections of its own: a silent provider cannot use up those
+ * of the panel. The lock is not the session row, so reading and ending the session never wait.
+ */
+export async function withRenewalLock<T>(sessionId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  await ensureAdminSchema();
+  renewalPool ??= new Pool({
+    connectionString: process.env.ADMIN_DB_URL,
+    max: RENEWAL_CONNECTIONS,
+    connectionTimeoutMillis: RENEWAL_WAIT_MS,
+    allowExitOnIdle: true,
+  });
+  if (renewalPool.listenerCount("error") === 0) renewalPool.on("error", () => undefined);
+  const client = await renewalPool.connect();
+  // The connection may break while the identity provider is awaited; the next statement reports it.
+  const broken = () => undefined;
+  client.on("error", broken);
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL lock_timeout = ${RENEWAL_WAIT_MS}`);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`admin_session_renewal:${sessionId}`]);
+    const value = await fn(client);
+    await client.query("COMMIT");
+    return value;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.off("error", broken);
+    client.release();
+  }
+}
+
 export async function ensureAdminSchema(): Promise<void> {
   if (!schemaReady) {
     schemaReady = (async () => {
