@@ -19,6 +19,7 @@ type Claimed = {
   body: string;
   attempt_count: number;
   event_type: string;
+  template_key: string;
   route_event_type: string | null;
   incident_id: string | null;
   locale: string;
@@ -68,7 +69,7 @@ async function claimOne(): Promise<Claimed | undefined> {
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
-        event_type, route_event_type, incident_id, locale, template_version`,
+        event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version`,
     [openChannels()], db,
   ))[0]);
 }
@@ -90,7 +91,7 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
                       JOIN recipient_group g ON g.group_id = r.group_id AND g.active
                       JOIN recipient_group_member m ON m.group_id = g.group_id
                      WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
-    [item.incident_id, item.event_type, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
+    [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
   ))[0];
   if (now.recovered && item.event_type !== "config.sync_recovered") return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };

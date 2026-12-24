@@ -17,6 +17,7 @@ export const EVENTS: Record<string, string> = {
   "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
   "config.sync_recovered": "رفع مشکل همگام‌سازی",
   "config.sync_reminder": "یادآوری ۶۰ دقیقه‌ای",
+  "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",
 };
 export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "ایمیل" } as const;
 const STATUS: Record<string, [string, Tone]> = {
@@ -27,7 +28,7 @@ const STATUS: Record<string, [string, Tone]> = {
 const FAILURES: Record<string, string> = {
   NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
   SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد", TEMPLATE_NOT_APPROVED: "متن تأیید نشده است",
-  TEMPLATE_SUPERSEDED: "متن با نسخهٔ تازه جایگزین شده", RESTRICTION_NOT_ENFORCED: "این سرویس چیزی را متوقف نمی‌کند",
+  TEMPLATE_SUPERSEDED: "متن با نسخهٔ تازه جایگزین شده", NO_APPROVED_TEXT: "برای این وضعیت متن تأییدشده‌ای نیست",
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
 };
 

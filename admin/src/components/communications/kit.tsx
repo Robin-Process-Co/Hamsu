@@ -68,7 +68,7 @@ export function CommandState({ busy, unknown }: { busy: boolean; unknown: boolea
 }
 
 /** Says what an action does before it is done. */
-export function Confirm({ text, action, onConfirm, onCancel }: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ text, action, keep, onConfirm, onCancel }: { text: string; action: string; keep: string; onConfirm: () => void; onCancel: () => void }) {
   // Read while rendering: the cancel button takes focus before any effect runs.
   const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => () => { if (opener?.isConnected) opener.focus(); }, [opener]);
@@ -77,7 +77,7 @@ export function Confirm({ text, action, onConfirm, onCancel }: { text: string; a
       <StatusBanner tone="warning"><span id="confirm-text">{text}</span></StatusBanner>
       <div className={styles.row}>
         <Button onClick={onConfirm}>{action}</Button>
-        <Button variant="ghost" autoFocus onClick={onCancel}>انصراف</Button>
+        <Button variant="ghost" autoFocus onClick={onCancel}>{keep}</Button>
       </div>
     </div>
   );

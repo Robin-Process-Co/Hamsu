@@ -22,7 +22,7 @@
     "message": "Describe your request",
     "reply": "Your reply",
     "send": "Send",
-    "async": "Support replies appear on this page. Do not write passwords or verification codes.",
+    "async": "Support replies appear on this page.",
     "empty": "You have not sent a request yet.",
     "conversation": "Conversation",
     "you": "You",
@@ -66,6 +66,7 @@
     "discardTitle": "Unsent text",
     "discardBody": "Leaving removes what you wrote.",
     "keep": "Keep writing",
-    "discard": "Discard and leave"
+    "discard": "Discard and leave",
+    "noSecrets": "Do not write passwords or verification codes."
   }
 }

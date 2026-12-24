@@ -26,6 +26,8 @@ export function syncEnvelope(
       observed_at: startedAt,
       failure_started_at: recovered ? null : "2027-01-10T10:00:00.000Z",
       recovered_at: recovered ? "2027-01-10T10:21:40.000Z" : null,
+      restricted_operations: eventType === "config.sync_blocked" && service === "opportunity-service"
+        ? ["opportunity.publication", "competition.activation"] : [],
       ...overrides,
     } as Record<string, unknown>,
   };
@@ -40,6 +42,6 @@ export async function resetTemplates(): Promise<void> {
             'synthetic {{service_name}} {{version_no}} '
               || CASE WHEN k = 'config.sync_recovered' THEN '{{recovered_at}}' ELSE '{{started_at}}' END, gen_random_uuid(), now()
        FROM unnest($1::text[]) AS k CROSS JOIN unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
-    [[...SYNC_EVENTS, "config.sync_reminder"]],
+    [[...SYNC_EVENTS, "config.sync_reminder", "config.sync_blocked.unrestricted"]],
   );
 }

@@ -30,7 +30,7 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry }:
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1>{t("notifications.title")}</h1>
+        <h2>{t("notifications.title")}</h2>
         {unread ? <Button variant="tertiary" onClick={onReadAll}>{t("notifications.readAll")}</Button> : null}
       </header>
       {state === "loading" ? <p className={styles.muted} role="status">{t("loading")}</p> : null}

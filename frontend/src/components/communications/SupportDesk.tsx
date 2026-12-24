@@ -104,7 +104,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1 ref={heading} tabIndex={-1}>{view.kind === "new" ? t("support.newTitle") : ticket ? ticket.subject : t("support.title")}</h1>
+        <h2 ref={heading} tabIndex={-1}>{view.kind === "new" ? t("support.newTitle") : ticket ? ticket.subject : t("support.title")}</h2>
         {view.kind === "list" ? (
           readOnly ? null : <Button onClick={() => go({ kind: "new" })}>{t("support.newAction")}</Button>
         ) : (
@@ -154,10 +154,11 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
             error={submitted && !subject.trim() ? t("support.subjectRequired") : undefined} onChange={(e) => setSubject(e.target.value)} />
           <label className={styles.field}>{t("support.message")}
             <textarea value={body} readOnly={sending} rows={6} maxLength={4000} required aria-invalid={submitted && !body.trim()}
-              aria-describedby={submitted && !body.trim() ? "support-body-error" : undefined} onChange={(e) => setBody(e.target.value)} />
+              aria-describedby={submitted && !body.trim() ? "support-body-error support-new-secrets" : "support-new-secrets"} onChange={(e) => setBody(e.target.value)} />
           </label>
           {submitted && !body.trim() ? <p id="support-body-error" className={styles.error} role="alert">{t("support.messageRequired")}</p> : null}
           <p className={styles.muted}>{t("support.async")}</p>
+          <p id="support-new-secrets" className={styles.muted}>{t("support.noSecrets")}</p>
           <div className={styles.actions}><Button type="submit" disabled={sending}>{t("support.send")}</Button></div>
         </form>
       ) : null}
@@ -196,9 +197,10 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
             ticket.canReopen && !readOnly ? (
               <form className={`${styles.card} ${styles.form}`} onSubmit={reopen}>
                 <label className={styles.field}>{t("support.reopenReason")}
-                  <textarea value={body} readOnly={sending} rows={3} maxLength={500} onChange={(e) => setBody(e.target.value)} />
+                  <textarea value={body} aria-describedby="support-reopen-secrets" readOnly={sending} rows={3} maxLength={500} onChange={(e) => setBody(e.target.value)} />
                 </label>
                 <p className={styles.muted}>{t("support.reopenHint")}</p>
+                <p id="support-reopen-secrets" className={styles.muted}>{t("support.noSecrets")}</p>
                 <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.reopen")}</Button></div>
               </form>
             ) : (
@@ -210,8 +212,9 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
           ) : readOnly ? null : (
             <form className={styles.form} onSubmit={reply}>
               <label className={styles.field}>{t("support.reply")}
-                <textarea value={body} readOnly={sending} rows={4} maxLength={4000} onChange={(e) => setBody(e.target.value)} />
+                <textarea value={body} aria-describedby="support-reply-secrets" readOnly={sending} rows={4} maxLength={4000} onChange={(e) => setBody(e.target.value)} />
               </label>
+              <p id="support-reply-secrets" className={styles.muted}>{t("support.noSecrets")}</p>
               <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.send")}</Button></div>
             </form>
           )}

@@ -50,7 +50,13 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 Email and in-app subjects are carried over from the earlier drafts and are **not approved**. The verification code message (in code) is not approved either.
 
-**Critical wording and enforcement (checked against PR #40 at `78e44c8`).** Publication and activation are both refused by `opportunity-service`. `competition-service` also raises `config.sync_blocked`, but no operation of it calls the restriction. For its outage the approved sentence would claim a stop that does not happen. Agent2 confirmed this and corrected it on PR #40 (`b58992a`, not merged): `restriction_active` is true only where the sender refuses operations, and `restricted_operations` lists them. This service uses that list when present, and the service name for an older payload. Until a wording is approved for that case, no external or in-app `config.sync_blocked` message is made for any service other than `opportunity-service`; the record shows `RESTRICTION_NOT_ENFORCED`, the incident stays visible, and the 300-second warning and 60-minute reminder are unaffected.
+**900-second notice without a restriction** (`config.sync_blocked.unrestricted`, owner, 2026-12-25; migration V10, draft):
+
+- Title (in-app and email): اختلال پایدار در همگام‌سازی تنظیمات سرویس رقابت‌ها
+- SMS: همسو: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۱۵ دقیقه با اختلال مواجه شده است. این اختلال به‌خودی‌خود موجب توقف رقابت‌های جاری نمی‌شود. بررسی فنی ضروری است.
+- In-app and email: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۹۰۰ ثانیه با اختلال مواجه شده است. این رخداد به‌خودی‌خود موجب اعمال محدودیت عملیاتی در سرویس رقابت‌ها نمی‌شود. بررسی علت اختلال و بازیابی همگام‌سازی معتبر ضروری است.
+
+**Which critical text is used.** The publisher's `restricted_operations` decides (CFG §14.3, corrected on PR #40 at `b58992a`, not merged). Publication and activation both listed: the restriction text. Empty list from `competition-service`: the notice above. Any other list (one operation only, an unknown one, or none from `opportunity-service`): `NO_APPROVED_TEXT`; the incident stays visible and the warning, reminder and recovery are unaffected. **Wording for a single restricted operation is not approved.** A version-2 payload without the list follows CFG §14.4 rule 10 (agreed with Agent2): restriction only for `opportunity-service`. Such events exist only in test environments.
 
 ### Proposed matrices (not approved, nothing consumes them)
 
@@ -62,7 +68,7 @@ Email and in-app subjects are carried over from the earlier drafts and are **not
 
 ### Still open
 
-Alert subjects; the critical wording of competition-service; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
+Alert subjects; critical wording for a single restricted operation; recipients, groups and routing; escalation; monitoring placement and channel; SMS provider priority, failover, limits, sender lines and reconciliation; support categories, priorities, remaining transitions (including when a resolved ticket closes), hours, SLA; who grants access to an organization ticket; who holds the 12 keys; financial and identity mappings; live chat.
 
 ## 3. Outages the alert path cannot report
 

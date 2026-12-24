@@ -497,27 +497,71 @@ test("approved wording: all four events render the exact text with separate star
   for (const key of Object.keys(APPROVED)) assert.deepEqual(await bodies(key), [expected(key)]);
 });
 
-test("approved wording: the restriction text is never made for a service that stops nothing", async () => {
-  await reset();
-  await recipient();
-  await apply(syncEnvelope("config.sync_blocked"));
-  const made = await rows("config.sync_blocked");
-  assert.ok(made.every((r) => r.status === "failed" && r.failure_code === "RESTRICTION_NOT_ENFORCED"));
-  const providers = both();
-  await dispatchDue(providers);
-  assert.equal(providers.sent().length, 0);
+// The owner's competition-service wording of 2026-12-25, typed here again.
+const TITLE = "اختلال پایدار در همگام‌سازی تنظیمات سرویس رقابت‌ها";
+const SMS_TEXT = "همسو: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۱۵ دقیقه با اختلال مواجه شده است. این اختلال به‌خودی‌خود موجب توقف رقابت‌های جاری نمی‌شود. بررسی فنی ضروری است.";
+const LONG_TEXT = "همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۹۰۰ ثانیه با اختلال مواجه شده است. این رخداد به‌خودی‌خود موجب اعمال محدودیت عملیاتی در سرویس رقابت‌ها نمی‌شود. بررسی علت اختلال و بازیابی همگام‌سازی معتبر ضروری است.";
+
+/** Publishes the seeded V10 drafts' words for this test only. */
+async function publishUnrestricted(): Promise<void> {
+  await query("UPDATE notification_template SET status = 'retired' WHERE template_key = 'config.sync_blocked.unrestricted'");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_by, published_at)
+     SELECT 'config.sync_blocked.unrestricted', c, 'fa-IR', 2, 'active',
+            CASE WHEN c = 'sms' THEN NULL ELSE $1 END, CASE WHEN c = 'sms' THEN $2 ELSE $3 END, gen_random_uuid(), now()
+       FROM unnest(ARRAY['in_app', 'email', 'sms']) AS c`,
+    [TITLE, SMS_TEXT, LONG_TEXT],
+  );
+}
+
+const critical = () => query<{ channel: string; status: string; failure_code: string | null; subject: string | null; body: string }>(
+  "SELECT channel, status, failure_code, subject, body FROM notification_record WHERE event_type = 'config.sync_blocked' ORDER BY channel");
+
+test("competition outage: exact approved title, SMS and in-app/email text, no restriction claimed", async () => {
+  for (const overrides of [{}, { restricted_operations: undefined }]) {
+    await reset();
+    await recipient();
+    await publishUnrestricted();
+    await apply(syncEnvelope("config.sync_blocked", overrides));
+    assert.deepEqual((await critical()).map((r) => [r.channel, r.subject, r.body]),
+      [["email", TITLE, LONG_TEXT], ["in_app", TITLE, LONG_TEXT], ["sms", null, SMS_TEXT]]);
+    const providers = both();
+    await dispatchDue(providers);
+    assert.deepEqual(providers.sent().map((m) => m.text).sort(), [LONG_TEXT, SMS_TEXT].sort());
+  }
 });
 
-test("approved wording: the publisher's list of refused operations decides the restriction text", async () => {
-  for (const [operations, code] of [
-    [["opportunity.publication", "competition.activation"], null],
-    [[], "RESTRICTION_NOT_ENFORCED"],
+test("competition outage: redelivery adds nothing; recovery cancels what is unsent; email off stays off", async () => {
+  await reset();
+  await recipient();
+  await publishUnrestricted();
+  const envelope = syncEnvelope("config.sync_blocked");
+  await apply(envelope);
+  assert.equal(await apply(envelope), "duplicate");
+  assert.equal(await apply(syncEnvelope("config.sync_blocked")), "duplicate");
+  delete process.env.NOTIFICATION_EMAIL_ENABLED;
+  await apply(syncEnvelope("config.sync_recovered"));
+  process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+  const providers = both();
+  await dispatchDue(providers);
+  assert.ok(providers.sent().every((m) => m.text !== LONG_TEXT && m.text !== SMS_TEXT));
+  assert.deepEqual((await critical()).filter((r) => r.channel !== "in_app").map((r) => r.status), ["cancelled", "cancelled"]);
+});
+
+test("restrictions: a partial, unknown or contradicting list gets no text that would overstate it", async () => {
+  for (const [service, operations] of [
+    ["opportunity-service", ["opportunity.publication"]],
+    ["opportunity-service", []],
+    ["competition-service", ["competition.activation"]],
+    ["opportunity-service", ["opportunity.publication", "competition.activation", "something.else"]],
   ] as const) {
     await reset();
     await recipient();
-    await apply(syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service", restricted_operations: operations }));
-    const external = (await rows("config.sync_blocked")).filter((r) => r.channel !== "in_app");
-    assert.deepEqual([...new Set(external.map((r) => r.failure_code))], [code]);
+    await publishUnrestricted();
+    await apply(syncEnvelope("config.sync_blocked", { affected_service: service, restricted_operations: operations }));
+    assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""));
+    const open = await query("SELECT 1 FROM incident WHERE blocked_at IS NOT NULL AND recovered_at IS NULL");
+    assert.equal(open.length, 1);
   }
 });
 

@@ -68,7 +68,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
           />
         </Panel>
         {deactivating ? (
-          <Confirm text={`«${deactivating.label}» دیگر هیچ هشداری دریافت نمی‌کند.`} action="غیرفعال‌سازی گیرنده"
+          <Confirm text={`«${deactivating.label}» دیگر هیچ هشداری دریافت نمی‌کند.`} action="غیرفعال‌سازی گیرنده" keep="فعال بماند"
             onConfirm={() => { const id = deactivating.contactId; setDeactivating(null); void command.run(() => onToggle(id)); }} onCancel={() => setDeactivating(null)} />
         ) : null}
         {manage && pending ? (
@@ -136,7 +136,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
           items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
-          <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن"
+          <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
             onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />
         ) : null}
         <CommandState busy={command.busy} unknown={command.unknown} />
@@ -187,7 +187,7 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
         <CommandState busy={command.busy} unknown={command.unknown} />
         {/* A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
-        {Object.entries(EVENTS).filter(([eventType]) => eventType !== "config.sync_reminder").map(([eventType, label]) => (
+        {Object.entries(EVENTS).filter(([eventType]) => eventType !== "config.sync_reminder" && eventType !== "config.sync_blocked.unrestricted").map(([eventType, label]) => (
           <Panel key={eventType} title={label}>
             {(["sms", "email"] as const).map((channel) => (
               <fieldset key={channel} className={styles.channel}>

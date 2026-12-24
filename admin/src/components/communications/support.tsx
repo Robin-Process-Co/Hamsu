@@ -103,7 +103,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
               />
             </Panel>
             {switching ? (
-              <Confirm text="پاسخ ارسال‌نشده حذف می‌شود." action="حذف پاسخ" onConfirm={() => show(switching.to)} onCancel={() => setSwitching(null)} />
+              <Confirm text="پاسخ ارسال‌نشده حذف می‌شود." action="حذف پاسخ" keep="ادامهٔ نوشتن پاسخ" onConfirm={() => show(switching.to)} onCancel={() => setSwitching(null)} />
             ) : null}
             {open ? (
               <div ref={conversation} tabIndex={-1} aria-label={`گفتگوی ${open.reference}`} role="region">
@@ -116,7 +116,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                     )) : null}
                   </div>
                   {closing === open.id ? (
-                    <Confirm text="تیکت بسته می‌شود و از پنل وضعیت آن دیگر تغییر نمی‌کند. مشتری تا هفت روز پس از حل‌شدن می‌تواند آن را بازگشایی کند." action="بستن تیکت"
+                    <Confirm text="تیکت بسته می‌شود و از پنل وضعیت آن دیگر تغییر نمی‌کند. مشتری تا هفت روز پس از حل‌شدن می‌تواند آن را بازگشایی کند." action="بستن تیکت" keep="تیکت باز بماند"
                       onConfirm={() => { setClosing(null); void run(() => onStatus(open.id, "closed")); }} onCancel={() => setClosing(null)} />
                   ) : null}
                   {assign ? assignSelect(open) : null}

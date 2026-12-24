@@ -12,13 +12,24 @@ export type ApplyResult = "notified" | "duplicate" | "superseded";
 /** Delivery TTL (Decision D-094). */
 export const DELIVERY_TTL_HOURS = 24;
 
-/** Publication and activation are commands of this service alone. */
-const RESTRICTING_SERVICE = "opportunity-service";
 const STOPPED_BY_TEXT = ["opportunity.publication", "competition.activation"];
+/** The approved 900-second notice that names competition-service and claims no stop. */
+export const UNRESTRICTED_TEMPLATE = "config.sync_blocked.unrestricted";
 
-/** Whether both stops the critical text names are in force. An older publisher names only itself. */
-const stopsAsStated = (service: string, operations: string[] | null) =>
-  operations ? STOPPED_BY_TEXT.every((o) => operations.includes(o)) : service === RESTRICTING_SERVICE;
+/**
+ * The approved text that is true for a critical event, or none. The publisher's list of
+ * refused operations decides; a partial or unknown list has no approved wording. A payload
+ * without the list is read as agreed for CFG §14.4 rule 10: publication and activation are
+ * stopped by opportunity-service and nothing by competition-service.
+ */
+function criticalTemplate(service: string, operations: string[] | null): string | null {
+  const stopsBoth = operations
+    ? operations.length === STOPPED_BY_TEXT.length && STOPPED_BY_TEXT.every((o) => operations.includes(o))
+    : service === "opportunity-service";
+  if (stopsBoth) return "config.sync_blocked";
+  const stopsNothing = operations ? operations.length === 0 : true;
+  return stopsNothing && service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
+}
 
 const SERVICE_NAMES: Record<string, string> = {
   "opportunity-service": "فرصت‌ها",
@@ -121,23 +132,23 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
     status: "pending" | "delivered" | "failed",
     failureCode: string | null,
   ) => {
-    // The critical text says publication and activation are stopped. Only the service that
-    // enforces that stop (D-157) may send it; for any other it would be false.
-    const untrue = notice.eventType === "config.sync_blocked" && !stopsAsStated(notice.affectedService, notice.restrictedOperations ?? null);
-    const message = untrue ? null : await renderTemplate(db, notice.eventType, channel, variables);
+    const templateKey = notice.eventType === "config.sync_blocked"
+      ? criticalTemplate(notice.affectedService, notice.restrictedOperations ?? null)
+      : notice.eventType;
+    const message = templateKey ? await renderTemplate(db, templateKey, channel, variables) : null;
     // Without an approved, accurate text nothing is sent; the record says why.
     const refused = !message && status !== "failed";
     await db.query(
       `INSERT INTO notification_record
          (notification_id, class, event_type, dedupe_key, incident_id, recipient_kind, contact_id, channel, locale,
-          template_version, subject, body, status, failure_code, expires_at, correlation_event_id, route_event_type)
+          template_version, subject, body, status, failure_code, expires_at, correlation_event_id, route_event_type, template_key)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-               clock_timestamp() + make_interval(hours => $15), $16, $17)
+               clock_timestamp() + make_interval(hours => $15), $16, $17, $18)
        ON CONFLICT DO NOTHING`,
       [randomUUID(), notice.messageClass, notice.eventType, notice.dedupeKey, notice.incidentId, recipientKind, contactId,
         channel, message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
-        refused ? "failed" : status, refused ? (untrue ? "RESTRICTION_NOT_ENFORCED" : "TEMPLATE_NOT_APPROVED") : failureCode, DELIVERY_TTL_HOURS,
-        notice.eventId, notice.routeEventType],
+        refused ? "failed" : status, refused ? (templateKey ? "TEMPLATE_NOT_APPROVED" : "NO_APPROVED_TEXT") : failureCode, DELIVERY_TTL_HOURS,
+        notice.eventId, notice.routeEventType, templateKey],
     );
   };
 

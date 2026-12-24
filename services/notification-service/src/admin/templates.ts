@@ -20,6 +20,7 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "config.sync_stale": OUTAGE,
   "config.sync_blocked": OUTAGE,
   "config.sync_reminder": OUTAGE,
+  "config.sync_blocked.unrestricted": BASE,
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
 };
 

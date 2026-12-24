@@ -48,7 +48,14 @@ const APPROVED: [string, string, string][] = [
   ["config.sync_recovered", "رفع شد: همگام‌سازی پیکربندی برقرار است", "همسو: اختلال در همگام‌سازی تنظیمات سرویس {{service_name}} در {{recovered_at}} برطرف شد. نسخه معتبر فعلی: {{version_no}}."],
 ];
 const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) =>
-  APPROVED.map(([templateKey, subject, body]) => ({ templateKey, channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : subject, body })));
+  [
+    ...APPROVED.map(([templateKey, subject, body]) => ({ templateKey, channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : subject, body })),
+    { templateKey: "config.sync_blocked.unrestricted", channel, version: 1, status: "draft" as const,
+      subject: channel === "sms" ? null : "اختلال پایدار در همگام‌سازی تنظیمات سرویس رقابت‌ها",
+      body: channel === "sms"
+        ? "همسو: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۱۵ دقیقه با اختلال مواجه شده است. این اختلال به‌خودی‌خود موجب توقف رقابت‌های جاری نمی‌شود. بررسی فنی ضروری است."
+        : "همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۹۰۰ ثانیه با اختلال مواجه شده است. این رخداد به‌خودی‌خود موجب اعمال محدودیت عملیاتی در سرویس رقابت‌ها نمی‌شود. بررسی علت اختلال و بازیابی همگام‌سازی معتبر ضروری است." },
+  ]);
 const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
 const TICKETS: Ticket[] = [
   { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
