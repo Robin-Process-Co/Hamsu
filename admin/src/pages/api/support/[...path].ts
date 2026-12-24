@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { sessionIsSuperAdminSingleton } from "../../../lib/admin-rbac";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../lib/operator-refusal";
-import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../lib/command-outcome";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../lib/command-delivery";
 import { OperatorTokenRefused } from "../../../lib/operator-token";
 import { identitySupportCommand } from "../../../lib/support-api";
 import { adminMutationOriginAllowed, requireSession } from "../../../lib/http";

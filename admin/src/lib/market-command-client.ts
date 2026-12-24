@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
-import { CommandOutcomeUnknown, neverSent } from "./command-outcome";
+import { CommandOutcomeUnknown, neverSent } from "./command-delivery";
 import type { MarketService } from "./market-admin-policy";
 import { operatorToken } from "./operator-token";
 

@@ -7,7 +7,7 @@ require("ts-node").register({
   compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
   project: path.join(__dirname, "../../tsconfig.json"),
 });
-const { neverSent } = require("./command-outcome.ts");
+const { neverSent } = require("./command-delivery.ts");
 
 const listen = (handler) => new Promise((resolve) => {
   const server = http.createServer(handler);
@@ -29,7 +29,7 @@ const failure = (url, ms = 5000) =>
   broken.server.close();
   assert.equal(received, 2, "both services had received the command");
   for (const other of [null, undefined, new Error("x"), { cause: {} }]) assert.equal(neverSent(other), false);
-  console.log("command-outcome.test.cjs: ok");
+  console.log("command-delivery.test.cjs: ok");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

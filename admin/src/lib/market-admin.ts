@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
-import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-outcome";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";

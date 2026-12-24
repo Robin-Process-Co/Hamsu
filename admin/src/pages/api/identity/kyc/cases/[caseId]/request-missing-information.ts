@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { clientIp } from "../../../../../../lib/http";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../../../../lib/operator-refusal";
-import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../../../../lib/command-outcome";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../../../../lib/command-delivery";
 import { OperatorTokenRefused } from "../../../../../../lib/operator-token";
 import { KycCommandUnavailable, dispatchRequestMissingInformation } from "../../../../../../lib/kyc-command-client";
 import { getKycCase, parseReason, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
