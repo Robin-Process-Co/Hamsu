@@ -736,3 +736,74 @@ test("payment event statements: an allocation, party, currency or amount that di
   const entry = (await entries(invoice.liable_party_id))[0];
   assert.deepEqual([entry.amount, invoice.fee, invoice.basis], ["60000", "600", "60000"]);
 });
+
+/**
+ * Synthetic international fixtures (Decision D-172, identity contract of PR #45). Country, party type and the
+ * legacy id are what identity would know; the ledger is given the generated party id and nothing else.
+ * Every value is invented. An identity double supplies the ids, so this is not an identity integration.
+ */
+const INTERNATIONAL_PARTIES = [
+  { label: "Iranian natural person", country: "IR", partyType: "natural_person", representatives: 1 },
+  { label: "Iranian company", country: "IR", partyType: "legal_entity", representatives: 2 },
+  { label: "foreign natural person", country: "DE", partyType: "natural_person", representatives: 1 },
+  { label: "foreign company", country: "AE", partyType: "legal_entity", representatives: 3 },
+].map((fixture) => ({ ...fixture, partyId: randomUUID(), legacyId: randomUUID() }));
+
+test("international parties D-172: the ledger knows only the opaque party id; Iranian and foreign persons and companies are aggregated and rated alike, in IRR only", async () => {
+  await fresh();
+
+  // The ledger tables have no column that could hold a nationality, a document number or an account or organization id.
+  const identityColumns = await query<{ table_name: string; column_name: string }>(
+    `SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name IN ('invoice_settlement', 'volume_correction', 'party_volume_entry', 'party_tier_determination', 'volume_ledger_milestone')
+        AND column_name ~* '(nationality|country|passport|national|registration|organization|user_account|company)'`,
+  );
+  assert.deepEqual(identityColumns, []);
+
+  // Day one: every party earns 120,002 IRR in three Fixed deals: through its first and its last
+  // representative as a participant, and once as the organizer.
+  const actors = new Map<string, Actor[]>();
+  let slot = 0;
+  const when = () => tehran("2027-03-10", "06:00:00.000") + 30 * 60_000 * slot++;
+  for (const fixture of INTERNATIONAL_PARTIES) {
+    const representatives = Array.from({ length: fixture.representatives }, () => actor(fixture.partyId));
+    assert.equal(new Set(representatives.map((r) => r.accountId)).size, fixture.representatives, fixture.label);
+    actors.set(fixture.partyId, representatives);
+    await settledDeal(randomUUID(), representatives[0], 60_000, when());
+    await settledDeal(randomUUID(), representatives[representatives.length - 1], 40_002, when());
+    await settledDeal(fixture.partyId, actor(), 20_000, when());
+  }
+
+  for (const fixture of INTERNATIONAL_PARTIES) {
+    const rows = await entries(fixture.partyId);
+    assert.deepEqual(rows.map((e) => [e.side, e.entry_type, e.amount]), [
+      ["winning_participant", "credit", "60000"], ["winning_participant", "credit", "40002"], ["organizer", "credit", "20000"],
+    ], fixture.label);
+    // Nothing identity knows beyond the party id reaches a ledger row.
+    const stored = JSON.stringify(rows);
+    for (const hidden of [fixture.legacyId, fixture.partyType, `"${fixture.country}"`]) assert.equal(stored.includes(hidden), false, `${fixture.label}: ${hidden}`);
+    assert.equal(await count(`party_volume_entry WHERE trading_party_id = '${fixture.legacyId}'`), 0, fixture.label);
+  }
+  assert.equal(await count("party_volume_entry WHERE transaction_currency <> 'IRR'"), 0);
+
+  // Day two: the same volume gives every party the same tier, whatever its nationality or type.
+  // Four parties with equal volume stay four parties: nothing joins them.
+  let minute = 0;
+  for (const fixture of INTERNATIONAL_PARTIES) {
+    const representative = actors.get(fixture.partyId)![0];
+    const next = await tieredAllocation(randomUUID(), representative, tehran("2027-03-11", "09:00:00.000") + 10 * 60_000 * minute++);
+    assert.equal(next.hold, null, fixture.label);
+    assert.equal(next.participantInvoice.liable_party_id, fixture.partyId, fixture.label);
+    assert.deepEqual([next.participantInvoice.tariff_model, next.participantInvoice.rate, next.participantInvoice.fee], ["tiered", "0.8", "8"], fixture.label);
+    const determined = await determinationOf(next.participantInvoice.tier_determination_id);
+    assert.deepEqual([determined.volume, determined.tier_index, determined.counted.length, determined.tehran_date], ["120002", 1, 3, "2027-03-11"], fixture.label);
+  }
+
+  // International identity does not open foreign-currency trading: a non-IRR competition of a foreign party is held.
+  const foreignCompany = INTERNATIONAL_PARTIES[3];
+  const determinations = await count("party_tier_determination");
+  const usd = await tieredAllocation(randomUUID(), actors.get(foreignCompany.partyId)![1], tehran("2027-03-11", "12:00:00.000"), tiered(), { transaction_currency: "USD" });
+  assert.equal(usd.hold, "fee_fx_rate_unavailable");
+  assert.deepEqual([await count(`invoice WHERE opportunity_id = '${usd.opportunityId}'`), await count("party_tier_determination")], [0, determinations]);
+});
