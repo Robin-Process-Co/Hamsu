@@ -69,7 +69,7 @@ export function MainHeader({ title, crumbs, account, navOpen, navToggleRef, onOp
           ) : null}
           <h1 className={styles.title}>{title}</h1>
         </div>
-        <button type="button" className={styles.searchTrigger} onClick={onOpenSearch} aria-keyshortcuts="Control+K Meta+K">
+        <button type="button" className={styles.searchTrigger} onClick={onOpenSearch} aria-label={t("navigation:search.trigger")} aria-keyshortcuts="Control+K Meta+K">
           <IconSearch decorative />
           <span className={styles.searchTriggerLabel}>{t("navigation:search.trigger")}</span>
           <kbd className={styles.kbd} dir="ltr">{shortcut}</kbd>

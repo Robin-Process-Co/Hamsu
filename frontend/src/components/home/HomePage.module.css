@@ -44,6 +44,7 @@
 .logoLink {
   display: inline-flex;
   align-items: center;
+  min-height: var(--touch-min);
   flex-shrink: 0;
   text-decoration: none;
   border-radius: var(--radius-control);
