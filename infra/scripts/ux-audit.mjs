@@ -41,6 +41,18 @@ const admin = (route) => async (page) => {
   await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
 };
 
+/** The status filter by keyboard and by choice: both must change the list and the address. */
+const filteredOpportunities = async (page) => {
+  await admin("/marketplace/opportunities?state=all")(page);
+  const filter = page.getByLabel("وضعیت فرصت");
+  await filter.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.getByText("موردی با این وضعیت وجود ندارد.").waitFor();
+  await filter.selectOption("Published");
+  await page.getByRole("link", { name: "فرصت نمونه سه" }).waitFor();
+  await page.waitForURL(/state=Published/);
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -60,6 +72,7 @@ const SURFACES = {
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
+    ["market-opportunities-filtered", filteredOpportunities],
     ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
@@ -99,9 +112,10 @@ function measure() {
   };
 }
 
-/** Tabs through the page and lists focus stops that show no outline, shadow or border change. */
-async function focusWithoutIndicator(page) {
-  const missing = [];
+/** Tabs through the page: the order of the stops, and those that show no outline or shadow. */
+async function focusStops(page) {
+  const focusOrder = [];
+  const focusWithoutIndicator = [];
   for (let i = 0; i < 40; i += 1) {
     await page.keyboard.press("Tab");
     const stop = await page.evaluate(() => {
@@ -112,9 +126,10 @@ async function focusWithoutIndicator(page) {
       return { shown, name: (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40) };
     });
     if (!stop) break;
-    if (!stop.shown) missing.push(stop.name);
+    focusOrder.push(stop.name);
+    if (!stop.shown) focusWithoutIndicator.push(stop.name);
   }
-  return missing;
+  return { focusOrder, focusWithoutIndicator };
 }
 
 mkdirSync(OUT, { recursive: true });
@@ -140,6 +155,12 @@ async function capture({ name, go, width }) {
     await go(page);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
+    if (width <= 768) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      result.coarsePointer = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+    }
     Object.assign(result, await page.evaluate(measure));
     if (DEEP_WIDTHS.has(width)) {
       await page.addScriptTag({ path: AXE });
@@ -147,7 +168,7 @@ async function capture({ name, go, width }) {
         const run = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
         return run.violations.map((v) => ({ id: v.id, impact: v.impact, count: v.nodes.length, sample: v.nodes[0].target.join(" "), why: v.nodes[0].failureSummary.slice(0, 240) }));
       });
-      result.focusWithoutIndicator = await focusWithoutIndicator(page);
+      Object.assign(result, await focusStops(page));
     }
     result.captured = true;
   } catch (error) {
