@@ -320,6 +320,8 @@ The other application services (`contract`, `notification`, `audit`, `config`) a
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
+Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on.
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes per scope, enforced in `opportunity-service`. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:

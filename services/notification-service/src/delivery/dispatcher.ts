@@ -42,18 +42,27 @@ export async function settleAbandoned(): Promise<void> {
   });
 }
 
+/**
+ * Notification email stays off until its acceptance, whatever SMTP settings are present.
+ * A channel that is off is not claimed: its records stay pending, use no attempt and expire
+ * at their TTL. Records still within the TTL are sent once the switch is turned on.
+ */
+function openChannels(): Claimed["channel"][] {
+  return process.env.NOTIFICATION_EMAIL_ENABLED === "true" ? ["sms", "email"] : ["sms"];
+}
+
 async function claimOne(): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
             attempt_count = attempt_count + 1, updated_at = clock_timestamp()
       WHERE notification_id = (
         SELECT notification_id FROM notification_record
-         WHERE status = 'pending' AND channel IN ('sms', 'email')
+         WHERE status = 'pending' AND channel = ANY($1)
            AND next_attempt_at <= clock_timestamp() AND expires_at > clock_timestamp()
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count`,
-    [], db,
+    [openChannels()], db,
   ))[0]);
 }
 

@@ -34,6 +34,7 @@ async function reset(): Promise<void> {
   const key = () => randomBytes(32).toString("base64");
   writeFileSync(path, JSON.stringify({ active: "v1", keys: { v1: key() }, index: key() }));
   process.env.CONTACT_KEYS_FILE = path;
+  process.env.NOTIFICATION_EMAIL_ENABLED = "true";
   await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
     recipient_group_member, recipient_group, operational_contact, communication_audit`);
 }
@@ -93,6 +94,29 @@ test("a stale alert after blocked is superseded; the two services are independen
   assert.equal(await apply(syncEnvelope("config.sync_blocked")), "notified");
   assert.equal(await apply(syncEnvelope("config.sync_stale")), "superseded");
   assert.equal(await apply(syncEnvelope("config.sync_stale", { affected_service: "opportunity-service" })), "notified");
+});
+
+test("email is off unless switched on: its records are not claimed and use no attempt", async () => {
+  await reset();
+  await routedContact();
+  await apply(syncEnvelope("config.sync_stale"));
+  const sms = fake(accepted);
+  const email = fake(accepted);
+  const providers = { sms: sms.provider, email: email.provider };
+  const emailRow = () => query<{ status: string; attempt_count: number }>(
+    "SELECT status, attempt_count FROM notification_record WHERE channel = 'email'",
+  );
+  delete process.env.NOTIFICATION_EMAIL_ENABLED;
+  try {
+    await dispatchDue(providers);
+    assert.equal(sms.sent.length, 1);
+    assert.equal(email.sent.length, 0);
+    assert.deepEqual(await emailRow(), [{ status: "pending", attempt_count: 0 }]);
+  } finally {
+    process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+  }
+  await dispatchDue(providers);
+  assert.equal(email.sent.length, 1);
 });
 
 test("acceptance is recorded as accepted, not delivered, and is sent once", async () => {

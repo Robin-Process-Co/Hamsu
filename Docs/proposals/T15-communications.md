@@ -68,6 +68,7 @@ Coordinated with Agent1: prefer an outbound heartbeat from the host to an off-ho
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, `SMTP_SETTINGS_PATH`, `SMTP_PASSWORD_FILE`, `SMTP_SECRET_BACKEND` | email, as for the platform (D-122, D-128) | email is not delivered; with the `vault` backend the environment password is never used |
 | `SMTP_PASSWORD` | development fallback only | — |
 | `NOTIFICATION_CENTER_ENABLED`, `CUSTOMER_SUPPORT_ENABLED` | activation switches | the routes answer 404 |
+| `NOTIFICATION_EMAIL_ENABLED` | activation switch, default off | email records are not claimed: they stay pending and expire at their TTL; those still within it are sent when the switch is turned on |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
 | `ALERT_CANCEL_OBSOLETE_ENABLED` | unapproved policy switch | queued failure alerts are still sent after recovery |
 | `ADMIN_SIGNING_KEYS_FILE` (planned, after PR #42) | operator command verification; not read yet | every Admin operation is refused (the case today) |
