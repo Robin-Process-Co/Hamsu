@@ -72,4 +72,18 @@ assert.equal(kyc.providerText("LIVE"), "مقدار گزارش‌شدهٔ ارا�
 assert.doesNotMatch(kyc.providerText("passed"), /تأیید/);
 assert.equal(kyc.label(kyc.KYC_RESULT_LABELS, "unexpected"), "مقدار ناشناخته (unexpected)");
 
+// Every key the permissions page can grant has a Persian name (no raw key as the option label).
+const { GRANTABLE_PERMISSION_KEYS } = require("./admin-rbac.ts");
+for (const key of GRANTABLE_PERMISSION_KEYS) {
+  assert.ok(labels.PERMISSION_LABELS[key], `missing Persian label for ${key}`);
+  assert.doesNotMatch(labels.PERMISSION_LABELS[key], /[a-z]/);
+}
+// Every refusal code of /api/rbac/grants has a Persian explanation; unknown codes keep the fallback.
+const grantsApi = require("fs").readFileSync(path.join(__dirname, "../pages/api/rbac/grants.ts"), "utf8");
+const codes = new Set([...grantsApi.matchAll(/"([A-Z][A-Z_]{4,})"/g)].map((m) => m[1]).filter((c) => !["METHOD_NOT_ALLOWED", "GRANT_FAILED", "REVOKE_FAILED", "DELETE"].includes(c)));
+for (const code of codes) assert.ok(labels.GRANT_ERROR_MESSAGES[code], `missing Persian message for ${code}`);
+assert.match(labels.grantErrorMessage("CANNOT_GRANT_SELF", "x"), /حساب خودتان/);
+assert.equal(labels.grantErrorMessage("SOMETHING_NEW", "fallback"), "fallback");
+assert.equal(labels.grantErrorMessage(undefined, "fallback"), "fallback");
+
 console.log("admin-labels tests passed");
