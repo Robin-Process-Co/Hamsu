@@ -236,7 +236,7 @@ Every setting with a documented value in the registry can now be drafted. The fi
 | Dependency | Owner | State |
 |---|---|---|
 | Edge gateway body limit for `POST /api/v1/opportunities/{id}/documents` | Agent1 (gateway), owner authorization | The live edge has no `client_max_body_size`, so the nginx default of 1 MiB applies and a file over 1 MiB is refused with 413 before it reaches the service. Needed: an exact-path location a little above 10,485,760 bytes (for example 11m), as for the visual-KYC route. The upload is a raw body, not multipart, so the overhead is headers only. Kong has no body limit on the proxy. The service body parser allows 26 MiB and the service enforces the file limit itself. Not changed on this branch. Since 2026-12-24 specified in PR #41 (`operations-runbooks.md` §1.13 there: 12 MiB on this route only, at the edge, Kong and the body parser); not merged and not deployed; deployment needs separate owner authorization. |
-| Delivery of synchronization alerts | Agent1 (infrastructure), Agent3 (notifications, not started) | The consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` to the outbox and write a `config_sync_alert` log line. No approved alert channel exists on the VPS: no monitoring or alerting component and no log shipping. Until one consumes these events or log lines, nobody is paged. An **emitted** alert (outbox row and log line, proven by tests) is therefore not a **delivered** alert (received by an authorized recipient): delivery is NOT TESTED and has no owner-approved channel or recipient list. Agent3 was not reachable on 2026-12-24, so the delivery contract is not agreed. The owner made SMS a mandatory channel (D-171; providers Finnotech and Magfa). Alert contract for the delivery owner: one alert per episode, identified by consumer service, alert kind (`stale`, `blocked`) and episode start; `config.sync_recovered` closes the episode and is notified once; every message carries the correlation id of the episode; delivery status (accepted, delivered, failed) is reported per recipient. No provider adapter, recipient list or credential exists. |
+| Delivery of synchronization alerts | Agent1 (infrastructure), Agent3 (notifications, not started) | The consumers emit `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered` to the outbox and write a `config_sync_alert` log line. No approved alert channel exists on the VPS: no monitoring or alerting component and no log shipping. Until one consumes these events or log lines, nobody is paged. An **emitted** alert (outbox row and log line, proven by tests) is therefore not a **delivered** alert (received by an authorized recipient): delivery is NOT TESTED and has no owner-approved channel or recipient list. Agent3 was not reachable on 2026-12-24, so the delivery contract is not agreed. The owner made SMS a mandatory channel (D-171; providers Finnotech and Magfa). The event contract for the delivery owner is §14 (payload version 2): incident id, dedupe key, severity, affected service, configuration version, failure duration and recovery information. Delivery status (accepted, delivered, failed) per recipient is the notification platform's record. No provider adapter, recipient list or credential exists, and no SMS has been sent. |
 | Service authentication for consumers (§9) | Agent1 | The owner approved independent identities, least privilege and Vault-backed secrets. Agent1 reports the issuer as the dedicated service realm `hamsu-services` of the main identity provider (PR #39, D-163), with the clients `svc-opportunity-service` and `svc-competition-service`, the audience `hamsu-config-read` and a token life of at most 300 s; the reader check of this branch matches it (exact issuer, strict key id, audience, service account, client allowlist). Per-consumer confidential clients, an explicit audience and client allowlist, read-only scope, Vault agent delivery and rotation, network isolation and failure handling are specified in §9. The code already separates the read credential from the Admin command credential, so a consumer cannot publish. No credential was created. |
 | Operator identity in commands | Agent1 (PR #39, D-161) | Agent1 reports that the owner approved deriving the operator from an operator token. Implemented on this branch to the contract Agent1 confirmed as final — see §13. Live clients, scopes, key delivery and credentials are Agent1's and were not created. |
 | Approval of a later-suspended approver | Agent1 (PR #39, D-162) | Agent1 reports the owner's decision that a valid historical approval stays valid. This branch already behaves so: an approval is bound to its revision and is not re-evaluated against the approver's later state; publication needs an active operator holding `config:publish`. |
@@ -296,4 +296,57 @@ To be run on a deployment with real Admin operators, each a distinct person, aft
 | 10 | A fee condition changed after an opportunity is `Published` | The opportunity keeps its bound conditions (D-155) |
 | 11 | `config-service` unreachable for a consumer beyond 300 s and 900 s | Alert events emitted; publication and activation refused from 900 s (D-157); whether an authorized recipient receives the alert is recorded separately |
 | 12 | A version's rows updated or deleted directly | Refused by the database triggers |
+
+## 14. Synchronization alert events — contract, payload version 2
+
+Owner of the events: Agent2 (configuration synchronization). Owner of delivery: Agent3 (shared notification platform; Finnotech and Magfa SMS adapters, recipients, delivery tracking; not started). Owner of provider connectivity, Vault and infrastructure: Agent1. This section is the contract between them. It defines no SMS subsystem, no recipient and no message text.
+
+### 14.1 Events
+
+| Event | When | Times per incident |
+|---|---|---|
+| `config.sync_stale` | The last successful synchronization of a consumer is 300 s old or older (D-157), or none ever succeeded | Once |
+| `config.sync_blocked` | It is 900 s old or older; publication and activation are refused from then | Once |
+| `config.sync_recovered` | A synchronization succeeded after an alert; the latest published version is applied first | Once |
+
+Emitted by `opportunity-service` and `competition-service`, each for itself, through its outbox in the same transaction as the marker that prevents a repeat. Reconciliation runs every 60 s, so an event follows its threshold by at most one interval. The thresholds 60 s, 300 s and 900 s are those of D-157 and are not configurable by this contract.
+
+### 14.2 Envelope
+
+The standard event envelope (D-065) with `schema_version: 2`, `actor_id: "system"` and `event_id` unique per event. A redelivered event keeps its `event_id`.
+
+### 14.3 Payload
+
+| Field | Type | Meaning |
+|---|---|---|
+| `incident_id` | string | `config-sync:<service>:<incident_started_at>`. The same on the stale, blocked and recovered events of one outage. **Incident correlation** |
+| `dedupe_key` | string | `<incident_id>:<event type>`. At most one notification per key. **Deduplication** |
+| `affected_service` | string | `opportunity-service` or `competition-service` |
+| `severity` | string | `warning` (stale), `critical` (blocked), `info` (recovered) |
+| `applied_version_no` | integer | Configuration version the service is running on; on recovery, the version just applied |
+| `applied_config_version_id` | UUID or null | Its id; null when no version was ever applied |
+| `incident_started_at` | time | When the outage was first reported |
+| `observed_at` | time | When this event was decided |
+| `failure_started_at` | time or null | Last successful synchronization before the failure. Null when none ever succeeded, and on `config.sync_recovered` |
+| `failure_duration_seconds` | integer or null | Whole seconds since `failure_started_at` at `observed_at`. Null when none ever succeeded (never an invented number), and on `config.sync_recovered` |
+| `restriction_active` | boolean | True on `config.sync_blocked`: publication and activation are refused |
+| `recovered_at` | time or null | On `config.sync_recovered`: the successful synchronization that ended the outage |
+| `incident_duration_seconds` | integer or null | On `config.sync_recovered`: whole seconds from `incident_started_at` to `recovered_at` |
+| `thresholds` | object | `reconcile_seconds: 60`, `alert_seconds: 300`, `restriction_seconds: 900` |
+| `service`, `age_seconds` | string, number or null | Version 1 fields, kept: the same service, and the unrounded age |
+
+Times are ISO-8601 UTC with milliseconds.
+
+**Known limit:** `config.sync_recovered` does not repeat when the failure began. The service keeps only the last successful synchronization, which the recovery replaces. A reader that needs the whole outage adds `failure_duration_seconds` of the incident's stale event to `incident_duration_seconds`, joined by `incident_id`.
+
+### 14.4 Rules for the consumer
+
+1. One notification per `dedupe_key`. The publisher already emits each event once; the key protects against redelivery.
+2. `config.sync_recovered` closes the incident. A later outage has another `incident_id`.
+3. The two services are independent: both may report the same outage of `config-service`, each with its own incident.
+4. An emitted event is not a delivered alert. Delivery to a recipient is proven only by the provider's own evidence, recorded per recipient by the notification platform. Nothing in these services reports an SMS as sent.
+
+### 14.5 State
+
+Payload version 2 is implemented and tested in both services (integration tests "sync alert contract v2"). Nothing consumes the events yet. Recipients, message texts, provider contracts and credentials do not exist.
 
