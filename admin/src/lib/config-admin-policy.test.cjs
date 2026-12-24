@@ -217,11 +217,11 @@ const publish = workflow.slice(workflow.indexOf("export async function publishDr
 const lookup = publish.indexOf("service(access, \"GET\", `/publications/${claim.publicationId}`)");
 const firstRelease = publish.indexOf("await release();");
 assert.ok(lookup > 0 && firstRelease > lookup, "nothing is released before the earlier outcome is known");
-assert.ok(/if \(claim\.retried\) \{[\s\S]{0,700}earlier\.status === 404 && earlier\.body\.code === "PUBLICATION_NOT_FOUND"\)\) return unknown\("earlier_outcome_unavailable"\)/.test(publish));
+assert.ok(/if \(claim\.retried\) \{[\s\S]{0,700}earlier\.status === 404 && earlier\.body\.code === "PUBLICATION_NOT_FOUND"\)\) return undetermined\("earlier_outcome_unavailable"\)/.test(publish));
 assert.ok(/earlier\.status === 200 && typeof earlier\.body\.configVersionId === "string"\) return finish\(earlier\.body, true\)/.test(publish), "a version found under the id finishes the drafts");
 assert.strictEqual((publish.match(/await release\(\);/g) || []).length, 2);
 assert.ok(/published\.status >= 400 && published\.status < 500 && typeof published\.body\.code === "string"/.test(publish), "only a refusal with a code frees the drafts");
-assert.ok(/return unknown\("outcome_unknown"/.test(publish));
+assert.ok(/return undetermined\("outcome_unknown"/.test(publish));
 // The page: a failed write without proof is an unknown outcome, in both languages, and holds further writes until a read.
 const hook = lib("use-config-admin.ts");
 assert.ok(/code: init \? "COMMAND_OUTCOME_UNKNOWN" : "NETWORK"/.test(hook) && /res\.status >= 500 && !hasText\(code\)/.test(hook) && /redirect: init \? "manual" : "follow"/.test(hook));
