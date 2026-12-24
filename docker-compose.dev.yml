@@ -238,6 +238,8 @@ services:
     build:
       context: .
       dockerfile: services/identity-service/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -308,6 +310,9 @@ services:
     build:
       context: .
       dockerfile: services/opportunity-service/Dockerfile
+      # The deployed revision is stamped on the image so deploy-vps can refuse a stale one.
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -316,6 +321,15 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
+      # Session lookup and participation context. Identity serves no participation-context route
+      # yet, so organizer and participant commands stay refused (no bypass).
+      IDENTITY_BASE_URL: http://identity-service:3001
+      IDENTITY_INTERNAL_URL: http://identity-service:3001
+      # Admin command path (D-141 pattern): only tokens of the dedicated client, for this audience.
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
+      MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
@@ -325,6 +339,9 @@ services:
     build:
       context: .
       dockerfile: services/competition-service/Dockerfile
+      # The deployed revision is stamped on the image so deploy-vps can refuse a stale one.
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -333,6 +350,15 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/2
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
+      # Session lookup and participation context. Identity serves no participation-context route
+      # yet, so organizer and participant commands stay refused (no bypass).
+      IDENTITY_BASE_URL: http://identity-service:3001
+      IDENTITY_INTERNAL_URL: http://identity-service:3001
+      # Admin command path (D-141 pattern): only tokens of the dedicated client, for this audience.
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
+      MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
     # No host publish. Kong reaches competition-service:3003 on backend-net.
     depends_on:
       postgres:
@@ -342,6 +368,8 @@ services:
     build:
       context: .
       dockerfile: services/contract-service/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -362,6 +390,8 @@ services:
     build:
       context: .
       dockerfile: services/notification-service/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -391,6 +421,8 @@ services:
     build:
       context: .
       dockerfile: services/audit-service/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -407,6 +439,8 @@ services:
     build:
       context: .
       dockerfile: services/config-service/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     <<: *service-common
     environment:
       NODE_ENV: development
@@ -424,6 +458,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -445,6 +481,8 @@ services:
     build:
       context: .
       dockerfile: admin/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -482,6 +520,12 @@ services:
       # Empty path fails closed: final decisions are unavailable.
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
       KYC_COMMAND_CLIENT_SECRET_FILE: ${KYC_COMMAND_CLIENT_SECRET_FILE:-}
+      # Dedicated marketplace command client (D-141 pattern), separate from the KYC client. The
+      # services are called on the backend network, never through Kong. Empty path fails closed.
+      MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
+      MARKET_COMMAND_CLIENT_SECRET_FILE: ${MARKET_COMMAND_CLIENT_SECRET_FILE:-}
+      OPPORTUNITY_COMMAND_BASE_URL: http://opportunity-service:3002
+      COMPETITION_COMMAND_BASE_URL: http://competition-service:3003
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
     volumes:

@@ -1,8 +1,12 @@
-# Admin runtime Agent AppRole: read-only delivery of the D-141 KYC command client secret and the
-# least-privilege identity read connection. No write, no list of other paths.
+# Admin runtime Agent AppRole: read-only delivery of the D-141 KYC command client secret, the
+# marketplace command client secret and the least-privilege identity read connection.
+# No write, no list of other paths.
 path "secret/data/dev/admin/kyc-command" {
   capabilities = ["read"]
 }
 path "secret/data/dev/admin/identity-read" {
+  capabilities = ["read"]
+}
+path "secret/data/dev/admin/market-command" {
   capabilities = ["read"]
 }

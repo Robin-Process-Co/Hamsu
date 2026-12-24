@@ -5,9 +5,9 @@
  * Every command carries the session CSRF token and, where the server asks for one, an
  * Idempotency-Key that stays the same across retries of the same user action.
  */
-
 import { fetchBrowserSession } from "@/lib/auth/api";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
+import { marketErrorCode } from "./error-code";
 import type { DocumentLimits,
   AllocationList, AutomaticBidding, Catalog, CompetitionState, DraftInput, MarketDocument, MyOffer, MyOfferRow, OfferAck,
   OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot,
@@ -53,6 +53,12 @@ type RequestOptions = {
   accept?: number[];
   /** A file sent as the request body itself, with its own content type. */
   file?: { blob: Blob; contentType: string; headers: Record<string, string> };
+  /**
+   * Code used when a gateway refuses the body with 413 before the service answers. That
+   * refusal carries no JSON code, so the upload shows its localized size message instead
+   * of a generic error.
+   */
+  tooLargeCode?: string;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -93,7 +99,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
   if (response.ok || options.accept?.includes(response.status)) return payload as T;
   const body = (payload ?? {}) as { code?: unknown; details?: unknown };
-  const code = typeof body.code === "string" ? body.code : response.status === 401 ? "UNAUTHORIZED" : "UNEXPECTED";
+  const code = marketErrorCode(response.status, body, options.tooLargeCode);
   throw new MarketApiError(code, response.status, body.details as Record<string, unknown> | undefined);
 }
 
@@ -143,6 +149,7 @@ export const marketApi = {
     request<MarketDocument>(`/api/v1/opportunities/${id}/documents${queryString({ kind, requirementKey })}`, {
       method: "POST",
       file: { blob: file, contentType, headers: { "X-Filename": encodeURIComponent(file.name) } },
+      tooLargeCode: "DOCUMENT_TOO_LARGE",
     }),
   removeDocument: (documentId: string) =>
     request<{ removed: boolean }>(`/api/v1/opportunities/documents/${documentId}`, { method: "DELETE" }),

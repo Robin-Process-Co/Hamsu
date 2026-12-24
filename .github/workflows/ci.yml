@@ -157,6 +157,9 @@ jobs:
           ! env -u HAMSU_POSTGRES_MAIN_IMAGE -u HAMSU_POSTGRES_ADMIN_IMAGE docker compose -f docker-compose.dev.yml config >/dev/null 2>&1
           docker compose -f docker-compose.dev.yml config >/dev/null
           bash infra/scripts/main-public-tls-dev.test.sh
+          # Kong declarative config, plugin schemas included (D-156 upload route), with the deployed image.
+          docker run --rm -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,cors,correlation-id \
+            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c kong config parse /kong/kong.yml
           bash infra/scripts/certbot-renewal.test.sh
           bash infra/scripts/vault-smtp-dev-preserve.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf

@@ -19,10 +19,12 @@ const one = (headers: HeaderBag, name: string) => {
 
 const UPLOAD_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 /**
- * Transport ceiling for one upload body. It only bounds memory; the business limit is the
- * published `documents.max_file_bytes` (Decision D-148) and is checked in the domain.
+ * Transport ceiling for one upload body: 12 MiB, the same as the public edge and Kong route
+ * for this endpoint (D-156 item 3). It only bounds memory, since the raw parser holds the
+ * body in memory. The business limit is the published `documents.max_file_bytes` (D-148,
+ * D-156: 10,485,760 bytes), checked in the domain on the received bytes.
  */
-const TRANSPORT_LIMIT_BYTES = 26 * 1024 * 1024;
+export const TRANSPORT_LIMIT_BYTES = 12 * 1024 * 1024;
 
 /** Reads the three accepted file types as raw bytes; every other body keeps the JSON parser. */
 export function useUploadParser(app: NestExpressApplication): void {

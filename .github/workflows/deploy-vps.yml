@@ -224,6 +224,13 @@ jobs:
             $COMPOSE up -d --build identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
+            # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
+            #     baseline. Drift or a failed history stops the deployment before any service changes.
+            bash infra/scripts/marketplace-flyway-dev.sh
+            # 3b) Every remaining application service is built from this SHA and recreated, so no
+            #     service keeps an image from an earlier revision (labels checked at the end).
+            $COMPOSE up -d --build --force-recreate --no-deps opportunity-service competition-service \
+              contract-service notification-service audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
             $COMPOSE up -d --build frontend admin-panel kong
             # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
@@ -233,6 +240,9 @@ jobs:
             bash infra/scripts/vault-smtp-dev-bootstrap.sh
             # Finnotech credential store (TASK 11B): policies, AppRoles, cas_required. Idempotent.
             bash infra/scripts/finnotech-vault-provision.sh
+            # Admin runtime secrets (D-141 pattern): KYC and marketplace command clients, identity read
+            # role, vault-agent-admin. Idempotent; secrets go Keycloak → Vault → file, never printed.
+            bash infra/scripts/admin-runtime-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
@@ -259,6 +269,19 @@ jobs:
             fi
             echo "FINAL_PROBE_NGINX_VERSION=$(docker exec hamsu-dev-edge-proxy-1 nginx -v 2>&1 || echo unavailable)"
             echo "FINAL_PROBE_NGINX_IMAGE=$(docker inspect hamsu-dev-edge-proxy-1 --format '{{.Config.Image}}' 2>/dev/null || echo unavailable)"
+            # Every host-built application image must carry this SHA; a stale image fails the job.
+            stale=0
+            for svc in identity-service opportunity-service competition-service contract-service notification-service \
+                       audit-service config-service frontend admin-panel; do
+              cid="$($COMPOSE ps -q "$svc")"
+              rev="$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$cid" 2>/dev/null || true)"
+              echo "FINAL_IMAGE ${svc} image=$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || echo none) revision=${rev:-none}"
+              [[ "$rev" == "${{ needs.authorize.outputs.sha }}" ]] || stale=1
+            done
+            for svc in opportunity-service:3002 competition-service:3003; do
+              echo "FINAL_PROBE_READY_${svc%%:*}=$($COMPOSE exec -T "${svc%%:*}" node -e "fetch('http://127.0.0.1:${svc##*:}/ready').then(r=>process.stdout.write(String(r.status))).catch(()=>process.stdout.write('error'))")"
+            done
+            if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"
