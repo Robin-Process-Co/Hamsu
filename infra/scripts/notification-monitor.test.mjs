@@ -58,4 +58,6 @@ test("a report leaves only signed and over https", () => {
   const request = signedRequest("https://receiver", key, "{}");
   assert.match(request.headers["x-monitor-signature"], /^sha256=[0-9a-f]{64}$/);
   assert.equal(request.redirect, "error");
+  assert.equal(request.headers["x-monitor-key-id"], "v1");
+  assert.equal(signedRequest("https://receiver", key, "{}", "v2").headers["x-monitor-key-id"], "v2");
 });

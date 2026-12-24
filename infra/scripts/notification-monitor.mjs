@@ -12,6 +12,7 @@
  * MONITOR_STATE_FILE    remembers the last failures, to report recovery
  * MONITOR_REPORT_URL    optional https receiver of each report (outbound only)
  * MONITOR_REPORT_KEY_FILE  32+ character key that signs each report; without it nothing is sent
+ * MONITOR_REPORT_KEY_ID    names that key, so a receiver can hold two during a rotation
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -70,12 +71,13 @@ export function correlate(open, failures, newId = randomUUID) {
 }
 
 /** The signature covers the time inside the body, so a receiver can refuse an old report. */
-export function signedRequest(url, key, body) {
+export function signedRequest(url, key, body, keyId = "v1") {
   if (!url.startsWith("https://") || key.length < 32) return null;
   return {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      "x-monitor-key-id": keyId,
       "x-monitor-signature": `sha256=${createHmac("sha256", key).update(body).digest("hex")}`,
     },
     body,
@@ -114,7 +116,7 @@ async function main() {
     } catch {
       // No key: nothing leaves.
     }
-    const request = signedRequest(env.MONITOR_REPORT_URL, key, body);
+    const request = signedRequest(env.MONITOR_REPORT_URL, key, body, env.MONITOR_REPORT_KEY_ID);
     if (!request) console.error("report not sent: https and a signing key are required");
     else {
       await fetch(env.MONITOR_REPORT_URL, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) })

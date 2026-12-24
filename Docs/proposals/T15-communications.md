@@ -144,7 +144,7 @@ See the decision matrix in §3C.
 
 ### Architecture (outbound-only approved in principle, owner 2026-12-25)
 
-No inbound tunnel, no new public port, no management interface exposed. The probe runs on the Hamsu host and sends each report outward over HTTPS, signed (HMAC-SHA256, time inside the signed body) with a key to be held in Vault; it sends nothing without a key or over plain HTTP, follows no redirect, and carries failure names, counts, one id per failure and times only. An off-host receiver alerts on a failure report, a bad or old signature, and **silence**, which is how a host outage or a stopped probe is seen.
+No inbound tunnel, no new public port, no management interface exposed. The probe runs on the Hamsu host and sends each report outward over HTTPS, signed (HMAC-SHA256, time inside the signed body) with a key to be held in Vault, names that key in each report, and the receiver refuses a report older than the silence limit; it sends nothing without a key or over plain HTTP, follows no redirect, and carries failure names, counts, one id per failure and times only. An off-host receiver alerts on a failure report, a bad or old signature, and **silence**, which is how a host outage or a stopped probe is seen.
 
 | Item | Proposal awaiting approval |
 |---|---|
@@ -154,6 +154,7 @@ No inbound tunnel, no new public port, no management interface exposed. The prob
 | Recipients | named technical on-call, then the owner after 15 minutes without acknowledgement; names are the owner's choice |
 | Delivery | the receiver's own email or SMS; never Hamsu's SMS, SMTP or broker |
 | Operating cost | a hosted heartbeat plan, or one small host plus its upkeep; no price is stated without a chosen provider's quote |
+| Key delivery (Agent1's plan, nothing provisioned) | an own Vault path, generated on the host and never printed; a read-only role for the probe only, not the service role; delivered as a file. The receiver's copy needs a channel the owner approves. Option: an asymmetric signature, so no secret is shared (not built) |
 | Credentials | read-only broker user (monitoring rights, no configure, write or message access) and the signing key, both in Vault; the status route still needs a service credential under D-163 |
 | Weakness | a compromised Hamsu host can send false "healthy" reports |
 
@@ -166,6 +167,8 @@ Simulated answers test the evaluation only. No independent monitoring is accepte
 **Acceptance for each adapter:** acceptance with a message id; refusal; throttling reported as not sent and retried within 5 attempts; a timeout after the request left reported `unknown` and never resent; reconciliation by id or authenticated callback; no duplicate on restart or redelivery; no number or text in logs. No automatic failover or retry after `unknown` without an approved policy. International SMS stays off. Authentication OTP is untouched.
 
 ## 3B. Keys of TASK 15 (90 days proposed; nothing is rotated)
+
+90 days is proposed, not in force; no automatic rotation exists for any key.
 
 | Key, purpose | Owner; storage | Interval; version | Old key kept | Emergency revocation | Re-encryption or migration | Rollback and recovery |
 |---|---|---|---|---|---|---|
