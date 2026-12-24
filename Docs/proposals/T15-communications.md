@@ -119,9 +119,9 @@ Alert subjects and the English texts above; the verification email subject; reci
 | Item | Proposal |
 |---|---|
 | Placement | a small host of another provider, outside the Hamsu host and its network |
-| Connectivity | the monitor connects in over an authenticated private tunnel that exposes only the two read endpoints; no public route; outbound notification through its own provider account |
-| Authentication | a read-only broker user with the `monitoring` tag on one vhost; a separate credential for the status route (today it has none: add one before exposing it) |
-| Covers | host reachability, broker, service readiness, consumer, delivery-worker heartbeat, backlog, oldest due message, dead letters |
+| Connectivity | the Hamsu host opens an authenticated tunnel outward, so no new inbound port; it reaches only the two read endpoints. **A tunnel is a new server-access mechanism, which the owner has ruled out for now: it needs a separate owner decision.** Outbound notification goes through the monitor's own provider account |
+| Authentication | a broker user with monitoring rights only on one vhost: no configure or write, no access to message contents. The status route has no credential today, which is a finding in itself: give it a service credential under D-163 (own client and audience, Vault-held secret), not a shared static token. That service realm is not started; until then the route stays internal and is not put through any tunnel |
+| Covers | host reachability, broker, service readiness, consumer, delivery-worker heartbeat, backlog, oldest due message, dead letters; later, stale Admin signing keys and publisher failure (D-163, D-164) as further inputs |
 | Interval | every 60 s; a failure is reported after 3 consecutive runs, a recovery after 2 |
 | Thresholds | heartbeat 120 s, oldest due 900 s, queue 100, any dead letter |
 | Monitor failure | the monitor sends a heartbeat to an independent dead-man receiver that alerts when it is missing for 5 minutes |
@@ -129,6 +129,8 @@ Alert subjects and the English texts above; the verification email subject; reci
 | Escalation and recipients | first contact at once, second after 15 minutes without acknowledgement; named people are the owner's choice |
 | Cost | one small virtual host and, if not self-hosted, one heartbeat service; no price is quoted here |
 | Failure behaviour | an unreadable answer counts as a failure; the probe changes nothing in Hamsu |
+
+Alerts carry no personal data, address or message text, and the heartbeat URL is a secret. Interval, failure count, recipients and escalation are proposals until the owner approves them. Reviewed by Agent1 from a summary.
 
 The script today reports on the first failing run and does not require 3; that is work for after approval.
 
