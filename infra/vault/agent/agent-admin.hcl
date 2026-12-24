@@ -30,3 +30,15 @@ template {
   destination = "/run/secrets/market_command_client_secret"
   perms       = "0400"
 }
+
+template {
+  source      = "/vault/agent/admin-idp-reader-secret.ctmpl"
+  destination = "/run/secrets/admin_idp_reader_secret"
+  perms       = "0400"
+}
+
+template {
+  source      = "/vault/agent/admin-idp-singleton-setup-secret.ctmpl"
+  destination = "/run/secrets/admin_idp_singleton_setup_secret"
+  perms       = "0400"
+}

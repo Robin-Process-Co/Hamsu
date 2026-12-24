@@ -337,7 +337,15 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
-The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes per scope, enforced in `opportunity-service`. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
+**Status 2026-12-24.**
+
+| Aspect | State |
+|---|---|
+| Implementation | Merged to `main` as `0e5417d` (PR #41); CI and security checks passed |
+| Development deployment | **Not deployed.** Run 51553839334 stopped before its first VPS step: SSH (port 22) did not answer. Nothing was changed on the host |
+| End-to-end acceptance | **Not possible yet.** No object storage and no antivirus scanner are provisioned; uploads answer `DOCUMENT_STORAGE_UNAVAILABLE` |
+
+The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes within each approved scope, both enforced in `opportunity-service`. A signed download URL is valid for 300 seconds. The transport limit below does not raise the permitted file size. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
 
 | Layer | Setting | Other routes |
 |---|---|---|
@@ -351,7 +359,12 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 **Buffering.** The raw parser holds a body in memory, at most 12 MiB per request. Edge nginx and Kong buffer request bodies in unlinked temporary files.
 - In the laboratory, 20 concurrent 10 MiB uploads held 200 MiB of Kong temporary files until the upstream answered; all were released afterwards.
 - Disk use is therefore bounded by concurrent uploads × 12 MiB.
-- No per-client concurrency cap exists. Choosing one is an owner decision; no numeric cap is invented here.
+- No per-client concurrency cap, upload rate limit or body timeout is configured. Choosing the numbers is an owner decision; none is invented here.
+- Proposal, not approved and not applied. Measure free disk under the Docker data root and free memory on the host first, then derive:
+  - global concurrency: the smaller of (free temporary space reserved for uploads ÷ 12 MiB per buffering layer) and (free service memory ÷ 12 MiB)
+  - per client: a small fraction of the global number, so one account cannot hold all slots
+  - enforcement: edge `limit_conn` and `limit_req` on this location only, `client_body_timeout` for stalled bodies, and a bounded in-process upload counter in `opportunity-service`, because the edge cannot see accounts
+  - answers: 429 for a client limit and 503 for the global limit, each with `Retry-After` and a localized message
 
 **Apply on the development VPS** (separate owner authorization; not part of `deploy-vps`):
 1. Deploy the commit through `deploy-vps`. That rebuilds `opportunity-service` and the frontend. Kong is only recreated when its image changes.
@@ -371,6 +384,75 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - Kong: recreate with the previous `kong.yml`.
 - Service and frontend: redeploy the previous SHA.
 - No data migration is involved.
+
+### 1.14 Admin operator contract — signing keys and operator tokens (D-161, D-163)
+
+**Status 2026-12-24: implemented, not deployed.** Services and Admin Panel switch together; there is no mixed or log-only mode. Deployment needs its own owner authorization.
+
+**What runs.** `admin-signing-keys-publisher` (Admin plane) reads the realm's public keys every five minutes and writes `secret/hamsu/admin-idp/signing-keys` with check-and-set. `vault-agent-signing-keys` renders that document into a volume that identity, opportunity and competition mount read-only at `/run/admin-signing-keys/signing-keys.json`. `keycloak-admin` is on `admin-idp-net` only; main-plane services have no route to it.
+
+**Provisioning.** `bash infra/scripts/admin-operator-contract-provision.sh` after `admin-runtime-provision.sh`. Idempotent; touches no user, role or password and prints no secret. It sets the panel client's access tokens to 60 seconds, because an exchanged token inherits that lifetime. The Admin backend renews its server-side session token; operators notice nothing.
+
+**Admin identity clients (D-164).** `admin-panel` no longer holds the realm administrator. `bash infra/scripts/admin-idp-clients-provision.sh`, run before `admin-runtime-provision.sh`, creates two service clients and stores their secrets in Vault (`secret/dev/admin/idp-reader`, `secret/dev/admin/idp-singleton-setup`); `vault-agent-admin` delivers them as files.
+
+| Client | Can | Cannot (enforced by Keycloak) |
+|---|---|---|
+| `hamsu-admin-idp-reader` | Read accounts, the `super_admin` holders and admin events | Change anything |
+| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. `manage` also allows disabling or deleting the Super Admin, so the client is closed outside setup (below) |
+
+- The script stops without a change unless exactly one `super_admin` holder exists. If the Super Admin account is ever replaced, run it again: the permission names the account.
+- **The setup client is closed outside setup.** The script enables it only while the Super Admin has no authenticator, and disables it otherwise. While it is disabled, Keycloak refuses its secret and every token issued before. Daily sign-in, sign-out and TOTP do not use it.
+  - First setup and D-131 recovery need it open. The recovery script opens it. After the new authenticator is registered, run `admin-idp-clients-provision.sh` again (or deploy); the last line must say `setup_open=false`.
+  - Between those two moments its secret could still disable or delete the account. Admin events name the client; no alert exists yet.
+- It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
+- Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
+- Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- While an operator uses the panel, the Admin backend renews the identity provider's session at most once a minute, so both 30-minute idle limits count the same activity. The limits themselves are unchanged. A session the identity provider has ended also ends in the panel, at the next page read.
+- **Identity provider without an answer (proposed values, for owner review):** one call waits at most 10 s, and 5 s at sign-out. Page reads renew at most four sessions at a time, on database connections of their own; after one attempt without an answer, page reads leave the provider alone for one minute. They extend no session lifetime. An answer that arrives after the limit is lost; if it carried a renewed token, the next renewal is refused and the operator signs in again.
+  - The Super Admin keeps reading. Other operators are refused, because their account cannot be checked, but their session is not ended.
+  - No command is sent, and the panel refuses its own writes (grants, SMTP, Finnotech) with `IDENTITY_UNAVAILABLE`.
+  - Sign-out ends the panel session at once. `POST /api/auth/logout` answers `identityProviderSignedOut: false`, and the audit record says `unconfirmed`, when the provider did not confirm the end of its own session. That one then ends by its idle limit.
+- **Unknown outcome:** when a command may have been executed but no usable answer arrived, the page says so, and nothing is sent a second time by itself. The KYC and marketplace pages read the present state again before a repeat is possible. The settings and grants pages report an unconfirmed save as such: grants are read again at once, and for SMTP and Finnotech the operator reloads the page. A Finnotech save against an older version is refused.
+- **Audit of panel writes:** a grant or revocation and its audit record are written in one transaction. For settings kept in Vault, a lost audit record is logged as `admin_audit_write_failed` and does not turn a stored change into a reported failure.
+- The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
+
+**Key rotation.** Never activate a key that has not been delivered.
+
+1. Add the new RS256 key provider to `hamsu-admin` as enabled and **not active**.
+2. Wait for `admin_signing_keys_published` and `admin_signing_keys_loaded` with the new key id, or 15 minutes.
+3. Activate it with a higher priority. Keep the old provider enabled and not active.
+4. After at least two minutes (longest command token plus tolerated clock difference), disable the old provider. Services drop it within the publisher, Agent and five-minute read intervals.
+
+For a compromised key, disable the old provider at once. Commands signed with it fail until the new set is read; restart the three services to shorten that.
+
+| Log event | Meaning | Action |
+|---|---|---|
+| `admin_signing_keys_publish_failed` | The publisher could not read the realm or write Vault; `reason` names the step | Services keep the last good set for 24 hours after its publication. Repair within that time |
+| `admin_signing_keys_unreadable` | The delivered file is missing or malformed | Check `vault-agent-signing-keys`; the last good set stays in use |
+| `admin_signing_keys_stale` | The set is older than 24 hours. Every Admin command answers 503 `SIGNING_KEYS_STALE` | Repair publisher, Vault or Agent; commands resume with the next delivery. There is no override |
+
+No external alert channel exists yet, so these events are visible in container logs only.
+
+**Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
+
+**Rollback.** See §1.15: after the migrations, a plain redeployment of the previous revision is refused. The previous code still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+
+### 1.15 Release and rollback on the development server
+
+**Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
+1. CI and dependency checks of that SHA, then the environment policy.
+2. File sync, a read-only check that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
+3. Identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
+4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist.
+   - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
+
+Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
+
+**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
+- **Preferred:** a forward fix through a pull request.
+- **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
 
@@ -534,7 +616,7 @@ This resets **application access** for the existing singleton Super Admin. It do
 ### 5.1 Prerequisites
 
 1. Privileged shell on the target Linux host (Compose project root, typically `/opt/hamsu`).
-2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured.
+2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured. The realm administrator's password is in the operator's shell as `KEYCLOAK_ADMIN_ADMIN_PASSWORD`; `admin-panel` no longer holds it (D-164).
 3. Explicit confirmation of **target environment** (`development` | `stage` | `production` label required by the script).
 4. Do **not** run destructive recovery against an active production administrator solely as a smoke test—use an isolated environment.
 
@@ -548,7 +630,7 @@ chmod +x scripts/admin-super-admin-recover.sh
 
 The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
 
-In **development**, the temporary password is the known development bootstrap value so the mandatory setup journey (password change → TOTP QR enrollment) can be exercised without an out-of-band handoff. In **stage/production**, the temporary password is cryptographically random and must be read only from the operator file (D-131). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
+The temporary password is cryptographically random in every environment, development included, and must be read only from the operator file (D-131). It is never the development bootstrap value, which the realm policy refuses as well (D-164). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
 
 ### 5.3 Secure handling of temporary credentials
 

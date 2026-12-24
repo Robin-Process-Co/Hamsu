@@ -47,13 +47,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
+  // An outage says nothing about the password; the caller must not read it as a refusal.
   const result = await loginAdmin({
     username: username || undefined,
     password: password || undefined,
     totp,
     challengeId,
     ipAddress: clientIp(req) || undefined,
+  }).catch((err: unknown) => {
+    console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_login_unavailable", reason: err instanceof Error ? (/^[A-Z0-9_]{3,60}$/.test(err.message) ? err.message : err.name) : "unknown" }));
+    return null;
   });
+  if (!result) {
+    res.status(503).json({ ok: false, code: "IDP_UNAVAILABLE", message: "ورود در حال حاضر ممکن نیست، چون سامانهٔ هویت یا پایگاه دادهٔ پنل پاسخ نمی‌دهد. کمی بعد دوباره وارد شوید." });
+    return;
+  }
 
   if (!result.ok) {
     if (

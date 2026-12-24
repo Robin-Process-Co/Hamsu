@@ -96,7 +96,7 @@ test("admin commands: no environment value activates an unresolved command or mo
       }
     }
     assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
-    assert.throws(() => requireCommandPermission("opportunity.cancel", "opportunity:cancel".replace(":", ".")), (e: DomainError) => e.code === "COMMAND_PERMISSION_REJECTED");
+    assert.throws(() => requireCommandPermission("opportunity.cancel", "opportunity:cancel".replace(":", ".")), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
   });
   for (const name of ["constructor", "toString", "__proto__", ""]) {
     assert.throws(() => requireCommandPermission(name, "x:y"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", name);

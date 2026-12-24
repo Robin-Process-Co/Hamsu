@@ -56,7 +56,8 @@
       ],
       "webOrigins": ["+"],
       "attributes": {
-        "access.token.lifespan": "900",
+        "access.token.lifespan": "60",
+        "standard.token.exchange.enabled": "true",
         "client.session.idle.timeout": "1800",
         "client.session.max.lifespan": "43200"
       }

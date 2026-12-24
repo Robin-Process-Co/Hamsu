@@ -94,6 +94,8 @@ The notification baseline specifically requires audit entries for critical commu
 
 A notification delivery record does not replace the audit record of the underlying business action.
 
+Admin command records name both the calling service (its Admin IdP client) and the acting operator (verified operator token subject), per Decision D-161.
+
 ### Security and sensitive access
 
 Record security anomalies, authentication failures, multi-factor authentication events, and password-reset requests as specified in the canonical baseline.

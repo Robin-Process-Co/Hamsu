@@ -1,0 +1,59 @@
+import { ForbiddenException } from "@nestjs/common";
+import {
+  type AdminCommandCaller, consumeOperatorToken, headerValue, type HeaderBag, logInfo, requireAdminCommandCaller,
+} from "@hamsu/shared";
+import { query } from "./db";
+
+/**
+ * Admin commands of identity-service (Decisions D-141, D-161, D-163). Every route lives under
+ * `internal/identity`, which Kong does not route, and needs the command client's service token
+ * together with the operator's own token. The operator is that token's subject.
+ */
+export type CommandKind = "read" | "sensitive";
+
+/**
+ * Commands with a Permission Catalog key (rbac.md §15). The Admin backend states the key it
+ * verified for this operator; the command runs only with exactly that key.
+ */
+const COMMAND_KEYS = {
+  "kyc.final_decision": "kyc:decide",
+  "kyc.request_missing_information": "kyc:preliminary:review",
+} as const;
+export type KeyedCommand = keyof typeof COMMAND_KEYS;
+
+function callerOf(headers: HeaderBag): AdminCommandCaller {
+  return requireAdminCommandCaller(headers, {
+    audience: process.env.KYC_COMMAND_AUDIENCE,
+    clientIds: process.env.KYC_COMMAND_CLIENT_ID,
+  });
+}
+
+async function admit(headers: HeaderBag, caller: AdminCommandCaller, command: string, basis: string, kind: CommandKind) {
+  if (kind === "sensitive") await consumeOperatorToken(caller, async (sql, params) => (await query(sql, params)).rowCount);
+  // Who acted, through which client and session, on which basis. Never a token.
+  logInfo("identity-service", "admin_command_authorized", {
+    command, permission: basis, operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
+    correlationId: headerValue(headers, "x-request-id") ?? null,
+  });
+  return caller;
+}
+
+const refused = (message: string) => new ForbiddenException({ code: "PERMISSION_KEY_NOT_APPROVED", message });
+
+export async function authorizeKeyedCommand(headers: HeaderBag, command: KeyedCommand, kind: CommandKind): Promise<AdminCommandCaller> {
+  const caller = callerOf(headers);
+  const key = COMMAND_KEYS[command];
+  if (headerValue(headers, "x-admin-permission") !== key) throw refused("The command was not authorized with the permission it needs");
+  return admit(headers, caller, command, key, kind);
+}
+
+/**
+ * Identity support operations have no catalogued permission key yet (D-124). Until the owner
+ * approves one they stay with the Super Admin, proven by the realm role inside the verified
+ * operator token. A stated permission or role is not looked at.
+ */
+export async function authorizeSuperAdminCommand(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
+  const caller = callerOf(headers);
+  if (!caller.realmRoles.includes("super_admin")) throw refused("No approved permission exists for this command; it is limited to the Super Admin");
+  return admit(headers, caller, command, "super_admin", kind);
+}

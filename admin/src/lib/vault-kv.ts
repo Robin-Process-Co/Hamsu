@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 
 /**
  * Admin copy of `packages/shared/src/vault-kv.ts` (the Admin image is built without the shared
- * package). Keep both in step.
+ * package). Keep both in step, except that this copy tells an unconfirmed write from an outage.
  *
  * Minimal HashiCorp Vault KV v2 client authenticated by AppRole (TASK 11B, D-139 amendment).
  * Role and secret IDs are read from files on each login; tokens are cached only in memory until
@@ -17,6 +17,7 @@ export class VaultKvError extends Error {
       | "VAULT_FORBIDDEN"
       | "VAULT_CAS_CONFLICT"
       | "VAULT_RESPONSE_INVALID"
+      | "VAULT_WRITE_UNCONFIRMED"
       | "VAULT_VERSION_UNAVAILABLE",
   ) {
     super(code);
@@ -139,7 +140,10 @@ export function createVaultKvClient(options: VaultKvOptions): VaultKvClient {
     },
 
     async write(path, data, cas) {
-      const res = await call("POST", `${mount}/data/${cleanPath(path)}`, { options: { cas }, data });
+      // A write without a usable answer may have been stored.
+      const res = await call("POST", `${mount}/data/${cleanPath(path)}`, { options: { cas }, data }).catch((err) => {
+        throw err instanceof VaultKvError && err.message === "VAULT_UNAVAILABLE" ? new VaultKvError("VAULT_WRITE_UNCONFIRMED") : err;
+      });
       if (res.status === 403) throw new VaultKvError("VAULT_FORBIDDEN");
       const payload = record(await res.json().catch(() => null));
       if (res.status === 400) {
@@ -148,7 +152,7 @@ export function createVaultKvClient(options: VaultKvOptions): VaultKvClient {
         throw new VaultKvError("VAULT_RESPONSE_INVALID");
       }
       const v = Number(record(payload?.data)?.version);
-      if (!res.ok || !Number.isInteger(v) || v <= 0) throw new VaultKvError("VAULT_RESPONSE_INVALID");
+      if (!res.ok || !Number.isInteger(v) || v <= 0) throw new VaultKvError("VAULT_WRITE_UNCONFIRMED");
       return v;
     },
 

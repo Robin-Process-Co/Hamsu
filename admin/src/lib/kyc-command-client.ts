@@ -1,15 +1,19 @@
 import { readFileSync } from "fs";
+import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, answerIsProof, neverSent } from "./command-delivery";
+import { operatorToken } from "./operator-token";
 
 /**
  * D-141 dedicated internal command client (Admin backend → identity).
- * Callers must check current `kyc:decide` server-side before dispatching.
+ * Callers must check the current permission server-side before dispatching. Every call carries
+ * the service token and an operator token (D-161); identity-service takes the operator from the
+ * latter, so no operator id is sent.
  */
 
 export type FinalKycCommand = {
   verificationCaseId: string;
   outcome: "approved" | "rejected";
   reason: string;
-  operatorId: string;
 };
 
 export class KycCommandUnavailable extends Error {
@@ -23,17 +27,10 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
- * Builds the identity command from the Admin session.
+ * Builds the identity command from the browser's input.
  * Browser operator id, role, and permission fields are ignored (D-141).
  */
-export function finalKycCommandFromSession(
-  sessionOperatorId: string,
-  browserBody: unknown,
-): FinalKycCommand {
-  const operatorId = sessionOperatorId.trim();
-  if (!operatorId) {
-    throw new KycCommandUnavailable("Admin session has no operator id");
-  }
+export function finalKycCommandFromInput(browserBody: unknown): FinalKycCommand {
   if (!browserBody || typeof browserBody !== "object") {
     throw new Error("VALIDATION");
   }
@@ -44,7 +41,7 @@ export function finalKycCommandFromSession(
   if (!UUID_RE.test(verificationCaseId) || !outcome || !reason) {
     throw new Error("VALIDATION");
   }
-  return { verificationCaseId, outcome, reason, operatorId };
+  return { verificationCaseId, outcome, reason };
 }
 
 function secretFromFile(): string {
@@ -118,24 +115,40 @@ function commandUrl(name: CommandName = "final-decision"): string {
   return `${base}/internal/identity/kyc/${name}`;
 }
 
-async function sendCommand(name: CommandName, payload: unknown): Promise<{ status: number; body: unknown }> {
+/**
+ * One call to an internal identity-service route. `permission` is the catalog key the Admin
+ * backend just verified; support routes have none and rely on the operator token's realm role.
+ */
+export async function sendIdentityCommand(
+  session: AdminSession,
+  url: string,
+  input: { method?: "GET" | "POST"; permission?: string; body?: unknown; sensitive: boolean },
+): Promise<{ status: number; body: unknown }> {
+  const audience = process.env.KYC_COMMAND_AUDIENCE?.trim();
+  if (!audience) throw new KycCommandUnavailable("Identity command audience is not configured");
   const token = await commandAccessToken();
+  const operator = await operatorToken(session, { audience, scope: `${audience}-aud`, fresh: input.sensitive });
   let response: Response;
   try {
-    response = await fetch(commandUrl(name), {
-      method: "POST",
+    response = await fetch(url, {
+      redirect: "manual", // A redirect could resend the command or its tokens elsewhere.
+      method: input.method ?? "POST",
       headers: {
         Accept: "application/json",
-        "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
+        "x-admin-operator-token": operator,
+        ...(input.permission ? { "x-admin-permission": input.permission } : {}),
+        ...(input.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      body: JSON.stringify(payload),
+      body: input.body === undefined ? undefined : JSON.stringify(input.body),
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
+  } catch (err) {
+    if ((input.method ?? "POST") !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("Identity did not answer the command");
     throw new KycCommandUnavailable("Identity KYC command endpoint is unreachable");
   }
   const body = await response.json().catch(() => ({}));
+  if ((input.method ?? "POST") !== "GET" && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("Identity gave no usable answer to the command");
   return { status: response.status, body };
 }
 
@@ -143,20 +156,22 @@ async function sendCommand(name: CommandName, payload: unknown): Promise<{ statu
  * Preliminary review command (D-144 amendment). Sent only after the Admin backend checked
  * current `kyc:preliminary:review`. Same service credential as the final decision.
  */
-export async function dispatchRequestMissingInformation(command: {
-  verificationCaseId: string;
-  reason: string;
-  operatorId: string;
-}): Promise<{ status: number; body: unknown }> {
-  return sendCommand("request-missing-information", command);
+export async function dispatchRequestMissingInformation(
+  session: AdminSession,
+  command: { verificationCaseId: string; reason: string },
+): Promise<{ status: number; body: unknown }> {
+  return sendIdentityCommand(session, commandUrl("request-missing-information"), {
+    permission: "kyc:preliminary:review", body: command, sensitive: true,
+  });
 }
 
 /**
- * Sends one final-KYC command. The bearer is the service token, never the operator token.
- * Does not log the secret or the token.
+ * Sends one final-KYC command. Sent only after the Admin backend checked current `kyc:decide`.
+ * Neither the secret nor a token is logged.
  */
 export async function dispatchFinalKycDecision(
+  session: AdminSession,
   command: FinalKycCommand,
 ): Promise<{ status: number; body: unknown }> {
-  return sendCommand("final-decision", command);
+  return sendIdentityCommand(session, commandUrl(), { permission: "kyc:decide", body: command, sensitive: true });
 }
