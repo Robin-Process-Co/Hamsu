@@ -143,19 +143,23 @@ The administrative interface supports:
 **Decision D-162 (2026-12-24):** Suspending an operator stops its new actions and revokes its sessions. An approval it gave while valid stays valid. Publication needs an active, authenticated operator with the effective publication permission. Any edit voids an approval for the modified revision. No automatic or ad-hoc invalidation of approvals exists.
 Amended 2026-12-24: offboarding follows the same rule.
 
-**Decision D-164 (2026-12-24):** These clients replace the master-realm credential, which is removed from the Admin application:
+**Decision D-164 (2026-12-24):** The approved architecture replaces the master-realm credential in the Admin application with these clients:
 - a singleton-only setup client
 - a read-only reconciliation client that proves exactly one `super_admin`
 - an FGAP-limited provisioner
 
-The Admin application offers no operator deletion. The provisioner's residual deletion capability is covered by admin events, reconciliation and an alert marker.
+The Admin application offers no operator deletion. The provisioner's residual deletion capability is to be covered by admin events, reconciliation and an alert marker.
 
-**Decision D-165 (2026-12-24):** D-056 is enforced with:
+Status: not deployed. The Admin application holds the master-realm credential until phase P1 is deployed. The provisioner does not exist yet, and the residual risks are not accepted (`proposals/admin-operator-lifecycle.md` §15.10, §15.13).
+
+**Decision D-165 (2026-12-24):** The approved architecture for enforcing D-056 uses:
 - single-key claims
 - a non-exportable Vault Transit HMAC
 - server-side recording of the singleton's identifiers
 
 Claims are kept after offboarding. An ordinary Main account is not a trading identity. The Super Admin may not trade in any role or through another account (amendment of 2026-12-24). Operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
+
+Status: not implemented. D-056 is not enforced in code until phase P5, and the point where the trading flow checks it is not approved.
 
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 

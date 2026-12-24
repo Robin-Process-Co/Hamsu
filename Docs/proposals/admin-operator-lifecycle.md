@@ -1,7 +1,8 @@
-# Admin operator account lifecycle — consolidated decision package (revision 7)
+# Admin operator account lifecycle — consolidated decision package (revision 8)
 
-- **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). Two points stay open and fail closed: O-7 and O-12 (§15.10). O-8 is closed as a separate requirement (revision 6). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
+- **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). §15.10 lists every open item. O-7, O-12 and the check point of D-056 in the trading flow stay open and fail closed. The four residual risks listed there are not accepted. O-8 is closed as a separate requirement (revision 6). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
 - **Revision 5 (2026-12-24):** records the owner's release authorization, the phase status and the evidence of the implementation in PR #42. Statements of revisions 1–4 that nothing is approved or implemented are superseded by §15.13.
+- **Revision 8 (2026-12-25):** the owner stated that the four residual risks are not accepted and that the D-056 check point stays open. Implementation status added where a decision read as if it were in force.
 - **Revision 7 (2026-12-25):** corrections of an independent review. The residual risks of §15.10 are reported, not accepted. The check point on the trading side is listed as open. D-153, D-154 and D-160 are recorded in PR #40, not yet on `main`.
 - **Revision 6 (2026-12-24):** the owner's instruction "Owner clarification: O-8" closes O-8. The Super Admin may not trade in any role or through another account, and D-056 is enforced as it stands (D-165, amendment; §15.6). Earlier passages of this document that call O-8 open are superseded by §15.6.
 - **Revision 4 (2026-12-24):** the owner's instruction "Admin security architecture finalization" approved O-15a/b/c, O-17a, O-19, O-20, O-3b/c/d, O-7, O-8 (interim rule only), O-10, O-12 (investigation), O-14 and O-18 as directions. They are recorded in the Decision Log as amendments to **D-161** and **D-162** and as **D-163** (issuers and one-way key delivery), **D-164** (Admin identity clients) and **D-165** (D-056 enforcement architecture). §15 holds the laboratory evidence on the pinned versions, the final token and issuer contracts, the D-161 compliance inventory, the cutover plan and the remaining open items. Approval of the specification as a whole (§2) and the O-8 predicate are still open. Nothing is implemented or deployed.
@@ -96,7 +97,7 @@ One person may hold both the Admin Super Admin account and a Main account in the
 | **D-130** item 2; `admin-panel.md` "Operator interactive login — BLOCKED / incomplete" | Approve the operator stories (§4) in `user-stories/super-admin.md` or a new `user-stories/admin-operator.md`, and replace the BLOCKED paragraph. Items 3–9 unchanged. |
 | **D-130** unresolved password and TOTP catalogs | Settled by O-4 and O-5 for all Admin accounts. |
 | **D-131** | Unchanged. Operator recovery is a separate, in-app path. |
-| **D-056** | Adds the enforcement mechanism of §5 within its existing scope. The definition of "active trading identity" must be fixed (O-8). |
+| **D-056** | Adds the enforcement mechanism of §5 within its existing scope. Its check point in the trading flow is open (§15.6). |
 | **D-057 / D-058 / D-059** | The operator registry is Admin authentication state (D-057). The D-056 claim command is a write to identity-service through a command API (D-059). The Admin → Main pre-check is a D-058 read. |
 | **D-060** | §6.7: the operator is authenticated by an exchanged Admin IdP token. This is the "acting operator's Admin IdP access token" that D-060 names, replacing the client-asserted header. |
 | **D-141** | KYC final decision: the operator comes from the token instead of the request body. |
@@ -139,8 +140,8 @@ D-056 forbids an Admin IdP account for a natural person who holds an **active Ma
 - "Active trading identity" has **no stored definition today**.
   - `rbac.md` §3.1 and §3.2 describe participant and organizer as scoped roles.
   - Eligibility is gated by participation rules that are not yet built (D-138 inactive, the participation-context route is missing).
-  - The owner must fix the exact predicate and the moment an account acquires it (O-8).
-- Until O-8 is decided, nothing can compute the predicate. The package proposes that **operator creation is then refused whenever a Main account with the same person identifier exists, with the explicit reason `D056_UNDETERMINED`**. This is a temporary fail-closed rule that the owner approves or rejects in O-8. It is not a definition of D-056.
+  - The point where the trading flow applies the restriction is open for the owner (§15.6).
+- Until the enforcement design is approved, nothing can evaluate the restriction. The rule in force is that **operator creation is then refused whenever a Main account with the same person identifier exists, with the explicit reason `D056_UNDETERMINED`**. The owner confirmed this fail-closed rule (D-165). It is not a definition of D-056.
 
 ### 5.2 Identifiers and data minimisation
 
@@ -199,12 +200,12 @@ CREATE TABLE d056_person_claim (
   - Creating an operator inserts `plane = 'admin'` rows through the claim command (§5.6).
   - If a row for the same digest exists with `plane = 'trading'`, or with another `owner_ref`, the insert fails on the primary key → `D056_CONFLICT`.
 - **Trading direction:**
-  - The gate that gives an account organizer or participant capability (O-8) must, in the same transaction as granting it, insert `plane = 'trading'` rows for every person identifier of the account.
+  - The point that gives an account organizer or participant capability (open, §15.6) must, in the same transaction as granting it, insert `plane = 'trading'` rows for every person identifier of the account.
   - A conflict refuses the activation with a neutral message that does not reveal the reason (account-enumeration protection).
   - If that gate lives in another service, it calls identity-service's claim command, and activation only commits after the claim succeeds.
 - **Race:** two simultaneous inserts for the same digest serialise on the primary key, so exactly one succeeds. There is no window between check and insert.
 - **Same owner again:** inserting a claim that already exists with the same `claim_id`, plane and owner succeeds without change.
-- **Until the trading gate exists:** no account can become an organizer or participant through an approved gate (D-138 inactive), so there is nothing to claim yet. The O-8 decision must name the gate before it is activated.
+- **Until the trading gate exists:** no account can become an organizer or participant through an approved gate (D-138 inactive), so there is nothing to claim yet. The owner must approve the check point (§15.6) before any trading activation.
 
 ### 5.6 Claim command, idempotency and failure recovery
 
@@ -458,7 +459,7 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 |---|---|
 | List | Display name, username (LTR), status, setup progress, active grants, last sign-in, created. Status filter, search. Stacked rows on mobile. «ایجاد حساب» above the list. |
 | Create | Username, display name, work email, identifier kind (کد ملی / گذرنامه + country), identifier. No permission fields. After success, a one-time panel shows the temporary credential, its 24 h expiry and «این رمز فقط یک بار نمایش داده می‌شود». |
-| Create refusals | `D056_CONFLICT`: «ایجاد حساب ممکن نیست: این شخص در سامانهٔ اصلی نقش معاملاتی دارد.» `D056_UNDETERMINED` (until O-8): «تا تعیین تعریف نقش معاملاتی، برای کسی که در سامانهٔ اصلی حساب دارد حساب ادمین ایجاد نمی‌شود.» |
+| Create refusals | `D056_CONFLICT`: «ایجاد حساب ممکن نیست: این شخص در سامانهٔ اصلی نقش معاملاتی دارد.» `D056_UNDETERMINED`: «تا تعیین تعریف نقش معاملاتی، برای کسی که در سامانهٔ اصلی حساب دارد حساب ادمین ایجاد نمی‌شود.» |
 | Detail: خلاصه | Status and previous status, setup steps, identifier hints. Actions: تعلیق، فعال‌سازی دوباره، بازیابی رمز، بازنشانی ورود دومرحله‌ای، خروج دائم. Each needs a reason and a confirmation. |
 | Detail: مجوزها | Active grants with Persian names. Grant and revoke through the existing API. Read-only when suspended. |
 | Detail: نشست‌ها | Sessions, with «پایان نشست» and «پایان همهٔ نشست‌ها». |
@@ -490,7 +491,7 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 
 - `PUT /internal/identity/d056-claims/{claimId}` (§5.6): 201, 200, 409, 422.
 - No delete route until O-7's release policy exists.
-- A claim path for the trading gate is defined with O-8.
+- The claim path of the trading side is defined when its check point is approved (§15.6).
 
 ### 8.3 Coordination with D-153 / D-154 (Agent2, PR #40)
 
@@ -527,7 +528,7 @@ The section «حساب‌های مدیران پنل» at `/security/admin-accoun
 | # | Decision | Status after review |
 |---|---|---|
 | O-1 | Operator management only by the Super Admin | Settled by the review. |
-| O-2 | Temporary credential shown once, valid 24 h | Settled by the review. |
+| O-2 | Temporary credential shown once, valid 24 h | Proposed as the owner instructed in the review; part of the lifecycle of §2. |
 | O-3 | Provisioner isolation with FGAP v2, no unrestricted `manage-users` | Settled by the review. Lab-verified for writes (§6.2). |
 | O-3b | Super Admin own-setup client restricted to the singleton | **Approved — D-164.** Lab: §15.1 (SS01, SS02). |
 | O-3c | Read-only path that proves exactly one `super_admin` holder | **Approved — D-164.** Lab-verified: §15.1 (RC01–RC04). |
@@ -652,7 +653,7 @@ This tier is required before operators are used for real work, and before produc
 | O-3c | Read-only proof of exactly one `super_admin` holder (lab first) | Step 1 |
 | O-3d | Residual: the provisioner can delete operator users | Step 1 |
 | O-7 | Retention and release policy for D-056 claims | Any claim release |
-| O-8 | Predicate and gate for "active trading identity"; temporary `D056_UNDETERMINED` rule | Step 4 and operator creation |
+| O-8 | Predicate and gate for "active trading identity"; temporary `D056_UNDETERMINED` rule (O-8 is closed since revision 6; the check point stays open, §15.6) | Step 4 and operator creation |
 | O-10 | Claim mechanism (§5.5–§5.7) | Step 4 |
 | O-12 | Resolution of the existing development conflict (§1.2) | Operational acceptance |
 | O-14 | Vault transit key with chained rotation | Step 4 |
@@ -893,7 +894,7 @@ Legend:
 
 ### 15.6 D-056 enforcement (D-165)
 
-**Approved directions:**
+**Approved directions (architecture; nothing of P5 is implemented):**
 - O-7: terminal records and claims are kept.
 - O-8: closed; the `D056_UNDETERMINED` rule stays.
 - O-10: claim architecture.
@@ -904,7 +905,7 @@ Legend:
 - The Super Admin may not take part in marketplace transactions as organizer, participant, seller, buyer or trading representative. Another account of the same person does not change that.
 - P5 enforces D-056 for the acting natural person, by the person identifiers of §5.2. It therefore covers a second account and a person who acts for an organization.
 - No conflict-of-interest engine, ownership or beneficial-ownership model, financial API or permission is added for O-8.
-- Trading side of P5: identity-service already decides whether an account may organize or participate. Proposed: it refuses there when the person holds an administrative claim, without a new gate or service. The owner has not yet approved this check point.
+- Trading side of P5: identity-service already decides whether an account may organize or participate. Proposed: it refuses there when the person holds an administrative claim, without a new gate or service. The owner has not approved this check point. It stays open, `D056_UNDETERMINED` stays in force, and no trading activation may rely on it.
 - Until P5 is built, the prohibition is a rule without a technical check. No trading is possible meanwhile: participation is not active (D-138).
 
 **Superseded proposal (kept for the record; never approved).** A Main account is an *active trading identity* when it has crossed an acquisition gate and not a release gate.
@@ -929,11 +930,10 @@ The identifiers come from the account's verified KYC record (national ID, or pas
 ### 15.7 Existing development conflict (O-12), read-only investigation
 
 **Checked 2026-12-24.** Equality only; no identifier was printed or copied.
-- The Admin realm holds one human user, `hamsuadmin`, with no person attributes.
-- No Main account shares its email.
-- Some Main accounts hold a verified person identifier, most do not.
+- The singleton has no recorded person identifier.
+- Whether a Main account belongs to the same person cannot be determined from the stored data.
 
-So D-056 cannot be evaluated today. The singleton has no recorded identifier, and no organizer or participant predicate exists.
+So D-056 cannot be evaluated today, and no organizer or participant predicate exists.
 
 **Proposed resolution (owner decision):**
 1. Record the singleton's identifiers with the O-18 tool.
@@ -953,9 +953,9 @@ No existing account is disabled or changed.
 | Forged or stale signing keys | Vault ACL, serial ordering, private-key filter, 24 h stale rule | Vault compromise affects both planes' secrets anyway |
 | Identity-support routes on the public gateway | Moved to internal routes with D-161 tokens (§15.9) | Present until cutover |
 | Provisioner deletes operators | No deletion in the Admin application. Admin events plus reconciliation plus an alert marker. | No external alert channel exists yet. |
-| Setup client misuse | FGAP limited to the singleton. Used only during setup and recovery. Secret in Vault. | Can disable or delete the singleton (`manage`). |
+| Setup client misuse | FGAP limited to the singleton. Used only during the Super Admin's own setup. Secret in Vault. Recovery is a server-side procedure with another credential. | Can disable or delete the singleton (`manage`). |
 | Reconciliation reader leakage | Read-only (RC02) | `view-realm` exposes realm configuration (no client secrets) |
-| HMAC dictionary attack | Only the identity service and Admin backend can call `hmac` | A holder of that Vault token can test candidates |
+| HMAC dictionary attack | Planned for P5: only identity-service may call `hmac` (§5.6) | A holder of that Vault token can test candidates |
 
 ### 15.9 Implementation phases, cutover, deployment and rollback
 
@@ -990,7 +990,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 - Keycloak keys are never deleted during rollback, only deactivated.
 - Database migrations of P4 and P5 are additive. Rollback keeps the tables.
 
-### 15.10 Open decisions and residual risks after revision 4
+### 15.10 Open decisions and residual risks
 
 | # | Open item | Blocks |
 |---|---|---|
@@ -1002,7 +1002,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
 | new | An external alert channel (none exists on the VPS) | Real alerting for O-3d and key staleness |
 | new | Marketplace keys still unresolved (approve, reject, competition, invalidate) | Those commands stay refused |
-| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Reported, not yet accepted by the owner.** `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them |
+| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Not accepted by the owner (2026-12-25).** Each needs its own assessment and decision. `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them |
 
 Agent3's areas (support and notification) were not reachable from this session for coordination. §15.5 is based on the code on `main`.
 
@@ -1042,7 +1042,7 @@ Agent3's areas (support and notification) were not reachable from this session f
 | P2 Key delivery | Implemented; `hamsu-services` realm not started | Publisher, Vault, Agent and shared key reader. The realm for service-to-service credentials follows with its first consumer. |
 | P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
 | P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
-| P5 D-056 claims | Not started | Mechanism approved (D-165). O-8 no longer blocks it (§15.6). |
+| P5 D-056 claims | Not started | Claim mechanism approved (D-165). The trading side is blocked until the owner approves its check point (§15.6). |
 | P6 Operator management | Not started | Needs P4 and P5. Creation follows the `D056_UNDETERMINED` rule. |
 | P7 Reconciliation | Not started | The reader client of P1 is its data source. |
 | P8 Acceptance | Not started | Needs deployment, real operators and O-12. |

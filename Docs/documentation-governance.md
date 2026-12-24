@@ -2298,12 +2298,12 @@ This section records explicit product-owner decisions that amend documentation a
   3. The Admin application has no operator deletion function.
   4. The provisioner's residual Keycloak deletion capability is covered by admin events, reconciliation and an alert marker.
   5. There is no silent fallback to unrestricted realm administration. The master-realm credentials are removed from the Admin application in the approved implementation plan (§15.9 P1).
-- **Explicitly unresolved (not settled here):** the external alert channel. SS03: the setup client's `manage` scope also allows disabling or deleting the singleton. This and the other residual risks of `proposals/admin-operator-lifecycle.md` §15.10 are reported to the owner and **not yet accepted**.
+- **Explicitly unresolved (not settled here):** the external alert channel. SS03: the setup client's `manage` scope also allows disabling or deleting the singleton. This and the other residual risks of `proposals/admin-operator-lifecycle.md` §15.10 are reported to the owner and **not accepted** (owner instruction of 2026-12-25).
 - **Amendment 2026-12-24** (owner instruction "Security, release and external service integration", §2: "Complete the approved D-161 through D-165 architecture… Administrative operator lifecycle. D-056 enforcement. Singleton Super Admin protection… No legacy authentication fallback"):
   1. The operator lifecycle specified in `proposals/admin-operator-lifecycle.md` §2 is authorized for implementation, together with D-056 enforcement and the singleton protection.
   2. Release follows the mandatory review, CI, security, integration and rollback gates. Merge and deployment stay separate steps.
   3. The authorization creates no permission key and changes no existing account.
-  4. It does not decide O-7 (claim retention and release) or O-12 (existing development conflict). The fail-closed interim rules of D-165 stay in force.
+  4. It does not decide O-7 (claim retention and release), O-12 (existing development conflict) or the D-056 check point in the trading flow (D-165). The fail-closed interim rules of D-165 stay in force.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §6.1, §15.1, §15.13; this Decision Log.
 - **Effect:** The master credential (finding F1) stays nonconforming in every deployed revision until P1 is deployed. Status: `proposals/admin-operator-lifecycle.md` §15.13.
 
@@ -2319,7 +2319,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Claims use the concurrency-safe single-key architecture of `proposals/admin-operator-lifecycle.md` §5.5–§5.7. Atomicity, idempotency, recovery and the race were laboratory-verified (§15.3).
   5. Person identifiers are pseudonymised with a non-exportable Vault Transit HMAC key, usable only by the minimum required services. Chained rotation keeps existing exclusions (§15.3).
   6. The singleton's verified person identifiers are recorded only through secure, audited server-side tooling, never through chat.
-- **Explicitly unresolved (not settled here):** the retention and release policy; the resolution of the existing development conflict (§15.7); the point in the trading flow where P5 checks and takes a claim. Until the owner approves it, `D056_UNDETERMINED` applies and no trading activation may rely on it.
+- **Explicitly unresolved (not settled here):** the retention and release policy; the resolution of the existing development conflict (§15.7); the point in the trading flow where P5 checks and takes a claim. `D056_UNDETERMINED` applies until the owner approves the enforcement design, and no trading activation may rely on it.
 - **Amendment 2026-12-24** (owner instruction "Owner clarification: O-8"):
   1. The Super Admin is prohibited from trading or taking part in marketplace transactions as organizer, participant, seller, buyer or trading representative. An alternative account does not bypass this.
   2. O-8 is closed as a separate implementation requirement. D-056 is preserved and enforced as it stands; the predicate proposed in §15.6 is superseded, and the `D056_UNDETERMINED` rule of item 3 stays in force.
