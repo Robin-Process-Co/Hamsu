@@ -12,6 +12,9 @@ export type ApplyResult = "notified" | "duplicate" | "superseded";
 /** Delivery TTL (Decision D-094). */
 export const DELIVERY_TTL_HOURS = 24;
 
+/** Publication and activation are commands of this service alone. */
+const RESTRICTING_SERVICE = "opportunity-service";
+
 const SERVICE_NAMES: Record<string, string> = {
   "opportunity-service": "فرصت‌ها",
   "competition-service": "رقابت‌ها",
@@ -111,8 +114,11 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
     status: "pending" | "delivered" | "failed",
     failureCode: string | null,
   ) => {
-    const message = await renderTemplate(db, notice.eventType, channel, variables);
-    // Without an approved text nothing is sent; the record says why.
+    // The critical text says publication and activation are stopped. Only the service that
+    // enforces that stop (D-157) may send it; for any other it would be false.
+    const untrue = notice.eventType === "config.sync_blocked" && notice.affectedService !== RESTRICTING_SERVICE;
+    const message = untrue ? null : await renderTemplate(db, notice.eventType, channel, variables);
+    // Without an approved, accurate text nothing is sent; the record says why.
     const refused = !message && status !== "failed";
     await db.query(
       `INSERT INTO notification_record
@@ -123,7 +129,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
        ON CONFLICT DO NOTHING`,
       [randomUUID(), notice.messageClass, notice.eventType, notice.dedupeKey, notice.incidentId, recipientKind, contactId,
         channel, message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
-        refused ? "failed" : status, refused ? "TEMPLATE_NOT_APPROVED" : failureCode, DELIVERY_TTL_HOURS,
+        refused ? "failed" : status, refused ? (untrue ? "RESTRICTION_NOT_ENFORCED" : "TEMPLATE_NOT_APPROVED") : failureCode, DELIVERY_TTL_HOURS,
         notice.eventId, notice.routeEventType],
     );
   };

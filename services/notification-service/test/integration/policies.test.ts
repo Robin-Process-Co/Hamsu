@@ -481,19 +481,31 @@ test("approved wording: all four events render the exact text with separate star
   }
   const time = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
   const expected = (key: string) => APPROVED[key]
-    .replace("{{service_name}}", "رقابت‌ها")
+    .replace("{{service_name}}", "فرصت‌ها")
     .replace("{{version_no}}", "۷")
     .replace("{{started_at}}", time.format(new Date("2027-01-10T10:00:00.000Z")))
     .replace("{{recovered_at}}", time.format(new Date("2027-01-10T10:21:40.000Z")));
   const bodies = async (key: string) => [...new Set((await query<{ body: string }>(
     "SELECT body FROM notification_record WHERE event_type = $1", [key])).map((r) => r.body))];
 
-  await apply(syncEnvelope("config.sync_stale", { observed_at: "2027-01-10T10:05:20.000Z" }));
-  await apply(syncEnvelope("config.sync_blocked"));
+  const service = { affected_service: "opportunity-service" };
+  await apply(syncEnvelope("config.sync_stale", service));
+  await apply(syncEnvelope("config.sync_blocked", service));
   await query("UPDATE incident SET stale_at = now() - interval '61 minutes'");
   await sendDueReminders();
-  await apply(syncEnvelope("config.sync_recovered"));
+  await apply(syncEnvelope("config.sync_recovered", service));
   for (const key of Object.keys(APPROVED)) assert.deepEqual(await bodies(key), [expected(key)]);
+});
+
+test("approved wording: the restriction text is never made for a service that stops nothing", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_blocked"));
+  const made = await rows("config.sync_blocked");
+  assert.ok(made.every((r) => r.status === "failed" && r.failure_code === "RESTRICTION_NOT_ENFORCED"));
+  const providers = both();
+  await dispatchDue(providers);
+  assert.equal(providers.sent().length, 0);
 });
 
 test("queued delivery: superseded text, inactive contact and expiry each stop the send; unknown is not resent", async () => {

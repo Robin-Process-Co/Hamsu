@@ -50,7 +50,7 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 Email and in-app subjects are carried over from the earlier drafts and are **not approved**. The verification code message (in code) is not approved either.
 
-**Critical wording and enforcement (checked against PR #40 at `78e44c8`).** Publication and activation are both refused by `opportunity-service`. `competition-service` also raises `config.sync_blocked`, but no operation of it calls the restriction. For its outage the approved sentence would claim a stop that does not happen. **Do not publish `config.sync_blocked` until the owner and Agent2 settle this.**
+**Critical wording and enforcement (checked against PR #40 at `78e44c8`).** Publication and activation are both refused by `opportunity-service`. `competition-service` also raises `config.sync_blocked`, but no operation of it calls the restriction. For its outage the approved sentence would claim a stop that does not happen. Agent2 confirmed this: `restriction_active` of `competition-service` is inaccurate and will be corrected on PR #40. Until a wording is approved for that case, no external or in-app `config.sync_blocked` message is made for any service other than `opportunity-service`; the record shows `RESTRICTION_NOT_ENFORCED`, the incident stays visible, and the 300-second warning and 60-minute reminder are unaffected.
 
 ### Proposed matrices (not approved, nothing consumes them)
 

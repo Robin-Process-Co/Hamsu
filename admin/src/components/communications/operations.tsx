@@ -27,6 +27,7 @@ const STATUS: Record<string, [string, Tone]> = {
 const FAILURES: Record<string, string> = {
   NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
   SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد", TEMPLATE_NOT_APPROVED: "متن تأیید نشده است",
+  TEMPLATE_SUPERSEDED: "متن با نسخهٔ تازه جایگزین شده", RESTRICTION_NOT_ENFORCED: "این سرویس چیزی را متوقف نمی‌کند",
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
 };
 
