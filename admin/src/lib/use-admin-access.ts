@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { NextRouter } from "next/router";
 import { useRouter } from "next/router";
-import { clearHold, currentHold, holdSignedOut, refreshHeldPage } from "./admin-command";
+import { clearHold, currentHold, holdSignedOut, keepsPage, refreshHeldPage } from "./admin-command";
 
 export type AdminAccessPhase = "loading" | "ready" | "error";
 
@@ -59,6 +59,23 @@ export function clearAdminAccess(): void {
   publish(EMPTY);
 }
 
+let signOutChannel: BroadcastChannel | null = null;
+
+/** Other open Admin pages of this browser learn of an explicit sign-out and drop their text. */
+function listenForSignOut(): void {
+  if (signOutChannel || typeof BroadcastChannel === "undefined") return;
+  signOutChannel = new BroadcastChannel("hamsu-admin-sign-out");
+  signOutChannel.onmessage = () => {
+    clearAdminAccess();
+    window.location.replace("/login");
+  };
+}
+
+/** Call after the server confirmed an explicit sign-out. The message carries no data. */
+export function announceSignOut(): void {
+  signOutChannel?.postMessage("signed_out");
+}
+
 function readPermissions(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   if (!value.every((item) => typeof item === "string")) return null;
@@ -91,7 +108,7 @@ function fetchAccess(
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (token !== generation) return;
       if (res.status === 401) {
-        if (currentHold().phase !== "none") {
+        if (keepsPage()) {
           holdSignedOut();
           return;
         }
@@ -169,6 +186,7 @@ export function useAdminAccess(): AdminAccessSnapshot & { retry: () => void; rec
   routerRef.current = router;
 
   useEffect(() => {
+    listenForSignOut();
     void fetchAccess(() => routerRef.current, "initial");
     const onFocus = () => {
       void fetchAccess(() => routerRef.current, "refresh");

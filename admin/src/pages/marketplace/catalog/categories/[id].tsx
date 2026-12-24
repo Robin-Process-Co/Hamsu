@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { CheckField, SelectField, StatusTag } from "../../../../components/marketplace/CatalogControls";
 import { MarketGate, canRun } from "../../../../components/marketplace/MarketGate";
@@ -12,6 +12,7 @@ import { Button } from "../../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../../components/ui/Field";
 import { Panel } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
+import { useKeepsTypedText } from "../../../../lib/admin-command";
 import { TEMPLATE_STATUS_LABELS, labelOf, marketNumber, marketTs } from "../../../../lib/market-admin-labels";
 import type { Catalog, CatalogCategory, CatalogProduct, CategoryDetail } from "../../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../../lib/use-market-admin";
@@ -27,6 +28,8 @@ function CategoryForm(props: { category: CatalogCategory; catalog: Catalog; mayM
     displayOrder: String(category.displayOrder),
     active: category.active,
   });
+  const start = useRef(form); // every edit makes a new object
+  useKeepsTypedText(form !== start.current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -99,6 +102,8 @@ function ProductEditor(props: { categoryId: string; product: CatalogProduct | nu
       ? { nameFa: product.nameFa, nameEn: product.nameEn, grade: product.grade ?? "", standardReference: product.standardReference ?? "" }
       : EMPTY_PRODUCT,
   );
+  const start = useRef(form);
+  useKeepsTypedText(form !== start.current && form !== EMPTY_PRODUCT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prefix = product ? `product-${product.productId}` : "product-new";

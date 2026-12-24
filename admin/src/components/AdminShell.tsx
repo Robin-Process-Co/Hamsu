@@ -30,7 +30,7 @@ import {
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
 import { clearHold, useCommandHold } from "../lib/admin-command";
-import { clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
+import { announceSignOut, clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
 import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
 import { Button } from "./ui/Button";
@@ -316,6 +316,7 @@ export function AdminShellView(props: {
       setLogoutState("failed");
       return;
     }
+    announceSignOut();
     clearAdminAccess();
     void router.replace("/login");
   }

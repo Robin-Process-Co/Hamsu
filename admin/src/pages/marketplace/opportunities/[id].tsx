@@ -13,6 +13,7 @@ import { TextArea } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
+import { useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type Detail = DeliveryTerms & {
@@ -79,6 +80,7 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   useEffect(() => {
     if (!mayAct) setReason(""); // the right or the state behind this text is gone
   }, [mayAct]);
+  useKeepsTypedText(reason !== "");
   if (!mayAct) {
     return (
       <>

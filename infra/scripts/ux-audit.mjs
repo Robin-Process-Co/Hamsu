@@ -184,6 +184,72 @@ const unknownOutcome = (form, answer) => async (page) => {
   check(server.reads > reads, "the state to be read before a new command");
 };
 
+/** The session ran out while the operator was away; coming back to the page finds it, before any command. */
+const awayTooLong = async (page, form) => {
+  const tools = await commandForm(page, form, (_s, json) => json(200, {}));
+  const account = await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username);
+  tools.server.signedIn = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await tools.notice("signed_out", 0);
+  check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
+  await tools.send();
+  await tools.notice("signed_out", 0);
+  return tools;
+};
+const idleHeld = (form) => async (page) => { await awayTooLong(page, form); };
+const idleResumed = (form) => async (page) => {
+  const { server, send, notice, reason } = await awayTooLong(page, form);
+  const reads = server.reads;
+  await signInAgain(page, server);
+  const box = await notice("review", 0);
+  check(server.reads > reads, "the state to be read again");
+  await box.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await box.waitFor({ state: "detached" });
+  check(server.sent === 0 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+  await send();
+  await page.waitForFunction(() => !document.querySelector("textarea")?.value);
+  check(server.sent === 1, "exactly one command after the confirmation");
+};
+/** The right was withdrawn while the operator was away: the text goes with it. */
+const idleLostRight = async (page) => {
+  const { server, reason } = await awayTooLong(page, MARKET_FORM);
+  server.denied = true;
+  await signInAgain(page, server);
+  await reason.waitFor({ state: "detached" });
+  check(server.sent === 0, "no command");
+};
+/** Nothing typed: an ended session still goes to sign-in at once. */
+const idleWithoutText = async (page) => {
+  const { server, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  await reason.fill("");
+  server.signedIn = false;
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForURL(/\/login$/);
+};
+/** Signing out in one tab drops the text of the other open tabs. */
+const signedOutElsewhere = async (page) => {
+  const { server } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  const other = await page.context().newPage();
+  await other.route("**/api/auth/*", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === "/api/auth/logout") {
+      server.signedIn = false;
+      await page.context().clearCookies();
+      return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    }
+    if (!server.signedIn) return r.fulfill({ status: 401, contentType: "application/json", body: '{"code":"UNAUTHORIZED"}' });
+    return r.fallback();
+  });
+  await other.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  await other.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/login$/);
+  await other.close();
+  server.signedIn = true;
+  await admin(MARKET_FORM.route)(page);
+  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && server.sent === 0, "no text after a sign-out in another tab");
+};
+
 /** The right was withdrawn: its own message, no hold, and the text goes with the right. */
 const denied = async (page) => {
   const { server, send, reason } = await commandForm(page, MARKET_FORM, (s, json) => { s.denied = true; return json(403, { code: "FORBIDDEN" }); });
@@ -269,6 +335,11 @@ const competitionTab = (name) => async (page) => {
   await admin(COMPETITION)(page);
   await page.getByRole("tab", { name }).click();
 };
+const invoices = async (page) => {
+  await competitionTab(/^صورت‌حساب‌ها/)(page);
+  const shown = await page.getByRole("table").innerText();
+  for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
+};
 
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
@@ -290,7 +361,7 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
-    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", competitionTab(/^صورت‌حساب‌ها/)],
+    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
     ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
@@ -298,6 +369,10 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(503, { code: "KYC_COMMAND_UNAVAILABLE" })), DEEP_WIDTHS],
     ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
+    ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
+    ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],
+    ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
+    ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],

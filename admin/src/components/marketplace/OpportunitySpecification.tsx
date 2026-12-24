@@ -5,6 +5,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import {
   REVIEW_STATUS_LABELS, SCAN_STATUS_LABELS, labelOf, marketBytes, marketNumber, marketTs,
 } from "../../lib/market-admin-labels";
+import { useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch, useMarketLoad } from "../../lib/use-market-admin";
 import { StatusTag } from "./CatalogControls";
 import styles from "./marketplace.module.css";
@@ -171,6 +172,7 @@ type AdminDocument = {
 function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged: () => void }) {
   const { item } = props;
   const [reason, setReason] = useState("");
+  useKeepsTypedText(reason !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clean = item.scanStatus === "clean";

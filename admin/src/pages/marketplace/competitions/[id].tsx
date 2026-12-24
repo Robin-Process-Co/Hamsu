@@ -20,6 +20,7 @@ import {
   MODE_LABELS,
   labelOf,
   marketTs, MARKET_REASON_LABELS, marketNumber, marketScore, shortId } from "../../../lib/market-admin-labels";
+import { useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type RankingRow = {
@@ -75,6 +76,7 @@ type Detail = {
 function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [impact, setImpact] = useState("");
+  useKeepsTypedText(reason !== "" || impact !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

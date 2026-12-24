@@ -203,6 +203,18 @@ for (const name of ["admin-command.ts", "use-admin-access.ts", "use-market-admin
   const text = fs.readFileSync(path.join(__dirname, name), "utf8");
   assert.equal(/localStorage|sessionStorage|document\.cookie|indexedDB|history\.(push|replace)State/.test(text), false, `${name} must keep typed text in memory only`);
 }
+// Only forms without a secret may keep typed text after the session ended.
+for (const page of ["login/index.tsx", "setup/password.tsx", "setup/totp.tsx", "system/external-services/finnotech.tsx", "communications/providers/smtp.tsx"]) {
+  const text = fs.readFileSync(path.join(__dirname, "../pages", page), "utf8");
+  assert.equal(text.includes("useKeepsTypedText"), false, `${page} holds secrets and must not keep typed text`);
+}
+// The low-emphasis button sits on light surfaces (UX-19: its text was white on white).
+const buttonCss = fs.readFileSync(path.join(__dirname, "../components/ui/Button.module.css"), "utf8");
+assert.match(buttonCss, /\.ghost \{[^}]*color: var\(--action-primary\)/);
+assert.ok(contrastRatio("#006b64", "#eef2f5") >= 4.5 && contrastRatio("#004d48", "#e8f5f2") >= 4.5);
+// Canonical invoice terms (Decision D-179).
+const { INVOICE_STATUS_LABELS } = require("./market-admin-labels.ts");
+assert.deepEqual(["issued", "debt_posted", "settled", "voided"].map((s) => INVOICE_STATUS_LABELS[s]), ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]);
 
 console.log("admin-shell-behavior.test.cjs: ok");
 console.log("integration not executed: unauthenticated browser, incomplete setup browser, direct unauthorized API, Main identity rejection");

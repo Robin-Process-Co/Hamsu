@@ -18,7 +18,7 @@ import {
   providerScore,
   providerText,
 } from "../../../../lib/kyc-labels";
-import { readUnauthenticated, sendAdminCommand, useCommandHold, useHoldRefresh } from "../../../../lib/admin-command";
+import { readUnauthenticated, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
 import { refusalMessage } from "../../../../lib/command-outcome";
 import styles from "../../../../components/ui/Collection.module.css";
 
@@ -131,6 +131,7 @@ export default function KycCasePage() {
     }
   }, [caseId]);
   useHoldRefresh(load);
+  useKeepsTypedText(reason !== "");
 
   useEffect(() => {
     void load();

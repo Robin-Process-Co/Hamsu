@@ -8,7 +8,7 @@ import { commandOutcome } from "./command-outcome";
  * typed text lives in component memory only and is never written to storage, cookies or a URL.
  * Nothing is replayed: the hold ends when the operator has read the refreshed state and says so.
  *
- * - `signed_out`: the command was refused because the Admin session ended.
+ * - `signed_out`: the Admin session ended; a command was refused, or a read found it.
  * - `unknown`: the command may have been executed.
  * - `stale`: the operator is signed in, and the state of the page is still being read again.
  * - `review`: the state is fresh and waits for the operator's confirmation.
@@ -40,7 +40,7 @@ export function clearHold(): void {
   if (hold.phase !== "none") setHold(NONE);
 }
 
-/** Records that a page read or a session check found the session ended while a hold is active. */
+/** Records that a page read or a session check found the session ended on a page that stays open. */
 export function holdSignedOut(): void {
   if (hold.phase === "signed_out") setHold({ busy: false, failed: true });
   else enter("signed_out");
@@ -82,10 +82,29 @@ export async function refreshHeldPage(): Promise<void> {
   else setHold({ busy: false, failed: true });
 }
 
-/** A page read was answered with 401. A held page keeps its text; any other page goes to sign-in. */
+const typedForms = new Set<symbol>();
+
+/**
+ * Declares that this form holds typed text that may outlive the session. The page then stays open
+ * after an expiry that a read finds, instead of going to sign-in. Forms opt in one by one: a form
+ * with a password, code, token or key must never call this.
+ */
+export function useKeepsTypedText(typed: boolean): void {
+  useEffect(() => {
+    if (!typed) return;
+    const form = Symbol("typed form");
+    typedForms.add(form);
+    return () => void typedForms.delete(form);
+  }, [typed]);
+}
+
+/** True when leaving for the sign-in page would lose text that may be kept. */
+export const keepsPage = (): boolean => hold.phase !== "none" || typedForms.size > 0;
+
+/** A page read was answered with 401. A page that keeps text stays; any other page goes to sign-in. */
 export function readUnauthenticated(): void {
-  if (hold.phase === "none") window.location.assign("/login");
-  else holdSignedOut();
+  if (keepsPage()) holdSignedOut();
+  else window.location.assign("/login");
 }
 
 async function sessionState(): Promise<"active" | "ended" | "unavailable"> {
