@@ -6,6 +6,7 @@ import type { Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB, finalizeAllocation } from "./closure";
 import { bumpLock, lockCompetition } from "./store";
+import { onPaymentConfirmed } from "./volume-ledger";
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -176,6 +177,7 @@ export const EVENT_HANDLERS: Record<string, EventHandler> = {
   "opportunity.activated": onOpportunityActivated,
   "opportunity.cancelled": onOpportunityCancelled,
   "commitment.signed": onCommitmentSigned,
+  "payment.confirmed": onPaymentConfirmed,
 };
 
 export const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);

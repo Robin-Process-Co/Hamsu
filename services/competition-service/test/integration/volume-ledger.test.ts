@@ -1,0 +1,617 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "crypto";
+import {
+  ALLOCATION_RESUME_JOB, confirmAllocation, END_JOB, finalizeAllocation, runAllocationResume, runCompetitionEnd,
+} from "../../src/competition/closure";
+import { submitOffer } from "../../src/competition/offers";
+import {
+  executeHistoricalImport, onPaymentConfirmed, planHistoricalImport, reconcileLedger, recordPaymentConfirmation,
+  withdrawPaymentConfirmation, type CorrectionInput,
+} from "../../src/competition/volume-ledger";
+import { getPool, query } from "../../src/infra/db";
+import { DomainError } from "../../src/infra/errors";
+import type { Actor } from "../../src/infra/identity";
+import { test } from "../harness";
+import { actor, at, count, DEFAULT_CONFIG, events, feeConditions, lease, offerBody, publish, resetDb, setConfig } from "./helpers";
+
+/**
+ * Financial acceptance of the settled-volume ledger (Decisions D-166 to D-170).
+ * Every amount below is produced by a real competition: offer, end, confirmation,
+ * finalization and payment confirmation. Only the clock is supplied by the test.
+ */
+process.env.ALLOCATION_HOLD_RETRY_SECONDS = "60";
+const HOUR = 3_600_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+/** An instant given as Tehran wall-clock time (UTC+03:30 on every date used here). */
+const tehran = (date: string, time = "12:00:00.000") => Date.parse(`${date}T${time}+03:30`);
+
+/** The four tiers of D-170 at one millionth of their size, so real competitions reach every bound. */
+const SCHEDULE = [
+  { upTo: "100000", percent: "1.0" },
+  { upTo: "500000", percent: "0.8" },
+  { upTo: "1000000", percent: "0.6" },
+  { upTo: null, percent: "0.4" },
+];
+const tiered = (extra: Record<string, unknown> = {}) =>
+  feeConditions({ tariffModel: "tiered", fixedPercent: null, tieredWindowDays: 30, tieredSchedule: SCHEDULE, ...extra });
+
+type InvoiceRow = {
+  invoice_id: string; liable_side: string; liable_party_id: string; rate: string; fee: string; basis: string;
+  tariff_model: string; tier_determination_id: string | null; status: string; allocation_id: string;
+};
+/** Organizer's invoice first, then the winning participant's. */
+const invoicesOf = (opportunityId: string) =>
+  query<InvoiceRow>(
+    `SELECT invoice_id, liable_side, liable_party_id, fee_rate_percent::text AS rate, fee_amount_irr::text AS fee,
+            fee_basis_amount::text AS basis, tariff_model, tier_determination_id, status, allocation_id
+       FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side`,
+    [opportunityId],
+  );
+const holdOf = async (opportunityId: string) =>
+  (await query<{ h: string | null }>("SELECT finalization_hold_reason AS h FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId]))[0].h;
+
+type Entry = {
+  entry_id: string; trading_party_id: string; side: string; entry_type: string; amount: string; qualified_at: Date;
+  recorded_at: Date; closed_allocated_at: Date; settled_at: Date; reverses_entry_id: string | null; invoice_id: string;
+  payment_confirmation_id: string; source: Record<string, any>;
+};
+const entries = (partyId?: string) =>
+  query<Entry>(
+    `SELECT entry_id, trading_party_id, side, entry_type, amount_irr::text AS amount, qualified_at, recorded_at,
+            closed_allocated_at, settled_at, reverses_entry_id, invoice_id, payment_confirmation_id, source
+       FROM party_volume_entry WHERE ($1::uuid IS NULL OR trading_party_id = $1) ORDER BY entry_seq`,
+    [partyId ?? null],
+  );
+const determinationOf = async (id: string | null) =>
+  (await query<{ volume: string; tier_index: number; rate: string; counted: string[]; tehran_date: string; window_start: Date; window_end: Date; window_days: number }>(
+    `SELECT volume_irr::text AS volume, tier_index, fee_rate_percent::text AS rate, counted_entry_ids AS counted,
+            tehran_date::text, window_start, window_end, window_days
+       FROM party_tier_determination WHERE determination_id = $1`,
+    [id],
+  ))[0];
+
+/**
+ * One competition with one winner, run to its end at `endMs`. The allocation amount is
+ * `amount` IRR: a quantity of amount / 2 at a unit price of 2.
+ */
+async function runToEnd(o: { organizer: string; bidder: Actor; amount: number; endMs: number; fee?: Record<string, unknown>; extra?: Record<string, unknown> }): Promise<string> {
+  const start = o.endMs - HOUR;
+  const { opportunityId } = await publish({
+    organizer_party_id: o.organizer, base_price: "1", price_step: "1", qcap: "100000000", qmin: "1", quantity_step: "1",
+    start_time: iso(start), end_time: iso(o.endMs), fee_conditions: o.fee ?? feeConditions(), ...(o.extra ?? {}),
+  });
+  const offer = await submitOffer(o.bidder, offerBody(opportunityId, "2", String(o.amount / 2)), at(start + 60_000));
+  assert.equal((offer.body as { status?: string }).status, "accepted", JSON.stringify(offer.body));
+  await runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", at(o.endMs));
+  return opportunityId;
+}
+const allocationOf = async (opportunityId: string) =>
+  (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [opportunityId]))[0].allocation_id;
+
+/** Confirms the reservation and finalizes it at `closeMs`: the competition becomes `Closed, allocated` then. */
+async function close(opportunityId: string, bidder: Actor, closeMs: number): Promise<void> {
+  const allocationId = await allocationOf(opportunityId);
+  await confirmAllocation(bidder, opportunityId, allocationId, at(closeMs - 1000));
+  assert.equal(await finalizeAllocation(opportunityId, allocationId, at(closeMs)), true);
+}
+const settle = (invoiceId: string, confirmedMs: number, recordedMs = confirmedMs, confirmationId = `pc-${invoiceId}`) =>
+  recordPaymentConfirmation(
+    { invoiceId, paymentConfirmationId: confirmationId, confirmedAt: iso(confirmedMs), fullySettled: true, eventId: randomUUID() },
+    at(recordedMs),
+  );
+
+/** A Fixed-tariff allocation of `amount`, closed one hour before `whenMs` and settled for both parties at `whenMs`. */
+async function settledDeal(organizer: string, bidder: Actor, amount: number, whenMs: number) {
+  const opportunityId = await runToEnd({ organizer, bidder, amount, endMs: whenMs - 2 * HOUR });
+  await close(opportunityId, bidder, whenMs - HOUR);
+  const invoices = await invoicesOf(opportunityId);
+  for (const invoice of invoices) assert.equal((await settle(invoice.invoice_id, whenMs)).outcome, "credited");
+  return { opportunityId, organizerInvoice: invoices[0], participantInvoice: invoices[1] };
+}
+
+/** A competition bound to the Tiered model that ends, and therefore allocates, at `endMs`. */
+async function tieredAllocation(organizer: string, bidder: Actor, endMs: number, fee: Record<string, unknown> = tiered(), extra: Record<string, unknown> = {}) {
+  const opportunityId = await runToEnd({ organizer, bidder, amount: 1000, endMs, fee, extra });
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  return { opportunityId, hold: await holdOf(opportunityId), organizerInvoice, participantInvoice };
+}
+
+/** The approved path that marks the history complete: a dry run, then the import of exactly that report. */
+async function approveHistory(ms: number, exclude: string[] = []) {
+  const plan = await planHistoricalImport(getPool(), exclude);
+  return executeHistoricalImport({ approvedReportSha256: plan.reportSha256, approvalReference: "TEST-OWNER-APPROVAL-1", excludeOpportunityIds: exclude }, at(ms));
+}
+async function fresh(historyApprovedAt: number | null = tehran("2027-01-02")): Promise<void> {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  if (historyApprovedAt !== null) assert.equal((await approveHistory(historyApprovedAt)).historyComplete, true);
+}
+const paymentEvent = (payload: Record<string, unknown>) => ({
+  event_id: randomUUID(), event_type: "payment.confirmed", timestamp: new Date().toISOString(),
+  aggregate_id: typeof payload.invoice_id === "string" ? payload.invoice_id : randomUUID(),
+  actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload,
+});
+const code = (promise: Promise<unknown>) => promise.then(() => "ok", (e: DomainError) => e.code ?? String(e));
+
+test("ledger D-167: a party is credited only when the competition is Closed, allocated and its own invoice is fully settled, in either order", async () => {
+  await fresh();
+  const organizer = randomUUID();
+  const bidder = actor();
+  const end = tehran("2027-03-05", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer, bidder, amount: 60_000, endMs: end });
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+
+  // Settlement before final allocation: recorded, but it is not volume yet.
+  assert.equal((await settle(participantInvoice.invoice_id, end + HOUR)).outcome, "recorded");
+  assert.equal(await count("party_volume_entry"), 0);
+  // A partial payment is not a settlement: nothing is recorded for it at all.
+  await onPaymentConfirmed(paymentEvent({ invoice_id: organizerInvoice.invoice_id, payment_confirmation_id: "pc-partial", confirmed_at: iso(end + HOUR), fully_settled: false }));
+  await onPaymentConfirmed(paymentEvent({ invoice_id: organizerInvoice.invoice_id, payment_confirmation_id: "pc-partial", confirmed_at: iso(end + HOUR) }));
+  assert.equal(await count("invoice_settlement"), 1);
+  assert.equal((await invoicesOf(opportunityId))[0].status, "issued");
+
+  // Final allocation: the participant qualifies at the closing instant, the later of the two.
+  await close(opportunityId, bidder, end + 3 * HOUR);
+  let ledger = await entries();
+  assert.equal(ledger.length, 1);
+  assert.deepEqual(
+    [ledger[0].trading_party_id, ledger[0].side, ledger[0].entry_type, ledger[0].amount, iso(ledger[0].settled_at.getTime()), iso(ledger[0].closed_allocated_at.getTime()), iso(ledger[0].qualified_at.getTime())],
+    [bidder.partyId, "winning_participant", "credit", "60000", iso(end + HOUR), iso(end + 3 * HOUR), iso(end + 3 * HOUR)],
+  );
+  // The organizer's invoice is still unpaid: the two liable parties qualify independently.
+  assert.equal((await entries(organizer)).length, 0);
+
+  // Settlement after final allocation: the organizer qualifies at its own settlement time.
+  assert.equal((await settle(organizerInvoice.invoice_id, end + 5 * HOUR)).outcome, "credited");
+  ledger = await entries(organizer);
+  assert.deepEqual(
+    [ledger.length, ledger[0].side, ledger[0].amount, iso(ledger[0].qualified_at.getTime())],
+    [1, "organizer", "60000", iso(end + 5 * HOUR)],
+  );
+  assert.deepEqual((await invoicesOf(opportunityId)).map((i) => i.status), ["settled", "settled"]);
+  assert.equal((await events("fee.volume_credited")).length, 2);
+  // Evidence links the row to its sources.
+  assert.equal(ledger[0].source.paymentConfirmationId, `pc-${organizerInvoice.invoice_id}`);
+  assert.equal(ledger[0].invoice_id, organizerInvoice.invoice_id);
+});
+
+test("ledger: duplicate, conflicting and premature payment events never write a second credit", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-05", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+
+  assert.equal((await settle(organizerInvoice.invoice_id, when)).outcome, "credited");
+  // The same event again, also much later.
+  assert.equal((await settle(organizerInvoice.invoice_id, when)).outcome, "duplicate");
+  assert.equal((await settle(organizerInvoice.invoice_id, when, when + 48 * HOUR)).outcome, "duplicate");
+  // A second confirmation of a settled invoice (D-110 allows one): refused and reported, never added.
+  assert.equal((await settle(organizerInvoice.invoice_id, when + HOUR, when + HOUR, "pc-second")).outcome, "conflict");
+  // A confirmation id that already belongs to another invoice.
+  assert.equal((await settle(participantInvoice.invoice_id, when, when, `pc-${organizerInvoice.invoice_id}`)).outcome, "conflict");
+  assert.equal(await count("invoice_settlement"), 1);
+  assert.equal(await count("party_volume_entry"), 1);
+  assert.equal((await events("fee.settlement_conflict")).length, 1);
+  assert.equal((await invoicesOf(opportunityId))[1].status, "issued");
+
+  // An event that arrives before its invoice exists is retried, not dropped.
+  await assert.rejects(settle(randomUUID(), when), /not known yet/);
+  // A full settlement without its confirmation identity or time is not accepted.
+  await assert.rejects(onPaymentConfirmed(paymentEvent({ invoice_id: participantInvoice.invoice_id, fully_settled: true })), /required/);
+  await assert.rejects(
+    onPaymentConfirmed(paymentEvent({ invoice_id: participantInvoice.invoice_id, payment_confirmation_id: "pc-x", confirmed_at: "yesterday", fully_settled: true })),
+    /not a time/,
+  );
+  assert.equal(await count("party_volume_entry"), 1);
+});
+
+test("ledger: concurrent settlement events, and a settlement racing the closing transaction, credit exactly once", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-05", "10:00:00.000");
+  const first = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(first, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(first);
+  const outcomes = await Promise.all([
+    ...Array.from({ length: 6 }, () => settle(organizerInvoice.invoice_id, when)),
+    ...Array.from({ length: 6 }, () => settle(participantInvoice.invoice_id, when)),
+  ]);
+  assert.deepEqual(outcomes.map((o) => o.outcome).sort(), [...Array(2).fill("credited"), ...Array(10).fill("duplicate")]);
+  assert.equal(await count("invoice_settlement"), 2);
+  assert.equal(await count("party_volume_entry"), 2);
+
+  // Both invoices are confirmed while the competition is being closed.
+  const second = await runToEnd({ organizer: randomUUID(), bidder, amount: 40_000, endMs: when + HOUR });
+  const allocationId = await allocationOf(second);
+  await confirmAllocation(bidder, second, allocationId, at(when + 2 * HOUR));
+  const invoices = await invoicesOf(second);
+  const results = await Promise.all([
+    finalizeAllocation(second, allocationId, at(when + 3 * HOUR)),
+    settle(invoices[0].invoice_id, when + 3 * HOUR),
+    settle(invoices[1].invoice_id, when + 3 * HOUR),
+  ]);
+  assert.equal(results[0], true);
+  assert.equal(await count(`party_volume_entry WHERE opportunity_id = '${second}'`), 2);
+  assert.equal(await count("party_volume_entry"), 4);
+
+  // Two allocations of one party at the same instant share one determination.
+  const party = actor();
+  const [a, b] = await Promise.all([
+    tieredAllocation(randomUUID(), party, tehran("2027-03-07", "09:00:00.000")),
+    tieredAllocation(randomUUID(), actor(party.partyId), tehran("2027-03-07", "09:00:00.000")),
+  ]);
+  assert.ok(a.participantInvoice.tier_determination_id);
+  assert.equal(a.participantInvoice.tier_determination_id, b.participantInvoice.tier_determination_id);
+  assert.equal(await count(`party_tier_determination WHERE trading_party_id = '${party.partyId}'`), 1);
+});
+
+test("tiers D-167, D-170: one trading party's volume across organizer and participant roles and several representatives; every bound exactly", async () => {
+  await fresh();
+  const party = randomUUID();
+  const representatives = [actor(party), actor(party)];
+  assert.notEqual(representatives[0].accountId, representatives[1].accountId);
+
+  // 40,000 won through one representative, 30,000 through another, 30,000 organized by the party itself: 100,000.
+  await settledDeal(randomUUID(), representatives[0], 40_000, tehran("2027-03-10", "09:00:00.000"));
+  await settledDeal(randomUUID(), representatives[1], 30_000, tehran("2027-03-10", "10:00:00.000"));
+  await settledDeal(party, actor(), 30_000, tehran("2027-03-10", "11:00:00.000"));
+  assert.deepEqual((await entries(party)).map((e) => [e.side, e.amount]), [["winning_participant", "40000"], ["winning_participant", "30000"], ["organizer", "30000"]]);
+
+  // Exactly on the first bound: still the first tier. The organizer of this competition has a real zero volume.
+  const organizer = randomUUID();
+  const onBound = await tieredAllocation(organizer, representatives[0], tehran("2027-03-11", "09:00:00.000"));
+  assert.equal(onBound.hold, null);
+  assert.deepEqual([onBound.participantInvoice.tariff_model, onBound.participantInvoice.rate, onBound.participantInvoice.fee], ["tiered", "1", "10"]);
+  const evidence = await determinationOf(onBound.participantInvoice.tier_determination_id);
+  assert.deepEqual([evidence.volume, evidence.tier_index, evidence.rate, evidence.tehran_date, evidence.window_days, evidence.counted.length], ["100000", 0, "1", "2027-03-11", 30, 3]);
+  assert.deepEqual([iso(evidence.window_start.getTime()), iso(evidence.window_end.getTime())], [iso(tehran("2027-02-09", "00:00:00.000")), iso(tehran("2027-03-11", "00:00:00.000"))]);
+  const zero = await determinationOf(onBound.organizerInvoice.tier_determination_id);
+  assert.deepEqual([zero.volume, zero.tier_index, onBound.organizerInvoice.rate, zero.counted.length], ["0", 0, "1", 0]);
+
+  // Each further amount is settled on one day and decides the tier of the next day.
+  let total = 100_000;
+  const steps: Array<[string, number, string, string, number, string]> = [
+    ["2027-03-11", 2, "2027-03-12", "0.8", 1, "8"], // 100,002: just above the first bound
+    ["2027-03-12", 399_998, "2027-03-13", "0.8", 1, "8"], // 500,000: exactly on the second bound
+    ["2027-03-13", 2, "2027-03-14", "0.6", 2, "6"], // 500,002
+    ["2027-03-14", 499_998, "2027-03-15", "0.6", 2, "6"], // 1,000,000: exactly on the third bound
+    ["2027-03-15", 2, "2027-03-16", "0.4", 3, "4"], // 1,000,002: the open last tier
+  ];
+  for (const [day, amount, nextDay, rate, tier, fee] of steps) {
+    // Alternate the role in which the party earns the volume.
+    if (tier % 2 === 1) await settledDeal(party, actor(), amount, tehran(day, "15:00:00.000"));
+    else await settledDeal(randomUUID(), representatives[tier % 3 === 0 ? 0 : 1], amount, tehran(day, "15:00:00.000"));
+    total += amount;
+    // The party is the organizer here; its counterparty is a party without volume.
+    const next = await tieredAllocation(party, actor(), tehran(nextDay, "09:00:00.000"));
+    const determined = await determinationOf(next.organizerInvoice.tier_determination_id);
+    assert.deepEqual([determined.volume, determined.tier_index, next.organizerInvoice.rate, next.organizerInvoice.fee], [String(total), tier, rate, fee], nextDay);
+    // The two liable parties of one allocation are rated independently, on the same fee basis.
+    assert.deepEqual([next.participantInvoice.rate, next.participantInvoice.fee, next.participantInvoice.basis], ["1", "10", next.organizerInvoice.basis], nextDay);
+  }
+});
+
+test("window D-166: Tehran midnight to the millisecond, one immutable tier per day, entry and expiry of volume, configurable length", async () => {
+  await fresh();
+  const party = actor();
+  // A qualifies in the last millisecond of 10 March, B in the first millisecond of 11 March.
+  await settledDeal(randomUUID(), party, 200_000, tehran("2027-03-10", "23:59:59.999"));
+  await settledDeal(randomUUID(), party, 400_000, tehran("2027-03-11", "00:00:00.000"));
+  const allocateAt = (date: string, time: string, fee?: Record<string, unknown>) => tieredAllocation(randomUUID(), party, tehran(date, time), fee);
+  const volumeOf = async (result: Awaited<ReturnType<typeof allocateAt>>) => (await determinationOf(result.participantInvoice.tier_determination_id)).volume;
+
+  const firstInstant = await allocateAt("2027-03-11", "00:00:00.000");
+  assert.deepEqual([await volumeOf(firstInstant), firstInstant.participantInvoice.rate], ["200000", "0.8"]); // today's B is not counted
+  const lastInstant = await allocateAt("2027-03-11", "23:59:59.999");
+  assert.equal(lastInstant.participantInvoice.tier_determination_id, firstInstant.participantInvoice.tier_determination_id);
+  assert.equal(lastInstant.participantInvoice.rate, "0.8");
+  assert.equal(await count(`party_tier_determination WHERE trading_party_id = '${party.partyId}'`), 1);
+
+  const nextDay = await allocateAt("2027-03-12", "00:00:00.000");
+  assert.deepEqual([await volumeOf(nextDay), nextDay.participantInvoice.rate], ["600000", "0.6"]);
+
+  // A is counted for the thirty days 11 March to 9 April, B for 12 March to 10 April.
+  const lastDayOfA = await allocateAt("2027-04-09", "23:59:59.999");
+  assert.deepEqual([await volumeOf(lastDayOfA), lastDayOfA.participantInvoice.rate], ["600000", "0.6"]);
+  const afterA = await allocateAt("2027-04-10", "00:00:00.000");
+  assert.deepEqual([await volumeOf(afterA), afterA.participantInvoice.rate], ["400000", "0.8"]); // B qualified on the window's first instant: inside
+  const afterB = await allocateAt("2027-04-11", "00:00:00.000");
+  assert.deepEqual([await volumeOf(afterB), afterB.participantInvoice.rate], ["0", "1"]);
+
+  // An opportunity bound to a 60-day window under another configuration version sees both again, the same day.
+  const longWindow = await allocateAt("2027-04-11", "09:00:00.000", tiered({ tieredWindowDays: 60, configVersionId: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c" }));
+  const longEvidence = await determinationOf(longWindow.participantInvoice.tier_determination_id);
+  assert.deepEqual([longEvidence.volume, longEvidence.window_days, longWindow.participantInvoice.rate], ["600000", 60, "0.6"]);
+  // The earlier invoices of the day keep their own determination.
+  assert.equal((await invoicesOf(afterB.opportunityId))[1].rate, "1");
+});
+
+test("late events D-166: a confirmation processed late counts from the next Tehran day and never changes a determined day", async () => {
+  await fresh();
+  const party = actor();
+  const first = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 200_000, endMs: tehran("2027-03-08", "09:00:00.000") });
+  await close(first, party, tehran("2027-03-08", "10:00:00.000"));
+  // Confirmed on 8 March, processed on 11 March after midnight.
+  assert.equal((await settle((await invoicesOf(first))[1].invoice_id, tehran("2027-03-08", "12:00:00.000"), tehran("2027-03-11", "05:00:00.000"))).outcome, "credited");
+  const [late] = await entries(party.partyId);
+  assert.deepEqual([iso(late.qualified_at.getTime()), iso(late.recorded_at.getTime())], [iso(tehran("2027-03-08", "12:00:00.000")), iso(tehran("2027-03-11", "05:00:00.000"))]);
+
+  const sameDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "09:00:00.000"));
+  assert.deepEqual([(await determinationOf(sameDay.participantInvoice.tier_determination_id)).volume, sameDay.participantInvoice.rate], ["0", "1"]);
+  const nextDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-12", "09:00:00.000"));
+  assert.deepEqual([(await determinationOf(nextDay.participantInvoice.tier_determination_id)).volume, nextDay.participantInvoice.rate], ["200000", "0.8"]);
+
+  // A write that was in flight across midnight: its clock says 12 March, but 13 March was already determined without it.
+  const second = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 400_000, endMs: tehran("2027-03-12", "10:00:00.000") });
+  await close(second, party, tehran("2027-03-12", "11:00:00.000"));
+  const determined = await tieredAllocation(randomUUID(), party, tehran("2027-03-13", "00:00:05.000"));
+  const before = await determinationOf(determined.participantInvoice.tier_determination_id);
+  assert.equal(before.volume, "200000");
+  await settle((await invoicesOf(second))[1].invoice_id, tehran("2027-03-12", "23:59:59.900"), tehran("2027-03-12", "23:59:59.950"));
+  const inFlight = (await entries(party.partyId))[1];
+  // Recorded after the determination that could not see it, so the stored evidence stays complete.
+  assert.equal(iso(inFlight.recorded_at.getTime()), iso(tehran("2027-03-13", "00:00:05.000")));
+  const laterThatDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-13", "18:00:00.000"));
+  assert.equal(laterThatDay.participantInvoice.tier_determination_id, determined.participantInvoice.tier_determination_id);
+  assert.deepEqual(await determinationOf(determined.participantInvoice.tier_determination_id), before);
+  const dayAfter = await tieredAllocation(randomUUID(), party, tehran("2027-03-14", "09:00:00.000"));
+  assert.deepEqual([(await determinationOf(dayAfter.participantInvoice.tier_determination_id)).volume, dayAfter.participantInvoice.rate], ["600000", "0.6"]);
+
+  // Reconciliation names both rows as counted late; it changes nothing.
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual(report.lateEntries.map((l) => l.entryId), [late.entry_id, inFlight.entry_id]);
+  assert.deepEqual([report.missingCredits.length, report.settledWithoutConfirmation.length, report.historyComplete, report.timeZone], [0, 0, true, "Asia/Tehran"]);
+});
+
+test("corrections D-168: an authorized withdrawal appends a reversal, is idempotent, and changes only future days", async () => {
+  await fresh();
+  const party = actor();
+  const deal = await settledDeal(randomUUID(), party, 200_000, tehran("2027-03-10", "10:00:00.000"));
+  const [credit] = await entries(party.partyId);
+  const rated = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "09:00:00.000"));
+  assert.equal(rated.participantInvoice.rate, "0.8");
+  const evidenceBefore = await determinationOf(rated.participantInvoice.tier_determination_id);
+
+  const input: CorrectionInput = {
+    idempotencyKey: "corr-2027-0001", paymentConfirmationId: credit.payment_confirmation_id, invoiceId: deal.participantInvoice.invoice_id,
+    ledgerEntryId: credit.entry_id, reason: "Bank reversed the transfer; the confirmation was entered in error",
+    evidence: { reference: "FIN-2027-0012", bankLetter: "L-88" }, actorId: "super-admin-1", correlationId: "req-1",
+  };
+  const withdrawnAt = tehran("2027-03-11", "12:00:00.000");
+  const result = await withdrawPaymentConfirmation(input, at(withdrawnAt));
+  assert.equal(result.replayed, false);
+  const ledger = await entries(party.partyId);
+  assert.deepEqual(ledger.map((e) => [e.entry_type, e.amount, e.reverses_entry_id]), [["credit", "200000", null], ["reversal", "-200000", credit.entry_id]]);
+  assert.equal(ledger[1].entry_id, result.reversalEntryId);
+  assert.equal(iso(ledger[1].qualified_at.getTime()), iso(credit.qualified_at.getTime())); // it counts wherever its credit counts
+  const [record] = await query<{ actor_id: string; reason: string; evidence: any; before_state: any; after_state: any; correlation_id: string }>(
+    "SELECT actor_id, reason, evidence, before_state, after_state, correlation_id FROM volume_correction WHERE correction_id = $1", [result.correctionId]);
+  assert.deepEqual([record.actor_id, record.reason, record.evidence.reference, record.correlation_id], ["super-admin-1", input.reason, "FIN-2027-0012", "req-1"]);
+  assert.deepEqual([record.before_state.confirmationCounts, record.before_state.creditedAmountIrr, record.after_state.confirmationCounts, record.after_state.reversedAmountIrr], [true, "200000", false, "-200000"]);
+  assert.equal((await events("fee.payment_confirmation_withdrawn")).length, 1);
+
+  // The day that was already determined keeps its tier, and the invoice issued from it is untouched.
+  const sameDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "15:00:00.000"));
+  assert.equal(sameDay.participantInvoice.tier_determination_id, rated.participantInvoice.tier_determination_id);
+  assert.deepEqual(await determinationOf(rated.participantInvoice.tier_determination_id), evidenceBefore);
+  assert.deepEqual((await invoicesOf(rated.opportunityId))[1], rated.participantInvoice);
+  // From the next day the withdrawn volume no longer counts; the evidence lists the credit and its reversal.
+  const nextDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-12", "09:00:00.000"));
+  const after = await determinationOf(nextDay.participantInvoice.tier_determination_id);
+  assert.deepEqual([after.volume, nextDay.participantInvoice.rate, after.counted], ["0", "1", [credit.entry_id, result.reversalEntryId]]);
+
+  // Replay protection.
+  const replay = await withdrawPaymentConfirmation(input, at(withdrawnAt + HOUR));
+  assert.deepEqual([replay.replayed, replay.correctionId, replay.reversalEntryId], [true, result.correctionId, result.reversalEntryId]);
+  assert.equal(await code(withdrawPaymentConfirmation({ ...input, reason: "another reason" }, at(withdrawnAt + HOUR))), "IDEMPOTENCY_KEY_REUSED");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...input, idempotencyKey: "corr-2027-0002" }, at(withdrawnAt + HOUR))), "CONFIRMATION_ALREADY_WITHDRAWN");
+  assert.deepEqual([await count("volume_correction"), await count("party_volume_entry WHERE entry_type = 'reversal'")], [1, 1]);
+
+  // Requests that do not identify exactly what they withdraw, or carry no reason or evidence, change nothing.
+  const organizerCredit = (await entries(deal.organizerInvoice.liable_party_id))[0];
+  const other: CorrectionInput = { ...input, idempotencyKey: "corr-2027-0003", paymentConfirmationId: organizerCredit.payment_confirmation_id, invoiceId: deal.organizerInvoice.invoice_id, ledgerEntryId: organizerCredit.entry_id };
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, ledgerEntryId: credit.entry_id })), "LEDGER_REFERENCE_MISMATCH");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, ledgerEntryId: null })), "LEDGER_REFERENCE_MISMATCH");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, invoiceId: deal.participantInvoice.invoice_id })), "NOT_FOUND");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, paymentConfirmationId: "pc-unknown" })), "NOT_FOUND");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, reason: "  " })), "REASON_REQUIRED");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, evidence: {} })), "EVIDENCE_REQUIRED");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, evidence: null as unknown as Record<string, unknown> })), "EVIDENCE_REQUIRED");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...other, idempotencyKey: "short" })), "IDEMPOTENCY_KEY_REQUIRED");
+  assert.deepEqual([await count("volume_correction"), await count("party_volume_entry")], [1, 3]);
+
+  // After the withdrawal a new authorized confirmation of the same invoice counts again, once.
+  assert.equal((await settle(deal.participantInvoice.invoice_id, tehran("2027-03-12", "12:00:00.000"), tehran("2027-03-12", "12:00:00.000"), "pc-replacement")).outcome, "credited");
+  const restored = await tieredAllocation(randomUUID(), party, tehran("2027-03-13", "09:00:00.000"));
+  assert.deepEqual([(await determinationOf(restored.participantInvoice.tier_determination_id)).volume, restored.participantInvoice.rate], ["200000", "0.8"]);
+
+  // Nothing in the ledger can be edited or deleted, by anyone.
+  for (const statement of [
+    "UPDATE party_volume_entry SET amount_irr = 1", "DELETE FROM party_volume_entry",
+    "UPDATE volume_correction SET reason = 'x'", "DELETE FROM volume_correction",
+    "UPDATE invoice_settlement SET confirmed_at = clock_timestamp()", "DELETE FROM invoice_settlement",
+    "UPDATE party_tier_determination SET fee_rate_percent = 0", "DELETE FROM party_tier_determination",
+    "UPDATE volume_ledger_milestone SET approval_reference = 'x'", "DELETE FROM volume_ledger_milestone",
+  ]) {
+    await assert.rejects(query(statement), /append-only/, statement);
+  }
+});
+
+test("corrections D-168: outside the current window, and before any credit, past determinations and invoices stay as issued", async () => {
+  await fresh();
+  const party = actor();
+  const old = await settledDeal(randomUUID(), party, 200_000, tehran("2027-01-05", "10:00:00.000"));
+  const [credit] = await entries(party.partyId);
+  const historical = await tieredAllocation(randomUUID(), party, tehran("2027-01-20", "09:00:00.000"));
+  assert.equal(historical.participantInvoice.rate, "0.8");
+  const evidence = await determinationOf(historical.participantInvoice.tier_determination_id);
+
+  // Withdrawn two months later, long after the credit left every window.
+  const result = await withdrawPaymentConfirmation({
+    idempotencyKey: "corr-2027-0100", paymentConfirmationId: credit.payment_confirmation_id, invoiceId: old.participantInvoice.invoice_id,
+    ledgerEntryId: credit.entry_id, reason: "Confirmation entered for the wrong invoice", evidence: { reference: "FIN-2027-0100" },
+    actorId: "super-admin-1", correlationId: null,
+  }, at(tehran("2027-03-11", "12:00:00.000")));
+  assert.ok(result.reversalEntryId);
+  assert.deepEqual(await determinationOf(historical.participantInvoice.tier_determination_id), evidence);
+  assert.deepEqual((await invoicesOf(historical.opportunityId))[1], historical.participantInvoice);
+  const current = await tieredAllocation(randomUUID(), party, tehran("2027-03-12", "09:00:00.000"));
+  const now = await determinationOf(current.participantInvoice.tier_determination_id);
+  assert.deepEqual([now.volume, now.counted, current.participantInvoice.rate], ["0", [], "1"]);
+
+  // A confirmation withdrawn before the competition closed produced no credit and never produces one.
+  const pending = actor();
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder: pending, amount: 80_000, endMs: tehran("2027-03-12", "10:00:00.000") });
+  const invoice = (await invoicesOf(opportunityId))[1];
+  assert.equal((await settle(invoice.invoice_id, tehran("2027-03-12", "11:00:00.000"))).outcome, "recorded");
+  const early = await withdrawPaymentConfirmation({
+    idempotencyKey: "corr-2027-0101", paymentConfirmationId: `pc-${invoice.invoice_id}`, invoiceId: invoice.invoice_id, ledgerEntryId: null,
+    reason: "Duplicate bank notification", evidence: { reference: "FIN-2027-0101" }, actorId: "super-admin-1", correlationId: null,
+  }, at(tehran("2027-03-12", "12:00:00.000")));
+  assert.equal(early.reversalEntryId, null);
+  await close(opportunityId, pending, tehran("2027-03-12", "13:00:00.000"));
+  assert.equal((await entries(pending.partyId)).length, 0);
+});
+
+test("history D-169: without an approved import the ledger is incomplete, never a zero volume; dry run, exclusions, duplicates and refusals", async () => {
+  await fresh(null);
+  const party = actor();
+  // No approved history: the allocation is held, nothing is invoiced, no rate is assumed.
+  const held = await tieredAllocation(randomUUID(), party, tehran("2027-03-01", "09:00:00.000"));
+  assert.equal(held.hold, "tiered_ledger_history_incomplete");
+  assert.deepEqual([await count("allocation"), await count("invoice"), await count("party_tier_determination")], [0, 0, 0]);
+
+  /** A competition that closed before the ledger recorded closing times; its invoices are confirmed afterwards. */
+  const legacyDeal = async (bidder: Actor, amount: number, date: string) => {
+    const organizer = randomUUID();
+    const opportunityId = await runToEnd({ organizer, bidder, amount, endMs: tehran(date, "08:00:00.000") });
+    await close(opportunityId, bidder, tehran(date, "09:00:00.000"));
+    await query("UPDATE competition_opportunity SET closed_allocated_at = NULL WHERE opportunity_id = $1", [opportunityId]);
+    for (const invoice of await invoicesOf(opportunityId)) assert.equal((await settle(invoice.invoice_id, tehran(date, "10:00:00.000"))).outcome, "recorded");
+    return { opportunityId, organizer };
+  };
+  const legacy = await legacyDeal(party, 300_000, "2027-02-20");
+  const syntheticParty = actor();
+  const synthetic = await legacyDeal(syntheticParty, 900_000, "2027-02-21");
+  // An invoice marked settled with no recorded confirmation: its settlement cannot be verified.
+  const unverifiedBidder = actor();
+  const unverified = await runToEnd({ organizer: randomUUID(), bidder: unverifiedBidder, amount: 50_000, endMs: tehran("2027-02-22", "08:00:00.000") });
+  await close(unverified, unverifiedBidder, tehran("2027-02-22", "09:00:00.000"));
+  await query("UPDATE invoice SET status = 'settled', settled_at = $2 WHERE opportunity_id = $1", [unverified, iso(tehran("2027-02-22", "10:00:00.000"))]);
+  assert.equal(await count("party_volume_entry"), 0);
+
+  const reconciliation = await reconcileLedger(getPool());
+  assert.deepEqual(
+    [reconciliation.historyComplete, reconciliation.missingCredits.length, [...new Set(reconciliation.missingCredits.map((m) => m.reason))], reconciliation.settledWithoutConfirmation.length, reconciliation.entryCount],
+    [false, 4, ["closed_time_not_recorded"], 2, 0],
+  );
+
+  // Dry run: reviewed exclusions, verified rows, refusals. It writes nothing and is reproducible.
+  const exclude = [synthetic.opportunityId];
+  const plan = await planHistoricalImport(getPool(), exclude);
+  assert.deepEqual([plan.rows.length, plan.excluded.length, plan.refused.length, plan.alreadyCredited], [2, 2, 2, 0]);
+  assert.deepEqual([...new Set(plan.refused.map((r) => r.reason))], ["payment_confirmation_not_recorded"]);
+  assert.deepEqual(plan.totalsByTradingParty, Object.fromEntries([[party.partyId, "300000"], [legacy.organizer, "300000"]].sort(([a], [b]) => a.localeCompare(b))));
+  assert.deepEqual([...new Set(plan.rows.map((r) => `${r.closedTimeSource}|${r.closedAllocatedAt}`))], [`outbox:competition.closed_allocated|${iso(tehran("2027-02-20", "09:00:00.000"))}`]);
+  assert.equal((await planHistoricalImport(getPool(), exclude)).reportSha256, plan.reportSha256);
+  assert.deepEqual([await count("party_volume_entry"), await count("volume_ledger_milestone"), await count("competition_opportunity WHERE closed_allocated_at IS NOT NULL")], [0, 0, 1]);
+
+  // The import runs only for the approved report: not for another hash, another exclusion list, or without the approval reference.
+  const importAt = at(tehran("2027-03-02", "10:00:00.000"));
+  const approval = { approvedReportSha256: plan.reportSha256, approvalReference: "OWNER-APPROVAL-2027-03-02", excludeOpportunityIds: exclude };
+  assert.equal(await code(executeHistoricalImport({ ...approval, approvedReportSha256: "0".repeat(64) }, importAt)), "IMPORT_REPORT_CHANGED");
+  assert.equal(await code(executeHistoricalImport({ ...approval, excludeOpportunityIds: [] }, importAt)), "IMPORT_REPORT_CHANGED");
+  assert.equal(await code(executeHistoricalImport({ ...approval, approvalReference: " " }, importAt)), "APPROVAL_REFERENCE_REQUIRED");
+  assert.equal(await count("party_volume_entry"), 0);
+
+  const imported = await executeHistoricalImport(approval, importAt);
+  assert.deepEqual([imported.imported, imported.historyComplete], [2, false]); // refused rows remain: the history is not complete
+  const rows = await entries();
+  assert.deepEqual(rows.map((e) => [e.entry_type, e.amount, iso(e.qualified_at.getTime()), e.source.import.reportSha256, e.source.import.approvalReference]),
+    Array(2).fill(["import", "300000", iso(tehran("2027-02-20", "10:00:00.000")), plan.reportSha256, "OWNER-APPROVAL-2027-03-02"]));
+  assert.equal((await tieredAllocation(randomUUID(), actor(), tehran("2027-03-02", "11:00:00.000"))).hold, "tiered_ledger_history_incomplete");
+
+  // Repeating the import duplicates nothing: the old report no longer matches, and a new one has nothing to write.
+  assert.equal(await code(executeHistoricalImport(approval, importAt)), "IMPORT_REPORT_CHANGED");
+  const second = await planHistoricalImport(getPool(), exclude);
+  assert.deepEqual([second.rows.length, second.alreadyCredited, second.refused.length], [0, 2, 2]);
+  assert.deepEqual(await executeHistoricalImport({ ...approval, approvedReportSha256: second.reportSha256 }, importAt).then((r) => [r.imported, r.historyComplete]), [0, false]);
+  assert.equal(await count("party_volume_entry"), 2);
+
+  // The unverified invoices receive their real confirmations; the next approved report has no refusal and completes the history.
+  for (const invoice of await invoicesOf(unverified)) assert.equal((await settle(invoice.invoice_id, tehran("2027-02-22", "10:00:00.000"), tehran("2027-03-02", "12:00:00.000"))).outcome, "credited");
+  const last = await planHistoricalImport(getPool(), exclude);
+  assert.deepEqual([last.rows.length, last.refused.length, last.alreadyCredited], [0, 0, 4]);
+  const completed = await executeHistoricalImport({ ...approval, approvedReportSha256: last.reportSha256 }, at(tehran("2027-03-02", "13:00:00.000")));
+  assert.deepEqual([completed.imported, completed.historyComplete, await count("volume_ledger_milestone")], [0, true, 1]);
+
+  // The held opportunity now allocates from the imported volume: 300,000 is the second tier.
+  await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, held.opportunityId), "w1", at(tehran("2027-03-03", "09:00:00.000")));
+  const resumed = await invoicesOf(held.opportunityId);
+  assert.deepEqual([await holdOf(held.opportunityId), resumed[1].tariff_model, resumed[1].rate, resumed[1].fee, resumed[0].rate], [null, "tiered", "0.8", "8", "1"]);
+  assert.equal((await determinationOf(resumed[1].tier_determination_id)).volume, "300000");
+
+  // A party with a settled allocation that has no ledger row is incomplete, not empty: held, and never the Fixed rate.
+  const gap = await tieredAllocation(randomUUID(), syntheticParty, tehran("2027-03-03", "10:00:00.000"));
+  assert.equal(gap.hold, "tiered_ledger_incomplete");
+  assert.equal(await count(`invoice WHERE opportunity_id = '${gap.opportunityId}'`), 0);
+});
+
+test("tariff versions D-155, D-159: a new schedule applies to opportunities bound to it; issued invoices and the Fixed model are unaffected", async () => {
+  await fresh();
+  const party = actor();
+  await settledDeal(randomUUID(), party, 200_000, tehran("2027-03-10", "10:00:00.000"));
+  const first = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "09:00:00.000"));
+  assert.deepEqual([first.participantInvoice.rate, first.participantInvoice.fee], ["0.8", "8"]);
+
+  // A later opportunity is bound to another published version with other bounds and rates.
+  const newVersion = "0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d";
+  const newSchedule = [{ upTo: "150000", percent: "2.0" }, { upTo: null, percent: "1.5" }];
+  const second = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "10:00:00.000"), tiered({ tieredSchedule: newSchedule, configVersionId: newVersion }));
+  assert.deepEqual([second.participantInvoice.rate, second.participantInvoice.fee], ["1.5", "15"]);
+  // Today's live configuration is not read at allocation; only what each opportunity bound.
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "9.9", "fees.tiered_schedule": newSchedule });
+  const third = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "11:00:00.000"));
+  assert.equal(third.participantInvoice.tier_determination_id, first.participantInvoice.tier_determination_id);
+  assert.equal(third.participantInvoice.rate, "0.8");
+  // The invoice issued earlier is exactly as issued, and its evidence still holds the schedule it used.
+  assert.deepEqual((await invoicesOf(first.opportunityId))[1], first.participantInvoice);
+  const stored = await query<{ schedule: unknown; config_version_id: string }>(
+    "SELECT schedule, config_version_id FROM party_tier_determination WHERE determination_id = $1", [second.participantInvoice.tier_determination_id]);
+  assert.deepEqual([stored[0].schedule, stored[0].config_version_id], [newSchedule, newVersion]);
+
+  // Fixed stays an independent model: the party's volume plays no part and no determination is made.
+  const fixed = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "12:00:00.000"), feeConditions());
+  assert.deepEqual([fixed.participantInvoice.tariff_model, fixed.participantInvoice.rate, fixed.participantInvoice.tier_determination_id], ["fixed", "1", null]);
+
+  // A Tiered binding without a usable schedule or window is held; the Fixed rate is not used in its place.
+  for (const broken of [{ tieredSchedule: [{ upTo: null, percent: "1.0" }] }, { tieredSchedule: null }, { tieredWindowDays: null }, { tieredWindowDays: 0 }, { tieredSchedule: SCHEDULE, fixedPercent: "1.0", tieredWindowDays: 1.5 }]) {
+    const result = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "13:00:00.000"), tiered(broken));
+    assert.equal(result.hold, "tariff_configuration_unavailable", JSON.stringify(broken));
+    assert.equal(await count(`invoice WHERE opportunity_id = '${result.opportunityId}'`), 0);
+  }
+});
+
+test("foreign currency D-167: non-IRR volume is not calculated; the allocation is held and the ledger accepts IRR only", async () => {
+  await fresh();
+  const party = actor();
+  await settledDeal(randomUUID(), party, 200_000, tehran("2027-03-10", "10:00:00.000"));
+  const determinations = await count("party_tier_determination");
+  const foreign = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "09:00:00.000"), tiered(), { transaction_currency: "USD" });
+  assert.equal(foreign.hold, "fee_fx_rate_unavailable");
+  assert.deepEqual([await count(`allocation WHERE opportunity_id = '${foreign.opportunityId}'`), await count(`invoice WHERE opportunity_id = '${foreign.opportunityId}'`), await count("party_tier_determination")], [0, 0, determinations]);
+  // No converted amount can be written: the ledger has no rate to convert with.
+  await assert.rejects(
+    query(
+      `INSERT INTO party_volume_entry (entry_id, trading_party_id, side, entry_type, allocation_id, invoice_id, opportunity_id, payment_confirmation_id,
+                                       amount_irr, transaction_amount, transaction_currency, closed_allocated_at, settled_at, qualified_at, source)
+       SELECT $1, trading_party_id, side, 'credit', allocation_id, invoice_id, opportunity_id, payment_confirmation_id,
+              amount_irr, transaction_amount, 'USD', closed_allocated_at, settled_at, qualified_at, source
+         FROM party_volume_entry LIMIT 1`,
+      [randomUUID()],
+    ),
+    /check constraint/,
+  );
+});

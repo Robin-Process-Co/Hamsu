@@ -115,6 +115,24 @@ export function requireCommandPermission(command: string, statedPermission: unkn
   return required;
 }
 
+/**
+ * Decision D-168: the withdrawal of a payment confirmation belongs to the singleton Super
+ * Admin alone. It is not a Permission Catalog key and cannot be granted or delegated, so it
+ * is not in the map above. The Admin backend confirms that the signed-in operator is the
+ * current singleton and states exactly this authority; a permission key in its place is
+ * refused.
+ */
+export const SUPER_ADMIN_AUTHORITY = "super_admin_singleton";
+
+export function requireSuperAdminAuthority(statedAuthority: unknown, statedPermission: unknown): void {
+  if (statedPermission !== undefined) {
+    throw forbidden("SUPER_ADMIN_REQUIRED", "This command is not available through a permission key");
+  }
+  if (statedAuthority !== SUPER_ADMIN_AUTHORITY) {
+    throw forbidden("SUPER_ADMIN_REQUIRED", "Only the singleton Super Admin may run this command");
+  }
+}
+
 export function requireOperatorId(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value.length > 200) {
     throw forbidden("COMMAND_OPERATOR_MISSING", "Command carries no operator");

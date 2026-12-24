@@ -991,6 +991,52 @@ Latest compliance answer of one participant for one opportunity, built from `opp
 
 An offer on an opportunity with `participant_compliance_required` is accepted only when this row says `complete`; a missing row refuses the offer with reason `COMPLIANCE_INCOMPLETE`. A refused offer is recorded in `offer_submission_rejection` and changes nothing else (§4.11).
 
+### 4.14 Settled-volume ledger for the Tiered tariff (D-166 to D-169)
+
+Migration `V9` of `competition-service` (`V8` is reserved for the operator-token contract). Rules: `Docs/proposals/FEE-tiered-settled-volume.md`. Every table in this section is append-only: an `UPDATE` or `DELETE` is refused by trigger, and a correction is a new row.
+
+Added columns:
+
+- `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
+- `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
+
+`invoice_settlement` — one authorized payment confirmation of one invoice, as stated by `contract-service` (D-110). The system of record stays `PG-contract` (D-063); this is the consumer's copy of the fact.
+
+- `payment_confirmation_id` TEXT PK (opaque id of the confirmation)
+- `invoice_id` UUID NOT NULL FK → `invoice`
+- `confirmed_at` TIMESTAMPTZ NOT NULL — confirmation time of the owner of the fact
+- `source_event_id` UUID NULL; `source` TEXT (`event` | `import`); `recorded_at` TIMESTAMPTZ NOT NULL
+
+`party_volume_entry` — the ledger.
+
+- `entry_id` UUID PK; `entry_seq` BIGINT identity, UNIQUE
+- `trading_party_id` UUID NOT NULL — the party id supplied by `identity-service`; the same for every representative and for both roles (D-167)
+- `side` TEXT (`organizer` | `winning_participant`); `entry_type` TEXT (`credit` | `import` | `reversal`)
+- `allocation_id`, `invoice_id` (FKs), `opportunity_id`, `payment_confirmation_id` (FK → `invoice_settlement`)
+- `reverses_entry_id` UUID NULL FK → self; `correction_id` UUID NULL FK → `volume_correction`
+- `amount_irr`, `transaction_amount` NUMERIC NOT NULL — allocation amount (D-028); negative for a reversal
+- `transaction_currency` TEXT NOT NULL CHECK (`IRR`) — non-IRR volume is disabled
+- `closed_allocated_at`, `settled_at`, `qualified_at` TIMESTAMPTZ NOT NULL; CHECK `qualified_at` = the later of the two
+- `recorded_at` TIMESTAMPTZ NOT NULL — decides the first Tehran day on which the row counts (D-166)
+- `source` JSONB NOT NULL
+
+Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one credit per confirmation. Partial UNIQUE (`reverses_entry_id`): a credit is reversed at most once.
+
+`volume_correction` — authorized withdrawal of a payment confirmation (D-168).
+
+- `correction_id` UUID PK; `idempotency_key` TEXT UNIQUE; `request_fingerprint` TEXT
+- `payment_confirmation_id` TEXT UNIQUE FK → `invoice_settlement`; `invoice_id` UUID FK
+- `actor_id` TEXT NOT NULL (the singleton Super Admin); `reason` TEXT NOT NULL; `evidence`, `before_state`, `after_state` JSONB NOT NULL; `correlation_id` TEXT NULL; `created_at`
+
+`party_tier_determination` — the volume and tier of one party on one Tehran day under one bound configuration version; the calculation evidence of the invoices that name it (D-029).
+
+- `determination_id` UUID PK; UNIQUE (`trading_party_id`, `tehran_date`, `config_version_id`)
+- `window_days` INT; `window_start`, `window_end` TIMESTAMPTZ (start inclusive, end exclusive)
+- `volume_irr` NUMERIC ≥ 0; `tier_index` INT; `fee_rate_percent` NUMERIC; `schedule` JSONB (the bound schedule)
+- `counted_entry_ids` JSONB; `counted_entries_sha256` TEXT; `determined_at` TIMESTAMPTZ
+
+`volume_ledger_milestone` — `history_complete` is written only by the approved historical import (D-169), with the SHA-256 of the approved dry-run report and the approval reference. Without it the ledger is incomplete and no Tiered fee is calculated.
+
 ---
 
 ## 5. `PG-contract` (`contract-service`)

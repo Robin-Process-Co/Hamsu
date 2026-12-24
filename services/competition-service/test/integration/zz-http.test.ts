@@ -9,7 +9,7 @@ import { rankingHub } from "../../src/competition/ranking-hub";
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
-import { DEFAULT_CONFIG, publish, resetDb, setConfig } from "./helpers";
+import { count, DEFAULT_CONFIG, publish, resetDb, setConfig } from "./helpers";
 
 /** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
@@ -222,6 +222,29 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
     const withSession = await call(path, { method, session: "alice", headers: { "x-admin-permission": "competition:view", "x-admin-operator-id": "op" } });
     assert.ok([401, 503].includes(withSession.status), `${path} ${withSession.status}`);
   }
+
+  // Decision D-168: the correction and reconciliation routes. A Main session, a stated authority
+  // without the service bearer, or a forged bearer never reaches the ledger.
+  const body = {
+    paymentConfirmationId: "pc-1", invoiceId: "6f1c0c6e-0000-4000-8000-0000000000aa", reason: "entered in error", evidence: { reference: "FIN-1" },
+  };
+  const claimed = { "x-admin-authority": "super_admin_singleton", "x-admin-operator-id": "op" };
+  const attempts: CallOptions[] = [
+    {},
+    { session: "alice" },
+    { headers: claimed },
+    { session: "alice", headers: claimed },
+    { headers: { ...claimed, authorization: "Bearer not-a-token" } },
+    { headers: { ...claimed, authorization: `Bearer ${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from('{"sub":"x"}').toString("base64url")}.` } },
+  ];
+  for (const attempt of attempts) {
+    const withdraw = await call("/internal/marketplace/fees/payment-confirmations/withdraw", { ...attempt, method: "POST", body });
+    assert.ok([401, 403, 503].includes(withdraw.status), `withdraw ${withdraw.status}`);
+    const reconciliation = await call("/internal/marketplace/fees/volume-ledger/reconciliation", attempt);
+    assert.ok([401, 403, 503].includes(reconciliation.status), `reconciliation ${reconciliation.status}`);
+    assert.equal(reconciliation.body?.entryCount, undefined);
+  }
+  assert.equal(await count("volume_correction"), 0);
 });
 
 test("http: viewerCanParticipate follows the identity decision, and offer commands enforce it again", async () => {

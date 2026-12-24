@@ -9,6 +9,8 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { stopInstructions } from "./offers";
+import { parseSchedule } from "../domain/tiered";
+import { determineTiers, lockParties, recordClosedAllocated, type Determination, type TieredConditions } from "./volume-ledger";
 import {
   bumpLock,
   dbClock,
@@ -29,8 +31,11 @@ export const ALLOCATION_RESUME_JOB = "allocation_resume";
 
 const HALF = Frac.of(1n, 2n);
 
+/** The bound tariff: one rate for everybody, or a schedule from which each liable party gets its own tier. */
+type Tariff = { model: "fixed"; percent: Frac } | { model: "tiered"; conditions: TieredConditions };
+
 type AllocationTerms = {
-  feePercent: Frac;
+  tariff: Tariff;
   tariffConfigVersionId: string;
   responseHours: number;
   deadlineConfigVersionId: string;
@@ -55,16 +60,41 @@ function resolveAllocationTerms(competition: Competition): TermsResult {
   }
   const bound = competition.feeConditions;
   if (!bound) return { ok: false, hold: "fee_conditions_not_bound" };
-  // Decisions D-028, D-029: a tier needs the party's settled volume, which no service provides yet.
-  if (bound.tariffModel === "tiered") return { ok: false, hold: "tiered_tariff_inputs_unavailable" };
-  const feePercent = bound.fixedPercent ? parseDecimal(bound.fixedPercent) : null;
-  if (!feePercent) return { ok: false, hold: "tariff_configuration_unavailable" };
+  let tariff: Tariff;
+  if (bound.tariffModel === "tiered") {
+    // The bound window and schedule (D-155). An incomplete Tiered binding is held; Fixed is not used in its place.
+    const days = bound.tieredWindowDays;
+    if (days === null || days < 1 || !bound.tieredSchedule || !parseSchedule(bound.tieredSchedule)) {
+      return { ok: false, hold: "tariff_configuration_unavailable" };
+    }
+    tariff = { model: "tiered", conditions: { windowDays: days, schedule: bound.tieredSchedule, configVersionId: bound.configVersionId } };
+  } else {
+    const feePercent = bound.fixedPercent ? parseDecimal(bound.fixedPercent) : null;
+    if (!feePercent) return { ok: false, hold: "tariff_configuration_unavailable" };
+    tariff = { model: "fixed", percent: feePercent };
+  }
   const responseHours = Number(bound.responseDeadlineHours);
   if (!Number.isFinite(responseHours) || responseHours <= 0) return { ok: false, hold: "deadline_configuration_unavailable" };
   return {
     ok: true,
-    terms: { feePercent, tariffConfigVersionId: bound.configVersionId, responseHours, deadlineConfigVersionId: bound.configVersionId },
+    terms: { tariff, tariffConfigVersionId: bound.configVersionId, responseHours, deadlineConfigVersionId: bound.configVersionId },
   };
+}
+
+type Tiers = Map<string, Determination> | null;
+
+/**
+ * Under a bound Tiered model: the tier of the organizer and of every participant who may be
+ * allocated now, from settled volume recorded before today (D-029, D-166). Decided before
+ * any allocation row is written, so a party whose ledger cannot be used holds the whole
+ * step instead of leaving half of it behind.
+ */
+async function resolveTiers(
+  db: PoolClient, competition: Competition, terms: AllocationTerms, participantPartyIds: string[], clock: Clock,
+): Promise<{ ok: true; tiers: Tiers } | { ok: false; hold: string }> {
+  if (terms.tariff.model !== "tiered") return { ok: true, tiers: null };
+  const result = await determineTiers(db, [competition.organizerPartyId, ...participantPartyIds], terms.tariff.conditions, clock);
+  return result.ok ? { ok: true, tiers: result.byParty } : result;
 }
 
 /** Decision D-035: full-precision intermediates, one round-half-up to whole IRR at the end. */
@@ -89,6 +119,7 @@ async function createAllocation(
   terms: AllocationTerms,
   clock: Clock,
   isReserve: boolean,
+  tiers: Tiers,
 ): Promise<string> {
   const allocationId = randomUUID();
   const expiresAt = addHours(clock, terms.responseHours);
@@ -113,7 +144,6 @@ async function createAllocation(
 
   // allocation amount = accepted quantity × that winner's own submitted unit price (§3).
   const basis = grant.quantity.mul(grant.price);
-  const fee = feeAmountIrr(basis, terms.feePercent);
   const liable: Array<[string, string]> = [
     ["organizer", competition.organizerPartyId],
     ["winning_participant", offer.participantPartyId],
@@ -122,14 +152,19 @@ async function createAllocation(
   for (const [side, partyId] of liable) {
     const invoiceId = randomUUID();
     invoiceIds.push(invoiceId);
+    // Fixed: one rate. Tiered: the rate of this party's own tier, applied to the whole basis (D-170).
+    const determination = terms.tariff.model === "tiered" ? tiers?.get(partyId) : undefined;
+    if (terms.tariff.model === "tiered" && !determination) throw new Error("Tier determination missing for a liable party");
+    const percent = terms.tariff.model === "fixed" ? terms.tariff.percent : determination!.percent;
+    const fee = feeAmountIrr(basis, percent);
     await query(
       `INSERT INTO invoice
          (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, currency, fee_basis_amount,
-          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, 'fixed', $9, 'issued', $10, $10)`,
+          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, tier_determination_id)
+       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, $11, $9, 'issued', $10, $10, $12)`,
       [
         invoiceId, allocationId, partyId, side, competition.opportunityId, basis.toDecimal(), fee,
-        terms.feePercent.toDecimal(), terms.tariffConfigVersionId, clock.iso,
+        percent.toDecimal(), terms.tariffConfigVersionId, clock.iso, terms.tariff.model, determination?.determinationId ?? null,
       ],
       db,
     );
@@ -140,8 +175,9 @@ async function createAllocation(
       payload: {
         invoice_id: invoiceId, allocation_id: allocationId, opportunity_id: competition.opportunityId,
         liable_party_id: partyId, liable_side: side, fee_amount_irr: fee, fee_basis_amount: basis.toDecimal(),
-        fee_rate_percent: terms.feePercent.toDecimal(), tariff_model: "fixed",
+        fee_rate_percent: percent.toDecimal(), tariff_model: terms.tariff.model,
         tariff_config_version_id: terms.tariffConfigVersionId,
+        ...(determination ? { tier_determination_id: determination.determinationId, tier_index: determination.tierIndex, settled_volume_irr: determination.volumeIrr } : {}),
       },
     });
   }
@@ -243,10 +279,16 @@ async function allocateInitial(db: PoolClient, competition: Competition, clock: 
     await scheduleResume(db, competition, clock);
     return;
   }
-  await setHold(db, competition, null);
   const byId = new Map(offers.map((offer) => [offer.offerId, offer]));
+  const tiered = await resolveTiers(db, competition, resolved.terms, outcome.grants.map((g) => byId.get(g.offerId)!.participantPartyId), clock);
+  if (!tiered.ok) {
+    await setHold(db, competition, tiered.hold);
+    await scheduleResume(db, competition, clock);
+    return;
+  }
+  await setHold(db, competition, null);
   for (const grant of outcome.grants) {
-    await createAllocation(db, competition, grant, byId.get(grant.offerId)!, resolved.terms, clock, false);
+    await createAllocation(db, competition, grant, byId.get(grant.offerId)!, resolved.terms, clock, false, tiered.tiers);
   }
 }
 
@@ -377,6 +419,10 @@ async function fillFreeQuantity(db: PoolClient, competition: Competition, clock:
   const ranked = toRankedOffers(evaluate(competition.scoring, offers), offers);
   const byId = new Map(offers.map((offer) => [offer.offerId, offer]));
   const cap = competition.conditions.maxWinnerCount;
+  // Every party that can be reached below, locked once and in one order (see lockParties).
+  if (competition.feeConditions?.tariffModel === "tiered") {
+    await lockParties(db, [competition.organizerPartyId, ...offers.map((o) => o.participantPartyId)]);
+  }
 
   let held: string | null = null;
   while (free.isPositive() && (cap === null || liveCount < cap)) {
@@ -387,7 +433,13 @@ async function fillFreeQuantity(db: PoolClient, competition: Competition, clock:
       held = resolved.hold;
       break;
     }
-    await createAllocation(db, competition, grant, byId.get(grant.offerId)!, resolved.terms, clock, true);
+    const offer = byId.get(grant.offerId)!;
+    const tiered = await resolveTiers(db, competition, resolved.terms, [offer.participantPartyId], clock);
+    if (!tiered.ok) {
+      held = tiered.hold;
+      break;
+    }
+    await createAllocation(db, competition, grant, offer, resolved.terms, clock, true, tiered.tiers);
     tried.add(grant.offerId);
     free = free.sub(grant.quantity);
     liveCount++;
@@ -440,6 +492,8 @@ async function settleOutcome(db: PoolClient, competition: Competition, clock: Cl
     [competition.opportunityId, requestRemainder ? remainder.toDecimal() : null],
     db,
   );
+  // Decision D-167: from this instant a settled fee invoice of a finalized allocation qualifies as volume.
+  await recordClosedAllocated(db, competition.opportunityId, clock);
   await enqueueEvent(db, {
     eventType: "competition.closed_allocated",
     aggregateId: competition.opportunityId,

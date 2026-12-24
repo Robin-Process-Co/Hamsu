@@ -1,6 +1,6 @@
 # Settled-volume source for Tiered fees — approved rules and implementation specification
 
-- **Status:** RULES APPROVED by the owner on 2026-12-24 (instruction "Approved Tiered Fee Rules and Configuration Release"), recorded as D-166 to D-170. **Nothing in this document is built or active.** The ledger, the correction command and the historical import are specified here and are implemented in a separate change. Until they exist, an allocation whose bound model is Tiered is held and Fixed is never used in its place.
+- **Status:** RULES APPROVED by the owner on 2026-12-24 (instruction "Approved Tiered Fee Rules and Configuration Release"), recorded as D-166 to D-170. **Implemented in source on the branch `feature/tiered-settled-volume-ledger` (§10); not merged, not deployed, not active.** Tiered stays inactive until every dependency in §8 is satisfied: without an approved historical import the ledger is incomplete and an allocation whose bound model is Tiered is held. Fixed is never used in its place.
 - **Owner of this document:** Agent2 (marketplace and configuration). Payment confirmation belongs to `contract-service`.
 - **Governing decisions:** D-005, D-016, D-027, D-028, D-029, D-034, D-041, D-046, D-063, D-109, D-110, D-155, D-158, D-159, D-162, D-166 to D-170.
 
@@ -166,20 +166,63 @@ Until the import is complete for a trading party, its ledger is incomplete and T
 
 Still open:
 
-1. The trading-party identity. The ledger needs a stable, verified trading-party id from the identity owner. Where it is unavailable, nothing is credited and Tiered allocations are held; no substitute identity is invented and marketplace eligibility is not bypassed.
-2. The confirmation time in `payment.confirmed` and the correction fact from `contract-service` (§8).
+1. **Confirmation of the trading-party identity.** The ledger is keyed by the party id that `identity-service` already supplies: the organizer's party id in `opportunity.published` and the participant's party id in the identity participation context. Every representative of a party carries that same id, and no identity is derived, merged or guessed in `competition-service`. The identity owner must confirm that this id is the stable, verified trading-party identity (one id per trading party for its whole life) before Tiered is activated. Until then Tiered is not activated; marketplace eligibility is not bypassed.
+2. **The `payment.confirmed` payload.** The consumer is built against a DRAFT contract (§10.2). `contract-service` owns the final payload; the confirmation time and the full-settlement statement must be part of it.
+3. **The invoice after a withdrawn confirmation.** No approved rule moves an invoice out of `settled` when its confirmation is withdrawn. The correction therefore changes the ledger only and leaves the invoice row as it is; the withdrawal is recorded and emitted as `fee.payment_confirmation_withdrawn`. Whether the invoice returns to an unpaid state, and what that does to debt, is an owner decision.
+4. **A confirmation dated in the future.** A `confirmed_at` later than the processing time is recorded as stated. Whether such an event must be refused is not decided.
 
 ## 8. Dependencies
 
 | Dependency | Owner | State |
 |---|---|---|
-| `payment.confirmed` with the confirmation time | `contract-service` | The event is documented (D-110). The confirmation workflow is not finished; the time field must be part of the payload |
-| `Closed, allocated` event consumed by `competition-service` | Agent2 | Event exists; the consumer does not |
-| Stable, verified trading-party identity | identity (Agent1) | Not available to `competition-service` as an authoritative id |
-| Correction command and its Super Admin check | Agent2 (ledger), Agent1 (operator-token contract, Super Admin lifecycle) | Not built |
-| Data-model amendment for `party_volume_entry`, the correction record and the stored determination | Agent2 | Written with the implementation |
-| FX infrastructure for non-IRR volume | fee and FX work | Not operational; tracked |
+| `payment.confirmed` with the confirmation id, the confirmation time and the full-settlement statement | `contract-service` | The event is documented (D-110). The confirmation workflow is not finished. The consumer exists against a DRAFT payload (§10.2); nothing produces the event yet |
+| Closing time of a competition | Agent2 | Built: `competition_opportunity.closed_allocated_at` is written by the transaction that decides `Closed, allocated` |
+| Stable, verified trading-party identity | identity (Agent1) | The party id supplied by identity is used as it is. Its confirmation as the stable trading-party identity is open (§7 item 1) |
+| Correction command and its Super Admin check | Agent2 (ledger, Admin route), Agent1 (operator-token contract, Super Admin lifecycle) | Built with the service bearer and the Admin session check. After PR #42 the operator is taken from the operator token (D-161) instead of the header written by the Admin backend |
+| Approved historical import | Owner | Tooling built (dry run, report hash, exclusions). **No import has been run anywhere.** A live import needs the owner's explicit approval of one dry-run report |
+| Data-model amendment | Agent2 | Written: `Docs/data-models.md` §4.14, migration `V9` of `competition-service` |
+| FX infrastructure for non-IRR volume | fee and FX work | Not operational; tracked. Non-IRR volume is not calculated |
 
 ## 9. What this document does not do
 
 It selects no tariff model and adds no permission. The defaults do not publish themselves. Tiered cannot be published without its schedule, and Fixed never stands in for an incomplete Tiered configuration.
+
+## 10. Implementation (branch `feature/tiered-settled-volume-ledger`)
+
+### 10.1 Where each rule lives
+
+| Rule | Implementation (`services/competition-service`) |
+|---|---|
+| Calendar window, Tehran boundaries, cutoff, tier selection (D-166, D-170) | `src/domain/tiered.ts`: pure functions on exact fractions. Day boundaries come from the `Asia/Tehran` zone rules, not from a fixed offset |
+| Append-only ledger, qualification, aggregation (D-167) | `flyway/sql/V9__settled_volume_ledger.sql`, `src/competition/volume-ledger.ts`. One credit per liable party and allocation, written when both conditions hold, in the transaction that makes the second one true |
+| Daily tier determination and evidence (D-029, D-166) | `party_tier_determination`: one row per party, Tehran day and bound configuration version; every Tiered invoice names its row |
+| Correction (D-168) | `POST /internal/marketplace/fees/payment-confirmations/withdraw` (service), `POST /api/finance/payment-confirmations/withdraw` (Admin backend). Singleton Super Admin only; no Permission Catalog key exists for it |
+| Reconciliation and historical import (D-169) | `src/tools/volume-ledger.ts`: `reconcile`, `plan` (dry run), `import --approved-report-sha256 … --approval-reference …`; `GET /internal/marketplace/fees/volume-ledger/reconciliation` |
+
+### 10.2 `payment.confirmed` — DRAFT consumer contract
+
+A credit needs all of the following in the payload. Anything else is ignored.
+
+| Field | Meaning |
+|---|---|
+| `invoice_id` | The fee invoice in `PG-competition` (D-110) |
+| `payment_confirmation_id` | The confirmation in `PG-contract`; the idempotency identity of the fact |
+| `confirmed_at` | The confirmation time recorded by `contract-service`. Never the processing time of the consumer |
+| `fully_settled` | `true` only when the invoice is fully settled under that confirmation. Any other value writes nothing |
+
+A repeated event writes nothing. A second confirmation of an invoice that already has one is refused and reported as `fee.settlement_conflict`. An event for an invoice that is not known yet is retried.
+
+### 10.3 Consistency
+
+- Payment confirmation, closing and correction of one competition take the competition lock first, so whichever commits second sees the other and exactly one credit is written.
+- Ledger writes and tier determinations of one party take a party lock. A row is never recorded earlier than a determination of that party that could not see it; it then counts from the next Tehran day.
+- A tier determination is refused, and the allocation held, when the history is not approved (`tiered_ledger_history_incomplete`), when a settled and closed invoice of the party has no ledger row (`tiered_ledger_incomplete`), or when the bound window or schedule is unusable (`tariff_configuration_unavailable`). The earlier hold `tiered_tariff_inputs_unavailable` is no longer produced.
+
+### 10.4 Events emitted
+
+`fee.volume_credited`, `fee.payment_confirmation_withdrawn`, `fee.settlement_conflict`. `fee.invoice_issued` of a Tiered invoice also carries `tier_determination_id`, `tier_index` and `settled_volume_irr`.
+
+### 10.5 Activation
+
+Nothing here activates Tiered. It becomes usable only when all of these are true: a Tiered configuration is published through maker-checker; the identity owner confirms the trading-party identity; `contract-service` produces `payment.confirmed` with the final payload; the owner approves a dry-run report and the import marks the history complete.
+

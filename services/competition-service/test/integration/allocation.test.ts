@@ -156,19 +156,19 @@ test("indivisible: the whole quantity goes to rank one; tender ranks the lowest 
   assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[1].partyId, "100"]]);
 });
 
-test("bound Tiered tariff holds the allocation; Fixed is never substituted, even after configuration changes (D-155, D-159)", async () => {
+test("bound Tiered tariff without an approved ledger history holds the allocation; Fixed is never substituted (D-155, D-159, D-169)", async () => {
   const c = await competition({ fee_conditions: feeConditions({ tariffModel: "tiered", fixedPercent: null, tieredWindowDays: 30, tieredSchedule: [{ upTo: "1000", percent: "1.0" }, { upTo: null, percent: "0.5" }] }) }, [["1300", "60"]]);
   await end(c.opportunityId);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
-  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_tariff_inputs_unavailable"]);
+  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_ledger_history_incomplete"]);
   assert.equal(await count("competition_closure_record"), 1); // results are preserved
 
   // A later Fixed configuration does not release an opportunity whose bound model is Tiered.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" });
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, c.opportunityId), "w1", at(END + 60_000));
   assert.equal(await count("allocation"), 0);
-  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_tariff_inputs_unavailable");
+  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_ledger_history_incomplete");
 });
 
 test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead of guessing", async () => {

@@ -117,6 +117,9 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   tariff_configuration_unavailable: "پیکربندی تعرفه در دسترس نیست",
   tariff_configuration_invalid: "پیکربندی تعرفه نامعتبر است",
   tiered_tariff_inputs_unavailable: "ورودی‌های تعرفه‌ی پلکانی در دسترس نیست",
+  tiered_ledger_history_incomplete: "سابقه‌ی حجم تسویه‌شده هنوز تأیید و وارد نشده است",
+  tiered_ledger_incomplete: "دفتر حجم تسویه‌شده‌ی این طرف معامله کامل نیست",
+  tiered_ledger_inconsistent: "دفتر حجم تسویه‌شده ناسازگار است",
   fee_fx_rate_unavailable: "نرخ تبدیل کارمزد در دسترس نیست",
   deadline_configuration_unavailable: "پیکربندی مهلت‌ها در دسترس نیست",
 };

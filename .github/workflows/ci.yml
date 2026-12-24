@@ -339,3 +339,4 @@ jobs:
           npm ci
           node src/lib/market-admin-policy.test.cjs
           node src/lib/config-admin-policy.test.cjs
+          node src/lib/finance-corrections-policy.test.cjs
