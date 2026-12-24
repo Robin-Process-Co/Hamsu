@@ -434,3 +434,129 @@ Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PR
 | D-1 | Refuse future-dated confirmations (proposed) or hold them until their date |
 | D-2 | A tolerance for clock difference, if any |
 | D-3 | Whether `contract-service` must refuse them first, so that the ledger's refusal is only a second line |
+
+---
+
+## E. Financial read contract (D-179) — visibility and terminology APPROVED; the contract below is PROPOSED
+
+**Owner decision 2026-12-25 (D-179):** what a payer may see, what stays confidential, what Admin may see, and the Persian and English labels (E.2, E.5) are approved. The routes, field names and paging below are a proposal coordinated with the UI owner (Agent4). **Nothing in this part is built:** no route, no serializer, no screen. Part C.2 is the reference for the states (the matrix the owner approved as "C.6").
+
+### E.1 Sources
+
+| Fact | Owner | Where the read takes it from |
+|---|---|---|
+| Invoice, amount, currency, status, `settled_at`, status history | `competition-service` | `invoice`, `invoice_status_transition` |
+| Confirmations as this service recorded them: `paid_at`, `confirmed_at` | `contract-service` (fact); `competition-service` holds its copy from the event | Main: `invoice_settlement`. Admin: `payment_confirmation` |
+| Withdrawals: `withdrawn_at` | `contract-service` (fact); copy in `competition-service` | Main: `volume_correction`. Admin: `payment_confirmation_withdrawal` |
+| Reason, evidence reference, operator | `contract-service` only | Admin only: `payment_confirmation_withdrawal`, `payment_confirmation` |
+
+- The Main read is served by `competition-service` alone. Everything a payer may see is already there, and nothing confidential is: the reason and evidence reference never leave `PG-contract`. The operator identifier is stored in `PG-competition` (`volume_correction.actor_id`) and is excluded by the serializer.
+- The Admin read needs both services. The Admin backend composes the two internal reads; neither service copies the other's confidential fields.
+- The frontend computes no financial state. Status, outstanding amount, whether a confirmation stands, and whether an action is allowed all come from the server.
+
+### E.2 Visibility matrix (approved)
+
+| Information | Payer in Main | Admin operator with the approved permission | Other party, public |
+|---|---|---|---|
+| Current invoice status | Yes | Yes | No |
+| Original invoice amount, currency | Yes | Yes | No |
+| Current outstanding debt | Yes | Yes | No |
+| Payment date (`paid_at`) | Yes | Yes | No |
+| Payment confirmation date (`confirmed_at`) | Yes | Yes | No |
+| That a confirmation was withdrawn, and when (`withdrawn_at`) | **Yes, never concealed** | Yes | No |
+| Confirmation and withdrawal history, later valid reconfirmation | Yes | Yes | No |
+| Previous and resulting invoice status of each change | Yes (as history entries) | Yes | No |
+| Generic explanation of a status change caused by a withdrawal | Yes (a code, shown as fixed localized text) | Yes | No |
+| Withdrawal reason | **No** | Yes | No |
+| Operator name or identifier (confirming or withdrawing) | **No** | Yes | No |
+| Internal administrative notes (`justification`) | **No** | Yes | No |
+| Correction evidence, evidence reference | **No** | Yes | No |
+| Request, correlation, causation and event identifiers; audit and security records | **No** | Yes, where the audit permission allows | No |
+| Ledger entries, tier determinations, settled volume | No (not part of this contract) | Yes | No |
+
+The separation is made by the service that answers: Main and Admin have different response types, each an explicit list of fields. A field is not hidden by the browser. The same rule covers error messages, logs, notifications and exports: a confidential value is never put in any of them for a Main caller, and no export exists.
+
+### E.3 Main (payer) — proposed
+
+`GET /api/v1/invoices` and `GET /api/v1/invoices/{invoiceId}`, in `competition-service`, behind the gateway with the Main session.
+
+**Authorization and ownership.** The caller's canonical trading party is taken from the identity participation context (PR #45), never from the request. An invoice is returned only when its `liable_party_id` is that party. Any other invoice, and an identifier that does not exist, give the same `404`. Every authorized representative of the party sees the party's invoices; which representatives are authorized is identity's answer. While the participation context is unavailable the routes answer `503` and return nothing.
+
+**List.** Order: `issued_at` descending, then `invoice_id`. Cursor paging: `limit` (default 20, maximum 100) and an opaque `cursor`; the answer carries `items` and `next_cursor` (null at the end). Filter: `status` (one of the four codes), `outstanding` (true or false). No total count.
+
+**Item fields.**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `invoice_id` | UUID | |
+| `opportunity_id`, `allocation_id` | UUID | The payer's own allocation |
+| `liable_side` | `organizer` \| `winning_participant` | In which role the party owes this fee |
+| `amount` | decimal string | The original invoice amount. Never changes |
+| `currency` | `IRR` | |
+| `status` | `issued` \| `debt_posted` \| `settled` \| `voided` | E.5 |
+| `outstanding` | boolean | True when the fee is owed: status is neither `settled` nor `voided` |
+| `outstanding_amount` | decimal string | `amount` when `outstanding`, otherwise `"0"`. Partial payment is disabled, so there is no value in between |
+| `issued_at`, `settled_at` | ISO-8601 UTC, `settled_at` nullable | |
+| `status_notice` | `confirmation_withdrawn` \| null | Set when the latest status change was caused by a withdrawal. The screen shows the fixed text of E.5 |
+
+**Detail adds `confirmations`**, oldest first, every confirmation this service recorded for the invoice:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `payment_confirmation_id` | string | |
+| `paid_at`, `confirmed_at` | ISO-8601 UTC | `paid_at` may be null for a record that did not state it |
+| `state` | `standing` \| `withdrawn` | Computed by the server |
+| `withdrawn_at` | ISO-8601 UTC, nullable | |
+
+and `history`, oldest first, from `invoice_status_transition`: `previous_status`, `resulting_status`, `cause` (`payment_confirmed` \| `confirmation_withdrawn`), `payment_confirmation_id`, `recorded_at`.
+
+A later valid reconfirmation is simply the next `standing` entry of `confirmations` and the next `history` entry.
+
+**Never in a Main answer:** `reason`, `evidence_reference`, `justification`, `actor_id`, `confirmed_by_actor_id`, `withdrawn_by_actor_id`, `withdrawal_id`, `correction_id`, `request_id`, `correlation_id`, `causation_id`, `source_event_id`, `before_state`, ledger entries, tier evidence, anything about the other party of the allocation (D-113).
+
+### E.4 Admin — proposed
+
+- `GET /internal/marketplace/fees/invoices` and `/invoices/{invoiceId}` in `competition-service`: the Main fields for any invoice, plus `liable_party_id`, `fee_rate_percent`, `fee_basis_amount`, `tariff_model`, `tariff_config_version_id`, `tier_determination_id`, `debt_posted_at`, the full `invoice_status_transition` rows and the ledger entries of the invoice. Filters: `status`, `liable_party_id`, `opportunity_id`. Same paging.
+- `GET /internal/contract/payment-confirmations?invoice_id=` in `contract-service`: each confirmation with `payment_confirmation_id`, `status`, `paid_at`, `confirmed_at`, `created_at`, `confirmed_by_actor_id`, `justification`, `amount`, `currency`, and its withdrawal if any: `withdrawal_id`, `withdrawn_at`, `withdrawn_by_actor_id`, `reason`, `evidence_reference`.
+- The Admin backend joins the two by `payment_confirmation_id` and adds, per invoice, `actions`: `confirm_payment` and `withdraw_confirmation`, each `{ allowed: boolean, reason_code }`. The screen does not infer who may act. `withdraw_confirmation.allowed` is true only for the singleton Super Admin, as the Admin backend already determines it; both are false while the commands are closed (`reason_code: command_disabled`).
+- Operator labels are resolved by the Admin backend from its own operator directory; the services return identifiers only.
+- Authorization is the dual-token contract of PR #42: a service token and the verified operator. No header stated by the caller is an authority. Both internal routes are outside every public gateway prefix.
+
+### E.5 Status representation and approved labels
+
+The API returns codes. The interfaces show the approved labels; no new invoice state is added for presentation.
+
+| Code | Persian | English |
+|---|---|---|
+| `issued` | صادرشده | Issued |
+| `debt_posted` | بدهی ثبت‌شده | Debt recorded |
+| `settled` | تسویه‌شده | Settled |
+| `voided` | ابطال‌شده | Voided |
+| Confirmation `state: withdrawn` | تأیید پرداخت لغوشده | Payment confirmation withdrawn |
+
+- A withdrawn confirmation is not a voided invoice, not a bank refund and not a cancelled contract; no label or text may say so.
+- `status_notice: confirmation_withdrawn` is shown as one fixed, generic text in each language. **Its wording is not approved yet** (E.7).
+- Times are sent in UTC and shown in the Tehran calendar; amounts are sent as exact strings and formatted by the interface. Main is Persian and English; Admin is Persian.
+- `partially_paid` is not one of the codes. Nothing writes it and partial payment is disabled. Should a row ever carry it, the read reports the unpaid status the facts give (`debt_posted` when debt was posted, otherwise `issued`), because a partial payment reduces no debt (D-030), and reconciliation lists the row.
+
+### E.6 Outstanding debt
+
+`outstanding` and `outstanding_amount` are computed by `competition-service` from the invoice status, which is itself computed from the confirmations that still stand (D-177). They state what is owed on this invoice. They are not the eligibility decision: the participation and organizer bars are identity's (C.3), and a settled invoice is not a permission to take part.
+
+### E.7 Open points
+
+| # | Point | Proposed | Decided by |
+|---|---|---|---|
+| E-1 | Which approved Admin permission lets an operator read invoices and confirmations, and which lets them read correction details (reason, operator, evidence) | No key exists for either. Until one is approved the Admin reads are refused for everyone except the singleton Super Admin. `payment:confirm` is a permission to confirm; it is not read as a permission to view corrections | Owner |
+| E-2 | Wording of the generic notice | fa: «تأیید پرداخت این فاکتور لغو شده و فاکتور دوباره پرداخت‌نشده است.» en: "The payment confirmation for this invoice was withdrawn. The invoice is unpaid again." | Owner, with Agent4 |
+| E-3 | Whether Main shows `payment_confirmation_id` to the payer | Shown: it lets support and the payer refer to one record. It identifies no person | Owner |
+| E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The routes are not built and no navigation is activated by this contract | Owner |
+
+### E.8 Acceptance tests required before any route is opened
+
+- A Main answer contains exactly the fields of E.3: a test compares the key set, so a field added to a table cannot leak.
+- Another party's invoice and an unknown invoice are indistinguishable (`404`); a representative of the same party sees it.
+- A withdrawn confirmation appears in the payer's history with its dates and `state: withdrawn`, and no reason, operator or identifier of E.3's exclusion list appears anywhere in the body, the headers or an error.
+- `outstanding` follows the status through confirm, withdraw and reconfirm.
+- Admin reads are refused without the operator token, with a caller-stated role, and for an operator without the approved permission.
+- Paging is stable while invoices are added.

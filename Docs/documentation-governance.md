@@ -2497,3 +2497,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** none of the above. Activation of the commands, of the publisher and of the Tiered tariff remain separate authorizations.
 - **Affected documents:** `fees-invoices-payment.md` §7, §10; `state-machines.md` §14; `data-models.md` §4; `proposals/FEE-settlement-integration.md` part C; this Decision Log.
 - **Effect:** Supersedes the earlier behavior that left an invoice `settled` after its only confirmation was withdrawn. Activates nothing.
+
+### D-179 — Financial visibility for the payer and for Admin, and invoice status terminology
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Financial read contract and owner visibility policy", 2026-12-25, §1 to §3)
+- **Decision:**
+  1. **Payer (Main).** The payer may see the current invoice status, the original amount, the current outstanding debt, the payment date, the confirmation date, the confirmation withdrawal date, the confirmation and withdrawal history, and a later valid reconfirmation. That an earlier confirmation was withdrawn is never concealed.
+  2. **Confidential from the payer.** The internal withdrawal reason, the operator's name and identity, internal administrative notes, internal correction evidence, and security and audit records. The separation is enforced at the API and serialization layers, not by frontend visibility. Confidential information is not disclosed through API responses, notifications, exports, logs or error messages. A generic localized explanation is given when a withdrawal changes the settlement status.
+  3. **Admin.** Authorized operators access correction details according to their explicitly approved permissions; no permission is granted implicitly. The original confirmation, the withdrawal record, the reason, the verified operator, the timestamp, the evidence references, the previous and resulting invoice status and the complete audit history are preserved. Withdrawal stays restricted to the Super Admin (D-168, D-175).
+  4. **Terminology.** `issued`: صادرشده / Issued. `debt_posted`: بدهی ثبت‌شده / Debt recorded. `settled`: تسویه‌شده / Settled. `voided`: ابطال‌شده / Voided. Payment confirmation withdrawn: تأیید پرداخت لغوشده / Payment confirmation withdrawn. No invoice lifecycle state is added for presentation. A confirmation withdrawal is not invoice voiding, a bank refund or contract cancellation.
+  5. The financial services stay the source of truth; the frontend computes no financial state.
+- **Explicitly unresolved (not settled here):** the Admin permission keys for reading invoices and correction details; the wording of the generic explanation; activation of menu item M07 (`main-menu.md`, D-138). The read contract itself is a proposal (`proposals/FEE-settlement-integration.md` part E) and no route is built.
+- **Affected documents:** `fees-invoices-payment.md` §7; `proposals/FEE-settlement-integration.md` part E; this Decision Log.
+- **Effect:** Fixes what the financial reads may expose. Builds and activates nothing.
