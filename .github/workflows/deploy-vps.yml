@@ -163,6 +163,21 @@ jobs:
           target: /opt/hamsu
           overwrite: true
 
+      - name: Back up both databases and prove that the backup restores
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            bash infra/scripts/predeploy-backup.sh
+
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
         env:
@@ -171,6 +186,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         with:
           envs: GHCR_TOKEN,GHCR_USER
+          command_timeout: 30m
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_SSH_PASSWORD }}
@@ -233,6 +249,9 @@ jobs:
               contract-service notification-service audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
             $COMPOSE up -d --build frontend admin-panel kong
+            # Kong reads its declarative file only at start, and Compose does not see a changed file.
+            $COMPOSE run --rm --no-deps -T kong kong config parse /kong/kong.yml </dev/null
+            $COMPOSE up -d --force-recreate --no-deps kong
             # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
@@ -257,6 +276,10 @@ jobs:
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
+            # Main edge server from the template of this SHA (D-156). Keeps a backup and restores it on failure.
+            bash infra/scripts/main-public-tls-dev.sh refresh
+            # Identity was recreated above: wait for it again, or the final probes read a starting service.
+            bash infra/scripts/wait-identity-probes.sh
             # Explicit final probes (no || true). Print status fields only.
             echo "FINAL_PROBE_HEALTH=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/health').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
             echo "FINAL_PROBE_READY=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/ready').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"

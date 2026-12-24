@@ -5,7 +5,9 @@
 #      single-use TOTP codes, password policy, admin events without representations.
 #   2. hamsu-admin-idp-reader: reads users, the super_admin holders and admin events. No write.
 #   3. hamsu-admin-singleton-setup: view, manage and reset-password on the one Super Admin account
-#      and on nothing else.
+#      and on nothing else. Its `manage` permission includes disabling and deleting that account, so
+#      the client is enabled only while the account has no authenticator, that is during setup. It is
+#      closed again by the next run; D-131 recovery opens it. A closed client gets no token.
 #   4. Both secrets go from Keycloak straight into Vault. admin-runtime-provision.sh, which runs
 #      afterwards, delivers them to admin-panel as files.
 #
@@ -70,17 +72,17 @@ api_scope=$(id_of client-scopes name kc-admin-api)
 [[ -n "$api_scope" ]] || fail "client scope kc-admin-api not found"
 
 # Service-account client without any login flow; its secret is stored in Vault only.
-# Arguments: client id, Vault KV path, description. Prints the client's internal id.
+# Arguments: client id, Vault KV path, description, enabled. Prints the client's internal id.
 ensure_client() {
-  local client_id="$1" kv_path="$2" description="$3" kid created=0
+  local client_id="$1" kv_path="$2" description="$3" enabled="$4" kid created=0
   kid=$(id_of clients clientId "$client_id")
   if [[ -z "$kid" ]]; then
-    kcadm create clients -r "$REALM" -s clientId="$client_id" -s publicClient=false -s clientAuthenticatorType=client-secret >/dev/null
+    kcadm create clients -r "$REALM" -s clientId="$client_id" -s enabled=false -s publicClient=false -s clientAuthenticatorType=client-secret >/dev/null
     kid=$(id_of clients clientId "$client_id")
     created=1
   fi
   [[ -n "$kid" ]] || fail "client $client_id not found after create"
-  kcadm update "clients/$kid" -r "$REALM" -s enabled=true -s publicClient=false -s serviceAccountsEnabled=true \
+  kcadm update "clients/$kid" -r "$REALM" -s enabled="$enabled" -s publicClient=false -s serviceAccountsEnabled=true \
     -s standardFlowEnabled=false -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false -s fullScopeAllowed=false \
     -s "description=$description" -s 'attributes."access.token.lifespan"=60' >/dev/null
   kcadm update "clients/$kid/default-client-scopes/$api_scope" -r "$REALM" -n -b '{}' >/dev/null
@@ -96,7 +98,7 @@ ensure_client() {
 }
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true
 
-reader=$(ensure_client "$READER" secret/dev/admin/idp-reader "Admin Panel: read-only view of Admin accounts (D-164)")
+reader=$(ensure_client "$READER" secret/dev/admin/idp-reader "Admin Panel: read-only view of Admin accounts (D-164)" true)
 management=$(id_of clients clientId realm-management)
 account=$(kcadm get "clients/$reader/service-account-user" -r "$REALM" --fields id --format csv --noquotes | tr -d '\r')
 [[ -n "$management" && -n "$account" ]] || fail "reader service account not found"
@@ -110,7 +112,10 @@ kcadm create "users/$account/role-mappings/clients/$management" -r "$REALM" -b "
 # Without the scope mapping the roles never reach the token (fullScopeAllowed=false).
 kcadm create "clients/$reader/scope-mappings/clients/$management" -r "$REALM" -b "[$roles]" >/dev/null
 
-setup=$(ensure_client "$SETUP" secret/dev/admin/idp-singleton-setup "Admin Panel: password and TOTP setup of the Super Admin only (D-164)")
+credentials=$(kcadm get "users/$singleton/credentials" -r "$REALM" --fields type --format csv --noquotes) || fail "credentials of the Super Admin cannot be read"
+setup_open=true
+if printf '%s\n' "$credentials" | tr -d '\r' | grep -qx otp; then setup_open=false; fi
+setup=$(ensure_client "$SETUP" secret/dev/admin/idp-singleton-setup "Admin Panel: password and TOTP setup of the Super Admin only (D-164)" "$setup_open")
 authz="clients/$permissions/authz/resource-server"
 # Creates the policy or permission, or brings an existing one back to exactly this definition.
 # Arguments: list resource, typed resource, name, JSON body.
@@ -128,6 +133,6 @@ policy=$(id_of "$authz/policy" name singleton-setup-client)
 [[ -n "$policy" ]] || fail "client policy not found after create"
 ensure_authz permission permission/scope singleton-setup \
   "{\"name\":\"singleton-setup\",\"resourceType\":\"Users\",\"resources\":[\"$singleton\"],\"scopes\":[\"view\",\"manage\",\"reset-password\"],\"policies\":[\"$policy\"]}"
-log "reader=view-only setup=singleton_only"
+log "reader=view-only setup=singleton_only setup_open=$setup_open"
 log "PASS"
 unset VAULT_TOKEN
