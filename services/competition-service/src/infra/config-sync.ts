@@ -2,7 +2,6 @@ import { readFileSync } from "fs";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 import type { EventHandler } from "./amqp";
-import { unavailable } from "./errors";
 
 /**
  * Keeps `config_local_read_model` equal to the current published version in config-service
@@ -254,14 +253,13 @@ export async function syncAgeSeconds(db?: PoolClient): Promise<number | null> {
 }
 
 /**
- * Guards the operations D-157 stops during a long outage: publishing a new opportunity and
- * activating a competition. Everything already bound keeps running on its bound rules.
+ * This service refuses nothing when its configuration copy is out of date (Decision D-157).
+ * Publication and activation, the two operations the decision stops, are commands of
+ * opportunity-service. A running competition uses the parameters locked at activation, and an
+ * allocation and its invoices use the fee conditions bound at publication, so an outdated
+ * copy cannot change them. The outage is still reported; the alert says that nothing is restricted here.
  */
-export async function requireSynchronizedConfig(db?: PoolClient): Promise<void> {
-  if (stalenessOf(await syncAgeSeconds(db)) === "blocked") {
-    throw unavailable("CONFIGURATION_STALE", "Configuration has not been synchronized recently enough for this operation");
-  }
-}
+export const RESTRICTED_OPERATIONS: readonly string[] = [];
 
 export type StalenessAlert = {
   event: "config.sync_stale" | "config.sync_blocked" | "config.sync_recovered";
@@ -288,6 +286,7 @@ export function syncAlertPayload(alert: StalenessAlert): Record<string, unknown>
   const incidentId = `config-sync:${CONSUMER_SERVICE}:${alert.incidentStartedAt}`;
   const failing = alert.event !== "config.sync_recovered";
   const recoveredAt = failing ? null : alert.lastSyncedAt;
+  const restricted = alert.event === "config.sync_blocked" ? [...RESTRICTED_OPERATIONS] : [];
   return {
     // Version 1 fields, unchanged.
     service: CONSUMER_SERVICE,
@@ -304,8 +303,9 @@ export function syncAlertPayload(alert: StalenessAlert): Record<string, unknown>
     // The failure: since the last successful synchronization. Null duration means none ever succeeded.
     failure_started_at: failing ? alert.lastSyncedAt : null,
     failure_duration_seconds: failing && alert.ageSeconds !== null ? Math.floor(alert.ageSeconds) : null,
-    /** True from 900 s: publication and activation are refused (Decision D-157). */
-    restriction_active: alert.event === "config.sync_blocked",
+    // What this service itself refuses now (Decision D-157). A reader needs no knowledge of the service to tell.
+    restriction_active: restricted.length > 0,
+    restricted_operations: restricted,
     // Recovery: the synchronization that ended the outage, and how long the incident was open.
     recovered_at: recoveredAt,
     incident_duration_seconds: recoveredAt === null ? null : Math.max(0, Math.floor((Date.parse(recoveredAt) - Date.parse(alert.incidentStartedAt)) / 1000)),

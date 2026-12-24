@@ -5,7 +5,7 @@ import { query } from "../../src/infra/db";
 import { readConfig, requireConfig } from "../../src/infra/config";
 import {
   applySnapshot, ConfigSyncUnavailable, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, parseSnapshot,
-  SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, type StalenessAlert, reconcileSeconds, requireSynchronizedConfig,
+  RESTRICTED_OPERATIONS, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, type StalenessAlert, reconcileSeconds,
   setConfigSource, stalenessOf, synchronizeConfig, SYNC_POLICY, syncAgeSeconds, syncState,
   type ConfigSnapshot,
 } from "../../src/infra/config-sync";
@@ -272,7 +272,6 @@ test("sync policy: one alert at 300 s, one at 900 s, none repeated, recovery ann
   // A restarted process has only the database: the alerts are not sent again.
   fakeSource(null).down = true;
   assert.deepEqual(await collect(), []);
-  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string }) => e.code === "CONFIGURATION_STALE");
 
   // Recovery: versions published during the outage were missed; the latest one is applied first.
   const v3 = snapshot(3, { [A]: 9 });
@@ -281,7 +280,6 @@ test("sync policy: one alert at 300 s, one at 900 s, none repeated, recovery ann
   assert.deepEqual(await model(), { [A]: [9, v3.configVersionId] });
   assert.deepEqual(await collect(), ["config.sync_recovered"]);
   assert.deepEqual(await collect(), []);
-  await requireSynchronizedConfig();
 });
 
 test("sync alert contract v2: one incident from first alert to recovery, a dedupe key per event, severity, version, duration and recovery", async () => {
@@ -310,7 +308,10 @@ test("sync alert contract v2: one incident from first alert to recovery, a dedup
   assert.deepEqual([stale.dedupe_key, blocked.dedupe_key, recovered.dedupe_key], ["config.sync_stale", "config.sync_blocked", "config.sync_recovered"].map((e) => `${stale.incident_id}:${e}`));
   assert.deepEqual([stale.affected_service, blocked.affected_service, recovered.affected_service], Array(3).fill(CONSUMER_SERVICE));
   assert.deepEqual([stale.severity, blocked.severity, recovered.severity], ["warning", "critical", "info"]);
-  assert.deepEqual([stale.restriction_active, blocked.restriction_active, recovered.restriction_active], [false, true, false]);
+  // Decision D-157: this service refuses nothing, so no event of it claims a restriction, at any level.
+  assert.deepEqual(RESTRICTED_OPERATIONS, []);
+  assert.deepEqual([stale.restriction_active, blocked.restriction_active, recovered.restriction_active], [false, false, false]);
+  assert.deepEqual([stale.restricted_operations, blocked.restricted_operations, recovered.restricted_operations], [[], [], []]);
   // Configuration version in use during the outage, and the one applied by the recovery.
   assert.deepEqual([stale.applied_version_no, stale.applied_config_version_id, blocked.applied_version_no], [1, first.configVersionId, 1]);
   assert.deepEqual([recovered.applied_version_no, recovered.applied_config_version_id], [2, second.configVersionId]);
@@ -344,7 +345,7 @@ test("sync alert contract v2: never synchronized is reported without an invented
   assert.deepEqual(seen.map((a) => a.event), ["config.sync_stale", "config.sync_blocked"]);
   const [stale, blocked] = seen.map(syncAlertPayload) as Array<Record<string, any>>;
   assert.deepEqual([stale.failure_started_at, stale.failure_duration_seconds, stale.age_seconds, stale.applied_config_version_id], [null, null, null, null]);
-  assert.deepEqual([blocked.incident_id, blocked.severity, blocked.restriction_active], [stale.incident_id, "critical", true]);
+  assert.deepEqual([blocked.incident_id, blocked.severity, blocked.restriction_active, blocked.restricted_operations], [stale.incident_id, "critical", false, []]);
 });
 
 test("sync policy: a prolonged outage that starts past both thresholds raises both alerts once", async () => {
@@ -356,15 +357,20 @@ test("sync policy: a prolonged outage that starts past both thresholds raises bo
   assert.deepEqual(await collect(), []);
 });
 
-test("sync policy: operations are allowed just under 900 s and refused from 900 s; never synchronized is refused", async () => {
+test("sync policy D-157: this service has no restricted operation; past 900 s the applied values stay readable and the outage is still reported", async () => {
   await resetConfigSync();
-  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string }) => e.code === "CONFIGURATION_STALE");
   fakeSource(snapshot(1, { [A]: 4 }));
   await synchronizeConfig();
-  await backdate(895);
-  await requireSynchronizedConfig();
   await backdate(900);
-  await assert.rejects(requireSynchronizedConfig(), (e: { code?: string; getStatus?: () => number }) => e.code === "CONFIGURATION_STALE" && e.getStatus?.() === 503);
+  assert.equal(stalenessOf(await syncAgeSeconds()), "blocked");
   // The applied values stay readable: bound rules and existing obligations keep working.
   assert.equal((await requireConfig<number>(A)).value, 4);
+  // The outage is reported as critical, without a restriction this service does not enforce.
+  const seen: StalenessAlert[] = [];
+  await evaluateStaleness(async (_db, alert) => { seen.push(alert); });
+  assert.deepEqual(seen.map((a) => a.event), ["config.sync_stale", "config.sync_blocked"]);
+  const blocked = syncAlertPayload(seen[1]) as Record<string, any>;
+  assert.deepEqual([blocked.severity, blocked.restriction_active, blocked.restricted_operations], ["critical", false, []]);
+  // No guard exists that a command of this service could call.
+  assert.equal("requireSynchronizedConfig" in (await import("../../src/infra/config-sync")), false);
 });
