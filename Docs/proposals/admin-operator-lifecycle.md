@@ -1,7 +1,8 @@
-# Admin operator account lifecycle — consolidated decision package (revision 5)
+# Admin operator account lifecycle — consolidated decision package (revision 7)
 
 - **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). Two points stay open and fail closed: O-7 and O-12 (§15.10). O-8 is closed as a separate requirement (revision 6). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
 - **Revision 5 (2026-12-24):** records the owner's release authorization, the phase status and the evidence of the implementation in PR #42. Statements of revisions 1–4 that nothing is approved or implemented are superseded by §15.13.
+- **Revision 7 (2026-12-25):** corrections of an independent review. The residual risks of §15.10 are reported, not accepted. The check point on the trading side is listed as open. D-153, D-154 and D-160 are recorded in PR #40, not yet on `main`.
 - **Revision 6 (2026-12-24):** the owner's instruction "Owner clarification: O-8" closes O-8. The Super Admin may not trade in any role or through another account, and D-056 is enforced as it stands (D-165, amendment; §15.6). Earlier passages of this document that call O-8 open are superseded by §15.6.
 - **Revision 4 (2026-12-24):** the owner's instruction "Admin security architecture finalization" approved O-15a/b/c, O-17a, O-19, O-20, O-3b/c/d, O-7, O-8 (interim rule only), O-10, O-12 (investigation), O-14 and O-18 as directions. They are recorded in the Decision Log as amendments to **D-161** and **D-162** and as **D-163** (issuers and one-way key delivery), **D-164** (Admin identity clients) and **D-165** (D-056 enforcement architecture). §15 holds the laboratory evidence on the pinned versions, the final token and issuer contracts, the D-161 compliance inventory, the cutover plan and the remaining open items. Approval of the specification as a whole (§2) and the O-8 predicate are still open. Nothing is implemented or deployed.
 - **Revision 3 (2026-12-24):** the owner approved O-15 and O-17, recorded as **D-161** and **D-162** in the Decision Log. §6.7 now holds the exact token contract, agreed with the configuration platform (PR #40), and §14 the issuer architecture and the remaining open decisions. Everything else in this file is still a proposal.
@@ -54,8 +55,8 @@ Because of this:
 
 ### 1.2 Existing D-056 nonconformity (documented, not excepted)
 
-In the development environment the owner signs in both as the Admin Super Admin (`hamsuadmin`) and with a Main account.
-- Whether this violates D-056 depends on whether that Main account is an active trading identity (organizer or participant), §5.1.
+One person may hold both the Admin Super Admin account and a Main account in the development environment.
+- Whether this violates D-056 depends on whether such a Main account is an active trading identity (organizer or participant), §5.1.
 - The singleton was bootstrapped without identity identifiers, so the mechanism of §5 cannot cover it until those are recorded (O-18).
 - This package grants **no exception**. The conflict is reported for the owner to resolve.
 
@@ -576,7 +577,7 @@ Each step is one PR with tests, CI and D-132 scans. Each is deployed to developm
    - Before this step: lab-verify token exchange.
    - Update opportunity, competition, identity (KYC) and the config command routes (with Agent2).
 3. **Registry, sign-in, setup, self password change.**
-4. **D-056 claims:** shared normalisation, Vault transit, identity-service table and command, Admin outbox. The trading-side claim is wired when O-8 names the gate.
+4. **D-056 claims:** shared normalisation, Vault transit, identity-service table and command, Admin outbox. The trading side follows §15.6.
 5. **Operator management API and UI**, with audit events.
 6. **Reconciliation job.**
 7. **Documentation and Decision Log** for the approved decision.
@@ -601,7 +602,7 @@ This tier proves the system's behaviour with distinct accounts. It may be run by
    - reactivation restores the previous status (tested once from `active` and once from `setup_totp`)
    - offboarding is terminal
 7. Self-grant is refused, `super_admin` cannot be assigned, and a username equal to the singleton is refused.
-8. D-056 (O-8 must be decided):
+8. D-056 (§15.6):
    - an operator whose identifier is held by a trading identity → `D056_CONFLICT`
    - the trading gate refuses an account whose identifier is held by an operator
    - two simultaneous attempts → exactly one succeeds
@@ -903,7 +904,7 @@ Legend:
 - The Super Admin may not take part in marketplace transactions as organizer, participant, seller, buyer or trading representative. Another account of the same person does not change that.
 - P5 enforces D-056 for the acting natural person, by the person identifiers of §5.2. It therefore covers a second account and a person who acts for an organization.
 - No conflict-of-interest engine, ownership or beneficial-ownership model, financial API or permission is added for O-8.
-- Trading side of P5: identity-service already decides whether an account may organize or participate. It refuses there when the person holds an administrative claim. No new gate or service is needed.
+- Trading side of P5: identity-service already decides whether an account may organize or participate. Proposed: it refuses there when the person holds an administrative claim, without a new gate or service. The owner has not yet approved this check point.
 - Until P5 is built, the prohibition is a rule without a technical check. No trading is possible meanwhile: participation is not active (D-138).
 
 **Superseded proposal (kept for the record; never approved).** A Main account is an *active trading identity* when it has crossed an acquisition gate and not a release gate.
@@ -930,13 +931,13 @@ The identifiers come from the account's verified KYC record (national ID, or pas
 **Checked 2026-12-24.** Equality only; no identifier was printed or copied.
 - The Admin realm holds one human user, `hamsuadmin`, with no person attributes.
 - No Main account shares its email.
-- Main holds 13 accounts, 3 with a national ID.
+- Some Main accounts hold a verified person identifier, most do not.
 
 So D-056 cannot be evaluated today. The singleton has no recorded identifier, and no organizer or participant predicate exists.
 
 **Proposed resolution (owner decision):**
 1. Record the singleton's identifiers with the O-18 tool.
-2. If a Main account of the same person exists, it stays an ordinary account. The acquisition gates of §15.6 then refuse it as a trading identity while the Admin claim is held.
+2. If a Main account of the same person exists, it stays an ordinary account. The P5 check of §15.6 then refuses it as a trading identity while the Admin claim is held.
 3. If the owner needs a trading account for testing, a different natural person holds it.
 
 No existing account is disabled or changed.
@@ -997,10 +998,11 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | O-8 | **Closed 2026-12-24** as a separate requirement (§15.6) | — |
 | O-7 | Claim retention and release policy | Any release |
 | O-12 | Choice of the resolution in §15.7 | Operational acceptance |
+| new | Where the trading flow checks and takes a D-056 claim (§15.6) | Trading side of P5 |
 | new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
 | new | An external alert channel (none exists on the VPS) | Real alerting for O-3d and key staleness |
 | new | Marketplace keys still unresolved (approve, reject, competition, invalidate) | Those commands stay refused |
-| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | Accepted in D-163/D-164/D-165, with the controls above |
+| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Reported, not yet accepted by the owner.** `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them |
 
 Agent3's areas (support and notification) were not reachable from this session for coordination. §15.5 is based on the code on `main`.
 
@@ -1027,7 +1029,7 @@ Agent3's areas (support and notification) were not reachable from this session f
 5. The support routes are not reachable through Kong.
 6. Key rotation with overlap completes without a refused valid command. A stale set fails closed.
 7. Reconciliation reports exactly one `super_admin` and flags an operator deleted directly in Keycloak.
-8. D-056 in both directions with the O-8 gates, and the race test on the deployed system.
+8. D-056 in both directions (§15.6), and the race test on the deployed system.
 9. All of it is run by distinct persons for operational acceptance (§13.2).
 
 ### 15.13 Implementation status (2026-12-24)
