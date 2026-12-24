@@ -4,7 +4,7 @@ import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../../..
 import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../../../../lib/command-delivery";
 import { OperatorTokenRefused } from "../../../../../../lib/operator-token";
 import { KycCommandUnavailable, dispatchRequestMissingInformation } from "../../../../../../lib/kyc-command-client";
-import { getKycCase, parseReason, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
+import { getKycCase, parseReason, requireKycCapability, reportLostAudit, writeKycAudit } from "../../../../../../lib/kyc-review";
 import { PartiesValidationError, firstQueryValue, isUuid } from "../../../../../../lib/parties-query";
 
 /**
@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caseId,
       ipAddress: clientIp(req),
       detail: { identityStatus: result.status },
-    });
+    }).catch(reportLostAudit("admin.kyc.case.request_missing_information", caseId));
     res.status(result.status).json(result.body);
   } catch (err) {
     await writeKycAudit({

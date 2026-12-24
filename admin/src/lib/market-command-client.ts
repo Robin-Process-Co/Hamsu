@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
-import { CommandOutcomeUnknown, neverSent } from "./command-delivery";
+import { CommandOutcomeUnknown, answerIsProof, neverSent } from "./command-delivery";
 import type { MarketService } from "./market-admin-policy";
 import { operatorToken } from "./operator-token";
 
@@ -106,6 +106,7 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
   let response: Response;
   try {
     response = await fetch(url, {
+      redirect: "manual", // A redirect could resend the command or its tokens elsewhere.
       method: input.method,
       headers: {
         Accept: "application/json",
@@ -120,6 +121,7 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
     throw new MarketCommandUnavailable("Marketplace command endpoint is unreachable");
   }
   const body = await response.json().catch(() => ({}));
+  if (input.method !== "GET" && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("The marketplace service gave no usable answer to the command");
   return { status: response.status, body };
 }
 
@@ -136,6 +138,7 @@ export async function fetchMarketContent(
   try {
     response = await fetch(`${baseUrl(input.service)}/internal/marketplace${input.path}`, {
       method: "GET",
+      redirect: "manual",
       headers,
       signal: AbortSignal.timeout(30_000),
     });

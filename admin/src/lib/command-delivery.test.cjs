@@ -7,7 +7,7 @@ require("ts-node").register({
   compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
   project: path.join(__dirname, "../../tsconfig.json"),
 });
-const { neverSent } = require("./command-delivery.ts");
+const { answerIsProof, neverSent } = require("./command-delivery.ts");
 
 const listen = (handler) => new Promise((resolve) => {
   const server = http.createServer(handler);
@@ -29,6 +29,10 @@ const failure = (url, ms = 5000) =>
   broken.server.close();
   assert.equal(received, 2, "both services had received the command");
   for (const other of [null, undefined, new Error("x"), { cause: {} }]) assert.equal(neverSent(other), false);
+  for (const [status, body, proof] of [
+    [200, {}, true], [409, {}, true], [503, { code: "SIGNING_KEYS_STALE" }, true],
+    [500, { statusCode: 500, message: "Internal server error" }, false], [502, {}, false], [504, null, false], [307, {}, false],
+  ]) assert.equal(answerIsProof(status, body), proof, String(status));
   console.log("command-delivery.test.cjs: ok");
 })().catch((err) => {
   console.error(err);

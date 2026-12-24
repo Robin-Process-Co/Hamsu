@@ -195,6 +195,7 @@ export async function logoutRefreshToken(refreshToken: string): Promise<void> {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(5_000),
   }).catch(() => undefined);
 }
 
@@ -236,35 +237,34 @@ export async function findUserByUsername(
   return rows[0] || null;
 }
 
-/** Resolve Admin IdP user by id (authoritative enablement / existence check). */
+/**
+ * Resolve Admin IdP user by id (authoritative enablement / existence check). Null means the
+ * account does not exist. Throws when the identity provider gives no such answer: the caller
+ * refuses the request, but must not conclude that the account is gone.
+ */
 export async function findUserById(
   userId: string,
 ): Promise<{ id: string; username: string; enabled: boolean } | null> {
   const id = String(userId || "").trim();
   if (!id) return null;
-  try {
-    const token = await serviceToken("reader");
-    const res = await fetch(
-      `${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (res.status === 404) return null;
-    // Transport/auth failures must not soft-succeed from session-stored identity alone.
-    if (!res.ok) return null;
-    const user = (await res.json()) as {
-      id?: string;
-      username?: string;
-      enabled?: boolean;
-    };
-    if (!user.id) return null;
-    return {
-      id: user.id,
-      username: String(user.username || ""),
-      enabled: user.enabled !== false,
-    };
-  } catch {
-    return null;
-  }
+  const token = await serviceToken("reader");
+  const res = await fetch(
+    `${idpBase()}/admin/realms/${realm()}/users/${encodeURIComponent(id)}`,
+    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  const user = (await res.json()) as {
+    id?: string;
+    username?: string;
+    enabled?: boolean;
+  };
+  if (!user.id) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  return {
+    id: user.id,
+    username: String(user.username || ""),
+    enabled: user.enabled !== false,
+  };
 }
 
 /**

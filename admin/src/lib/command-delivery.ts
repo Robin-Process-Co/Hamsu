@@ -16,6 +16,15 @@ export const OUTCOME_UNKNOWN_BODY = {
 
 const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 
+/**
+ * Whether an answer proves what happened to a write. The services give every refusal a code. A
+ * redirect, or a server error without a code (a proxy, a crash after the commit), proves nothing.
+ */
+export function answerIsProof(status: number, body: unknown): boolean {
+  if (status >= 300 && status < 400) return false;
+  return status < 500 || typeof (body as { code?: unknown } | null)?.code === "string";
+}
+
 /** True when `fetch` failed before a connection existed. An unrecognized failure is not proof. */
 export function neverSent(err: unknown): boolean {
   const cause = (err as { cause?: { code?: unknown } } | null)?.cause;

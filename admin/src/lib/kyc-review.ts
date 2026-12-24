@@ -420,6 +420,14 @@ export function parseReason(body: unknown): string {
   return reason.trim();
 }
 
+/**
+ * For the audit record of a command that identity-service has already answered. A failed write
+ * must not turn that answer into "nothing was changed"; it is reported to the log instead.
+ */
+export function reportLostAudit(action: string, caseId: string): () => void {
+  return () => console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action, caseId }));
+}
+
 export async function writeKycAudit(input: {
   actorId: string;
   action: string;

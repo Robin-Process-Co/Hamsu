@@ -8,7 +8,7 @@ import {
   dispatchFinalKycDecision,
   finalKycCommandFromInput,
 } from "../../../../../../lib/kyc-command-client";
-import { getKycCase, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
+import { getKycCase, requireKycCapability, reportLostAudit, writeKycAudit } from "../../../../../../lib/kyc-review";
 import { firstQueryValue, isUuid } from "../../../../../../lib/parties-query";
 
 /**
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caseId,
       ipAddress: clientIp(req),
       detail: { outcome: command.outcome, identityStatus: result.status },
-    });
+    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId));
     res.status(result.status).json(result.body);
   } catch (err) {
     await writeKycAudit({

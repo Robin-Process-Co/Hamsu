@@ -735,7 +735,12 @@ export async function loadSession(
     if (!row.username || row.state !== "active") return null;
     username = row.username;
     if (!allowSessionTestFixture()) {
-      const idpUser = await findUserById(row.keycloak_user_id);
+      let idpUser;
+      try {
+        idpUser = await findUserById(row.keycloak_user_id);
+      } catch {
+        return null; // Refused while the account cannot be checked; the session itself is kept.
+      }
       if (!idpUser || !idpUser.enabled) {
         await revokeSessionRow(sid);
         return null;
@@ -817,6 +822,12 @@ export async function changePassword(input: {
     if ((err as { code?: string }).code !== "PASSWORD_POLICY") throw err;
     return { ok: false, code: "VALIDATION", message: PASSWORD_POLICY_MESSAGE };
   }
+  // Dropped before the sign-out, so that a page read in between has nothing to renew.
+  await query(
+    `UPDATE admin_auth_session SET access_token_ciphertext = NULL, refresh_token_ciphertext = NULL
+     WHERE session_id = $1`,
+    [input.session.sessionId],
+  );
   await logoutAllUserSessions(input.session.keycloakUserId);
 
   await query(
@@ -832,16 +843,17 @@ export async function changePassword(input: {
     password: input.newPassword,
   }).catch(() => null);
   const tokens = renewed?.ok ? renewed.tokens : null;
-  await query(
+  const stored = await query(
     `UPDATE admin_auth_session SET state = 'setup_totp',
       access_token_ciphertext = $2, refresh_token_ciphertext = $3
-     WHERE session_id = $1`,
+     WHERE session_id = $1 AND revoked_at IS NULL RETURNING session_id`,
     [
       input.session.sessionId,
       tokens?.access_token ? seal(tokens.access_token) : null,
       tokens?.refresh_token ? seal(tokens.refresh_token) : null,
     ],
   );
+  if (stored.rows.length === 0 && tokens?.refresh_token) await logoutRefreshToken(tokens.refresh_token);
   // Keep this setup session; revoke others.
   await query(
     `UPDATE admin_auth_session SET revoked_at = NOW()
@@ -967,8 +979,11 @@ export async function verifyTotpEnrollment(input: {
 
 export async function logoutSession(session: AdminSession | null): Promise<void> {
   if (!session) return;
+  // The panel session ends first, whatever the identity provider does. The update waits for a
+  // renewal in progress, so it returns the newest refresh token.
   const { rows } = await query<{ refresh_token_ciphertext: string | null }>(
-    `SELECT refresh_token_ciphertext FROM admin_auth_session WHERE session_id = $1`,
+    `UPDATE admin_auth_session SET revoked_at = COALESCE(revoked_at, NOW())
+     WHERE session_id = $1 RETURNING refresh_token_ciphertext`,
     [session.sessionId],
   );
   const sealed = rows[0]?.refresh_token_ciphertext;
@@ -979,10 +994,6 @@ export async function logoutSession(session: AdminSession | null): Promise<void>
       /* ignore */
     }
   }
-  await query(
-    `UPDATE admin_auth_session SET revoked_at = NOW() WHERE session_id = $1`,
-    [session.sessionId],
-  );
   await writeAdminAudit({
     adminActorId: session.keycloakUserId,
     action: "admin.logout",

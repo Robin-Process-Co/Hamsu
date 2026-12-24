@@ -6,7 +6,7 @@
  */
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { createHmac, randomBytes } = require("node:crypto");
+const { createHmac, randomBytes, randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -166,7 +166,12 @@ check("recovery and setup: random temporary password, new password, TOTP, and th
   assert.deepEqual([login.ok, login.code, login.state], [true, undefined, "setup_password"]);
   const session = () => auth.loadSession(login.sessionId);
   current = password();
+  // Another tab keeps reading while the password changes; it must not end the setup.
+  let changing = true;
+  const readings = (async () => { while (changing) await session(); })();
   assert.deepEqual(await auth.changePassword({ session: await session(), currentPassword: temporary, newPassword: current }), { ok: true });
+  changing = false;
+  await readings;
   assert.equal((await signIn(temporary)).ok, false);
   assert.equal((await session()).state, "setup_totp");
   const { secret } = await auth.startTotpEnrollment(await session());
@@ -176,6 +181,22 @@ check("recovery and setup: random temporary password, new password, TOTP, and th
   const command = await operatorToken(active, { audience: "hamsu-identity-kyc-command", scope: "hamsu-identity-kyc-command-aud", fresh: true });
   assert.equal(JSON.parse(Buffer.from(command.split(".")[1], "base64url")).sub, ROOT_ID);
   assert.equal((await signIn(current)).ok, false, "a new sign-in needs the authenticator");
+
+  // Sign-out: the panel session and the identity provider's session both end, renewed or not.
+  await query("UPDATE admin_auth_session SET access_token_ciphertext = NULL WHERE session_id = $1", [login.sessionId]);
+  await Promise.all([session(), auth.logoutSession(active)]);
+  assert.equal(await session(), null);
+  assert.deepEqual((await root("GET", `/users/${ROOT_ID}/sessions`)).body, [], "no session is left at the identity provider");
+
+  // An outage refuses an operator's request without ending the operator's session.
+  const waiting = randomUUID();
+  await query(`INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username)
+    VALUES ($1, $2, 'active', NOW(), NOW(), NOW() + INTERVAL '1 hour', 'op-isolation')`, [waiting, operator]);
+  process.env.ADMIN_IDP_URL = "http://127.0.0.1:9";
+  assert.equal(await auth.loadSession(waiting), null);
+  process.env.ADMIN_IDP_URL = KC;
+  assert.equal((await auth.loadSession(waiting)).keycloakUserId, operator);
+  await query("DELETE FROM admin_auth_session WHERE session_id = $1", [waiting]);
 
   await idp.deleteOtpCredentials(ROOT_ID);
   await query("DELETE FROM admin_auth_session WHERE keycloak_user_id = $1", [ROOT_ID]);
