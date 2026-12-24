@@ -799,7 +799,16 @@
     padding: 0;
   }
 
-  .searchTriggerLabel,
+  /* Hidden from view only: this text is the name of the icon button. */
+  .searchTriggerLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .searchTrigger .kbd {
     display: none;
   }
@@ -842,7 +851,15 @@
   padding: 0;
 }
 
-.forceNarrow .searchTriggerLabel,
+.forceNarrow .searchTriggerLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .forceNarrow .searchTrigger .kbd,
 .forceNarrow .accountText {
   display: none;

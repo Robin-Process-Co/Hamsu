@@ -106,7 +106,7 @@ function measure() {
     overflow: Math.max(0, root.scrollWidth - root.clientWidth),
     smallTargets: small,
     textBelow12px: [...tiny],
-    headings1: [...document.querySelectorAll("h1")].filter(visible).length,
+    headings1: [...document.querySelectorAll("h1")].filter((el) => el.checkVisibility()).length,
     wordmarks: [...document.images].filter((i) => /\/brand\/.*Logo/.test(i.src) && visible(i)).length,
     lang: root.lang, dir: root.dir,
   };

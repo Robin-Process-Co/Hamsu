@@ -464,13 +464,15 @@
   white-space: nowrap;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   .sectionLinks a {
     display: inline-flex;
     align-items: center;
     min-height: var(--touch-min);
   }
+}
 
+@media (max-width: 720px) {
   /* Secondary cells fold away on a phone until the row is opened. */
   .cards td.extra {
     display: none;
