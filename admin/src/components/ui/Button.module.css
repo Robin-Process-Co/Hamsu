@@ -25,6 +25,7 @@
 
 .primary:hover:not(:disabled) {
   background: var(--action-primary-hover);
+  color: var(--text-inverse); /* also for links, whose own hover colour is this background */
 }
 
 .primary:active:not(:disabled) {

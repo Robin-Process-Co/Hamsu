@@ -381,6 +381,16 @@
   overflow-wrap: break-word;
 }
 
+@media (pointer: coarse) {
+  .crumb a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+}
+
 .crumbSep {
   color: var(--text-secondary);
 }

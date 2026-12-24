@@ -36,6 +36,13 @@ const review = (target, lang, data = "ready") => async (page) => {
   await state.evaluate((el) => { el.closest("section").style.display = "none"; });
 };
 
+/** Counts in the navigation use the digits of the page language. */
+const dashboard = (lang) => async (page) => {
+  await review("", lang)(page);
+  const badge = await page.locator('nav [class*="navBadge"]').first().textContent({ timeout: 5000 });
+  check((lang === "fa" ? /^[۰-۹]+/ : /^[0-9]+/).test(badge.trim()), `a count in ${lang} digits, got ${badge}`);
+};
+
 const admin = (route) => async (page) => {
   await page.goto(`${BASE}/api/auth/review-enter`, { waitUntil: "networkidle" });
   await page.goto(BASE + route, { waitUntil: "networkidle" });
@@ -124,6 +131,8 @@ const refused = (form) => async (page) => {
   check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
   const signIn = box.getByRole("link", { name: "ورود دوباره در برگه‌ی تازه" });
   check((await signIn.getAttribute("href")) === "/login" && (await signIn.getAttribute("target")) === "_blank", "a sign-in link in a new tab");
+  await signIn.hover();
+  check((await signIn.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable sign-in link under the pointer");
   await page.keyboard.press("Tab");
   check(await signIn.evaluate((el) => el === document.activeElement), "the sign-in link to be the next keyboard stop");
   await send();
@@ -348,7 +357,7 @@ const SURFACES = {
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))),
   "main-review": () => [
-    ...both("dashboard", (lang) => review("", lang)),
+    ...both("dashboard", dashboard),
     ...["loading", "empty", "partial"].map((data) => [`dashboard-${data}-fa`, review("", "fa", data)]),
     ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["finance", "#M07"], ["verification", "/verification"]]
       .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
