@@ -27,7 +27,7 @@ async function step(name, width, run) {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     // A scroll region that hides part of a card passes the page check, so look inside tables too.
     const clipped = await page.locator("table").evaluateAll((tables) => tables.filter((t) => t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).length);
-    if (clipped && width < 720) failure = `${clipped} table(s) wider than their region`;
+    if (clipped) failure = `${clipped} table(s) wider than their region`;
     else if (overflow > 0) failure = `page overflows by ${overflow}px`;
     else if (errors.length) failure = `console: ${errors[0]}`;
   } catch (error) {

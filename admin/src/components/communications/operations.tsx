@@ -101,11 +101,10 @@ export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Del
               { label: "رخداد", cell: (d) => EVENTS[d.eventType] ?? d.eventType },
               { label: "کانال", cell: (d) => CHANNELS[d.channel] },
               { label: "گیرنده", cell: (d) => d.recipientLabel ? <>{d.recipientLabel} <bdi dir="ltr">{d.recipient}</bdi></> : "—" },
-              { label: "وضعیت", cell: (d) => <Tag tone={STATUS[d.status]?.[1]}>{STATUS[d.status]?.[0] ?? d.status}</Tag> },
+              { label: "وضعیت", cell: (d) => <><Tag tone={STATUS[d.status]?.[1]}>{STATUS[d.status]?.[0] ?? d.status}</Tag>{d.cancelledAt ? <> {when(d.cancelledAt)}</> : null}</> },
               { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <bdi dir="ltr">{d.failureCode}</bdi> : "—") },
               { label: "تلاش", cell: (d) => num(d.attemptCount) },
               { label: "زمان", cell: (d) => when(d.createdAt) },
-              { label: "زمان لغو", cell: (d) => when(d.cancelledAt ?? null) },
             ]}
           />
           {can("communications:delivery_retry") ? (
