@@ -48,11 +48,12 @@ async function run() {
 
   // Every Admin route of this service is internal; every handler authorizes before anything else.
   for (const controller of [SupportController, KycCommandController]) {
-    assert.match(String(Reflect.getMetadata(PATH_METADATA, controller)), /^internal\/identity\//);
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);
     for (const name of handlers) {
+      const route = [controller, proto[name]].map((target) => String(Reflect.getMetadata(PATH_METADATA, target)).replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/");
+      assert.match(route, /^internal\/identity\//, name);
       const untouchable = new Proxy({}, { get: () => { throw new Error("the service was reached"); } });
       await assert.rejects(async () => proto[name].call({ support: untouchable }, { headers: {} }, { headers: {} }), (e: any) => e.getStatus?.() === 401, name);
     }
