@@ -342,6 +342,7 @@ jobs:
             if fly migrate > "/tmp/v10-$attempt.log" 2>&1; then
               echo "V10 must stop on a database that holds invoices ($attempt attempt)"; cat "/tmp/v10-$attempt.log"; exit 1
             fi
+            echo "V10 $attempt attempt refused: $(grep -o "V10 invoice numbering (D-180): 1 existing invoice row(s) found[^\"]*" "/tmp/v10-$attempt.log" | head -1)"
             grep -q "1 existing invoice row(s) found" "/tmp/v10-$attempt.log"
             state > /tmp/v10-after.txt
             diff /tmp/v10-before.txt /tmp/v10-after.txt
