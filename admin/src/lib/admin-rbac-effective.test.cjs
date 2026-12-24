@@ -20,7 +20,7 @@ require.cache[dbPath] = {
   exports: {
     // Statements only; the integration test proves the rollback.
     async withAdminTransaction(fn) {
-      return fn(this);
+      return fn(require.cache[dbPath].exports);
     },
     async query(text, params = []) {
       db.statements.push(text.replace(/\s+/g, " ").trim());
