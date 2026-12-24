@@ -167,7 +167,8 @@ for (const width of WIDTHS) {
       }
       if (section === "incidents" || section === "overview") {
         // One open incident of each service: only the one that refuses operations says so.
-        const count = async (text) => page.getByRole("cell", { name: text, exact: true }).count();
+        // By text: the narrow layout adds each column's label to the cell's name.
+        const count = async (text) => page.getByText(text, { exact: true }).count();
         if ((await count("عملیات متوقف")) !== 1) throw new Error("restriction label wrong");
         if ((await count("اختلال پایدار، بدون محدودیت")) !== 1) throw new Error("unrestricted outage label missing");
       }
