@@ -53,6 +53,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+summary:focus-visible,
 [tabindex]:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-offset);

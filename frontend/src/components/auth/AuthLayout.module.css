@@ -176,6 +176,16 @@
   font-size: 0.9375rem;
 }
 
+/* Links that stand alone, not inside a sentence, are full touch targets. */
+@media (pointer: coarse) {
+  .footerNav > a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+}
+
 @media (min-width: 1024px) {
   .page {
     grid-template-columns: minmax(280px, 1fr) minmax(420px, 1fr);
