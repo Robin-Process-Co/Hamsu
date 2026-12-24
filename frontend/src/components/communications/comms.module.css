@@ -18,8 +18,8 @@
 .tag { flex: none; padding: 1px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; background: var(--color-neutral-bg); color: var(--color-neutral-fg); }
 .tag[data-tone="warn"] { background: var(--color-warning-bg); color: var(--color-warning-fg); }
 .tag[data-tone="good"] { background: var(--color-success-bg); color: var(--color-success-fg); }
-.form { display: grid; gap: var(--space-3); }
-.field { display: grid; gap: var(--space-1); font-weight: 600; font-size: 14px; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); font-weight: 600; font-size: 14px; }
 .field input, .field textarea { min-height: var(--touch-min); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-control); border-radius: var(--radius-control); font: inherit; font-weight: 400; background: var(--color-surface-default); color: inherit; }
 .field input:focus-visible, .field textarea:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
 .error { margin: 0; color: var(--color-error-fg); font-size: 14px; }
@@ -30,4 +30,4 @@
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .subtitle { margin: 0; font-size: 16px; }
 .files { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.field input[type="file"] { max-inline-size: 100%; }
+.field input[type="file"] { inline-size: 100%; min-inline-size: 0; }
