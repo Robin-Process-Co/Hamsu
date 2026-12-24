@@ -123,3 +123,46 @@ export function auditHistoryNotice(audit: AuditHistorySection): string {
   }
   return "دسترسی به سابقهٔ ممیزی تأیید شد، اما فهرست رویدادهای آن هنوز در این صفحه نمایش داده نمی‌شود.";
 }
+
+/**
+ * Persian names for the keys the permissions page can grant (`GRANTABLE_PERMISSION_KEYS`). The
+ * key itself stays visible as secondary text. Catalog keys follow Docs/rbac.md §15 (D-149).
+ */
+export const PERMISSION_LABELS: LabelMap = {
+  "smtp:manage": "مدیریت تنظیمات ایمیل",
+  "registration_email_delivery:view": "مشاهدهٔ گزارش ارسال ایمیل",
+  "finnotech:manage": "مدیریت تنظیمات فین‌تک",
+  "identity:users:view": "مشاهدهٔ کاربران",
+  "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
+  "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
+  "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
+  "catalog:view": "مشاهدهٔ کاتالوگ محصول",
+  "catalog:manage": "مدیریت کاتالوگ محصول",
+  "catalog:publish": "انتشار قالب مشخصات فنی",
+  "opportunity_document:review": "بررسی اسناد فرصت",
+};
+
+/**
+ * Persian explanations for the error codes of `/api/rbac/grants`. They state why the request was
+ * refused and what the operator can do; the rule itself is never relaxed by the message.
+ */
+export const GRANT_ERROR_MESSAGES: LabelMap = {
+  CANNOT_GRANT_SELF:
+    "اعطای مجوز به حساب خودتان مجاز نیست. مجوزها فقط به حساب ادمین دیگری اعطا می‌شوند تا هیچ‌کس دسترسی خود را افزایش ندهد.",
+  USER_NOT_FOUND: "حساب ادمینی با این نام کاربری در سامانهٔ هویت ادمین پیدا نشد.",
+  GRANTEE_REQUIRED: "نام کاربری حساب ادمین گیرنده را وارد کنید.",
+  PERMISSION_NOT_GRANTABLE: "این مجوز از این صفحه قابل اعطا نیست.",
+  GRANT_ALREADY_ACTIVE: "این مجوز هم‌اکنون برای این حساب فعال است.",
+  FORBIDDEN_GRANT_ADMIN: "فقط مدیر ارشد می‌تواند مجوز اعطا یا لغو کند.",
+  FORBIDDEN: "فقط مدیر ارشد به مدیریت مجوزها دسترسی دارد.",
+  SETUP_INCOMPLETE: "ابتدا راه‌اندازی حساب ادمین را کامل کنید.",
+  UNAUTHORIZED: "نشست ادمین معتبر نیست. دوباره وارد شوید.",
+  GRANT_ID_REQUIRED: "مجوز موردنظر برای لغو مشخص نشده است.",
+  GRANT_NOT_FOUND: "این مجوز پیدا نشد یا پیش‌تر لغو شده است.",
+};
+
+/** Persian message for a grants API error; unknown codes fall back to the given generic text. */
+export function grantErrorMessage(code: unknown, fallback: string): string {
+  return typeof code === "string" && GRANT_ERROR_MESSAGES[code] ? GRANT_ERROR_MESSAGES[code] : fallback;
+}
+
