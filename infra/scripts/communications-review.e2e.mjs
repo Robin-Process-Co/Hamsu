@@ -109,14 +109,15 @@ for (const width of WIDTHS) {
         await unassigned.waitFor({ state: "detached" });
         await page.getByRole("tab", { name: /ارجاع‌شده به من/ }).click();
         await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: /^باز کردن/ }).first().click();
-        await page.locator("[data-review-keys] summary").click();
-        await page.locator("[data-review-fail]").check();
+        // The review badge covers the page foot on a narrow screen, so the switch is used from script.
+        const failSwitch = page.locator("[data-review-fail]");
+        await failSwitch.evaluate((input) => input.click());
         await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByRole("alert").filter({ hasText: "ثبت نشد" }));
         if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "پاسخ نمونه") throw new Error("text lost on failure");
         if (await page.getByRole("button", { name: "ارسال پاسخ" }).isDisabled()) throw new Error("button stays disabled");
-        await page.locator("[data-review-fail]").uncheck();
+        await failSwitch.evaluate((input) => input.click());
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));
       }
