@@ -155,7 +155,16 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 Identity publishes no event for these changes; the answer is read each time.
 
-## 6. Reconciliation of existing records — PROPOSED, not authorized
+## 6. Existing records — assessment only, migration NOT authorized
+
+**Owner decision of 2026-12-24:** duplicates are prevented, historical migration is not authorized, and only real legacy records are assessed, read-only and together with Agent2.
+
+| Question | Evidence needed | Known today |
+|---|---|---|
+| Does any real financial record exist? | Row counts of `invoice` and `allocation` in PG-competition | Not read: SSH is down. The deployed market services refuse every organizer and participant command, because identity never served the context they need. Records could therefore only come from outside the application. This is an inference, not a count |
+| Is any real company or person approved without a party? | The assessment below | Not read |
+
+If both answers are "none", the requirement is closed. The proposal below then falls away, and the kind `pre_contract_id` is removed from V13 before the merge. If records exist, the owner decides again.
 
 Migration V12 changes no existing record. A company or person approved before it therefore has no trading party until this runs.
 
