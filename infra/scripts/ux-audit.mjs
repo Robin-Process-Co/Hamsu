@@ -1,9 +1,10 @@
 // TASK 16 UX audit: screenshots and measured presentation defects of one surface, on loopback only.
 //
-//   SURFACE=main-public|main-review|admin-review BASE_URL=http://127.0.0.1:PORT node infra/scripts/ux-audit.mjs
+//   SURFACE=main-public|main-forms|main-review|admin-review BASE_URL=http://127.0.0.1:PORT node infra/scripts/ux-audit.mjs
 //
-// main-public is the real production build without a backend; the two review surfaces are the
-// synthetic design-review builds. The run records defects and fails only when a page cannot be
+// main-public is the real production build without a backend; main-forms is the same code with the
+// marketplace preview flag and simulated answers; the two review surfaces are the synthetic
+// design-review builds. The run records defects and fails only when a page cannot be
 // captured or a tested behaviour differs, so a presentation finding never blocks unrelated work.
 // An empty axe result is not WCAG conformance.
 import { createRequire } from "node:module";
@@ -34,6 +35,8 @@ const review = (target, lang, data = "ready") => async (page) => {
   const state = page.locator("select").filter({ has: page.locator('option[value="partial"]') });
   if (data !== "ready") await state.selectOption(data);
   await state.evaluate((el) => { el.closest("section").style.display = "none"; });
+  const titles = await page.locator("h1").allInnerTexts();
+  check(titles.length === 1, `one level-one heading, got ${titles.join(" | ")}`);
 };
 
 /** Counts in the navigation use the digits of the page language. */
@@ -41,6 +44,17 @@ const dashboard = (lang) => async (page) => {
   await review("", lang)(page);
   const badge = await page.locator('nav [class*="navBadge"]').first().textContent({ timeout: 5000 });
   check((lang === "fa" ? /^[۰-۹]+/ : /^[0-9]+/).test(badge.trim()), `a count in ${lang} digits, got ${badge}`);
+};
+
+/** Invoice numbers read left to right in both languages, also beyond six digits. */
+const finance = (lang) => async (page) => {
+  await review("#M07", lang)(page);
+  for (const tab of [2, 0]) {
+    await page.getByRole("tab").nth(tab).click();
+    const number = page.locator('[dir="ltr"], .ltr-isolate').filter({ hasText: /^INV-1405-(000001|1000000)$/ }).locator("visible=true").first();
+    await number.waitFor();
+    check((await number.evaluate((el) => getComputedStyle(el).direction)) === "ltr", "a left-to-right invoice number");
+  }
 };
 
 const admin = (route) => async (page) => {
@@ -350,17 +364,192 @@ const invoices = async (page) => {
   for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
 };
 
+/** A blank registration step: every message under its field, and the focus on the first one. */
+const blankRegistration = (lang, choices, first) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  for (const choice of choices) {
+    const group = page.locator('[role="group"][aria-labelledby="reg-question"]');
+    check((await group.locator("#reg-question").innerText()).trim() !== "", "a question above the choices");
+    await group.getByRole("button").nth(choice).click();
+  }
+  await page.locator('button[type="submit"]').click();
+  await page.waitForFunction((id) => document.activeElement?.id === id, first);
+  const invalid = await page.locator('form [aria-invalid="true"]').count();
+  check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
+};
+
+// ---- Main forms after the session ended. Every answer is SIMULATED; no identity service runs. ----
+const OPPORTUNITY = "00000000-0000-4000-8000-0000000007c1";
+const DRAFT_TITLE = "Sample title that must not be lost";
+const words = {
+  fa: { signIn: "ورود در برگهٔ تازه", resume: "وارد شدم، ادامه", confirm: "بررسی کردم", offer: "ثبت پیشنهاد" },
+  en: { signIn: "Sign in in a new tab", resume: "I have signed in, continue", confirm: "I have checked it", offer: "Submit offer" },
+};
+const simulatedCompetition = () => ({
+  opportunityId: OPPORTUNITY, title: "Synthetic competition", priceUnit: "USD/t", quantityUnit: "t", mode: "auction", divisible: true,
+  transactionCurrency: "USD", basePrice: "100", priceStep: "1", maxPriceStep: null, quantityCap: "500", minimumQuantity: "10", quantityStep: "10",
+  priceWeight: "70", quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null, fullCompletionRequired: false,
+  startTime: new Date(Date.now() - 3_600_000).toISOString(), endTime: new Date(Date.now() + 86_400_000).toISOString(), withdrawalDeadline: null,
+  ruleVersion: "1", status: "open", outcomeReason: null, activeOfferCount: 0, viewerIsOrganizer: false, viewerCanParticipate: true,
+  complianceRequired: false, viewerComplianceComplete: null, serverTime: new Date().toISOString(),
+});
+const simulatedAccount = (id) => ({
+  userAccountId: id, email: `${id}@example.test`, accountCategory: "non_iranian_individual", registrationLifecycle: "active_restricted",
+  emailVerified: true, passwordSet: true, limitedDashboard: true, verificationRequired: true, participationBlocked: true,
+  mobile: { recorded: false, e164Masked: null, ownershipMatchStatus: "not_checked", accessVerified: false, manuallyVerified: false, smsDeliverySupported: null, usableForRecovery: false },
+  verificationCases: [], visualKyc: "not_submitted", passportRecorded: false, nextSteps: [],
+  providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
+});
+
+async function mainForm(page, lang, route) {
+  const server = { signedIn: true, account: "account-one", failReads: false, commands: [] };
+  await page.route("**/api/v1/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (pathname === "/api/v1/auth/logout") { server.signedIn = false; return json(200, {}); }
+    if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
+    if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
+    if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    if (r.request().method() !== "GET") {
+      server.commands.push(r.request().postDataJSON());
+      return json(200, { status: "accepted", versionNo: 1, registrationNumber: "SYN-1", submissionTime: new Date().toISOString(), rank: 1 });
+    }
+    if (server.failReads) return json(503, { code: "UNAVAILABLE" });
+    if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
+    if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
+    if (pathname.endsWith("/my-offer")) return json(200, { offer: null, automaticBidding: null, versions: [], rejections: [] });
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return json(200, simulatedCompetition());
+    return json(503, { code: "UNAVAILABLE" });
+  });
+  await page.goto(`${BASE}${lang === "en" ? "/en" : ""}${route}`, { waitUntil: "load" });
+  // The account is read after hydration, so typing before this would not reach the form.
+  await page.waitForFunction(() => document.body.textContent.includes("account-one@example.test"));
+  const { signIn, resume, confirm } = words[lang];
+  const hold = (phase) => page.locator(`[data-session-hold="${phase}"]`);
+  /** `online` makes the page read its session at once, as a return to the tab does after 15 seconds. */
+  const readSession = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const held = async (phase, field, value) => {
+    await hold(phase).waitFor();
+    await page.waitForFunction((p) => document.activeElement?.getAttribute("data-session-hold") === p, phase);
+    check((await field.inputValue()) === value, "the typed text to be kept");
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+    check(!stored.includes(value) && !stored.includes(encodeURIComponent(value)), "no typed text outside component memory");
+    check((await page.evaluate(async () => (await indexedDB.databases()).length)) === 0, "no IndexedDB database");
+  };
+  return { server, signIn, resume, confirm, hold, readSession, held };
+}
+
+const typedDraft = async (page, lang) => {
+  const form = await mainForm(page, lang, "/opportunities/new");
+  const title = page.locator("#f-title");
+  await title.fill(DRAFT_TITLE);
+  return { ...form, title };
+};
+/** Expiry found by a read: the draft form stays, says so, and offers sign-in in a new tab. */
+const draftHeld = (lang) => async (page) => {
+  const f = await typedDraft(page, lang);
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  check((await page.getByRole("link", { name: f.signIn }).getAttribute("target")) === "_blank", "sign-in in a new tab");
+  await page.getByRole("button", { name: f.resume }).click();
+  await page.locator('[data-session-hold="ended"] [role="alert"] p').nth(2).waitFor(); // still not signed in
+  check(f.server.commands.length === 0, "no command");
+};
+const draftResumed = (lang) => async (page) => {
+  const f = await typedDraft(page, lang);
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  Object.assign(f.server, { signedIn: true, failReads: true });
+  await page.getByRole("button", { name: f.resume }).click();
+  await page.locator('[data-session-hold="ended"] [role="alert"] p').nth(2).waitFor(); // signed in, state not read
+  f.server.failReads = false;
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.held("review", f.title, DRAFT_TITLE);
+  await page.getByRole("button", { name: f.confirm }).click();
+  await f.hold("review").waitFor({ state: "detached" });
+  check((await f.title.inputValue()) === DRAFT_TITLE, "the typed text to be kept");
+  check(f.server.commands.length === 0, "nothing sent without the user");
+};
+/** Another account signed in: the form starts again empty. */
+const draftOtherAccount = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  Object.assign(f.server, { signedIn: true, account: "account-two" });
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.hold("ended").waitFor({ state: "detached" });
+  check((await f.title.inputValue()) === "", "no text of the other account");
+};
+/** An explicit sign-out in another tab removes the text at once and asks nothing. */
+const draftSignedOutElsewhere = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  const other = await page.context().newPage();
+  await other.route("**/api/**", (r) => r.abort());
+  await other.goto(`${BASE}/auth/support`);
+  await other.evaluate(() => { const c = new BroadcastChannel("hamsu-main-sign-out"); c.postMessage(null); });
+  await page.waitForURL(/\/auth\/login\?logged_out=1/);
+  await other.close();
+};
+/** An offer refused by an ended session: sent once only, by the user, after the review. */
+const offerHeld = (lang, finish) => async (page) => {
+  const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
+  const price = page.locator("#offer-price");
+  await price.fill("123");
+  await page.locator("#offer-quantity").fill("100");
+  await page.locator("#offer-rules").check();
+  f.server.signedIn = false;
+  const send = page.getByRole("button", { name: words[lang].offer, exact: true });
+  await send.click();
+  await f.held("ended", price, "123");
+  f.server.signedIn = true; // signed in again in another tab; the page has not been reviewed
+  await send.click();
+  await page.waitForTimeout(300);
+  check(f.server.commands.length === 0, "no offer from a held page");
+  if (!finish) return;
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.held("review", price, "123");
+  check(f.server.commands.length === 0, "no automatic replay");
+  await page.getByRole("button", { name: f.confirm }).click();
+  await send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  check(f.server.commands.length === 1 && f.server.commands[0].unitPrice === "123", "one offer, sent by the user");
+};
+/** Identity data is never kept: the verification page goes to sign-in. */
+const identityNotKept = async (page) => {
+  const f = await mainForm(page, "fa", "/verification");
+  await page.locator("#passport-number").fill("SYNTHETIC1");
+  f.server.signedIn = false;
+  await f.readSession();
+  await page.waitForURL(/\/auth\/login\?expired=1/);
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))),
+  "main-forms": () => [
+    ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
+    ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
+    ...both("draft-held", draftHeld),
+    ...both("offer-held", (lang) => offerHeld(lang, false)),
+    ...[
+      ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
+      ["draft-signed-out-elsewhere", draftSignedOutElsewhere], ["offer-resumed-fa", offerHeld("fa", true)],
+      ["offer-resumed-en", offerHeld("en", true)], ["identity-not-kept", identityNotKept],
+    ].map(([name, go]) => [name, go, DEEP_WIDTHS]),
+  ],
   "main-review": () => [
     ...both("dashboard", dashboard),
     ...["loading", "empty", "partial"].map((data) => [`dashboard-${data}-fa`, review("", "fa", data)]),
-    ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["finance", "#M07"], ["verification", "/verification"]]
+    ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["verification", "/verification"]]
       .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
+    ...both("finance", finance),
     ["market-empty-fa", review("#M02", "fa", "empty")],
   ],
   "admin-review": () => [
@@ -547,7 +736,7 @@ for (const r of results) {
   if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.pageErrors.length || r.cspViolations.length)
     lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
-writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : "SIMULATED (synthetic review build)", results }, null, 2));
+writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
 console.log(lines.join("\n"));
 process.exit(failed.length ? 1 : 0);

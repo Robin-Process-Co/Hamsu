@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [main-public, main-review, admin-review]
+        surface: [main-public, main-forms, main-review, admin-review]
     env:
       SURFACE: ${{ matrix.surface }}
       BASE_URL: http://127.0.0.1:3000
@@ -96,6 +96,11 @@ jobs:
           case "$SURFACE" in
             main-public)
               (cd frontend && npm run build)
+              (cd frontend && nohup npx next start -p 3000 -H 127.0.0.1 > /tmp/surface.log 2>&1 &)
+              ;;
+            main-forms)
+              # The deferred marketplace pages exist only in a build with this flag.
+              (cd frontend && NEXT_PUBLIC_MARKET_PREVIEW=1 NEXT_PUBLIC_API_BASE_URL="$BASE_URL" npm run build)
               (cd frontend && nohup npx next start -p 3000 -H 127.0.0.1 > /tmp/surface.log 2>&1 &)
               ;;
             main-review)

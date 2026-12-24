@@ -6,6 +6,7 @@
  * Idempotency-Key that stays the same across retries of the same user action.
  */
 import { fetchBrowserSession } from "@/lib/auth/api";
+import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { marketErrorCode } from "./error-code";
 import type {
@@ -65,12 +66,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
+    // A held page sends nothing until its user has seen the fresh state and confirmed it.
+    if (isHeld()) throw new MarketApiError("SESSION_HELD", 0);
     // The token is read just before the command so an expired session is seen as 401 here.
     let csrf: string;
     try {
       csrf = (await fetchBrowserSession()).csrfToken;
     } catch (err) {
       const unauthorized = (err as { code?: string } | null)?.code === "UNAUTHORIZED";
+      if (unauthorized) sessionEnded();
       throw new MarketApiError(unauthorized ? "UNAUTHORIZED" : "NETWORK", unauthorized ? 401 : 0);
     }
     headers["X-Hamsu-CSRF"] = csrf;
@@ -100,6 +104,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (response.ok || options.accept?.includes(response.status)) return payload as T;
   const body = (payload ?? {}) as { code?: unknown; details?: unknown };
   const code = marketErrorCode(response.status, body, options.tooLargeCode);
+  if (code === "UNAUTHORIZED" && method !== "GET") sessionEnded();
   throw new MarketApiError(code, response.status, body.details as Record<string, unknown> | undefined);
 }
 

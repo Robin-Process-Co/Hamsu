@@ -5,12 +5,13 @@ import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
+import { useKeepsTypedText } from "@/lib/auth/sessionHold";
 import { marketApi, newIdempotencyKey } from "@/lib/market/api";
 import { compareDecimal, formatDecimal, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
-import { useLoad } from "@/lib/market/useLoad";
+import { isRefusal, useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
 import { Check } from "./MarketFields";
 import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
@@ -135,6 +136,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  useKeepsTypedText(price !== "" || (competition.divisible && quantity !== (current?.quantity ?? "")) || minAcceptable !== (current?.minAcceptableQuantity ?? ""));
   // One key per distinct submission: an identical retry after a lost answer is replayed, not doubled.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
 
@@ -290,6 +292,7 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
   const [interval, setIntervalText] = useState(instruction ? String(instruction.intervalSeconds) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  useKeepsTypedText(limit !== (instruction?.limitPrice ?? "") || interval !== (instruction ? String(instruction.intervalSeconds) : ""));
   const parsedLimit = limit ? parseDecimal(limit) : null;
   const parsedInterval = interval ? parseDecimal(interval) : null;
   const intervalValid = interval === "" || (parsedInterval !== null && /^[1-9]\d{0,4}$/.test(parsedInterval));
@@ -520,7 +523,8 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   }, [ready]);
 
   if (competition.loading && !state) return <LoadingBlock label={t("market:loading")} />;
-  if (competition.error || !state) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
+  // A refresh that merely failed keeps the page and what was typed in it; a refusal does not.
+  if (!state || isRefusal(competition.error)) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
 
   const refreshAll = async () => {
     await Promise.all([competition.reload(), mine.reload(), allocations.reload()]);
@@ -634,6 +638,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         <Link href={`/market/${opportunityId}`}>{t("market:actions.viewTerms")}</Link>
       </nav>
 
+      {competition.error ? <Alert tone="warning">{t("market:workspace.stale")}</Alert> : null}
       {state.status === "cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
       {state.status === "closed_no_winner" ? (
         <Alert tone="info">

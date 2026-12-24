@@ -4,6 +4,7 @@ import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextAreaField, TextField } from "@/components/ui/TextField";
+import { useKeepsTypedText } from "@/lib/auth/sessionHold";
 import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import {
   allowedPackaging, allowedUnits, attributeProblems, categoryTree, documentGaps, findCategory, formatDay, labelOf,
@@ -66,6 +67,7 @@ export function OpportunityForm({ draft }: Props) {
   // Stages before the one a saved draft reopens at were already passed, so their gaps are shown.
   const [shown, setShown] = useState<Set<number>>(() => new Set(draft ? Array.from({ length: step }, (_, i) => i) : []));
   const [dirty, setDirty] = useState(false);
+  useKeepsTypedText(dirty);
   const [busy, setBusy] = useState<"save" | "next" | "submit" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [savedOnce, setSavedOnce] = useState(false);
@@ -186,11 +188,6 @@ export function OpportunityForm({ draft }: Props) {
       setSavedOnce(true);
       return { id: created.opportunityId, version: created.rowVersion ?? "", created: true };
     } catch (err) {
-      if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        leaving.current = true;
-        void router.replace("/auth/login?expired=1");
-        return null;
-      }
       const field = isMarketApiError(err) ? (err.details?.field as string | undefined) : undefined;
       if (field && stepOf(field) !== step) go(stepOf(field));
       setError(err);

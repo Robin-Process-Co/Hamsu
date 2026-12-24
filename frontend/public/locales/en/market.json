@@ -331,6 +331,7 @@
     "showLess": "Show fewer"
   },
   "workspace": {
+    "stale": "The competition state could not be refreshed and may be out of date. It is retried automatically.",
     "title": "Competition",
     "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
     "sections": "Sections of this competition",
@@ -444,7 +445,9 @@
     "showAll": "Show all {{n}} entries"
   },
   "errors": {
-    "UNEXPECTED": "Something went wrong on our side. Nothing was changed. Try again.",
+    "UNEXPECTED": "Something went wrong on our side. If you had sent a request, check its state before trying again.",
+    "UNAUTHORIZED": "This request was not carried out because your session had ended.",
+    "SESSION_HELD": "This request was not sent. Check the message at the top of the page first.",
     "NETWORK": "No answer from the server. Check your connection and try again.",
     "NOT_FOUND": "This item does not exist or you cannot see it.",
     "VALIDATION_FAILED": "Some values are not valid. Check them and try again.",
