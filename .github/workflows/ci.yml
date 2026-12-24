@@ -332,3 +332,63 @@ jobs:
         run: |
           npm ci
           node src/lib/market-admin-policy.test.cjs
+
+  notification:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: notification
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d notification"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
+    env:
+      FLYWAY_IMAGE: flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Flyway — V1 baseline, upgrade, repeat and validate
+        run: |
+          set -euo pipefail
+          fly() {
+            docker run --rm --network host \
+              -v "$PWD/services/notification-service/flyway/sql:/flyway/sql:ro" \
+              "$FLYWAY_IMAGE" \
+              -url="jdbc:postgresql://localhost:5432/notification" -user=hamsu -password=test \
+              -locations=filesystem:/flyway/sql "$@"
+          }
+          fly -target=1 migrate
+          fly migrate
+          fly migrate | tee /tmp/flyway-repeat.log
+          grep -q "No migration necessary" /tmp/flyway-repeat.log
+          fly validate
+      - run: npm ci
+      - run: npm run build:shared
+      - run: npm run lint -w @hamsu/notification-service
+      - run: npm test -w @hamsu/notification-service
+      - run: npm run test:integration -w @hamsu/notification-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/notification
+          RABBITMQ_URL: amqp://guest:guest@localhost:5672
+      - run: npm run build -w @hamsu/notification-service
