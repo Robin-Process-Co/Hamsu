@@ -130,9 +130,36 @@ Alert subjects and the English texts above; the verification email subject; reci
 | Cost | one small virtual host and, if not self-hosted, one heartbeat service; no price is quoted here |
 | Failure behaviour | an unreadable answer counts as a failure; the probe changes nothing in Hamsu |
 
-Alerts carry no personal data, address or message text, and the heartbeat URL is a secret. Interval, failure count, recipients and escalation are proposals until the owner approves them. Reviewed by Agent1 from a summary.
+Alerts carry no personal data, address or message text, and the heartbeat URL is a secret. Interval, failure count, recipients and escalation are proposals until the owner approves them. Read by Agent1 at `792ac51`; security review and owner approval pending.
 
 The script today reports on the first failing run and does not require 3; that is work for after approval.
+
+**Status (owner, 2026-12-25, relayed by Agent1):** no monitoring tunnel is authorized. Nothing is provisioned, no endpoint exposed and no connectivity set up. The two designs below are proposals only.
+
+**Design A — tunnel**
+
+- **Isolation:** the tunnel would end in a dedicated forwarder container joined only to an internal network it shares with the broker's management listener and `notification-service`. It forwards two fixed method-and-path pairs and refuses all else. It joins no Admin or public network, and gets no Docker socket or host network. The management listener also serves write routes, so the limit rests on the forwarder's path list and on the broker user's rights; both need a test.
+- **Credentials:** none exists yet. Proposed: the tunnel key pair is made on the monitor host and only its public half reaches the Hamsu side; the infrastructure owner (Agent1's area) issues the broker user and the status credential and keeps them in Vault; 90-day rotation, with two valid at once during a change.
+- **Revocation:** tunnel: remove the peer's public key; broker: delete the user; status: disable the service client. A compromised monitor host: all three at once, stop the forwarder, rebuild the host, issue new ones. It could have read queue names, counts and service states.
+- **Audit:** the forwarder logs time, peer, path and result of each request and each tunnel connect and disconnect, without headers, into the host's log retention. Whether the broker logs logins at the needed detail is not verified.
+
+**Design B — outbound heartbeat only, no tunnel**
+
+The probe runs on the Hamsu host and sends, every 60 s, an outbound HTTPS message with failure names, counts and a timestamp, signed with a key held in Vault, to an external receiver that alerts on a failure report, on a bad signature and on silence for 5 minutes.
+
+| | A: tunnel | B: heartbeat |
+|---|---|---|
+| Path into Hamsu | yes (outward-opened, still reachable through) | none |
+| Sees a host or network outage | yes | yes, as silence, without a cause |
+| Probe survives host failure | yes | no |
+| A compromised Hamsu host can lie | partly (answers can be faked) | yes, fully (it holds the signing key) |
+| A compromised monitor reaches Hamsu | two read endpoints | nothing |
+| New secrets | three | one |
+| Security review | new access path | outbound egress only, still needs approval |
+
+B is the smaller step and is what this document recommends first.
+
+**Independent delivery (both):** alerts leave through the receiver's own provider account and never through Hamsu's SMS, SMTP or broker.
 
 ## 3A. SMS adapter acceptance (Finnotech and Magfa: BLOCKED without official documents)
 
