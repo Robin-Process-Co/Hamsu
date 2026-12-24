@@ -194,6 +194,14 @@ check("Super Admin role: support commands follow the role in the real exchanged 
   assert.equal(await support(rootSession), root.id);
   assert.equal(await support(aliceSession), "PERMISSION_KEY_NOT_APPROVED");
 });
+check("Super Admin role: once it is removed, the next command of the same open session is refused", async () => {
+  const former = await createOperator("op-former-root", ["super_admin"]);
+  const session = await signIn(former);
+  const command = async () => outcome(identity.authorizeSuperAdminCommand(headers(service, await operatorToken(session, REQUEST)), "support.tickets.create", "sensitive"));
+  assert.equal(await command(), former.id);
+  await kc("DELETE", `/users/${former.id}/role-mappings/realm`, [(await kc("GET", "/roles/super_admin")).body]);
+  assert.equal(await command(), "PERMISSION_KEY_NOT_APPROVED");
+});
 check("session renewal: parallel commands with an expired session token do not end the session", async () => {
   await query(`UPDATE admin_auth_session SET access_token_ciphertext = NULL WHERE session_id = $1`, [aliceSession.sessionId]);
   const expired = { ...aliceSession, accessToken: null };
