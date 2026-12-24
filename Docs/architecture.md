@@ -516,6 +516,29 @@ Database passwords rotate **quarterly**.
 
 **Decision D-141 — Final KYC decide only:** The Admin backend checks current `kyc:decide` (D-076) and does not send a command when that check is denied or Admin RBAC is unavailable. The command caller is the confidential Admin IdP client `hamsu-admin-kyc-command` (`client_credentials`, 60-second access token, audience `hamsu-identity-kyc-command`, client identity in the issued `azp` claim). The client secret is Vault-rendered for the Admin backend only. `identity-service` verifies that token on `POST /internal/identity/kyc/final-decision` and applies the case transition and audit. It does not resolve Admin RBAC and does not read the Admin database (D-058). Admin still does not write identity business tables (D-059). An operator token is not the caller credential. The route is not on the public gateway. Other Admin command APIs remain on D-060.
 
+**Decision D-161 — Verifiable operator identity in command APIs:** On every Admin command call, the main-plane service authenticates two things:
+- the calling service, by its own confidential Admin IdP client token (as in D-141)
+- the acting operator, by a cryptographically verifiable operator token, or by a delegated-token mechanism the owner has approved
+
+Rules:
+- An operator id in a header or body is never trusted. If one is present and differs from the token, the command is refused.
+- Issuer, audience, signature, expiry and the applicable authorization are validated for both tokens.
+- For sensitive commands, the operator's current eligibility, session and effective permission are verified at command time.
+- Audit records hold both the service and the operator.
+
+Amended 2026-12-24:
+- The delegated mechanism is Keycloak standard token exchange by `hamsu-admin-panel`, giving one audience per API.
+- Operator tokens live at most 60 s. Sensitive commands get a fresh, single-use token per call.
+- The contract is in `proposals/admin-operator-lifecycle.md` §15.2.
+
+Until a service implements this decision, it does not conform.
+
+**Decision D-163 — Admin token issuers and key delivery:**
+- Admin command tokens come only from `hamsu-admin`.
+- Main-plane services never connect to the Admin Keycloak. They receive its public signing keys one way through Vault, written by an Admin-plane publisher, with rotation overlap and fail-closed staleness. Private keys are never distributed.
+- Main-plane service-to-service tokens come from a separate `hamsu-services` realm on the main Keycloak, with one client per service and audience-restricted scopes (`proposals/admin-operator-lifecycle.md` §15.4).
+- The current `ADMIN_OIDC_JWKS_URL` path into `keycloak-admin` does not conform and is removed at cutover.
+
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 
 **Decision D-130 — Super Admin bootstrap (product journey pointer):** Initial singleton Super Admin provisioning and the mandatory first-login setup sequence (development bootstrap credentials, password change, verified TOTP enrollment, server-side gating until both complete) are documented in [`user-stories/super-admin.md`](user-stories/super-admin.md). Redeployment or repeated initialization must not recreate the Super Admin, reset a completed password change, or remove verified TOTP enrollment. Completing bootstrap does not weaken D-054–D-060 isolation and does not expand permissions beyond `rbac.md`. **IP-based** Admin Panel access restrictions remain a deferred future security enhancement and are **not** an acceptance blocker for that subsection; do not describe them as currently implemented here.
