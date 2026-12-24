@@ -137,6 +137,64 @@ async function migrationKeepsHistory() {
   assert.equal(found.approved_companies_whose_last_registry_answer_did_not_pass, 2);
 }
 
+/** Check digits by the ISO 7064 definition, computed here independently of the service. */
+function leiRemainder(text: string): number {
+  let remainder = 0;
+  for (const c of text) for (const d of String(parseInt(c, 36))) remainder = (remainder * 10 + Number(d)) % 97;
+  return remainder;
+}
+const withLeiCheck = (base: string) => base + String(98 - leiRemainder(`${base}00`)).padStart(2, "0");
+
+type Rule = [party: PartyType, scheme: string, country: string, jurisdiction: string, authority: string, pattern: string, establishes: boolean];
+const RULES: Rule[] = [
+  ["natural_person", "passport", "DE", "", "", "[A-Z0-9]{8,9}", true],
+  ["natural_person", "passport", "TR", "", "", "[A-Z0-9]{8,9}", true],
+  ["natural_person", "passport", "FR", "", "", "[A-Z0-9]{7,9}", true],
+  ["natural_person", "national_identity_document", "DE", "", "REG-N", "[A-Z0-9]{9}", true],
+  ["natural_person", "residence_identifier", "IR", "", "REG-R", "[0-9]{6}", true],
+  ["legal_entity", "company_registration", "US", "US-DE", "REG-A", "[0-9]{7}", true],
+  ["legal_entity", "company_registration", "US", "US-NY", "REG-B", "[0-9]{7}", true],
+  ["legal_entity", "company_registration", "DE", "DE", "REG-C", "HRB[0-9]{1,6}", true],
+  ["legal_entity", "tax_identifier", "US", "", "REG-T", "[0-9]{9}", false],
+  ["legal_entity", "lei", "", "", "", "[A-Z0-9]{20}", false],
+];
+async function draftPolicy(version: number, rules: Rule[]) {
+  await query(`INSERT INTO identity_policy_version (policy_version, prepared_by) VALUES ($1,'maker')`, [version]);
+  for (const rule of rules) {
+    await query(
+      `INSERT INTO identity_evidence_rule (policy_version, party_type, identifier_scheme, issuing_country, jurisdiction, issuing_authority, value_pattern, can_establish_party)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [version, ...rule]);
+  }
+}
+const approvePolicy = (version: number, by = "checker") => query(
+  `UPDATE identity_policy_version SET status = 'approved', approved_by = $2, approval_reference = 'synthetic', approved_at = NOW() WHERE policy_version = $1`, [version, by]);
+
+/** A draft accepts nothing, its author cannot approve it, and an approved version is frozen. */
+async function policyLifecycle() {
+  await draftPolicy(1, RULES);
+  const accepted = () => query(`SELECT 1 FROM identity_policy_version WHERE status = 'approved'`).then((r) => r.rows.length);
+  assert.equal(await accepted(), 0);
+  await assert.rejects(() => approvePolicy(1, "maker"), /identity_policy_approval_check/);
+  await assert.rejects(() => query(`INSERT INTO identity_policy_version (policy_version, status, prepared_by) VALUES (9,'approved','maker')`), /only moves from draft/);
+  for (const bad of [
+    ["natural_person", "passport", "DEU", "", "", ".*", true], ["natural_person", "passport", "IR", "", "", ".*", true],
+    ["natural_person", "passport", "DE", "", "REG-N", ".*", true], ["natural_person", "national_identity_document", "DE", "", "", ".*", true],
+    ["legal_entity", "company_registration", "US", "", "REG-A", ".*", true], ["legal_entity", "company_registration", "US", "DE", "REG-A", ".*", true],
+    ["natural_person", "ir_person_national_id", "IR", "", "", ".*", true], ["legal_entity", "passport", "DE", "", "", ".*", true],
+  ] as Rule[]) {
+    await assert.rejects(() => query(
+      `INSERT INTO identity_evidence_rule (policy_version, party_type, identifier_scheme, issuing_country, jurisdiction, issuing_authority, value_pattern, can_establish_party)
+       VALUES (1,$1,$2,$3,$4,$5,$6,$7)`, bad), /identity_evidence_rule_shape_check/, JSON.stringify(bad));
+  }
+  await approvePolicy(1);
+  assert.equal(await accepted(), 1);
+  await assert.rejects(() => query(`UPDATE identity_evidence_rule SET value_pattern = '.*'`), /draft policy version only/);
+  await assert.rejects(() => query(`DELETE FROM identity_evidence_rule`), /draft policy version only/);
+  await assert.rejects(() => query(`UPDATE identity_policy_version SET status = 'draft'`), /only moves from draft/);
+  await draftPolicy(2, RULES.slice(0, 1));
+  await assert.rejects(() => approvePolicy(2), /identity_policy_one_approved_uq/, "one approved version at a time");
+}
+
 /**
  * The evidence model for foreign parties. Their review procedure is not approved, so no request
  * reaches it; the resolver is called directly with evidence that stands in for a verified case.
@@ -157,6 +215,10 @@ async function foreignParties() {
     ({ scheme: "passport", issuingCountry, value, ...more });
   const taken = "TRADING_PARTY_ALREADY_EXISTS";
   const refused = "PARTY_IDENTITY_NOT_VERIFIABLE";
+
+  // Without an approved policy no foreign evidence is accepted, whoever asks.
+  assert.equal(await code(() => create("natural_person", passport("C01X00T47"))), refused);
+  await policyLifecycle();
 
   // One person: an expired passport, its renewal, a second nationality and a residence permit.
   const person = await create("natural_person", passport("C01X00T47", "DE", { expiresOn: "2020-01-01" }));
@@ -200,7 +262,27 @@ async function foreignParties() {
   assert.equal((await evidenceOf(delaware)).length, 2, "one company, two registers");
   assert.equal(await code(() => create("legal_entity", register("1234567", "us-de", "reg-a"))), taken);
 
+  // Supporting evidence belongs to a known party; it never opens one, and a taken one is refused.
+  const tax: VerifiedIdentifier = { scheme: "tax_identifier", issuingCountry: "US", authority: "REG-T", value: "12-3456789" };
+  const lei = (value: string): VerifiedIdentifier => ({ scheme: "lei", value });
+  assert.equal(await code(() => create("legal_entity", tax)), refused);
+  await add(delaware, tax);
+  // A synthetic LEI with a correct check, and one with two characters exchanged.
+  await add(delaware, lei(withLeiCheck("HAMSU0SYNTHETIC001")));
+  assert.equal(await code(() => add(delaware, lei(withLeiCheck("HAMSU0SYNTHETIC002").replace("HA", "AH")))), refused);
+  const similar = await create("legal_entity", register("7654321", "US-DE", "REG-A"));
+  assert.equal(await code(() => add(similar, tax)), taken, "conflicting evidence is refused, not merged");
+
+  // The document must belong to the case that verified it.
+  const document = uuidv4();
+  await query(`INSERT INTO verification_document (verification_document_id, verification_case_id, document_code, object_key, uploaded_at) VALUES ($1,$2,'synthetic','synthetic',NOW())`, [document, evidenceCase]);
+  await add(stranger, passport("FR00003", "FR", { documentId: document, validFrom: "2025-01-01", expiresOn: "2035-01-01" }));
+  assert.equal(await code(() => add(stranger, passport("FR00004", "FR", { documentId: uuidv4() }))), refused);
+  assert.equal(await code(() => add(stranger, passport("FR00005", "FR", { validFrom: "2035-01-01", expiresOn: "2025-01-01" }))), refused);
+
   for (const [type, evidence] of [
+    ["natural_person", passport("P0000001", "GB")],
+    ["natural_person", passport("TOOLONG0000001")],
     ["legal_entity", register("1", undefined, "REG-A")],
     ["legal_entity", register("1", "US-DE")],
     ["legal_entity", register("1", "DE", "REG-A")],
@@ -222,6 +304,11 @@ async function foreignParties() {
   const waiting = await contexts.forAccount(account);
   assert.deepEqual([waiting.partyId, waiting.verified], [person, false]);
   assertClosed(waiting, "IDENTITY_NOT_VERIFIED");
+
+  // A retired policy accepts nothing new, and its history stays.
+  await query(`UPDATE identity_policy_version SET status = 'retired' WHERE policy_version = 1`);
+  assert.equal(await code(() => create("natural_person", passport("NEW00002"))), refused);
+  assert.equal((await evidenceOf(person)).length, 4);
 }
 
 async function run() {

@@ -2,6 +2,7 @@ import { Controller, Get, Header, Param, ParseUUIDPipe, Req } from "@nestjs/comm
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
+import { resolveRecordedParty } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
 import { requireParticipationCaller } from "./service-caller";
 
@@ -54,5 +55,48 @@ export class ParticipationContextController {
       caller, partyResolved: context.partyId !== null, participantAllowed: context.participant.allowed,
     });
     return context;
+  }
+
+  @Get("internal/identity/trading-party-resolution/:recordedId")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "The canonical trading party for an id that a service recorded earlier",
+    description:
+      "Exactly one answer per id. partyId is the final party, never an intermediate one. An id without an approved mapping, " +
+      "known or not, is `unmapped` and must not be replaced by a guess. The answer grants nothing.",
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["contractVersion", "recordedId", "status", "partyId", "reason", "steps"],
+      properties: {
+        contractVersion: { type: "integer", enum: [1] },
+        recordedId: { type: "string", format: "uuid" },
+        status: { type: "string", enum: ["canonical", "mapped", "unmapped"] },
+        partyId: { type: "string", format: "uuid", nullable: true },
+        reason: { type: "string", enum: ["NO_APPROVED_MAPPING"], nullable: true },
+        steps: {
+          type: "array",
+          items: {
+            type: "object", required: ["mappingId", "kind", "partyId", "effectiveAt"],
+            properties: {
+              mappingId: { type: "string", format: "uuid" },
+              kind: { type: "string", enum: ["party_join", "pre_contract_id"] },
+              partyId: { type: "string", format: "uuid" },
+              effectiveAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async resolve(@Req() req: Request, @Param("recordedId", ParseUUIDPipe) recordedId: string) {
+    const caller = await requireParticipationCaller(req.headers.authorization);
+    const resolution = await resolveRecordedParty(recordedId);
+    logInfo("identity-service", "trading_party_resolution_read", { caller, status: resolution.status });
+    return resolution;
   }
 }

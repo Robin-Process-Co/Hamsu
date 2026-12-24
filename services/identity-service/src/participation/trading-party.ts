@@ -10,24 +10,22 @@ import type { PoolClient } from "pg";
 export type PartyType = "natural_person" | "legal_entity";
 
 export type VerifiedIdentifier = {
-  scheme:
-    | "ir_person_national_id"
-    | "ir_company_national_id"
-    | "passport"
-    | "national_identity_document"
-    | "residence_identifier"
-    | "company_registration";
-  /** ISO 3166-1 alpha-2 country that issued the identifier; not the holder's nationality. */
-  issuingCountry: string;
-  /** Company registrations only: the country, or its subdivision or zone, such as "US-DE". */
+  /** Two Iranian national identifiers, or any kind an approved identity policy accepts. */
+  scheme: string;
+  /** ISO 3166-1 alpha-2 country that issued the identifier, not the holder's nationality. A LEI has none. */
+  issuingCountry?: string;
+  /** The issuing country, or its subdivision or zone such as "US-DE"; required for a company registration. */
   jurisdiction?: string;
-  /** Code of the issuing authority; required for every foreign kind except a passport, which has none. */
+  /** Code of the issuing authority; a passport and a LEI have none, every other foreign kind needs it. */
   authority?: string;
   value: string;
+  validFrom?: string;
   /** Last day of validity, YYYY-MM-DD. An expired document still points to its party. */
   expiresOn?: string;
   /** The earlier identifier of the same party that this one replaces, for example at a renewal. */
   replaces?: string;
+  /** The reviewed document, a `verification_document` of the same case. */
+  documentId?: string;
 };
 
 type DecidedCase = { verification_case_id: string; case_kind: string; party_id: string };
@@ -92,12 +90,15 @@ async function establishIranianPerson(client: PoolClient, decided: DecidedCase):
 export async function createParty(
   client: PoolClient, partyType: PartyType, verificationCaseId: string, evidence: VerifiedIdentifier[],
 ): Promise<string> {
-  if (evidence.length === 0) throw notVerifiable("No verified identifier was given");
   const { rows } = await client.query<{ id: string }>(
     `INSERT INTO trading_party (party_type) VALUES ($1) RETURNING trading_party_id AS id`, [partyType]);
   // One order for everyone, so that two cases with the same evidence cannot deadlock.
   const ordered = evidence.map(normalize).sort((a, b) => (key(a) < key(b) ? -1 : 1));
-  for (const item of ordered) await insertIdentifier(client, rows[0].id, partyType, verificationCaseId, item);
+  let established = false;
+  for (const item of ordered) {
+    if (await insertIdentifier(client, rows[0].id, partyType, verificationCaseId, item)) established = true;
+  }
+  if (!established) throw notVerifiable("None of the evidence may establish a party");
   return rows[0].id;
 }
 
@@ -109,12 +110,13 @@ export async function addVerifiedIdentifier(
   client: PoolClient, partyId: string, verificationCaseId: string, evidence: VerifiedIdentifier,
 ): Promise<void> {
   const { rows } = await client.query<{ party_type: PartyType }>(
-    `SELECT party_type FROM trading_party WHERE trading_party_id = $1`, [partyId]);
-  if (!rows[0]) throw notVerifiable("The trading party does not exist");
+    `SELECT party_type FROM trading_party p WHERE trading_party_id = $1
+       AND NOT EXISTS (SELECT 1 FROM trading_party_mapping m WHERE m.recorded_id = p.trading_party_id)`, [partyId]);
+  if (!rows[0]) throw notVerifiable("The trading party does not exist or was joined to another one");
   await insertIdentifier(client, partyId, rows[0].party_type, verificationCaseId, normalize(evidence));
 }
 
-type Normalized = VerifiedIdentifier & { jurisdiction: string; authority: string };
+type Normalized = VerifiedIdentifier & { issuingCountry: string; jurisdiction: string; authority: string };
 const key = (i: Normalized) => [i.scheme, i.issuingCountry, i.jurisdiction, i.authority, i.value].join("|");
 
 /**
@@ -128,41 +130,62 @@ function normalize(item: VerifiedIdentifier): Normalized {
       .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   return {
     ...item,
-    issuingCountry: upper(item.issuingCountry),
+    issuingCountry: upper(item.issuingCountry ?? ""),
     jurisdiction: upper(item.jurisdiction ?? ""),
     authority: upper(item.authority ?? ""),
     value: asciiDigits(upper(item.value)).replace(/[\s./\\_-]+/g, ""),
   };
 }
 
+/** ISO 17442: the last two characters of a LEI are an ISO 7064 MOD 97-10 check. */
+function leiIsValid(value: string): boolean {
+  if (!/^[A-Z0-9]{18}[0-9]{2}$/.test(value)) return false;
+  return BigInt(value.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))) % 97n === 1n;
+}
+
+/** Returns whether this evidence may establish a party; supporting evidence may not. */
 async function insertIdentifier(
   client: PoolClient, partyId: string, partyType: PartyType, caseId: string, item: Normalized,
-): Promise<void> {
+): Promise<boolean> {
+  let rule: { id: string | null; establishes: boolean } = { id: null, establishes: true };
+  if (item.scheme !== "ir_person_national_id" && item.scheme !== "ir_company_national_id") {
+    const found = await client.query<{ id: string; establishes: boolean }>(
+      `SELECT r.identity_evidence_rule_id AS id, r.can_establish_party AS establishes
+       FROM identity_evidence_rule r JOIN identity_policy_version v USING (policy_version)
+       WHERE v.status = 'approved' AND r.party_type = $1 AND r.identifier_scheme = $2 AND r.issuing_country = $3
+         AND r.jurisdiction = $4 AND r.issuing_authority = $5`,
+      [partyType, item.scheme, item.issuingCountry, item.jurisdiction, item.authority],
+    );
+    if (!found.rows[0]) throw notVerifiable("No approved identity policy accepts this evidence");
+    if (item.scheme === "lei" && !leiIsValid(item.value)) throw notVerifiable("The LEI is not valid");
+    rule = found.rows[0];
+  }
   let inserted;
   try {
     inserted = await client.query(
       `INSERT INTO trading_party_identifier (
          trading_party_id, party_type, identifier_scheme, issuing_country, jurisdiction, issuing_authority,
-         identifier_value, expires_on, replaces_identifier_id, verification_case_id
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         identifier_value, expires_on, replaces_identifier_id, verification_case_id, valid_from,
+         verification_document_id, identity_evidence_rule_id
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        ON CONFLICT ON CONSTRAINT trading_party_identifier_uq DO NOTHING`,
       [partyId, partyType, item.scheme, item.issuingCountry, item.jurisdiction, item.authority, item.value,
-        item.expiresOn ?? null, item.replaces ?? null, caseId],
+        item.expiresOn ?? null, item.replaces ?? null, caseId, item.validFrom ?? null, item.documentId ?? null, rule.id],
     );
   } catch (err) {
-    // 23514: the format or scheme rule of the table. 23503: "replaces" names another party's document.
+    // 23514: the format or the policy refuses it. 23503: "replaces" or the document belongs elsewhere.
     if (["23514", "23503"].includes((err as { code?: string }).code ?? "")) {
       throw notVerifiable("The identifier is not acceptable evidence for this party");
     }
     throw err;
   }
-  if (inserted.rowCount) return;
+  if (inserted.rowCount) return rule.establishes;
   const owner = await client.query<{ id: string }>(
     `SELECT trading_party_id AS id FROM trading_party_identifier
      WHERE identifier_scheme = $1 AND issuing_country = $2 AND jurisdiction = $3 AND issuing_authority = $4 AND identifier_value = $5`,
     [item.scheme, item.issuingCountry, item.jurisdiction, item.authority, item.value],
   );
-  if (owner.rows[0]?.id === partyId) return;
+  if (owner.rows[0]?.id === partyId) return rule.establishes;
   // Seen by the reviewer only. The applicant's case stays under review and says nothing about it.
   throw new ConflictException({
     code: "TRADING_PARTY_ALREADY_EXISTS",
