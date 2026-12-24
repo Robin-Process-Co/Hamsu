@@ -1,29 +1,23 @@
-/**
- * Admin Panel server-side client → main-plane identity support command APIs.
- * Browser never calls identity with Admin tokens directly without this BFF.
- */
+import type { AdminSession } from "./admin-auth-service";
+import { sendIdentityCommand } from "./kyc-command-client";
 
 function identityBase(): string {
-  return (
-    process.env.IDENTITY_SUPPORT_API_BASE?.replace(/\/$/, "") ||
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-    "http://localhost:8000"
-  );
+  return (process.env.IDENTITY_SUPPORT_API_BASE || "http://identity-service:3001").replace(/\/$/, "");
 }
 
-export async function identitySupportFetch(
-  path: string,
-  init: { method?: string; token: string; body?: unknown },
+/**
+ * Admin backend → identity support commands, on the internal network only (Decision D-161).
+ * The operator's session token never leaves the Admin backend: each call carries the service
+ * token and an operator token that only identity-service accepts.
+ */
+export function identitySupportCommand(
+  session: AdminSession,
+  operation: "tickets",
+  input: { method: "GET" | "POST"; body?: unknown },
 ): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${identityBase()}${path}`, {
-    method: init.method || "GET",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${init.token}`,
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: init.body ? JSON.stringify(init.body) : undefined,
+  return sendIdentityCommand(session, `${identityBase()}/internal/identity/support/${operation}`, {
+    method: input.method,
+    body: input.method === "GET" ? undefined : input.body,
+    sensitive: input.method !== "GET",
   });
-  const body = await response.json().catch(() => ({}));
-  return { status: response.status, body };
 }

@@ -41,6 +41,8 @@ jobs:
           cache: npm
       - run: npm install
       - run: npm run build:shared
+      - name: Admin command contract — tokens, key delivery, publisher
+        run: npm test -w @hamsu/shared
       - run: npm run build:services
       - run: npm run test -w @hamsu/identity-service
 
@@ -359,6 +361,44 @@ jobs:
           grep -q "No migration necessary" /tmp/v10-repeat.log
           fly validate
           sql < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: Flyway — the deployed baseline (V5) takes the whole integrated sequence V6 to V10
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          # An isolated representation of the baseline read on the development host on 2026-12-24:
+          # opportunity and competition at V5, built from the same files whose checksums matched.
+          for service in opportunity competition; do
+            db="${service}_baseline"
+            docker exec "$pg" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${db}"
+            fly() {
+              docker run --rm --network host \
+                -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
+                "$FLYWAY_IMAGE" \
+                -url="jdbc:postgresql://localhost:5432/${db}" -user=hamsu -password=test \
+                -locations=filesystem:/flyway/sql "$@"
+            }
+            fly -target=5 migrate
+            test "$(docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success")" = "5"
+            fly migrate
+            fly validate
+            docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
+          done
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10"
+          docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: The competition-service image has a usable Solar Hijri calendar (D-180)
+        run: |
+          set -euo pipefail
+          docker build -q -f services/competition-service/Dockerfile -t hamsu/competition-service:ci-calendar .
+          docker run --rm --network none hamsu/competition-service:ci-calendar node -e '
+            const n = require("./dist/competition/invoice-number");
+            for (const [year, start] of n.KNOWN_YEAR_STARTS) {
+              const at = Date.parse(start);
+              const got = [n.solarHijriYear(new Date(at - 1)), n.solarHijriYear(new Date(at))];
+              if (got[0] !== year - 1 || got[1] !== year) { console.error("wrong year at", start, got); process.exit(1); }
+            }
+            console.log("image calendar verified: node " + process.version + ", icu " + process.versions.icu + ", tz " + process.versions.tz
+              + ", years " + n.KNOWN_YEAR_STARTS.map((y) => y[0]).join(","));
+          '
       - run: npm install
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service -w @hamsu/contract-service
@@ -392,3 +432,92 @@ jobs:
           node src/lib/market-admin-policy.test.cjs
           node src/lib/config-admin-policy.test.cjs
           node src/lib/finance-corrections-policy.test.cjs
+
+  # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
+  # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
+  # users; every credential is generated in the job and never printed.
+  admin-operator-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: identity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - name: Create the Admin database
+        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -c "CREATE DATABASE admin"
+      - run: npm install
+      - run: npm run build:shared
+      - run: npm run build -w @hamsu/identity-service
+      - run: npm ci
+        working-directory: admin
+      - name: Operator contract with real Keycloak and Vault
+        run: bash infra/scripts/admin-operator-contract.integration.sh
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+
+  admin-command-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: identity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - name: Create the Admin database and a disposable read-only identity role
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -q \
+            -c "CREATE DATABASE admin" \
+            -c "CREATE ROLE identity_read LOGIN PASSWORD 'test' NOSUPERUSER NOINHERIT" \
+            -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
+      - run: npm ci
+        working-directory: admin
+      - name: Admin KYC and support commands
+        working-directory: admin
+        run: node src/lib/kyc-review.integration.test.cjs
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+          IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity

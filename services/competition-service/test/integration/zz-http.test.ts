@@ -219,7 +219,7 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
   for (const [method, path] of paths) {
     const plain = await call(path, { method });
     assert.ok([401, 503].includes(plain.status), `${path} ${plain.status}`);
-    const withSession = await call(path, { method, session: "alice", headers: { "x-admin-permission": "competition:view", "x-admin-operator-id": "op" } });
+    const withSession = await call(path, { method, session: "alice", headers: { "x-admin-permission": "competition:view", "x-admin-operator-id": "op", "x-admin-operator-token": "x.y.z" } });
     assert.ok([401, 503].includes(withSession.status), `${path} ${withSession.status}`);
   }
 

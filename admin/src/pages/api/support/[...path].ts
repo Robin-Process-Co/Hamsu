@@ -1,11 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { rejectMainTokenOnAdmin } from "../../../lib/token-guard";
-import { identitySupportFetch } from "../../../lib/support-api";
+import { sessionIsSuperAdminSingleton } from "../../../lib/admin-rbac";
+import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../lib/operator-refusal";
+import { OperatorTokenRefused } from "../../../lib/operator-token";
+import { identitySupportCommand } from "../../../lib/support-api";
 import { adminMutationOriginAllowed, requireSession } from "../../../lib/http";
 
 /**
  * Admin BFF for identity support tickets (architecture.md §8.5).
- * Requires completed Admin setup session (D-130) and rejects main-plane tokens.
+ * Requires a completed Admin setup session (D-130); no browser-supplied credential is used.
  * Only allowlisted operations are forwarded. KYC review and decisions use the
  * dedicated `/api/identity/kyc/*` routes with server-side capability checks (D-141 / D-144).
  */
@@ -37,44 +39,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  // Only the signed-in Admin session's own token is forwarded. A browser-supplied
-  // Authorization header is ignored, so no pasted credential can stand in for the session.
-  const token = session.accessToken;
-  if (!token) {
-    res.status(401).json({
-      code: "UNAUTHORIZED",
-      message: "Admin bearer unavailable; sign in again after setup",
-    });
-    return;
-  }
+  // No permission key is catalogued for these operations (D-124): Super Admin only, checked here
+  // now and again by identity-service from the operator token. A browser-supplied Authorization
+  // header is ignored.
   try {
-    const payloadJson = Buffer.from(token.split(".")[1] || "", "base64url").toString(
-      "utf8",
-    );
-    const payload = JSON.parse(payloadJson || "{}") as { iss?: string; azp?: string };
-    if (rejectMainTokenOnAdmin(payload)) {
-      res.status(403).json({
-        code: "FORBIDDEN",
-        message: "Main-plane tokens are rejected on Admin support BFF",
-      });
+    if (!(await sessionIsSuperAdminSingleton(session))) {
+      res.status(403).json({ code: "FORBIDDEN", message: "Support operations are limited to the Super Admin" });
       return;
     }
   } catch {
-    // Let identity-service perform authoritative validation.
+    res.status(503).json({ code: "PERMISSION_LOOKUP_FAILED", message: "Permission lookup failed" });
+    return;
   }
-
-  const target = `/api/v1/identity/support/${suffix}`;
   try {
-    const result = await identitySupportFetch(target, {
-      method,
-      token,
-      body: method === "GET" || method === "HEAD" ? undefined : req.body,
-    });
+    const result = await identitySupportCommand(session, "tickets", { method: method as "GET" | "POST", body: req.body });
     res.status(result.status).json(result.body);
-  } catch {
-    res.status(503).json({
-      code: "ADMIN_IDP_OR_IDENTITY_UNAVAILABLE",
-      message: "Support command API unreachable or Admin IdP not ready",
-    });
+  } catch (err) {
+    if (err instanceof OperatorTokenRefused) {
+      await endRefusedOperatorSession(session);
+      res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    res.status(503).json({ code: "ADMIN_IDP_OR_IDENTITY_UNAVAILABLE", message: "Support commands are unavailable" });
   }
 }
