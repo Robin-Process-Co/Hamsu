@@ -378,6 +378,19 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 
 **Provisioning.** `bash infra/scripts/admin-operator-contract-provision.sh` after `admin-runtime-provision.sh`. Idempotent; touches no user, role or password and prints no secret. It sets the panel client's access tokens to 60 seconds, because an exchanged token inherits that lifetime. The Admin backend renews its server-side session token; operators notice nothing.
 
+**Admin identity clients (D-164).** `admin-panel` no longer holds the realm administrator. `bash infra/scripts/admin-idp-clients-provision.sh`, run before `admin-runtime-provision.sh`, creates two service clients and stores their secrets in Vault (`secret/dev/admin/idp-reader`, `secret/dev/admin/idp-singleton-setup`); `vault-agent-admin` delivers them as files.
+
+| Client | Can | Cannot (enforced by Keycloak) |
+|---|---|---|
+| `hamsu-admin-idp-reader` | Read accounts, the `super_admin` holders and admin events | Change anything |
+| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. Residual: `manage` also allows disabling the Super Admin |
+
+- The script stops without a change unless exactly one `super_admin` holder exists. If the Super Admin account is ever replaced, run it again: the permission names the account.
+- It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
+- Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
+- Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
+
 **Key rotation.** Never activate a key that has not been delivered.
 
 1. Add the new RS256 key provider to `hamsu-admin` as enabled and **not active**.
@@ -397,7 +410,7 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
 
-**Rollback.** Redeploy the previous revision; the panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+**Rollback.** Redeploy the previous revision; it still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
 
 ## 2. Backup and restore
 

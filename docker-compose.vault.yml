@@ -165,6 +165,8 @@ services:
       KYC_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/kyc_command_client_secret
       MARKET_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/market_command_client_secret
       IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
+      ADMIN_IDP_READER_SECRET_FILE: /run/vault-admin-secrets/admin_idp_reader_secret
+      ADMIN_IDP_SETUP_SECRET_FILE: /run/vault-admin-secrets/admin_idp_singleton_setup_secret
       # Finnotech bundle (TASK 11B): AppRole finnotech-admin, manage config + tokens, no delete.
       FINNOTECH_VAULT_ROLE_ID_FILE: /vault/approle-finnotech/role_id
       FINNOTECH_VAULT_SECRET_ID_FILE: /vault/approle-finnotech/secret_id

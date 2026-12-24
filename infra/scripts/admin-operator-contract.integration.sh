@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Operator contract against real Keycloak and Vault (D-161, D-163). CI or an isolated Linux host.
+# Admin identity clients and operator contract against real Keycloak and Vault (D-161, D-163, D-164). CI or an isolated Linux host.
 # Two networks reproduce the planes: Keycloak and the publisher on the Admin one; Vault, the Agent,
 # the publisher and a stand-in for a main-plane service on the other. Everything is disposable;
 # secrets are generated here, kept in a private temporary directory and never printed.
@@ -64,6 +64,21 @@ provision() {
 provision
 provision   # idempotent
 
+# D-164: one synthetic Super Admin, then the two narrow clients, twice.
+kcadm() { docker exec -i "$P-keycloak" /opt/keycloak/bin/kcadm.sh "$@"; }
+kcadm create users -r hamsu-admin -s username=hamsuadmin -s enabled=true -s emailVerified=true -s email=root@example.invalid \
+  -s firstName=Test -s lastName=Root >/dev/null
+kcadm add-roles -r hamsu-admin --uusername hamsuadmin --rolename super_admin >/dev/null
+OPC_SINGLETON=$(kcadm get users -r hamsu-admin -q username=hamsuadmin -q exact=true --fields id --format csv --noquotes | tr -d '\r')
+export OPC_SINGLETON VAULT_TOKEN KC_EXEC="docker exec -i $P-keycloak" VAULT_EXEC="docker exec -i $P-vault"
+bash "$ROOT/infra/scripts/admin-idp-clients-provision.sh"
+bash "$ROOT/infra/scripts/admin-idp-clients-provision.sh"
+# The token the Admin runtime Agent would hold, so the delivered policy itself is tested.
+vault_root() { docker exec -i "$P-vault" env VAULT_TOKEN="$VAULT_TOKEN" vault "$@"; }
+vault_root policy write admin-runtime-read - <"$ROOT/infra/vault/policies/admin-runtime-read.hcl" >/dev/null
+OPC_RUNTIME_TOKEN=$(vault_root token create -policy=admin-runtime-read -no-default-policy -ttl=30m -field=token)
+export OPC_RUNTIME_TOKEN
+
 # The Agent starts before any key was published, as on a first installation. Only its render
 # interval differs from the deployed file.
 sed 's/"60s"/"2s"/' "$ROOT/infra/vault/agent/agent-signing-keys.hcl" >"$WORK/agent.hcl"
@@ -85,12 +100,14 @@ wait_for "delivered keys" 90 docker exec "$P-service" test -s /run/admin-signing
 
 export OPC_PREFIX="$P" OPC_WORK="$WORK" OPC_KC=http://127.0.0.1:18080 OPC_VAULT=http://127.0.0.1:18200 OPC_KC_PASSWORD="$KC_ADMIN_PASSWORD"
 export OPC_READ_APPROLE="$WORK/approle/admin-signing-keys-read" OPC_PUBLISH_APPROLE="$WORK/approle/admin-signing-keys-publish"
-unset VAULT_TOKEN
 trap - ERR
 set +e
+node "$ROOT/admin/src/lib/admin-idp-clients.live.test.cjs"
+clients=$?
+unset VAULT_TOKEN OPC_RUNTIME_TOKEN
 node "$ROOT/admin/src/lib/operator-contract.live.test.cjs"
 code=$?
 if [ "$code" -ne 0 ]; then
   for c in publisher agent; do echo "--- $c"; docker logs --tail 25 "$P-$c" 2>&1 | cut -c1-300; done
 fi
-exit "$code"
+exit $((code || clients))

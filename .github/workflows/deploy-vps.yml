@@ -242,6 +242,8 @@ jobs:
             bash infra/scripts/finnotech-vault-provision.sh
             # Admin runtime secrets (D-141 pattern): KYC and marketplace command clients, identity read
             # role, vault-agent-admin. Idempotent; secrets go Keycloak → Vault → file, never printed.
+            # Admin identity clients first (D-164): the next script delivers their secrets.
+            bash infra/scripts/admin-idp-clients-provision.sh
             bash infra/scripts/admin-runtime-provision.sh
             # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
             # has run once, Admin commands are refused (fail closed); nothing else depends on it.
