@@ -228,6 +228,48 @@ const signedOut = async (page) => {
   check((await page.getByLabel(/^دلیل/).inputValue()) === "" && (await page.locator("[data-command-hold]").count()) === 0, "no text and no hold after sign-out");
 };
 
+/**
+ * The low-emphasis button beside a decision (UX-19) must be readable in every state. The disabled
+ * state is exempt from the WCAG ratio; it only has to differ from its background.
+ */
+const cancelButton = async (page) => {
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const { send } = await commandForm(page, KYC_FORM, async (_s, json) => { await waiting; return json(200, {}); });
+  await page.getByRole("button", { name: KYC_FORM.send[0], exact: true }).click();
+  const cancel = page.getByRole("button", { name: "انصراف", exact: true });
+  const readable = async (state, least = 4.5) => {
+    const ratio = await cancel.evaluate((el) => window.textContrast(el));
+    check(ratio >= least, `a readable cancel button (${state}), got ${ratio?.toFixed(2)}`);
+  };
+  await page.mouse.move(0, 0);
+  await readable("default");
+  await cancel.hover();
+  await readable("hover");
+  await page.mouse.down();
+  await readable("active");
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await page.getByRole("button", { name: KYC_FORM.send[1], exact: true }).focus();
+  await page.keyboard.press("Tab");
+  check(await cancel.evaluate((el) => el === document.activeElement && getComputedStyle(el).outlineStyle !== "none"), "a visible keyboard focus on the cancel button");
+  await readable("focus");
+  await page.getByRole("button", { name: KYC_FORM.send[1], exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll("button:disabled")].some((el) => el.innerText.trim() === "انصراف"));
+  await readable("disabled", 1.5);
+  release();
+  await cancel.waitFor({ state: "detached" });
+  await page.getByLabel(/^دلیل/).fill(TYPED);
+  await page.getByRole("button", { name: KYC_FORM.send[0], exact: true }).click();
+  await cancel.waitFor();
+};
+
+const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
+const competitionTab = (name) => async (page) => {
+  await admin(COMPETITION)(page);
+  await page.getByRole("tab", { name }).click();
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -248,6 +290,8 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
+    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", competitionTab(/^صورت‌حساب‌ها/)],
+    ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
     ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
     ["command-resent-market", resumed(MARKET_FORM, true), DEEP_WIDTHS], ["command-resent-kyc", resumed(KYC_FORM, true), DEEP_WIDTHS],
@@ -261,6 +305,38 @@ const SURFACES = {
   ],
 };
 if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
+
+/**
+ * Contrast of an element's text against the colours painted behind it, or null when a background
+ * image or an unknown colour format makes the arithmetic unreliable. Runs in the browser.
+ */
+function textContrast(el) {
+  const rgba = (value) => {
+    const parts = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null;
+    return parts && [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  };
+  const over = (top, back, alpha) => back.map((c, i) => top[i] * alpha + c * (1 - alpha));
+  const light = (color) => {
+    const [r, g, b] = color.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const chain = [];
+  for (let node = el; node; node = node.parentElement) chain.unshift(getComputedStyle(node));
+  let back = [255, 255, 255];
+  let faded = null; // what lies behind the outermost translucent element, and its opacity
+  for (const style of chain) {
+    const color = rgba(style.backgroundColor);
+    if (!color || style.backgroundImage !== "none") return null;
+    if (!faded && Number(style.opacity) < 1) faded = { back, opacity: Number(style.opacity) };
+    back = over(color, back, color[3]);
+  }
+  const color = rgba(chain.at(-1).color);
+  if (!color) return null;
+  let text = over(color, back, color[3]);
+  if (faded) [text, back] = [text, back].map((c) => over(c, faded.back, faded.opacity));
+  const [a, b] = [light(text), light(back)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 
 /** Facts read from the rendered page. Runs in the browser. */
 function measure() {
@@ -279,6 +355,14 @@ function measure() {
       return { name: name(box), width: Math.round(r.width), height: Math.round(r.height) };
     })
     .filter((t) => t.height < 44 || t.width < 44);
+  // axe reports text in exactly the colour of its background as "incomplete", not as a violation.
+  const lowContrast = [];
+  for (const el of document.querySelectorAll("button, button *, a[href], a[href] *")) {
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!own || !visible(el) || el.closest(".visually-hidden, :disabled")) continue;
+    const ratio = window.textContrast(el);
+    if (ratio !== null && ratio < 4.5) lowContrast.push({ name: name(el), ratio: Number(ratio.toFixed(2)) });
+  }
   const tiny = new Set();
   for (const el of document.querySelectorAll("body *")) {
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
@@ -287,6 +371,7 @@ function measure() {
   return {
     overflow: Math.max(0, root.scrollWidth - root.clientWidth),
     smallTargets: small,
+    lowContrast,
     textBelow12px: [...tiny],
     headings1: [...document.querySelectorAll("h1")].filter((el) => el.checkVisibility()).length,
     wordmarks: [...document.images].filter((i) => /\/brand\/.*Logo/.test(i.src) && visible(i)).length,
@@ -322,6 +407,7 @@ const results = [];
 
 async function capture({ name, go, width }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
+  await context.addInitScript(`window.textContrast = ${textContrast}`);
   const page = await context.newPage();
   const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
   page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
@@ -346,10 +432,15 @@ async function capture({ name, go, width }) {
     Object.assign(result, await page.evaluate(measure));
     if (DEEP_WIDTHS.has(width)) {
       await page.addScriptTag({ path: AXE });
-      result.axe = await page.evaluate(async () => {
+      const axe = await page.evaluate(async () => {
         const run = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
-        return run.violations.map((v) => ({ id: v.id, impact: v.impact, count: v.nodes.length, sample: v.nodes[0].target.join(" "), why: v.nodes[0].failureSummary.slice(0, 240) }));
+        const brief = (v) => ({ id: v.id, impact: v.impact, count: v.nodes.length, sample: v.nodes[0].target.join(" "), why: v.nodes[0].failureSummary.slice(0, 240) });
+        const unsure = run.incomplete.filter((v) => v.id === "color-contrast").flatMap((v) => v.nodes)
+          .map((n) => ({ target: n.target.join(" "), reason: n.any[0]?.data?.messageKey ?? null }));
+        return { violations: run.violations.map(brief), unsure };
       });
+      result.axe = axe.violations;
+      result.axeContrastUnsure = axe.unsure;
       Object.assign(result, await focusStops(page));
     }
     result.captured = true;
@@ -364,13 +455,13 @@ await browser.close();
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
 const failed = results.filter((r) => !r.captured);
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | No focus indicator | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|"];
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
-  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | |`); continue; }
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
-  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.focusWithoutIndicator?.length || r.pageErrors.length || r.cspViolations.length)
-    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
+  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.pageErrors.length || r.cspViolations.length)
+    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : "SIMULATED (synthetic review build)", results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);

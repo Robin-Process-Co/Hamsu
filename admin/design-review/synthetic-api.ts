@@ -139,6 +139,26 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   isRemainder: i === 3,
 }));
 
+/** One open competition with every stored invoice status, including the historical partial one. */
+function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
+  const id = (group: number, i: number) => `00000000-0000-4000-8000-00000000${group}${i + 1}`;
+  return {
+    opportunityId: item.opportunityId,
+    title: `${item.title} با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود`,
+    priceUnit: "IRR", quantityUnit: "تن", quantityCap: "500", basePrice: "185000000",
+    mode: item.mode, transactionCurrency: "IRR", startTime: item.startTime, endTime: item.endTime,
+    phase: "open", outcome: null, outcomeReason: null, holdReason: null, remainderRequestedQuantity: null, serverTime: at(0),
+    ranking: [0, 1, 2].map((i) => ({
+      rank: i + 1, alias: `P-${i + 1}`, participantPartyId: id(7001, i), offerId: id(7002, i), score: String(0.98 - i / 10),
+      unitPrice: String(190_000_000 - i * 1_000_000), quantity: "100", submissionTime: at(-i - 1), registrationNumber: `SYN-${i + 1}`, automatic: i === 2,
+    })),
+    allocations: [],
+    invoices: ["issued", "debt_posted", "partially_paid", "settled", "voided"].map((status, i) => ({
+      invoiceId: id(7003, i), allocationId: id(7004, i), liableSide: i % 2 ? "winning_participant" : "organizer", feeAmount: String(12_500_000 * (i + 1)), status, issuedAt: at(-i * 24),
+    })),
+  };
+}
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
@@ -251,8 +271,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
-  // Read-only marketplace pages: this reviewer may look, and may open the cancel form.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true } } }]],
+  // Marketplace pages: this reviewer may look, and may open the cancel and invalidation forms.
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true } } }]],
   [
     "GET",
     /^marketplace\/opportunities$/,
@@ -264,6 +284,14 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     (m) => {
       const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
       return item ? [200, { ...item, specification: null, partialDeliveryAllowed: null, history: [], approvals: [], cancellation: null }] : [404, { code: "NOT_FOUND" }];
+    },
+  ],
+  [
+    "GET",
+    /^marketplace\/competitions\/([0-9a-f-]+)$/,
+    (m) => {
+      const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
+      return item ? [200, competitionDetail(item)] : [404, { code: "NOT_FOUND" }];
     },
   ],
 ];
