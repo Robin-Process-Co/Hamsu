@@ -8,7 +8,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
-export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
+export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
 export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null };
 
 const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
@@ -32,8 +32,12 @@ const FAILURES: Record<string, string> = {
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
 };
 
+const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };
+const stopped = (i: Incident) =>
+  !i.restricted ? "هیچ" : i.restrictedOperations?.map((o) => OPERATIONS[o] ?? o).join("، ") ?? "انتشار فرصت، فعال‌سازی رقابت";
+
 const state = (i: Incident) =>
-  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.blockedAt ? <Tag tone="bad">عملیات متوقف</Tag> : <Tag tone="warn">باز</Tag>;
+  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
 
 export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
   const open = incidents.filter((i) => !i.recoveredAt);
@@ -65,7 +69,8 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
         { label: "سرویس", cell: (i) => SERVICES[i.affectedService] ?? i.affectedService },
         { label: "وضعیت", cell: state },
         { label: "شروع", cell: (i) => when(i.startedAt) },
-        { label: "توقف", cell: (i) => when(i.blockedAt) },
+        { label: "آستانهٔ بحرانی", cell: (i) => when(i.blockedAt) },
+        { label: "عملیات متوقف‌شده", cell: stopped },
         { label: "رفع", cell: (i) => when(i.recoveredAt) },
         { label: "یادآوری", cell: (i) => when(i.reminderSentAt ?? null) },
         { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },

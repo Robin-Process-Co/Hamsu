@@ -22,8 +22,9 @@ const NOW = Date.parse("2026-12-21T07:30:00.000Z");
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
 
 const INCIDENTS: Incident[] = [
-  { incidentId: "i1", affectedService: "competition-service", startedAt: at(-1.2), blockedAt: at(-0.8), recoveredAt: null, reminderSentAt: at(-0.1), undelivered: 1, pending: 1 },
-  { incidentId: "i2", affectedService: "opportunity-service", startedAt: at(-30), blockedAt: null, recoveredAt: at(-29), undelivered: 0, pending: 0 },
+  { incidentId: "i1", affectedService: "competition-service", startedAt: at(-1.2), blockedAt: at(-0.8), restricted: false, restrictedOperations: [], recoveredAt: null, reminderSentAt: at(-0.1), undelivered: 1, pending: 1 },
+  { incidentId: "i2", affectedService: "opportunity-service", startedAt: at(-30), blockedAt: null, restricted: false, restrictedOperations: null, recoveredAt: at(-29), undelivered: 0, pending: 0 },
+  { incidentId: "i3", affectedService: "opportunity-service", startedAt: at(-2), blockedAt: at(-1.7), restricted: true, restrictedOperations: ["opportunity.publication", "competition.activation"], recoveredAt: null, undelivered: 0, pending: 0 },
 ];
 const delivery = (notificationId: string, channel: Delivery["channel"], status: string, failureCode: string | null, recipientLabel: string | null, recipient: string | null): Delivery =>
   ({ notificationId, eventType: "config.sync_blocked", channel, status, failureCode, attemptCount: status === "pending" ? 0 : 1, createdAt: at(-0.8), recipientLabel, recipient });
@@ -93,7 +94,7 @@ export default function CommunicationsReview() {
           <Contacts can={can} contacts={contacts} groups={GROUPS}
             onAdd={async (input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
             onToggle={async (id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))}
-            onSendCode={() => undefined}
+            onSendCode={async () => undefined}
             onConfirm={(id, channel, code) => {
               // Synthetic rule: this preview sends nothing and accepts only 123456.
               if (code !== "123456") return false;

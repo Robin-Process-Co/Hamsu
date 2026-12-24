@@ -24,6 +24,11 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
   return query(
     `SELECT i.incident_id AS "incidentId", i.affected_service AS "affectedService", i.started_at AS "startedAt",
             i.blocked_at AS "blockedAt", i.recovered_at AS "recoveredAt",
+            -- An event without the list is read as CFG §14.4 rule 10 says.
+            CASE WHEN i.blocked_at IS NULL THEN false
+                 ELSE COALESCE(cardinality(i.restricted_operations) > 0, i.affected_service = 'opportunity-service')
+            END AS "restricted",
+            i.restricted_operations AS "restrictedOperations",
             i.reminder_sent_at AS "reminderSentAt",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('failed', 'expired', 'unknown'))::int AS "undelivered",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('pending', 'sending'))::int AS "pending"

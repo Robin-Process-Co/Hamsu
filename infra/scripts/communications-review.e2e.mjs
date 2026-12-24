@@ -165,11 +165,18 @@ for (const width of WIDTHS) {
         await page.getByRole("button", { name: "ادامهٔ ویرایش", exact: true }).click();
         if ((await page.getByLabel("متن پیش‌نویس تازه").inputValue()) !== "متن ناتمام") throw new Error("draft lost");
       }
+      if (section === "incidents" || section === "overview") {
+        // One open incident of each service: only the one that refuses operations says so.
+        const count = async (text) => page.getByRole("cell", { name: text, exact: true }).count();
+        if ((await count("عملیات متوقف")) !== 1) throw new Error("restriction label wrong");
+        if ((await count("اختلال پایدار، بدون محدودیت")) !== 1) throw new Error("unrestricted outage label missing");
+      }
       if (section === "contacts") {
         const deactivate = page.getByRole("button", { name: "غیرفعال‌سازی", exact: true }).first();
         await deactivate.click();
         await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گیرنده" }));
-        await page.getByRole("button", { name: "فعال بماند", exact: true }).click();
+        await page.keyboard.press("Escape");
+        if (await page.getByRole("alertdialog").count()) throw new Error("Escape did not close the confirmation");
         if (!(await deactivate.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
         await page.getByRole("button", { name: "ثبت گیرنده" }).click();
         await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));

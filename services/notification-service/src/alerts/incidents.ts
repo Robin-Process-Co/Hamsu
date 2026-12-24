@@ -73,9 +73,11 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
       || (alert.eventType === "config.sync_stale" && incident.blocked_at !== null);
 
     await db.query(
-      `UPDATE incident SET ${column} = $2, failure_started_at = COALESCE(failure_started_at, $3), updated_at = clock_timestamp()
+      `UPDATE incident SET ${column} = $2, failure_started_at = COALESCE(failure_started_at, $3), updated_at = clock_timestamp(),
+              restricted_operations = COALESCE($4, restricted_operations)
         WHERE incident_id = $1`,
-      [alert.incidentId, alert.recoveredAt ?? alert.observedAt, alert.failureStartedAt],
+      [alert.incidentId, alert.recoveredAt ?? alert.observedAt, alert.failureStartedAt,
+        alert.eventType === "config.sync_blocked" ? alert.restrictedOperations : null],
     );
     if (superseded) return "superseded";
 

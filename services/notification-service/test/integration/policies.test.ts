@@ -9,6 +9,7 @@ import { resetTemplates, syncEnvelope } from "../fixtures";
 import { query } from "../../src/infra/db";
 import { parseSyncAlert, SYNC_EVENTS } from "../../src/alerts/contract";
 import { applySyncAlert, sendDueReminders } from "../../src/alerts/incidents";
+import { listIncidents } from "../../src/admin/monitoring";
 import { publishDraft, saveDraft } from "../../src/admin/templates";
 import * as registry from "../../src/contacts/registry";
 import { confirmVerification, requestVerification } from "../../src/contacts/verification";
@@ -562,6 +563,21 @@ test("restrictions: a partial, unknown or contradicting list gets no text that w
     assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""));
     const open = await query("SELECT 1 FROM incident WHERE blocked_at IS NOT NULL AND recovered_at IS NULL");
     assert.equal(open.length, 1);
+  }
+});
+
+test("incident list: a restriction is reported only where the publisher refuses operations", async () => {
+  for (const [overrides, restricted, operations] of [
+    [{ affected_service: "competition-service" }, false, []],
+    [{ affected_service: "opportunity-service" }, true, ["opportunity.publication", "competition.activation"]],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication"] }, true, ["opportunity.publication"]],
+    [{ affected_service: "competition-service", restricted_operations: undefined }, false, null],
+    [{ affected_service: "opportunity-service", restricted_operations: undefined }, true, null],
+  ] as const) {
+    await reset();
+    await apply(syncEnvelope("config.sync_blocked", overrides));
+    const [incident] = (await listIncidents()) as { restricted: boolean; restrictedOperations: string[] | null }[];
+    assert.deepEqual([incident.restricted, incident.restrictedOperations], [restricted, operations]);
   }
 });
 

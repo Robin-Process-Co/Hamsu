@@ -20,7 +20,7 @@ const reach = (value: string | null, verified: boolean) =>
 
 export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
   can: Can; contacts: Contact[]; groups: Group[];
-  onSendCode: (contactId: string, channel: "sms" | "email") => void;
+  onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
   onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean;
   onAdd: (input: { label: string; phone: string; email: string }) => Promise<unknown>; onToggle: (contactId: string) => Promise<unknown>;
 }) {
@@ -33,7 +33,8 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   const verify = (c: Contact) => ([["sms", c.phone, c.phoneVerified], ["email", c.email, c.emailVerified]] as const)
     .filter(([, value, verified]) => value && !verified && c.active)
     .map(([channel]) => (
-      <Button key={channel} variant="secondary" onClick={() => { onSendCode(c.contactId, channel); setPending({ id: c.contactId, channel, code: "", wrong: false }); }}>
+      <Button key={channel} variant="secondary" disabled={command.busy}
+        onClick={() => void command.run(() => onSendCode(c.contactId, channel), () => setPending({ id: c.contactId, channel, code: "", wrong: false }))}>
         {channel === "sms" ? "ارسال کد به شماره" : "ارسال کد به ایمیل"}
       </Button>
     ));
@@ -54,7 +55,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <CommandState busy={command.busy} unknown={command.unknown} />
+        <CommandState busy={command.busy} unknown={command.unknown} hasText />
         <Panel title="گیرندگان">
           <DataTable
             label="گیرندگان" rows={contacts} rowKey={(c) => c.contactId} empty="هنوز گیرنده‌ای ثبت نشده؛ پیامک و ایمیل هشدار ارسال نمی‌شود."
@@ -63,12 +64,12 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
               { label: "شماره", cell: (c) => reach(c.phone, c.phoneVerified) },
               { label: "ایمیل", cell: (c) => reach(c.email, c.emailVerified) },
               { label: "وضعیت", cell: (c) => <Tag tone={c.active ? "good" : "plain"}>{c.active ? "فعال" : "غیرفعال"}</Tag> },
-              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <div className={styles.row}><Button variant="secondary" onClick={() => (c.active ? setDeactivating(c) : void command.run(() => onToggle(c.contactId)))}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button>{verify(c)}</div> }] : []),
+              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <div className={styles.row}><Button variant="secondary" disabled={command.busy} onClick={() => (c.active ? setDeactivating(c) : void command.run(() => onToggle(c.contactId)))}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button>{verify(c)}</div> }] : []),
             ]}
           />
         </Panel>
         {deactivating ? (
-          <Confirm text={`«${deactivating.label}» دیگر هیچ هشداری دریافت نمی‌کند.`} action="غیرفعال‌سازی گیرنده" keep="فعال بماند"
+          <Confirm text={`«${deactivating.label}» دیگر هیچ هشداری دریافت نمی‌کند.`} action="غیرفعال‌سازی گیرنده" keep="فعال بماند" busy={command.busy}
             onConfirm={() => { const id = deactivating.contactId; setDeactivating(null); void command.run(() => onToggle(id)); }} onCancel={() => setDeactivating(null)} />
         ) : null}
         {manage && pending ? (
@@ -139,7 +140,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
           <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
             onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />
         ) : null}
-        <CommandState busy={command.busy} unknown={command.unknown} />
+        <CommandState busy={command.busy} unknown={command.unknown} hasText={!!editing} />
         <TabPanel idBase="template" id={channel} active>
           <div className={styles.stack}>
             {templates.filter((t) => t.channel === channel).map((t) => (

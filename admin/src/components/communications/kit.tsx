@@ -4,7 +4,7 @@
  * checks the key of every operation again.
  */
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { StatusBanner } from "../ui/StatusBanner";
 import { formatAdminDateTime } from "../../lib/admin-date";
@@ -62,21 +62,23 @@ export function useCommand() {
   return { busy, unknown, run, reset: () => setUnknown(false) };
 }
 
-export function CommandState({ busy, unknown }: { busy: boolean; unknown: boolean }) {
+export function CommandState({ busy, unknown, hasText = false }: { busy: boolean; unknown: boolean; hasText?: boolean }) {
   if (busy) return <p className={styles.muted} role="status">در حال ثبت…</p>;
-  return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید. متن شما پاک نشده است.</StatusBanner> : null;
+  return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.{hasText ? " متن شما پاک نشده است." : ""}</StatusBanner> : null;
 }
 
 /** Says what an action does before it is done. */
-export function Confirm({ text, action, keep, onConfirm, onCancel }: { text: string; action: string; keep: string; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ text, action, keep, busy, onConfirm, onCancel }: { text: string; action: string; keep: string; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   // Read while rendering: the cancel button takes focus before any effect runs.
   const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => () => { if (opener?.isConnected) opener.focus(); }, [opener]);
+  const textId = useId();
   return (
-    <div className={styles.stack} role="alertdialog" aria-label={action} aria-describedby="confirm-text">
-      <StatusBanner tone="warning"><span id="confirm-text">{text}</span></StatusBanner>
+    <div className={styles.stack} role="alertdialog" aria-label={action} aria-describedby={textId}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      <StatusBanner tone="warning"><span id={textId}>{text}</span></StatusBanner>
       <div className={styles.row}>
-        <Button onClick={onConfirm}>{action}</Button>
+        <Button disabled={busy} onClick={onConfirm}>{action}</Button>
         <Button variant="ghost" autoFocus onClick={onCancel}>{keep}</Button>
       </div>
     </div>
