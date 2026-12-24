@@ -121,6 +121,45 @@ jobs:
           ADMIN_URL: http://127.0.0.1:3100
         run: node infra/scripts/ltr-field-regression.e2e.mjs
 
+  # TASK 15: browser acceptance of the communication previews (synthetic data, loopback only).
+  communications-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            admin/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: bash frontend/design-review/build.sh frontend "$RUNNER_TEMP/main-review"
+      - run: bash admin/design-review/build.sh admin "$RUNNER_TEMP/admin-review"
+      - name: Serve on loopback and run
+        env:
+          MAIN_URL: http://127.0.0.1:3000/
+          ADMIN_URL: http://127.0.0.1:3100
+          GITHUB_SHA_TESTED: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          (cd "$RUNNER_TEMP/main-review" && nohup python3 -m http.server 3000 --bind 127.0.0.1 > /tmp/main.log 2>&1 &)
+          (cd "$RUNNER_TEMP/admin-review" && PORT=3100 nohup npx next start -p 3100 -H 127.0.0.1 > /tmp/admin.log 2>&1 &)
+          for url in "$MAIN_URL" "$ADMIN_URL/login"; do
+            for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
+          done
+          node infra/scripts/communications-review.e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: communications-review
+          path: review-evidence
+          retention-days: 14
+
   keycloak-login-provider:
     runs-on: ubuntu-latest
     steps:

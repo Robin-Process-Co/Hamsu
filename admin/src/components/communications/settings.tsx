@@ -1,0 +1,159 @@
+/** Organizational contacts, templates with two-person publication, and channel routes. */
+import { useState, type FormEvent } from "react";
+import { Button } from "../ui/Button";
+import { TextArea, TextInput } from "../ui/Field";
+import { Panel } from "../ui/Panel";
+import { StatusBanner } from "../ui/StatusBanner";
+import { TabPanel, Tabs } from "../ui/Tabs";
+import { DataTable, Gate, Tag, num, type Can } from "./kit";
+import { CHANNELS, EVENTS } from "./operations";
+import styles from "./comms.module.css";
+
+export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
+export type Group = { groupId: string; name: string; members: string[] };
+export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
+export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+
+const reach = (value: string | null, verified: boolean) =>
+  value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
+
+export function Contacts({ can, contacts, groups, onAdd, onToggle }: {
+  can: Can; contacts: Contact[]; groups: Group[];
+  onAdd: (input: { label: string; phone: string; email: string }) => void; onToggle: (contactId: string) => void;
+}) {
+  const [form, setForm] = useState({ label: "", phone: "", email: "" });
+  const [error, setError] = useState<string | null>(null);
+  const manage = can("communications:recipients_manage");
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form.label.trim() || (!form.phone.trim() && !form.email.trim())) {
+      setError("نام و دست‌کم یکی از شماره یا ایمیل را وارد کنید.");
+      return;
+    }
+    setError(null);
+    onAdd(form);
+    setForm({ label: "", phone: "", email: "" });
+  }
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <Panel title="مخاطبان سازمانی">
+          <DataTable
+            label="مخاطبان" rows={contacts} rowKey={(c) => c.contactId} empty="هنوز مخاطبی ثبت نشده؛ پیامک و ایمیل هشدار ارسال نمی‌شود."
+            columns={[
+              { label: "نام", cell: (c) => c.label },
+              { label: "شماره", cell: (c) => reach(c.phone, c.phoneVerified) },
+              { label: "ایمیل", cell: (c) => reach(c.email, c.emailVerified) },
+              { label: "وضعیت", cell: (c) => <Tag tone={c.active ? "good" : "plain"}>{c.active ? "فعال" : "غیرفعال"}</Tag> },
+              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <Button variant="secondary" onClick={() => onToggle(c.contactId)}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button> }] : []),
+            ]}
+          />
+        </Panel>
+        {manage ? (
+          <Panel title="افزودن مخاطب">
+            <form className={styles.stack} onSubmit={submit} noValidate>
+              <div className={styles.row}>
+                <TextInput label="نام یا سمت" requirement="required" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+                <TextInput label="شماره همراه" ltr inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <TextInput label="ایمیل سازمانی" ltr type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
+              {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+              <p className={styles.muted}>مخاطب تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. روش تأیید هنوز تصویب نشده است.</p>
+              <div><Button type="submit">ثبت مخاطب</Button></div>
+            </form>
+          </Panel>
+        ) : null}
+        <Panel title="گروه‌ها">
+          <DataTable
+            label="گروه‌های گیرنده" rows={groups} rowKey={(g) => g.groupId} empty="گروهی ساخته نشده است."
+            columns={[
+              { label: "گروه", cell: (g) => g.name },
+              { label: "اعضا", cell: (g) => contacts.filter((c) => g.members.includes(c.contactId)).map((c) => c.label).join("، ") || "—" },
+              { label: "تعداد", cell: (g) => num(g.members.length) },
+            ]}
+          />
+        </Panel>
+      </div>
+    </Gate>
+  );
+}
+
+export function Templates({ can, templates, onSaveDraft, onPublish }: {
+  can: Can; templates: Template[];
+  onSaveDraft: (templateKey: string, channel: Template["channel"], body: string) => void;
+  onPublish: (template: Template) => void;
+}) {
+  const [channel, setChannel] = useState<Template["channel"]>("sms");
+  const [editing, setEditing] = useState<{ key: string; body: string } | null>(null);
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <p className={styles.muted}>نویسنده یک پیش‌نویس نمی‌تواند آن را منتشر کند. انتشار تا فعال‌سازی صریح بسته است.</p>
+        <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => { setChannel(id); setEditing(null); }}
+          items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
+        <TabPanel idBase="template" id={channel} active>
+          <div className={styles.stack}>
+            {templates.filter((t) => t.channel === channel).map((t) => (
+              <Panel key={`${t.templateKey}-${t.version}`} title={EVENTS[t.templateKey] ?? t.templateKey}>
+                <div className={styles.stack}>
+                  <p className={styles.muted}>
+                    <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
+                  </p>
+                  {t.subject ? <strong>{t.subject}</strong> : null}
+                  <p>{t.body}</p>
+                  {editing?.key === t.templateKey ? (
+                    <>
+                      <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body}
+                        onChange={(e) => setEditing({ key: t.templateKey, body: e.target.value })} />
+                      <div className={styles.row}>
+                        <Button disabled={!editing.body.trim()} onClick={() => { onSaveDraft(t.templateKey, channel, editing.body); setEditing(null); }}>ذخیره پیش‌نویس</Button>
+                        <Button variant="ghost" onClick={() => setEditing(null)}>انصراف</Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className={styles.row}>
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => setEditing({ key: t.templateKey, body: t.body })}>ویرایش در پیش‌نویس</Button> : null}
+                      {t.status === "draft" && can("communications:templates_publish") ? (
+                        <Button disabled={t.ownDraft} onClick={() => onPublish(t)}>انتشار</Button>
+                      ) : null}
+                      {t.status === "draft" && t.ownDraft && can("communications:templates_publish") ? <p className={styles.muted}>این پیش‌نویس را خودتان نوشته‌اید.</p> : null}
+                    </div>
+                  )}
+                </div>
+              </Panel>
+            ))}
+          </div>
+        </TabPanel>
+      </div>
+    </Gate>
+  );
+}
+
+export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: Group[]; routes: Route[]; onToggle: (route: Route) => void }) {
+  const manage = can("communications:channels_manage");
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
+        {Object.entries(EVENTS).map(([eventType, label]) => (
+          <Panel key={eventType} title={label}>
+            {(["sms", "email"] as const).map((channel) => (
+              <fieldset key={channel}>
+                <legend>{CHANNELS[channel]}</legend>
+                {groups.map((g) => {
+                  const on = routes.some((r) => r.eventType === eventType && r.channel === channel && r.groupId === g.groupId);
+                  return (
+                    <label key={g.groupId} className={styles.check}>
+                      <input type="checkbox" checked={on} disabled={!manage} onChange={() => onToggle({ eventType, groupId: g.groupId, channel })} />
+                      {g.name}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ))}
+          </Panel>
+        ))}
+      </div>
+    </Gate>
+  );
+}

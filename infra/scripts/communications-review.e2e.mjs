@@ -1,0 +1,107 @@
+// Browser acceptance of the TASK 15 previews (synthetic data only, loopback only).
+// Run with the Main design-review export on MAIN_URL and the Admin design review on ADMIN_URL.
+import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const require = createRequire(path.resolve("frontend/package.json"));
+const { chromium } = require("playwright");
+
+const main = process.env.MAIN_URL;
+const admin = process.env.ADMIN_URL;
+const out = process.env.OUT_DIR || "review-evidence";
+mkdirSync(out, { recursive: true });
+const WIDTHS = [320, 768, 1440];
+const results = [];
+const browser = await chromium.launch();
+
+async function step(name, width, run) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(e.message));
+  let failure = null;
+  try {
+    await run(page);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 0) failure = `page overflows by ${overflow}px`;
+    else if (errors.length) failure = `console: ${errors[0]}`;
+  } catch (error) {
+    failure = String(error.message || error).split("\n")[0];
+  }
+  await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true }).catch(() => {});
+  results.push({ name, width, ok: !failure, failure });
+  await context.close();
+}
+
+const must = async (locator) => locator.first().waitFor({ state: "visible", timeout: 10000 });
+
+async function openMain(page, fragment, lang) {
+  await page.goto(main, { waitUntil: "networkidle" });
+  if (lang === "en") await page.getByRole("button", { name: "English" }).click();
+  await page.locator(`a[href$="${fragment}"]`).first().evaluate((a) => a.click());
+}
+
+for (const width of WIDTHS) {
+  for (const lang of ["fa", "en"]) {
+    const t = lang === "fa"
+      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع و شرح درخواست را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
+      : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject and a description.", subject: "Subject", message: "Describe your request" };
+
+    await step(`main-notifications-${lang}`, width, async (page) => {
+      await openMain(page, "#M08", lang);
+      await must(page.getByRole("heading", { level: 1, name: t.inbox }));
+      await page.locator('button[data-unread="true"]').first().click();
+      await page.getByRole("button", { name: t.readAll }).click();
+      await page.getByRole("tab", { name: new RegExp(t.unread) }).click();
+    });
+
+    await step(`main-support-${lang}`, width, async (page) => {
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: t.newAction }).click();
+      await page.getByRole("button", { name: t.send, exact: true }).click();
+      await must(page.getByRole("alert").filter({ hasText: t.required }));
+      await page.getByLabel(t.subject).fill("sample subject");
+      await page.getByLabel(t.message).fill("sample body");
+      await page.getByRole("button", { name: t.send, exact: true }).click();
+      await page.getByRole("button", { name: /sample subject/ }).click();
+      await must(page.getByText("sample body"));
+    });
+  }
+
+  for (const section of ["overview", "incidents", "contacts", "templates", "routing", "delivery", "support", "reports"]) {
+    await step(`admin-${section}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/${section}`, { waitUntil: "networkidle" });
+      await must(page.locator('nav[aria-label="بخش‌های ارتباطات"] a[aria-current="page"]'));
+      if (section === "support") {
+        await page.getByRole("button", { name: "باز کردن" }).first().click();
+        await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
+        await page.getByRole("button", { name: "ارسال پاسخ" }).click();
+        await must(page.getByText("پاسخ نمونه", { exact: true }));
+      }
+      if (section === "contacts") {
+        await page.getByRole("button", { name: "ثبت مخاطب" }).click();
+        await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
+      }
+    });
+  }
+}
+
+// Default deny: without the key the section shows only the missing permission.
+await step("admin-denied", 1440, async (page) => {
+  await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+  await page.goto(`${admin}/communications/delivery`, { waitUntil: "networkidle" });
+  await page.locator("[data-review-keys] summary").click();
+  await page.locator("[data-review-keys] label").filter({ hasText: "communications:delivery_view" }).locator("input").uncheck();
+  await must(page.getByText("مجوز صریح"));
+  if (await page.locator("table").count()) throw new Error("data shown without the key");
+});
+
+await browser.close();
+writeFileSync(`${out}/results.json`, JSON.stringify({ classification: "SIMULATED (synthetic data, preview build)", commit: process.env.GITHUB_SHA_TESTED || null, results }, null, 2));
+const failed = results.filter((r) => !r.ok);
+for (const f of failed) console.log(`FAIL ${f.name} @${f.width}: ${f.failure}`);
+console.log(`${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);

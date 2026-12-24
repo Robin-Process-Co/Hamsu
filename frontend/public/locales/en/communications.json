@@ -1,0 +1,40 @@
+{
+  "loading": "Loading…",
+  "errorTitle": "Could not load",
+  "errorBody": "The service could not be reached.",
+  "retry": "Try again",
+  "notifications": {
+    "title": "Notifications",
+    "filter": "Show notifications",
+    "all": "All",
+    "unread": "Unread",
+    "new": "New",
+    "readAll": "Mark all as read",
+    "empty": "You have no notifications yet.",
+    "noUnread": "You have no unread notifications."
+  },
+  "support": {
+    "title": "Support",
+    "newAction": "New request",
+    "newTitle": "New support request",
+    "back": "Back to requests",
+    "subject": "Subject",
+    "message": "Describe your request",
+    "reply": "Your reply",
+    "send": "Send",
+    "required": "Enter a subject and a description.",
+    "async": "Support replies appear on this page. Do not write passwords or verification codes.",
+    "empty": "You have not sent a request yet.",
+    "conversation": "Conversation",
+    "you": "You",
+    "team": "Hamsu support",
+    "closedNote": "This request is finished and takes no new replies.",
+    "status": {
+      "new": "Received",
+      "in_progress": "In progress",
+      "waiting_for_customer": "Waiting for you",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    }
+  }
+}

@@ -1,0 +1,142 @@
+/** Support inbox, assignment, conversation and counts. */
+import { useState } from "react";
+import { Button } from "../ui/Button";
+import { SelectInput, TextArea } from "../ui/Field";
+import { Panel } from "../ui/Panel";
+import { TabPanel, Tabs } from "../ui/Tabs";
+import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
+import styles from "./comms.module.css";
+
+export type TicketStatus = "new" | "in_progress" | "waiting_for_customer" | "resolved" | "closed";
+export type Ticket = {
+  id: string; reference: string; subject: string; status: TicketStatus; assigneeId: string | null; updatedAt: string;
+  messages: { seq: number; from: "customer" | "operator"; internal: boolean; body: string; createdAt: string }[];
+};
+export type Operator = { id: string; name: string };
+
+export const TICKET_STATUS: Record<TicketStatus, [string, Tone]> = {
+  new: ["تازه", "warn"], in_progress: ["در حال رسیدگی", "plain"], waiting_for_customer: ["منتظر مشتری", "plain"],
+  resolved: ["حل‌شده", "good"], closed: ["بسته", "plain"],
+};
+const NEXT: Record<TicketStatus, TicketStatus[]> = {
+  new: ["in_progress", "waiting_for_customer", "resolved"], in_progress: ["waiting_for_customer", "resolved"],
+  waiting_for_customer: ["in_progress", "resolved"], resolved: ["in_progress", "closed"], closed: [],
+};
+const tag = (status: TicketStatus) => <Tag tone={TICKET_STATUS[status][1]}>{TICKET_STATUS[status][0]}</Tag>;
+
+export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, onStatus }: {
+  can: Can; me: string; operators: Operator[]; tickets: Ticket[];
+  onAssign: (ticketId: string, operatorId: string) => void;
+  onReply: (ticketId: string, body: string, internal: boolean) => void;
+  onStatus: (ticketId: string, status: TicketStatus) => void;
+}) {
+  const view = can("support:view");
+  const assign = can("support:assign");
+  const [tab, setTab] = useState<"mine" | "unassigned">("mine");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [internal, setInternal] = useState(false);
+  const mine = view ? tickets.filter((t) => t.assigneeId === me) : [];
+  const unassigned = tickets.filter((t) => !t.assigneeId && t.status !== "closed");
+  const open = mine.find((t) => t.id === openId) ?? null;
+
+  const assignSelect = (t: Ticket) => (
+    <SelectInput label={`ارجاع ${t.reference}`} value={t.assigneeId ?? ""} onChange={(e) => e.target.value && onAssign(t.id, e.target.value)}>
+      <option value="">انتخاب کارشناس</option>
+      {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </SelectInput>
+  );
+
+  return (
+    <Gate allowed={view || assign} permission="support:view">
+      <div className={styles.stack}>
+        <Tabs label="صف تیکت‌ها" idBase="inbox" value={tab} onChange={setTab}
+          items={[{ id: "mine", label: "ارجاع‌شده به من", count: num(mine.length) }, { id: "unassigned", label: "بدون مسئول", count: assign ? num(unassigned.length) : null }]} />
+        <TabPanel idBase="inbox" id="mine" active={tab === "mine"}>
+          <div className={styles.stack}>
+            <Panel>
+              <DataTable
+                label="تیکت‌های من" rows={mine} rowKey={(t) => t.id} empty="تیکتی به شما ارجاع نشده است."
+                columns={[
+                  { label: "شماره", cell: (t) => <bdi dir="ltr">{t.reference}</bdi> },
+                  { label: "موضوع", cell: (t) => t.subject },
+                  { label: "وضعیت", cell: (t) => tag(t.status) },
+                  { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
+                  { label: "گفتگو", cell: (t) => <Button variant="secondary" aria-expanded={openId === t.id} onClick={() => { setOpenId(t.id); setDraft(""); }}>باز کردن</Button> },
+                ]}
+              />
+            </Panel>
+            {open ? (
+              <Panel title={`${open.reference} — ${open.subject}`}>
+                <div className={styles.stack}>
+                  <div className={styles.row}>
+                    {tag(open.status)}
+                    {can("support:handle") ? NEXT[open.status].map((s) => (
+                      <Button key={s} variant="secondary" onClick={() => onStatus(open.id, s)}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
+                    )) : null}
+                  </div>
+                  {assign ? <div className={styles.row}>{assignSelect(open)}</div> : null}
+                  <ol className={styles.thread}>
+                    {open.messages.map((m) => (
+                      <li key={m.seq} className={styles.message} data-from={m.from} data-internal={m.internal}>
+                        <header><strong>{m.from === "customer" ? "مشتری" : "پشتیبانی"}</strong><span>{when(m.createdAt)}</span>{m.internal ? <Tag tone="warn">یادداشت داخلی</Tag> : null}</header>
+                        <p dir="auto">{m.body}</p>
+                      </li>
+                    ))}
+                  </ol>
+                  {can("support:handle") && open.status !== "closed" ? (
+                    <>
+                      <TextArea label={internal ? "یادداشت داخلی (مشتری نمی‌بیند)" : "پاسخ به مشتری"} rows={4} maxLength={4000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                      <div className={styles.row}>
+                        <label className={styles.check}><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />یادداشت داخلی</label>
+                        <Button disabled={!draft.trim()} onClick={() => { onReply(open.id, draft.trim(), internal); setDraft(""); }}>{internal ? "ثبت یادداشت" : "ارسال پاسخ"}</Button>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </Panel>
+            ) : null}
+          </div>
+        </TabPanel>
+        <TabPanel idBase="inbox" id="unassigned" active={tab === "unassigned"}>
+          <Gate allowed={assign} permission="support:assign">
+            <Panel>
+              <p className={styles.muted}>پیش از ارجاع فقط شماره و وضعیت نمایش داده می‌شود.</p>
+              <DataTable
+                label="تیکت‌های بدون مسئول" rows={unassigned} rowKey={(t) => t.id} empty="تیکت بدون مسئولی نیست."
+                columns={[
+                  { label: "شماره", cell: (t) => <bdi dir="ltr">{t.reference}</bdi> },
+                  { label: "وضعیت", cell: (t) => tag(t.status) },
+                  { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
+                  { label: "ارجاع", cell: assignSelect },
+                ]}
+              />
+            </Panel>
+          </Gate>
+        </TabPanel>
+      </div>
+    </Gate>
+  );
+}
+
+export function SupportReports({ can, tickets }: { can: Can; tickets: Ticket[] }) {
+  const rows = (Object.keys(TICKET_STATUS) as TicketStatus[]).map((status) => {
+    const matching = tickets.filter((t) => t.status === status);
+    return { status, count: matching.length, unassigned: matching.filter((t) => !t.assigneeId).length };
+  });
+  return (
+    <Gate allowed={can("support:reports_view")} permission="support:reports_view">
+      <Panel title="شمار تیکت‌ها بر پایه وضعیت">
+        <p className={styles.muted}>گزارش متن و موضوع تیکت ندارد. زمان پاسخ و تعهد خدمت تا تصویب سیاست آن نمایش داده نمی‌شود.</p>
+        <DataTable
+          label="گزارش پشتیبانی" rows={rows} rowKey={(r) => r.status} empty=""
+          columns={[
+            { label: "وضعیت", cell: (r) => tag(r.status) },
+            { label: "تعداد", cell: (r) => num(r.count) },
+            { label: "بدون مسئول", cell: (r) => num(r.unassigned) },
+          ]}
+        />
+      </Panel>
+    </Gate>
+  );
+}

@@ -1,0 +1,114 @@
+/**
+ * SYNTHETIC preview of the Admin communication pages. Not a production route: build.sh copies
+ * it into the throwaway review copy only. Records are invented, state lives in memory, and no
+ * API is called for them. The key switches show what each permission alone reveals.
+ */
+import Head from "next/head";
+import { useRouter } from "next/router";
+import { useState } from "react";
+import { AdminShell } from "@/components/AdminShell";
+import { SECTIONS, SectionLinks, type SectionId } from "@/components/communications/kit";
+import { DeliveryMonitor, Incidents, Overview, type Delivery, type Incident } from "@/components/communications/operations";
+import { Contacts, Routing, Templates, type Contact, type Group, type Route, type Template } from "@/components/communications/settings";
+import { SupportInbox, SupportReports, type Ticket } from "@/components/communications/support";
+import styles from "@/components/communications/comms.module.css";
+
+const KEYS = [
+  "communications:view", "communications:recipients_manage", "communications:templates_manage", "communications:templates_publish",
+  "communications:channels_manage", "communications:delivery_view", "communications:delivery_retry",
+  "support:view", "support:handle", "support:assign", "support:manage", "support:reports_view",
+];
+const NOW = Date.parse("2026-12-21T07:30:00.000Z");
+const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
+
+const INCIDENTS: Incident[] = [
+  { incidentId: "i1", affectedService: "competition-service", startedAt: at(-1), blockedAt: at(-0.8), recoveredAt: null, undelivered: 1, pending: 1 },
+  { incidentId: "i2", affectedService: "opportunity-service", startedAt: at(-30), blockedAt: null, recoveredAt: at(-29), undelivered: 0, pending: 0 },
+];
+const delivery = (notificationId: string, channel: Delivery["channel"], status: string, failureCode: string | null, recipientLabel: string | null, recipient: string | null): Delivery =>
+  ({ notificationId, eventType: "config.sync_blocked", channel, status, failureCode, attemptCount: status === "pending" ? 0 : 1, createdAt: at(-0.8), recipientLabel, recipient });
+const DELIVERIES: Delivery[] = [
+  delivery("d1", "in_app", "delivered", null, null, null),
+  delivery("d2", "sms", "failed", "SMS_PROVIDER_NOT_CONFIGURED", "کشیک عملیات (نمونه)", "+98******0001"),
+  delivery("d3", "email", "accepted", null, "کشیک عملیات (نمونه)", "o***@example.test"),
+  delivery("d4", "email", "pending", null, "سرپرست فنی (نمونه)", "t***@example.test"),
+];
+const CONTACTS: Contact[] = [
+  { contactId: "c1", label: "کشیک عملیات (نمونه)", phone: "+98******0001", email: "o***@example.test", phoneVerified: true, emailVerified: true, active: true, version: 1 },
+  { contactId: "c2", label: "سرپرست فنی (نمونه)", phone: null, email: "t***@example.test", phoneVerified: false, emailVerified: false, active: true, version: 1 },
+];
+const GROUPS: Group[] = [{ groupId: "g1", name: "عملیات", members: ["c1"] }, { groupId: "g2", name: "فنی", members: ["c2"] }];
+const ROUTES: Route[] = [{ eventType: "config.sync_blocked", groupId: "g1", channel: "sms" }, { eventType: "config.sync_blocked", groupId: "g1", channel: "email" }];
+const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) => [
+  { templateKey: "config.sync_blocked", channel, version: 1, status: "active" as const, subject: channel === "sms" ? null : "توقف عملیات", body: "همسو: همگام‌سازی پیکربندی سرویس {{service_name}} متوقف است (متن نمونه)." },
+  { templateKey: "config.sync_recovered", channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : "رفع مشکل", body: "همسو: همگام‌سازی سرویس {{service_name}} برقرار شد (پیش‌نویس نمونه)." },
+]);
+const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
+const TICKETS: Ticket[] = [
+  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", updatedAt: at(-2), messages: [
+    { seq: 1, from: "customer", internal: false, body: "سلام، وضعیت درخواست من چیست؟", createdAt: at(-5) },
+    { seq: 2, from: "operator", internal: true, body: "پرونده در صف بررسی است (یادداشت نمونه).", createdAt: at(-3) },
+    { seq: 3, from: "operator", internal: false, body: "درخواست شما ثبت شده و در حال بررسی است.", createdAt: at(-2) },
+  ] },
+  { id: "t2", reference: "T-1002", subject: "مشکل بارگذاری مدرک", status: "new", assigneeId: null, updatedAt: at(-1), messages: [{ seq: 1, from: "customer", internal: false, body: "فایل بارگذاری نمی‌شود.", createdAt: at(-1) }] },
+];
+
+export default function CommunicationsReview() {
+  const router = useRouter();
+  const section = SECTIONS.find((s) => s.id === router.query.section)?.id as SectionId | undefined;
+  const [keys, setKeys] = useState<string[]>(KEYS);
+  const [contacts, setContacts] = useState(CONTACTS);
+  const [templates, setTemplates] = useState(TEMPLATES);
+  const [routes, setRoutes] = useState(ROUTES);
+  const [tickets, setTickets] = useState(TICKETS);
+  if (!section) return null;
+  const can = (key: string) => keys.includes(key);
+  const patch = (id: string, change: (t: Ticket) => Partial<Ticket>) =>
+    setTickets((all) => all.map((t) => (t.id === id ? { ...t, ...change(t), updatedAt: at(0) } : t)));
+  const title = SECTIONS.find((s) => s.id === section)!.label;
+
+  return (
+    <AdminShell title={title} support="ارتباطات و پشتیبانی">
+      <Head><title>{`${title} | بازبینی`}</title></Head>
+      <div className={styles.stack}>
+        <SectionLinks current={section} />
+        {section === "overview" ? <Overview can={can} incidents={INCIDENTS} deliveries={DELIVERIES} /> : null}
+        {section === "incidents" ? <Incidents can={can} incidents={INCIDENTS} /> : null}
+        {section === "delivery" ? <DeliveryMonitor can={can} deliveries={DELIVERIES} /> : null}
+        {section === "contacts" ? (
+          <Contacts can={can} contacts={contacts} groups={GROUPS}
+            onAdd={(input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
+            onToggle={(id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))} />
+        ) : null}
+        {section === "templates" ? (
+          <Templates can={can} templates={templates}
+            onSaveDraft={(templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
+            onPublish={(chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
+        ) : null}
+        {section === "routing" ? (
+          <Routing can={can} groups={GROUPS} routes={routes}
+            onToggle={(route) => setRoutes((all) => {
+              const same = (r: Route) => r.eventType === route.eventType && r.groupId === route.groupId && r.channel === route.channel;
+              return all.some(same) ? all.filter((r) => !same(r)) : [...all, route];
+            })} />
+        ) : null}
+        {section === "support" ? (
+          <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets}
+            onAssign={(id, assigneeId) => patch(id, () => ({ assigneeId }))}
+            onStatus={(id, status) => patch(id, () => ({ status }))}
+            onReply={(id, body, internal) => patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }))} />
+        ) : null}
+        {section === "reports" ? <SupportReports can={can} tickets={tickets} /> : null}
+        <details data-review-keys>
+          <summary>مجوزهای ساختگی این بازبینی</summary>
+          {KEYS.map((key) => (
+            <label key={key} className={styles.check}>
+              <input type="checkbox" checked={can(key)} onChange={() => setKeys(can(key) ? keys.filter((k) => k !== key) : [...keys, key])} />
+              <bdi dir="ltr">{key}</bdi>
+            </label>
+          ))}
+        </details>
+      </div>
+    </AdminShell>
+  );
+}

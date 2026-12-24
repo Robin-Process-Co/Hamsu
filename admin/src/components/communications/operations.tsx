@@ -1,0 +1,117 @@
+/** Overview, incidents and delivery monitoring. */
+import Link from "next/link";
+import { useState } from "react";
+import { Button } from "../ui/Button";
+import { SelectInput } from "../ui/Field";
+import { Panel } from "../ui/Panel";
+import { StatusBanner } from "../ui/StatusBanner";
+import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
+import styles from "./comms.module.css";
+
+export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; recoveredAt: string | null; undelivered: number; pending: number };
+export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null };
+
+const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
+export const EVENTS: Record<string, string> = {
+  "config.sync_stale": "تأخیر همگام‌سازی",
+  "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
+  "config.sync_recovered": "رفع مشکل همگام‌سازی",
+};
+export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "ایمیل" } as const;
+const STATUS: Record<string, [string, Tone]> = {
+  pending: ["در صف", "plain"], sending: ["در حال ارسال", "plain"], accepted: ["پذیرفته‌شده توسط سرویس‌دهنده", "warn"],
+  delivered: ["تحویل‌شده", "good"], failed: ["ناموفق", "bad"], expired: ["منقضی", "bad"],
+  unknown: ["نتیجه نامشخص", "warn"], cancelled: ["لغوشده", "plain"],
+};
+const FAILURES: Record<string, string> = {
+  NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
+  SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد",
+};
+
+const state = (i: Incident) =>
+  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.blockedAt ? <Tag tone="bad">عملیات متوقف</Tag> : <Tag tone="warn">باز</Tag>;
+
+export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
+  const open = incidents.filter((i) => !i.recoveredAt);
+  const failed = deliveries.filter((d) => d.channel !== "in_app" && ["failed", "expired", "unknown"].includes(d.status));
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <dl className={styles.stats}>
+          <div className={styles.stat}><dt>رخداد باز</dt><dd>{num(open.length)}</dd></div>
+          <div className={styles.stat}><dt>ارسال ناموفق یا نامشخص</dt><dd>{num(failed.length)}</dd></div>
+          <div className={styles.stat}><dt>در صف ارسال</dt><dd>{num(deliveries.filter((d) => d.status === "pending").length)}</dd></div>
+        </dl>
+        {failed.length ? (
+          <StatusBanner tone="error">بعضی هشدارهای الزامی ارسال نشده‌اند. <Link href="/communications/delivery">مشاهده در پایش تحویل</Link></StatusBanner>
+        ) : null}
+        <Panel title="رخدادهای باز">
+          <IncidentTable rows={open} />
+        </Panel>
+      </div>
+    </Gate>
+  );
+}
+
+function IncidentTable({ rows }: { rows: Incident[] }) {
+  return (
+    <DataTable
+      label="رخدادهای عملیاتی" rows={rows} rowKey={(i) => i.incidentId} empty="رخدادی ثبت نشده است."
+      columns={[
+        { label: "سرویس", cell: (i) => SERVICES[i.affectedService] ?? i.affectedService },
+        { label: "وضعیت", cell: state },
+        { label: "شروع", cell: (i) => when(i.startedAt) },
+        { label: "توقف", cell: (i) => when(i.blockedAt) },
+        { label: "رفع", cell: (i) => when(i.recoveredAt) },
+        { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },
+        { label: "در صف", cell: (i) => num(i.pending) },
+      ]}
+    />
+  );
+}
+
+export function Incidents({ can, incidents }: { can: Can; incidents: Incident[] }) {
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <Panel title="همه رخدادها"><IncidentTable rows={incidents} /></Panel>
+    </Gate>
+  );
+}
+
+export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Delivery[] }) {
+  const [status, setStatus] = useState("");
+  const rows = deliveries.filter((d) => !status || d.status === status);
+  return (
+    <Gate allowed={can("communications:delivery_view")} permission="communications:delivery_view">
+      <Panel title="پایش تحویل">
+        <div className={styles.stack}>
+          <p className={styles.muted}>پذیرش توسط سرویس‌دهنده به معنای تحویل نیست. ارسالی که نتیجه‌اش نامشخص است دوباره فرستاده نمی‌شود.</p>
+          <div className={styles.row}>
+            <SelectInput label="وضعیت" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">همه</option>
+              {Object.entries(STATUS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
+            </SelectInput>
+          </div>
+          <DataTable
+            label="ارسال‌ها" rows={rows} rowKey={(d) => d.notificationId} empty="ارسالی با این وضعیت نیست."
+            columns={[
+              { label: "رخداد", cell: (d) => EVENTS[d.eventType] ?? d.eventType },
+              { label: "کانال", cell: (d) => CHANNELS[d.channel] },
+              { label: "گیرنده", cell: (d) => d.recipientLabel ? <>{d.recipientLabel} <bdi dir="ltr">{d.recipient}</bdi></> : "—" },
+              { label: "وضعیت", cell: (d) => <Tag tone={STATUS[d.status]?.[1]}>{STATUS[d.status]?.[0] ?? d.status}</Tag> },
+              { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <bdi dir="ltr">{d.failureCode}</bdi> : "—") },
+              { label: "تلاش", cell: (d) => num(d.attemptCount) },
+              { label: "زمان", cell: (d) => when(d.createdAt) },
+            ]}
+          />
+          {can("communications:delivery_retry") ? (
+            <div className={styles.row}>
+              <Button variant="secondary" disabled aria-describedby="retry-note">ارسال دوباره</Button>
+              <p id="retry-note" className={styles.muted}>تا تصویب سیاست ارسال دوباره غیرفعال است.</p>
+            </div>
+          ) : null}
+        </div>
+      </Panel>
+    </Gate>
+  );
+}

@@ -1,0 +1,73 @@
+/**
+ * Presentation pieces of the Admin communication pages (TASK 15). Data and commands arrive as
+ * props; nothing here calls an API. A hidden control is never the authorization: the service
+ * checks the key of every operation again.
+ */
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { StatusBanner } from "../ui/StatusBanner";
+import styles from "./comms.module.css";
+
+export type Can = (key: string) => boolean;
+
+export const SECTIONS = [
+  { id: "overview", label: "نمای کلی" },
+  { id: "incidents", label: "رخدادها" },
+  { id: "contacts", label: "گیرندگان" },
+  { id: "templates", label: "قالب‌ها" },
+  { id: "routing", label: "مسیر کانال‌ها" },
+  { id: "delivery", label: "پایش تحویل" },
+  { id: "support", label: "صندوق پشتیبانی" },
+  { id: "reports", label: "گزارش پشتیبانی" },
+] as const;
+export type SectionId = (typeof SECTIONS)[number]["id"];
+
+export function SectionLinks({ current }: { current: SectionId }) {
+  return (
+    <nav className={styles.links} aria-label="بخش‌های ارتباطات">
+      {SECTIONS.map((s) => (
+        <Link key={s.id} href={`/communications/${s.id}`} aria-current={s.id === current ? "page" : undefined}>{s.label}</Link>
+      ))}
+    </nav>
+  );
+}
+
+export function Gate({ allowed, permission, children }: { allowed: boolean; permission: string; children: ReactNode }) {
+  if (allowed) return <>{children}</>;
+  return (
+    <StatusBanner tone="warning">
+      برای دیدن این بخش مجوز صریح <bdi dir="ltr">{permission}</bdi> لازم است.
+    </StatusBanner>
+  );
+}
+
+export type Tone = "good" | "warn" | "bad" | "plain";
+export const Tag = ({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) => (
+  <span className={styles.tag} data-tone={tone}>{children}</span>
+);
+
+export type Column<T> = { label: string; cell: (row: T) => ReactNode };
+
+/** A table that becomes labelled cards on a narrow screen. */
+export function DataTable<T>({ label, rows, columns, rowKey, empty }: {
+  label: string; rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string; empty: string;
+}) {
+  if (!rows.length) return <p className={styles.muted}>{empty}</p>;
+  return (
+    <div className={styles.wrapTable} role="region" aria-label={label} tabIndex={0}>
+      <table className={styles.table}>
+        <thead><tr>{columns.map((c) => <th key={c.label} scope="col">{c.label}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={rowKey(row)}>{columns.map((c) => <td key={c.label} data-label={c.label}><span>{c.cell(row)}</span></td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const number = new Intl.NumberFormat("fa-IR");
+const time = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
+export const num = (value: number) => number.format(value);
+export const when = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
