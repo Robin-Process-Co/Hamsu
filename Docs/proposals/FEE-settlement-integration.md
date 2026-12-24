@@ -459,6 +459,8 @@ Tests: `test/integration/volume-ledger.test.ts`, "future-dated confirmations (PR
 | Information | Payer in Main | Admin operator with the approved permission | Other party, public |
 |---|---|---|---|
 | Current invoice status | Yes | Yes | No |
+| Internal invoice number (D-180) | Yes | Yes | No |
+| Opportunity title | Yes | Yes | No |
 | Original invoice amount, currency | Yes | Yes | No |
 | Current outstanding debt | Yes | Yes | No |
 | Payment date (`paid_at`) | Yes | Yes | No |
@@ -490,14 +492,16 @@ The separation is made by the service that answers: Main and Admin have differen
 
 Reading is **not** gated on `participant.allowed` or `organizer.allowed`. Those answer whether new participation is permitted; a party barred for debt must still see the invoice that bars it. Today no company account is authorized (the signing-authority procedure is not approved), so a company user gets `NO_TRADING_PARTY`, and the services realm is not provisioned, so the live answer would be `503`. The interface needs both states.
 
-**List.** Order: `issued_at` descending, then `invoice_id`. Cursor paging: `limit` (default 20, maximum 100) and an opaque `cursor`; the answer carries `items` and `next_cursor` (null at the end). Filter: `status` (one of the four codes), `outstanding` (true or false). No total count.
+**List.** Order: `issued_at` descending, then `invoice_id`. Cursor paging: `limit` (default 20, maximum 100) and an opaque `cursor`; the answer carries `items` and `next_cursor` (null at the end). Filter: `status` (one of the four codes), `outstanding` (true or false), `invoice_number` (exact match, among the caller's own invoices only). No total count. Knowing a number gives no access: a number of another party's invoice finds nothing, exactly like an unknown one, and no public lookup exists.
 
 **Item fields.**
 
 | Field | Type | Meaning |
 |---|---|---|
-| `invoice_id` | UUID | |
+| `invoice_id` | UUID | The technical identifier; routes use it |
+| `invoice_number` | string, nullable | The internal number, `INV-1405-000001` (part H). Null only for an invoice issued before numbering, until the historical strategy is decided |
 | `opportunity_id`, `allocation_id` | UUID | The payer's own allocation |
+| `opportunity_title` | string, nullable | The title as published (E-7). When null the screen shows `opportunity_id`, labelled as an identifier |
 | `liable_side` | `organizer` \| `winning_participant` | In which role the party owes this fee |
 | `amount` | decimal string | The original invoice amount. Never changes |
 | `currency` | `IRR` | |
@@ -511,12 +515,12 @@ Reading is **not** gated on `participant.allowed` or `organizer.allowed`. Those 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `payment_confirmation_id` | string | |
+| `sequence` | integer | 1 for the first confirmation of this invoice, 2 for the next. The confirmation identifier is not sent: the owner's list of what a payer sees does not name it (E-3) |
 | `paid_at`, `confirmed_at` | ISO-8601 UTC | `paid_at` may be null for a record that did not state it |
 | `state` | `standing` \| `withdrawn` | Computed by the server |
 | `withdrawn_at` | ISO-8601 UTC, nullable | |
 
-and `history`, oldest first, from `invoice_status_transition`: `previous_status`, `resulting_status`, `cause` (`payment_confirmed` \| `confirmation_withdrawn`), `payment_confirmation_id`, `recorded_at`.
+and `history`, oldest first, from `invoice_status_transition`: `previous_status`, `resulting_status`, `cause` (`payment_confirmed` \| `confirmation_withdrawn`), `confirmation_sequence` (the `sequence` of the confirmation concerned), `recorded_at`.
 
 A later valid reconfirmation is simply the next `standing` entry of `confirmations` and the next `history` entry.
 
@@ -524,7 +528,7 @@ A later valid reconfirmation is simply the next `standing` entry of `confirmatio
 
 **What a list row can and cannot show today.** `competition-service` holds the opportunity title in its copy of the opportunity (`competition_opportunity.title`, from `opportunity.published`; null for opportunities published before that field was sent). The read can return it as `opportunity_title`, nullable (E-7). An invoice has no human-readable number; `invoice_id` is its only identifier (E-8).
 
-**Never in a Main answer:** `reason`, `evidence_reference`, `justification`, `actor_id`, `confirmed_by_actor_id`, `withdrawn_by_actor_id`, `withdrawal_id`, `correction_id`, `request_id`, `correlation_id`, `causation_id`, `source_event_id`, `before_state`, ledger entries, tier evidence, anything about the other party of the allocation (D-113).
+**Never in a Main answer:** `payment_confirmation_id`, `reason`, `evidence_reference`, `justification`, `actor_id`, `confirmed_by_actor_id`, `withdrawn_by_actor_id`, `withdrawal_id`, `correction_id`, `request_id`, `correlation_id`, `causation_id`, `source_event_id`, `before_state`, ledger entries, tier evidence, anything about the other party of the allocation (D-113).
 
 ### E.4 Admin — proposed
 
@@ -548,7 +552,9 @@ The API returns codes. The interfaces show the approved labels; no new invoice s
 | Confirmation `state: withdrawn` | تأیید پرداخت لغوشده | Payment confirmation withdrawn |
 
 - A withdrawn confirmation is not a voided invoice, not a bank refund and not a cancelled contract; no label or text may say so.
-- `status_notice: confirmation_withdrawn` is shown as one fixed, generic text in each language. **Its wording is not approved yet** (E.7).
+- `status_notice: confirmation_withdrawn` is shown as one fixed text, approved by the owner on 2026-12-25 (D-179). Persian: «تأیید قبلی پرداخت شما لغو شده و وضعیت صورتحساب براساس پرداخت‌های معتبر به‌روزرسانی شده است. برای پیگیری بیشتر با پشتیبانی سامانه تماس بگیرید.» English: "Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance." It is shown only when a confirmation of that invoice was really withdrawn and that withdrawal caused the latest status change. It implies no refund, voiding or cancellation. Its approval authorizes no external notification.
+- **Opportunity title (E-7, approved).** The title is the one `competition-service` stored from `opportunity.published` when the opportunity was published. The row is inserted once and no code updates the title, so it is a snapshot as of publication, not a live copy; a later change of the title in `opportunity-service` would not reach it. It is public information of the opportunity; no other opportunity field is returned by an invoice read.
+- **Invoice number.** The same string in both languages, never translated or re-formatted, isolated as left-to-right text inside Persian layouts. It is an internal Hamsu reference, not a tax invoice number.
 - Times are sent in UTC and shown in the Tehran calendar; amounts are sent as exact strings and formatted by the interface. Main is Persian and English; Admin is Persian.
 - **Existing presentation.** `admin/src/lib/market-admin-labels.ts` (`INVOICE_STATUS_LABELS`) is the only place where invoice status labels exist today; it is used by one read-only table on the Admin competition page. It differs from the approved labels for `debt_posted` and `voided` and is corrected by the UI owner (Agent4), not here. Main has no invoice label or screen.
 - **Finding on `partially_paid`.** It is an unused presentation mapping, not an exposed capability and not a historical requirement: the label exists in that map and the value is allowed by the `invoice.status` check, but no code writes it, no filter or action offers it, and the host had no invoice row on 2026-12-24. `contract-service` accepts a full confirmation for an invoice in that status, which enables nothing partial. The schema value is kept (it is not deleted merely because the function is inactive).
@@ -564,24 +570,27 @@ D-179 confirms the business policy: what the payer sees, what stays confidential
 
 | Group | Pending | Rows |
 |---|---|---|
-| Routes and response contracts | Final routes, field names, paging, error codes of E.3 and E.4 | all of E.3, E.4; E-3, E-6, E-7, E-8 |
+| Routes and response contracts | Final routes, response schemas, search behaviour, paging, error codes of E.3 and E.4 | all of E.3, E.4; E-6 |
 | Admin read permission keys | A key to read invoices and confirmations | E-1 |
 | Correction-detail boundary | A separate key, or none, for the reason, the operator and the evidence | E-1 |
-| Generic explanation | The localized text for a status change caused by a withdrawal | E-2 |
 | Navigation | Activation of Main menu item M07 | E-4 |
 | Audience | Separate audiences for the `contract-service` read and commands | E-5 |
-| Export | No export of financial data exists and none is proposed. Any export needs its own decision and applies E.2 | none |
+| Export | No export of financial data exists and none is proposed. Any export, and its permission, needs its own decision and applies E.2 | none |
+| Historical invoice numbers | Strategy for invoices issued before numbering | H.5 |
+| Activation | Production activation of any of this | none |
+
+**Decided on 2026-12-25 and no longer pending:** E-2 (the explanation text, E.5), E-3 (the payer does not see the confirmation identifier), E-7 (opportunity title), E-8 (internal invoice number, D-180; its technical design is part H and is a proposal).
 
 
 | # | Point | Proposed | Decided by |
 |---|---|---|---|
 | E-1 | Which approved Admin permission lets an operator read invoices and confirmations, and which lets them read correction details (reason, operator, evidence) | No key exists for either. Until one is approved the Admin reads are refused for everyone except the singleton Super Admin. `payment:confirm` is a permission to confirm; it is not read as a permission to view corrections | Owner |
-| E-2 | Wording of the generic notice | fa: «تأیید پرداخت این فاکتور لغو شده و فاکتور دوباره پرداخت‌نشده است.» en: "The payment confirmation for this invoice was withdrawn. The invoice is unpaid again." | Owner, with Agent4 |
-| E-3 | Whether Main shows `payment_confirmation_id` to the payer | Shown: it lets support and the payer refer to one record. It identifies no person | Owner |
+| E-2 | Wording of the generic notice | **Decided:** the text in E.5 | Closed |
+| E-3 | Whether Main shows `payment_confirmation_id` to the payer | **Decided:** not shown; the invoice number and a per-invoice sequence are enough to refer to a record | Closed |
 | E-5 | Audience and client for the `contract-service` reads and commands | A separate audience for `contract-service`, provisioned by the infrastructure owner (Agent1) after PR #42 is merged, with no permission granted by default. Recommended by Agent1; not provisioned | Owner, with Agent1 |
 | E-6 | Causes and dates for debt posting and voiding in `history` | Added by the work that builds them: one appended row each, cause `debt_posted` or `voided`. Until then such rows do not exist and the answer says nothing about them | Follows the debt-posting work (C.3) |
-| E-7 | Opportunity title on an invoice row | Add `opportunity_title` (nullable) to the Main and Admin items. D-113 does not forbid it: the payer is a party to its own allocation, and the title is public. The value is already stored | Agent2, with the routes |
-| E-8 | A human-readable invoice number | None is defined in any document. Not invented here or in the interface | Owner |
+| E-7 | Opportunity title on an invoice row | **Decided:** shown in list and detail; identifier as labelled fallback; no invented title | Closed; built with the routes |
+| E-8 | A human-readable invoice number | **Decided as a requirement (D-180).** Design and migration: part H, a proposal; nothing is built | Design review; historical strategy with the owner |
 | E-4 | Main menu item M07 (Financial Affairs) is Deferred in `main-menu.md`; D-138 is inactive | The routes are not built and no navigation is activated by this contract | Owner |
 
 ### E.8 Acceptance tests required before any route is opened
@@ -610,10 +619,17 @@ A competition whose allocation cannot be invoiced correctly is held (CFG-operati
 | Required dependency | Follows from the reason: bound fee conditions, Tiered inputs, an FX rate | A fixed mapping from reason to dependency and to the owner of that dependency |
 | Operator visibility | None | A read-only list and detail in Admin. **Which permission key: owner decision.** Until then nobody but the singleton Super Admin |
 | Escalation | None | An event when a hold begins and one when it ends (`allocation.hold_started`, `allocation.hold_released`), carrying reason, times and the opportunity id, no financial amounts and no party data. **Whether, when and to whom anything is sent: owner decision, with Agent3** |
+| Opportunity title and id | `competition_opportunity.title` (snapshot at publication, nullable) and `opportunity_id` | **Persisted.** Shown as stored; the identifier when the title is null |
+| Number of affected offers | The closure record keeps the effective offers and the ranking at the end of the competition | **Derived:** the count of effective offers in the closure record. It says how many participants wait for the result, not how many will be allocated |
+| Who or what must act next | Nothing stored | **Derived** from the reason by a fixed table: bound fee conditions or deadlines missing: the configuration and the opportunity owner (a correction needs its own decision); Tiered inputs: the ledger history approval; FX rate: the FX work, which is inactive. The screen names a dependency, never a person |
+| Whether retry is automatic, and when | The pending `allocation_resume` job and its `run_at` | **Persisted:** automatic, next attempt at `run_at`; "none scheduled" if no pending job exists, which is itself a finding |
+| Time the data was read | The service clock at the read | **Derived:** `read_at`, sent with every answer, so a screen never shows an age without it |
 | Recovery | The retry job releases the hold when the input exists; the allocation and its invoices are created once | Unchanged. No manual release, no override |
 | Incident closure | None | The hold-released event closes it; a hold that ends in `closed_no_winner` or cancellation closes it too |
 
 **Event shape the notification platform needs (Agent3, proposal):** the envelope's `event_id` and `schema_version`; `incident_id` stable for one hold and repeated unchanged on release, with its own prefix (`allocation-hold:<opportunity_id>:<reason_code>:<started_at>`); `dedupe_key` = `incident_id:event_type`; `affected_service`; `started_at`, `observed_at`, and `released_at` on release; `reason_code` from the closed list above. The reader orders by content: a release may arrive first and closes only the incident it names. No actor, amount, party data or free text.
+
+**Persisted or derived.** Persisted, authoritative: the reason, the title, the identifiers, the closure record, the job row. Derived for presentation: duration, recovery state, required dependency, who must act, the offer count, `read_at`. A derived value is recomputed at each read and stored nowhere.
 
 Not proposed: any change to a held competition's financial conditions, any substitute rate, any state of the invoice or the competition.
 
@@ -635,3 +651,89 @@ The financial workflow is **not operational**. Built and tested in CI against Po
 | 8 | Read routes of part E | E.7 decided; Agent4's review | E.8 |
 
 Not part of the plan: partial payments, refunds, Tiered activation, non-IRR operations, historical import or backfill. The identity half of the historical data assessment is pending with the infrastructure owner.
+
+---
+
+## H. Internal invoice number (D-180) — requirement APPROVED; design and migration PROPOSED, nothing built
+
+### H.1 Requirement (owner decision D-180)
+
+`INV-<Solar Hijri year>-<annual number>`, for example `INV-1405-000001`. One platform-wide sequence per Solar Hijri year, restarting at 1; the year is that of the server-side issuance timestamp in `Asia/Tehran`; at least six digits, more when needed; unique in Hamsu; immutable; never reused; gaps allowed. The UUID stays the technical identifier. The number is not a credential and not a tax invoice number.
+
+### H.2 Where the number is made
+
+In `competition-service`, in the transaction that already inserts the allocation and its two invoices (`closure.ts`). No other service, no in-memory counter, no `MAX + 1`.
+
+1. The transaction has one clock reading, already used as `issued_at`.
+2. The Solar Hijri year of that instant in `Asia/Tehran` is computed in the service by one pure function. PostgreSQL has no Solar Hijri calendar. The function uses the runtime's own calendar data (`Intl` with the `persian` calendar and the `Asia/Tehran` zone), so no dependency is added; a table of year starts for the tested range is the cross-check in the tests.
+3. One statement takes the next number of that year:
+   `INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 1) ON CONFLICT (solar_year) DO UPDATE SET last_value = invoice_number_counter.last_value + 1 RETURNING last_value`.
+   The row lock makes concurrent issuers, in one or several service instances, wait for each other and receive different numbers. The first invoice of a year creates the year's row; two concurrent first invoices are resolved by the same statement.
+4. The invoice row is inserted with `number_year` and `number_seq`. The text `invoice_number` is a stored generated column built from the two, so the three can never disagree.
+
+**Rollback and restart.** The counter update is part of the same transaction: if the allocation or an invoice fails, the counter change is undone with it, and a crash before commit leaves nothing. A number therefore exists only for a committed invoice. Gaps are still permitted by the decision and nothing depends on their absence.
+
+**Duplicate requests.** Issuance is not a request of a caller; it happens once per allocation inside the end-of-competition or reserve transaction. A repeated job finds the allocation and creates nothing. The existing constraints `UNIQUE (allocation_id, liable_side)` and `UNIQUE (allocation_id, liable_party_id)` stay; a second invoice for the same allocation and side cannot be stored, so no second number can be attached to it.
+
+**Year boundary.** Each transaction numbers by its own issuance instant. Two transactions on either side of the Tehran new year use two counter rows and do not wait for each other. Within a year, the order of numbers follows the order in which transactions take the counter, which under concurrency can differ from the order of `issued_at` by a few milliseconds; nothing relies on that order.
+
+**Capacity.** `number_seq` is a `BIGINT`. The text pads to six digits and is longer beyond 999999: no truncation, no wraparound.
+
+### H.3 Proposed migration (`competition-service`, `V10__invoice_number.sql`; not written, not applied)
+
+Order stays V6 (PR #42), V7, V8 (PR #40), V9 (PR #44), then V10. No applied migration is changed. The version is to be confirmed with the infrastructure owner against the real inventory when it is written.
+
+| Object | Definition | Purpose |
+|---|---|---|
+| `invoice_number_counter` | `solar_year INT PRIMARY KEY CHECK (solar_year BETWEEN 1400 AND 9999)`, `last_value BIGINT NOT NULL CHECK (last_value >= 1)`; a trigger refuses a decrease and a delete | The annual counter |
+| `invoice.number_year` | `INT NULL` | Solar Hijri issuance year |
+| `invoice.number_seq` | `BIGINT NULL CHECK (number_seq >= 1)` | Annual number |
+| `invoice.invoice_number` | `TEXT GENERATED ALWAYS AS ('INV-' \|\| number_year \|\| '-' \|\| CASE WHEN number_seq < 1000000 THEN lpad(number_seq::text, 6, '0') ELSE number_seq::text END) STORED` | The readable number; null while the two parts are null |
+| Constraints | `CHECK ((number_year IS NULL) = (number_seq IS NULL))`; `UNIQUE (number_year, number_seq)`; `UNIQUE (invoice_number)` | Uniqueness in the database |
+| Immutability trigger | On update of `invoice`: once `number_year` or `number_seq` is not null, neither may change or be cleared. Setting them on a row where they are null is refused too, except by the separately approved historical step (H.5), which does not exist yet | A committed number never changes and is never given to another invoice |
+| Search | The unique index on `invoice_number` serves exact lookup | |
+
+- **No backfill in the migration.** Existing rows keep null parts. New invoices always get a number once the issuance code is deployed.
+- **Why nullable.** A `NOT NULL` column would force a decision about existing rows inside the migration. A later migration makes it `NOT NULL` when no unnumbered row remains.
+- **Clean installation:** V1 to V10 on an empty database; first invoice is `…-000001` of its year. **Upgrade:** from V9 with or without invoice rows; rows keep their data, parts stay null. **Order of deployment:** the migration first, then the code; code that does not know the columns still inserts valid rows (unnumbered), which is one more reason for nullable.
+- **Rollback.** Migrations are forward-only. Before any number is issued, a further migration can drop the columns and the counter. After the first number is committed the columns are not dropped: the numbers are financial references. A faulty release is corrected by code, not by renumbering.
+- Voiding, confirmation, withdrawal, reconfirmation, debt restoration and configuration changes do not touch the three columns; the trigger refuses any attempt.
+
+### H.4 Solar Hijri year
+
+The year changes at Nowruz. The business rule uses the calendar date in `Asia/Tehran`: 1 Farvardin 00:00 Tehran time begins the year. A leap year (twelve months of which the last has 30 days instead of 29) moves that instant by a day and is handled by the calendar data, not by arithmetic on 365 days. Never used for the year: the browser's time, a date sent by a client, the payment date, the settlement date.
+
+### H.5 Invoices issued before numbering — options, no decision, nothing executed
+
+**Read-only assessment.** In the repository: an `invoice` row has had `issued_at` (`NOT NULL`) since V2, written from the transaction clock, so no existing row lacks an issuance time and none needs a fabricated one. On the host: the infrastructure owner's read-only count of 2026-12-24 found no invoice row (and no allocation). I did not access the server. If that is still true when V10 is applied, no historical invoice exists and the options below have nothing to act on.
+
+| Option | What it does | Issuance time | Collisions and counter | References, audit, rollback |
+|---|---|---|---|---|
+| A. Leave unnumbered | Old invoices keep a null number; reads show the UUID, labelled | Unchanged | None; the counter starts at 1 for new invoices | No existing reference changes. Nothing to roll back. The number is then not available for every invoice, and `NOT NULL` is never reached |
+| B. Number in issuance order, before the first new invoice | A separate, approved, one-time step numbers old rows per year by (`issued_at`, `invoice_id`), then sets each year's counter to the highest number used | Used as stored; a row with an unreliable time is listed and left unnumbered, never given an invented date | Deterministic and repeatable; done before new issuance starts, in one transaction, so new numbers cannot collide | A report of every assignment is kept; no external reference exists to old invoices by number. Reversible only until the first new invoice is issued |
+| C. Number old rows after new issuance has started | As B, but taking numbers from the live counter | Used as stored | No collision, but old invoices get numbers later than newer ones of the same year | Order of numbers no longer follows issuance; hardest to explain in an audit |
+
+Recommendation: confirm at the deployment gate that the table is empty; if so no strategy is needed and the later `NOT NULL` migration follows. If rows exist, B. Either way the step is separate from V10 and needs the owner's approval. No backfill, renumbering or data change has been or will be executed without it.
+
+### H.6 Acceptance matrix (PostgreSQL in CI; real instances where stated)
+
+| # | Case | Expected |
+|---|---|---|
+| 1 | First invoice of a Solar Hijri year | `INV-<year>-000001`; the year's counter row is created |
+| 2 | Consecutive invoices in one year | Increasing, distinct numbers; the two invoices of one allocation get two numbers |
+| 3 | Last invoice before the Tehran year boundary | Old year, next number of the old year |
+| 4 | First invoice after the boundary | New year, `000001`; the old year's counter is unchanged |
+| 5 | Leap year | Year starts taken from a table of known Nowruz instants across leap and common years; an instant one second before and after each |
+| 6 | Concurrent issuance | Many parallel transactions: all numbers distinct, none lost |
+| 7 | Several service instances | Two processes against one database: as 6 |
+| 8 | Rollback and restart | A failed invoice insert leaves no allocation, no invoice and no counter change; the next issuance takes the number; a killed process leaves nothing |
+| 9 | Duplicate issuance request | Repeating the end or reserve job creates no invoice and takes no number; the existing invoice keeps its number |
+| 10 | Beyond six digits | Counter at 999999: next is `INV-<year>-1000000`, unique, not truncated |
+| 11 | Voiding | The number stays on the voided invoice and is never given to another |
+| 12 | Confirmation withdrawal | Number unchanged |
+| 13 | Reconfirmation | Number unchanged |
+| 14 | Invoices without a number | Upgrade with existing rows: parts stay null, reads return null, no backfill happened |
+| 15 | Unauthorized lookup by number | Another party's number and an unknown number both find nothing; no public route |
+| 16 | Migration | Clean V1 to V10; upgrade from V9 with and without rows; repeated `migrate` changes nothing |
+| 17 | Immutability | An update of the parts or of the counter downwards is refused by the database |
+| 18 | Year source | A client-sent date, a payment date in another year and a settlement date in another year do not change the year |
