@@ -176,6 +176,8 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            # Stop here, with nothing changed, if the Admin realm cannot take the clients of this release.
+            bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
 
       - name: Bring up identity stack, verify probes, then edge frontends
@@ -276,8 +278,6 @@ jobs:
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
-            # Main edge server from the template of this SHA (D-156). Keeps a backup and restores it on failure.
-            bash infra/scripts/main-public-tls-dev.sh refresh
             # Identity was recreated above: wait for it again, or the final probes read a starting service.
             bash infra/scripts/wait-identity-probes.sh
             # Explicit final probes (no || true). Print status fields only.
@@ -310,6 +310,7 @@ jobs:
               echo "FINAL_PROBE_READY_${svc%%:*}=$($COMPOSE exec -T "${svc%%:*}" node -e "fetch('http://127.0.0.1:${svc##*:}/ready').then(r=>process.stdout.write(String(r.status))).catch(()=>process.stdout.write('error'))")"
             done
             if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
+            bash infra/scripts/postdeploy-verify.sh
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"

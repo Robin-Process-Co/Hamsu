@@ -71,6 +71,8 @@ kcadm create users -r hamsu-admin -s username=hamsuadmin -s enabled=true -s emai
 kcadm add-roles -r hamsu-admin --uusername hamsuadmin --rolename super_admin >/dev/null
 OPC_SINGLETON=$(kcadm get users -r hamsu-admin -q username=hamsuadmin -q exact=true --fields id --format csv --noquotes | tr -d '\r')
 export OPC_SINGLETON VAULT_TOKEN KC_EXEC="docker exec -i $P-keycloak" VAULT_EXEC="docker exec -i $P-vault"
+env -u VAULT_TOKEN bash "$ROOT/infra/scripts/admin-idp-clients-provision.sh" --check
+[[ -z "$(kcadm get clients -r hamsu-admin -q clientId=hamsu-admin-idp-reader --fields id --format csv --noquotes)" ]] # --check changed nothing
 bash "$ROOT/infra/scripts/admin-idp-clients-provision.sh"
 bash "$ROOT/infra/scripts/admin-idp-clients-provision.sh"
 # The token the Admin runtime Agent would hold, so the delivered policy itself is tested.

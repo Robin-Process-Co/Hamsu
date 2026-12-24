@@ -13,7 +13,8 @@
 #
 # They replace the master-realm administrator in admin-panel. Run after admin-idp-bootstrap.sh: exactly
 # one super_admin holder must exist. No user, role assignment of a person, password or grant is
-# touched, and no secret is printed. Option: --rotate-secrets.
+# touched, and no secret is printed. Options: --rotate-secrets; --check reads whether
+# this realm can be provisioned and changes nothing.
 # Overridable for isolated verification: KC_EXEC, VAULT_EXEC, VAULT_TOKEN.
 set -euo pipefail
 
@@ -25,16 +26,18 @@ REALM="hamsu-admin"
 READER="hamsu-admin-idp-reader"
 SETUP="hamsu-admin-singleton-setup"
 ROTATE=0
+CHECK=0
 case "${1:-}" in
   "") ;;
   --rotate-secrets) ROTATE=1 ;;
+  --check) CHECK=1 ;;
   *) echo "admin_idp_clients: unknown option $1" >&2; exit 2 ;;
 esac
 
 log() { echo "admin_idp_clients: $*"; }
 fail() { echo "admin_idp_clients: FAIL — $*" >&2; exit 1; }
 
-if [[ -z "${VAULT_TOKEN:-}" ]]; then
+if [[ "$CHECK" == 0 && -z "${VAULT_TOKEN:-}" ]]; then
   INIT="$ROOT/var/vault/keys/init.json"
   [[ -r "$INIT" ]] || fail "VAULT_TOKEN unset and $INIT unreadable"
   VAULT_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$INIT")
@@ -54,6 +57,12 @@ $KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://lo
 holders=$(kcadm get roles/super_admin/users -r "$REALM" --fields id --format csv --noquotes | tr -d '\r' | sed '/^$/d')
 [[ "$(printf '%s\n' "$holders" | grep -c .)" == 1 ]] || fail "expected exactly one super_admin holder; nothing was changed"
 singleton="$holders"
+api_scope=$(id_of client-scopes name kc-admin-api)
+[[ -n "$api_scope" ]] || fail "client scope kc-admin-api not found"
+credentials=$(kcadm get "users/$singleton/credentials" -r "$REALM" --fields type --format csv --noquotes) || fail "credentials of the Super Admin cannot be read"
+setup_open=true
+if printf '%s\n' "$credentials" | tr -d '\r' | grep -qx otp; then setup_open=false; fi
+if [[ "$CHECK" == 1 ]]; then log "check=PASS setup_open=$setup_open"; exit 0; fi
 
 # ---- 1. Realm ---------------------------------------------------------------------------------
 # The password policy applies to the next password change; stored passwords stay valid.
@@ -68,9 +77,6 @@ permissions=$(id_of clients clientId admin-permissions)
 log "realm=hardened"
 
 # ---- 2 and 3. Clients ---------------------------------------------------------------------------
-api_scope=$(id_of client-scopes name kc-admin-api)
-[[ -n "$api_scope" ]] || fail "client scope kc-admin-api not found"
-
 # Service-account client without any login flow; its secret is stored in Vault only.
 # Arguments: client id, Vault KV path, description, enabled. Prints the client's internal id.
 ensure_client() {
@@ -112,9 +118,6 @@ kcadm create "users/$account/role-mappings/clients/$management" -r "$REALM" -b "
 # Without the scope mapping the roles never reach the token (fullScopeAllowed=false).
 kcadm create "clients/$reader/scope-mappings/clients/$management" -r "$REALM" -b "[$roles]" >/dev/null
 
-credentials=$(kcadm get "users/$singleton/credentials" -r "$REALM" --fields type --format csv --noquotes) || fail "credentials of the Super Admin cannot be read"
-setup_open=true
-if printf '%s\n' "$credentials" | tr -d '\r' | grep -qx otp; then setup_open=false; fi
 setup=$(ensure_client "$SETUP" secret/dev/admin/idp-singleton-setup "Admin Panel: password and TOTP setup of the Super Admin only (D-164)" "$setup_open")
 authz="clients/$permissions/authz/resource-server"
 # Creates the policy or permission, or brings an existing one back to exactly this definition.

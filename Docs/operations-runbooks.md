@@ -426,10 +426,11 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
 1. CI and dependency checks of that SHA, then the environment policy.
-2. File sync, then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+2. File sync, a read-only check that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
 3. Identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
-4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, the Main edge server from its template, and the final probes.
+4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist.
+   - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
 
 Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
 
