@@ -80,8 +80,12 @@ check("not configured: every call fails closed, also with a realm administrator 
 check("delivery: the Admin runtime role reads both secrets from Vault and no other identity path", async () => {
   await fetchSecrets();
   assert.equal((await vaultRead("hamsu/admin-idp/signing-keys")).status, 403);
-  const panel = (await root("GET", "/clients?clientId=hamsu-admin-panel")).body[0];
-  process.env.ADMIN_OIDC_CLIENT_SECRET = (await root("GET", `/clients/${panel.id}/client-secret`)).body.value;
+  const secretOf = async (clientId) => {
+    const client = (await root("GET", `/clients?clientId=${clientId}`)).body[0];
+    return (await root("GET", `/clients/${client.id}/client-secret`)).body.value;
+  };
+  process.env.ADMIN_OIDC_CLIENT_SECRET = await secretOf("hamsu-admin-panel");
+  process.env.ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET = await secretOf("hamsu-admin-password-check");
   operator = (await root("POST", "/users", { username: "op-isolation", enabled: true, email: "op-isolation@example.invalid", emailVerified: true, firstName: "T", lastName: "O" })).id;
   superRole = (await root("GET", "/roles/super_admin")).body;
 });
@@ -159,7 +163,7 @@ check("recovery and setup: random temporary password, new password, TOTP, and th
   assert.equal((await signIn(current)).ok, false, "the previous password no longer works");
 
   const login = await auth.loginAdmin({ username: "hamsuadmin", password: temporary, ipAddress: null });
-  assert.deepEqual([login.ok, login.state], [true, "setup_password"]);
+  assert.deepEqual([login.ok, login.code, login.state], [true, undefined, "setup_password"]);
   const session = () => auth.loadSession(login.sessionId);
   current = password();
   assert.deepEqual(await auth.changePassword({ session: await session(), currentPassword: temporary, newPassword: current }), { ok: true });

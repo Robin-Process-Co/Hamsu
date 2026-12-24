@@ -222,8 +222,8 @@ const age = (sessionId) => {
 const revoked = async (sessionId) => (await query(`SELECT revoked_at FROM admin_auth_session WHERE session_id = $1`, [sessionId])).rows[0].revoked_at !== null;
 check("idle limit: page reads keep the identity provider's session alive, and silence still ends it", async () => {
   const realm = (await kc("GET", "")).body;
-  const idle = 8;
-  await kc("PUT", "", { ssoSessionIdleTimeout: idle });
+  // Keycloak refuses a client idle time above the realm's.
+  await kc("PUT", "", { ssoSessionIdleTimeout: 8, clientSessionIdleTimeout: 8 });
   try {
     const reader = await signIn(await createOperator("op-reader"));
     const silent = await signIn(await createOperator("op-silent"));
@@ -240,7 +240,7 @@ check("idle limit: page reads keep the identity provider's session alive, and si
     assert.equal(await loadSession(silent.sessionId), null, "without activity the limit applies");
     assert.equal(await revoked(silent.sessionId), true);
   } finally {
-    await kc("PUT", "", { ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout });
+    await kc("PUT", "", { ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout, clientSessionIdleTimeout: realm.clientSessionIdleTimeout });
   }
 });
 check("page reads: a session ended at the identity provider ends in the panel; a refused panel client ends none", async () => {
