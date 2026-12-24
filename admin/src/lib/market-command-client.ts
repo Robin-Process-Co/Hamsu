@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, neverSent } from "./command-outcome";
 import type { MarketService } from "./market-admin-policy";
 import { operatorToken } from "./operator-token";
 
@@ -114,7 +115,8 @@ export async function dispatchMarketCommand(input: MarketDispatch): Promise<{ st
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
+  } catch (err) {
+    if (input.method !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("The marketplace service did not answer the command");
     throw new MarketCommandUnavailable("Marketplace command endpoint is unreachable");
   }
   const body = await response.json().catch(() => ({}));

@@ -16,6 +16,7 @@ import {
   resetUserPassword,
   verifyAdminPassword,
 } from "./admin-idp";
+import { keepSessionAlive } from "./operator-token";
 import { generateTotpSecret, totpOtpauthUrl, verifyTotp } from "./totp";
 
 export type SessionState = "setup_password" | "setup_totp" | "active";
@@ -691,10 +692,11 @@ export async function loadSession(
     last_activity_at: Date;
     revoked_at: Date | null;
     access_token_ciphertext: string | null;
+    renewable: boolean;
     username: string | null;
   }>(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
-            revoked_at, access_token_ciphertext, username
+            revoked_at, access_token_ciphertext, refresh_token_ciphertext IS NOT NULL AS renewable, username
      FROM admin_auth_session WHERE session_id = $1`,
     [sid],
   );
@@ -743,6 +745,16 @@ export async function loadSession(
     }
   }
 
+  let accessToken = row.access_token_ciphertext ? openSealed(row.access_token_ciphertext) : null;
+  if (row.renewable) {
+    const kept = await keepSessionAlive(sid, accessToken);
+    if ("ended" in kept) {
+      await revokeSessionRow(sid);
+      return null;
+    }
+    accessToken = kept.token;
+  }
+
   await query(
     `UPDATE admin_auth_session SET last_activity_at = NOW() WHERE session_id = $1 AND revoked_at IS NULL`,
     [sid],
@@ -753,9 +765,7 @@ export async function loadSession(
     keycloakUserId: row.keycloak_user_id,
     username,
     state: row.state,
-    accessToken: row.access_token_ciphertext
-      ? openSealed(row.access_token_ciphertext)
-      : null,
+    accessToken,
   };
 }
 
@@ -815,11 +825,22 @@ export async function changePassword(input: {
      WHERE keycloak_user_id = $1`,
     [input.session.keycloakUserId],
   );
+  // The sign-out above ended the tokens of this setup session as well. It continues with those of
+  // the new password; otherwise the first command after setup would find no session to act in.
+  const renewed = await passwordGrant({
+    username: input.session.username,
+    password: input.newPassword,
+  }).catch(() => null);
+  const tokens = renewed?.ok ? renewed.tokens : null;
   await query(
     `UPDATE admin_auth_session SET state = 'setup_totp',
-      access_token_ciphertext = NULL, refresh_token_ciphertext = NULL
+      access_token_ciphertext = $2, refresh_token_ciphertext = $3
      WHERE session_id = $1`,
-    [input.session.sessionId],
+    [
+      input.session.sessionId,
+      tokens?.access_token ? seal(tokens.access_token) : null,
+      tokens?.refresh_token ? seal(tokens.refresh_token) : null,
+    ],
   );
   // Keep this setup session; revoke others.
   await query(

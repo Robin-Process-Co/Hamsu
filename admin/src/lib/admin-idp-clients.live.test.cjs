@@ -6,7 +6,7 @@
  */
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { randomBytes } = require("node:crypto");
+const { createHmac, randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -19,6 +19,7 @@ const FILES = { reader: path.join(WORK, "private/idp-reader"), setup: path.join(
 const IDS = { reader: "hamsu-admin-idp-reader", setup: "hamsu-admin-singleton-setup" };
 Object.assign(process.env, {
   ADMIN_IDP_URL: KC, ADMIN_OIDC_ISSUER: `${KC}/realms/hamsu-admin`, ADMIN_OIDC_CLIENT_ID: "hamsu-admin-panel",
+  ADMIN_SESSION_SECRET: randomBytes(24).toString("hex"),
   ADMIN_IDP_READER_SECRET_FILE: FILES.reader, ADMIN_IDP_SETUP_SECRET_FILE: FILES.setup,
 });
 require("ts-node").register({
@@ -27,6 +28,9 @@ require("ts-node").register({
   project: path.join(__dirname, "../../tsconfig.json"),
 });
 const idp = require("./admin-idp.ts");
+const { query, ensureAdminSchema } = require("./admin-db.ts");
+const auth = require("./admin-auth-service.ts");
+const { operatorToken } = require("./operator-token.ts");
 
 const password = () => randomBytes(18).toString("base64url");
 async function token(realm, data) {
@@ -131,6 +135,47 @@ check("setup: signing out ends the refresh token", async () => {
   const grant = await signIn(current);
   await idp.logoutAllUserSessions(ROOT_ID);
   assert.equal(await idp.refreshGrant(grant.tokens.refresh_token), null);
+});
+/** The code an authenticator app shows for a base32 secret (RFC 6238). */
+function totpCode(secret) {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+}
+check("recovery and setup: random temporary password, new password, TOTP, and the first command of the same session", async () => {
+  await ensureAdminSchema();
+  await query(`INSERT INTO admin_super_admin_singleton (singleton_key, keycloak_user_id, username, password_changed_at, totp_verified_at, created_at, updated_at)
+    VALUES ('super_admin', $1, 'hamsuadmin', NOW(), NOW(), NOW(), NOW())`, [ROOT_ID]);
+  const outDir = path.join(WORK, "private/recovery");
+  execFileSync("node", [path.join(__dirname, "../../../scripts/admin-recover.mjs")], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { PATH: process.env.PATH, ADMIN_IDP_URL: KC, ADMIN_DB_URL: process.env.ADMIN_DB_URL, HAMSU_APP_ENV: "development", ADMIN_RECOVERY_OUT_DIR: outDir, KEYCLOAK_ADMIN_ADMIN_PASSWORD: OPC_KC_PASSWORD },
+  });
+  const temporary = fs.readFileSync(path.join(outDir, fs.readdirSync(outDir)[0]), "utf8").match(/^temporary_password=(.*)$/m)[1];
+  assert.ok(temporary.length >= 14 && temporary !== "hamsuadmin", "a random password, in development too");
+  assert.equal((await signIn(current)).ok, false, "the previous password no longer works");
+
+  const login = await auth.loginAdmin({ username: "hamsuadmin", password: temporary, ipAddress: null });
+  assert.deepEqual([login.ok, login.state], [true, "setup_password"]);
+  const session = () => auth.loadSession(login.sessionId);
+  current = password();
+  assert.deepEqual(await auth.changePassword({ session: await session(), currentPassword: temporary, newPassword: current }), { ok: true });
+  assert.equal((await signIn(temporary)).ok, false);
+  assert.equal((await session()).state, "setup_totp");
+  const { secret } = await auth.startTotpEnrollment(await session());
+  assert.deepEqual(await auth.verifyTotpEnrollment({ session: await session(), code: totpCode(secret) }), { ok: true });
+  const active = await session();
+  assert.equal(active.state, "active");
+  const command = await operatorToken(active, { audience: "hamsu-identity-kyc-command", scope: "hamsu-identity-kyc-command-aud", fresh: true });
+  assert.equal(JSON.parse(Buffer.from(command.split(".")[1], "base64url")).sub, ROOT_ID);
+  assert.equal((await signIn(current)).ok, false, "a new sign-in needs the authenticator");
+
+  await idp.deleteOtpCredentials(ROOT_ID);
+  await query("DELETE FROM admin_auth_session WHERE keycloak_user_id = $1", [ROOT_ID]);
+  await query("DELETE FROM admin_super_admin_singleton");
 });
 check("setup: Keycloak refuses every other account, role mapping, creation, listing and realm change", async () => {
   const t = await as("setup");

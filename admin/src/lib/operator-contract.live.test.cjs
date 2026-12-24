@@ -23,6 +23,8 @@ Object.assign(process.env, {
   ADMIN_IDP_URL: KC, ADMIN_OIDC_ISSUER: ISSUER, ADMIN_OIDC_CLIENT_ID: "hamsu-admin-panel", ADMIN_OIDC_CLIENT_SECRET: PANEL_SECRET,
   ADMIN_SESSION_SECRET: randomBytes(24).toString("hex"), ADMIN_PANEL_CLIENT_ID: "hamsu-admin-panel", ADMIN_SIGNING_KEYS_FILE: KEY_FILE,
   KYC_COMMAND_CLIENT_ID: "hamsu-admin-kyc-command", KYC_COMMAND_AUDIENCE: "hamsu-identity-kyc-command", SERVICE_NAME: "operator-contract-test",
+  // Operators of this test have no reader client; loadSession skips its account lookup only.
+  HAMSU_ADMIN_SESSION_TEST_FIXTURE: "1", HAMSU_APP_ENV: "test",
 });
 require("ts-node").register({
   transpileOnly: true,
@@ -32,6 +34,7 @@ require("ts-node").register({
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
 const { seal } = require("./crypto-box.ts");
 const { operatorToken, resetOperatorTokenCache, OperatorTokenRefused, OperatorTokenUnavailable } = require("./operator-token.ts");
+const { loadSession } = require("./admin-auth-service.ts");
 const shared = require(path.join(REPO, "packages/shared/dist/index.js"));
 const identity = require(path.join(REPO, "services/identity-service/dist/admin-command.js"));
 const { applyIdentitySchemaBootstrap } = require(path.join(REPO, "services/identity-service/dist/schema-bootstrap.js"));
@@ -210,6 +213,55 @@ check("session renewal: parallel commands with an expired session token do not e
   await query(`UPDATE admin_auth_session SET access_token_ciphertext = NULL WHERE session_id = $1`, [aliceSession.sessionId]);
   assert.equal(claimsOf(await operatorToken(expired, REQUEST)).sub, alice.id, "the session is still alive");
 });
+/** Makes the stored session token look old, so that the next page read has to renew. */
+const age = (sessionId) => {
+  const old = Math.floor(Date.now() / 1000) - 600;
+  const token = `e30.${Buffer.from(JSON.stringify({ iat: old, exp: old + 60 })).toString("base64url")}.x`;
+  return query(`UPDATE admin_auth_session SET access_token_ciphertext = $2 WHERE session_id = $1`, [sessionId, seal(token)]);
+};
+const revoked = async (sessionId) => (await query(`SELECT revoked_at FROM admin_auth_session WHERE session_id = $1`, [sessionId])).rows[0].revoked_at !== null;
+check("idle limit: page reads keep the identity provider's session alive, and silence still ends it", async () => {
+  const realm = (await kc("GET", "")).body;
+  const idle = 8;
+  await kc("PUT", "", { ssoSessionIdleTimeout: idle });
+  try {
+    const reader = await signIn(await createOperator("op-reader"));
+    const silent = await signIn(await createOperator("op-silent"));
+    for (let i = 0; i < 6; i += 1) {
+      await sleep(3000);
+      await age(reader.sessionId);
+      // A page asks for several things at once; the realm accepts each refresh token once.
+      const loaded = await Promise.all([1, 2, 3].map(() => loadSession(reader.sessionId)));
+      assert.ok(loaded.every(Boolean), `page read ${i + 1}`);
+    }
+    const session = await loadSession(reader.sessionId);
+    assert.equal(claimsOf(await operatorToken(session, REQUEST)).sub, reader.keycloakUserId, "the first command after reading only");
+    await age(silent.sessionId);
+    assert.equal(await loadSession(silent.sessionId), null, "without activity the limit applies");
+    assert.equal(await revoked(silent.sessionId), true);
+  } finally {
+    await kc("PUT", "", { ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout });
+  }
+});
+check("page reads: a session ended at the identity provider ends in the panel; a refused panel client ends none", async () => {
+  const user = await createOperator("op-signed-out");
+  const session = await signIn(user);
+  await age(session.sessionId);
+  process.env.ADMIN_OIDC_CLIENT_SECRET = "not-the-secret";
+  try {
+    assert.ok(await loadSession(session.sessionId), "a misconfigured panel says nothing about the operator");
+    await assert.rejects(operatorToken({ ...session, accessToken: null }, REQUEST), (e) => !(e instanceof OperatorTokenRefused));
+    await assert.rejects(operatorToken(session, REQUEST), OperatorTokenUnavailable);
+  } finally {
+    process.env.ADMIN_OIDC_CLIENT_SECRET = PANEL_SECRET;
+  }
+  assert.equal(await revoked(session.sessionId), false);
+  const other = await signIn(user);
+  await kc("POST", `/users/${user.id}/logout`);
+  await age(other.sessionId);
+  assert.equal(await loadSession(other.sessionId), null);
+  assert.equal(await revoked(other.sessionId), true);
+});
 check("suspension: a disabled operator gets no further token, and enabling alone revives nothing", async () => {
   const mallory = await createOperator("op-suspended");
   const session = await signIn(mallory);
@@ -276,6 +328,8 @@ check("stale keys: 503 for a set older than a day, normal again with the next de
 check("identity provider outage: no token, no command, and the Admin session is not ended", async () => {
   docker("stop", "-t", "2", `${P}-keycloak`);
   resetOperatorTokenCache();
+  await age(aliceSession.sessionId);
+  assert.ok(await loadSession(aliceSession.sessionId), "reading continues");
   await assert.rejects(operatorToken(aliceSession, REQUEST), (e) => e instanceof OperatorTokenUnavailable || !(e instanceof OperatorTokenRefused));
 });
 

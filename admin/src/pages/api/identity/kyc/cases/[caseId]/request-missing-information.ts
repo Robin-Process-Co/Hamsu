@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { clientIp } from "../../../../../../lib/http";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../../../../lib/operator-refusal";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../../../../lib/command-outcome";
 import { OperatorTokenRefused } from "../../../../../../lib/operator-token";
 import { KycCommandUnavailable, dispatchRequestMissingInformation } from "../../../../../../lib/kyc-command-client";
 import { getKycCase, parseReason, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
@@ -52,14 +53,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await writeKycAudit({
       actorId: access.session.keycloakUserId,
       action: "admin.kyc.case.request_missing_information",
-      status: "failure",
+      status: err instanceof CommandOutcomeUnknown ? "incomplete" : "failure",
       caseId,
       ipAddress: clientIp(req),
-      detail: { reason: err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable" },
+      detail: { reason: err instanceof CommandOutcomeUnknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable" },
     }).catch(() => undefined);
     if (err instanceof OperatorTokenRefused) {
       await endRefusedOperatorSession(access.session);
       res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    if (err instanceof CommandOutcomeUnknown) {
+      res.status(504).json(OUTCOME_UNKNOWN_BODY);
       return;
     }
     res.status(503).json({

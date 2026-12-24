@@ -175,10 +175,12 @@ export async function refreshGrant(refreshToken: string): Promise<TokenResponse 
       signal: AbortSignal.timeout(10_000),
     },
   );
-  // Only an answer of the identity provider about this session ends it; an outage does not.
-  if (res.status >= 500) throw new Error("ADMIN_IDP_UNAVAILABLE");
-  if (!res.ok) return null;
-  return (await res.json()) as TokenResponse;
+  if (res.ok) return (await res.json()) as TokenResponse;
+  // Only an answer about this session ends it. An outage, a throttled request or a panel client
+  // that is not accepted says nothing about the operator.
+  const refusal = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (res.status === 400 && refusal?.error === "invalid_grant") return null;
+  throw new Error("ADMIN_IDP_UNAVAILABLE");
 }
 
 export async function logoutRefreshToken(refreshToken: string): Promise<void> {

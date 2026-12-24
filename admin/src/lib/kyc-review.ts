@@ -423,7 +423,7 @@ export function parseReason(body: unknown): string {
 export async function writeKycAudit(input: {
   actorId: string;
   action: string;
-  status: "success" | "failure";
+  status: "success" | "failure" | "incomplete";
   caseId: string;
   ipAddress: string | null;
   detail?: Record<string, unknown>;

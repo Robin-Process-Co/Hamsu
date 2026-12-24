@@ -42,14 +42,16 @@ export function resetOperatorTokenCache(): void {
   cache.clear();
 }
 
-const expiryOf = (token: string): number => {
+const timeOf = (token: string, claim: "exp" | "iat"): number => {
   try {
-    const exp = decodeJwtPayload(token).exp;
-    return typeof exp === "number" ? exp * 1000 : 0;
+    const value = decodeJwtPayload(token)[claim];
+    return typeof value === "number" ? value * 1000 : 0;
   } catch {
     return 0;
   }
 };
+const expiryOf = (token: string): number => timeOf(token, "exp");
+const issuedAt = (token: string): number => timeOf(token, "iat");
 
 /**
  * A usable session token other than `rejected`, renewed from the stored refresh token when
@@ -82,6 +84,40 @@ async function renewSessionToken(sessionId: string, rejected: string | null): Pr
   });
 }
 
+/** The identity provider's session is renewed at most this often while the operator is active. */
+const RENEW_AFTER_MS = 60_000;
+const renewalNotBefore = new Map<string, number>();
+
+/**
+ * Keeps the identity provider's session in step with the operator's activity in the panel.
+ *
+ * Both sessions end after 30 idle minutes, but reading pages is activity only in the panel.
+ * Without this, the identity provider's session ends under an active operator, whose next
+ * command is then refused. No limit is extended: without activity nothing is renewed.
+ *
+ * Returns the current session token, or `ended` when the identity provider refuses the session.
+ * An outage changes nothing here: reading continues, and a command decides for itself.
+ */
+export async function keepSessionAlive(sessionId: string, accessToken: string | null): Promise<{ token: string | null } | { ended: true }> {
+  const now = Date.now();
+  if (accessToken && issuedAt(accessToken) > now - RENEW_AFTER_MS) return { token: accessToken };
+  // One request renews; the others of the same page load go on with what they have.
+  if ((renewalNotBefore.get(sessionId) ?? 0) > now) return { token: accessToken };
+  renewalNotBefore.set(sessionId, now + RENEW_AFTER_MS);
+  try {
+    const token = await renewSessionToken(sessionId, accessToken);
+    renewalNotBefore.delete(sessionId);
+    return token ? { token } : { ended: true };
+  } catch {
+    // The entry stays, so an outage costs one attempt a minute and not one per request.
+    for (const [id, until] of renewalNotBefore) if (until <= now) renewalNotBefore.delete(id);
+    return { token: accessToken };
+  }
+}
+
+/** Refusals that concern the panel's own client or configuration, not the operator. */
+const PANEL_REFUSALS = new Set(["invalid_client", "unauthorized_client", "invalid_scope"]);
+
 type ExchangeResult = { token: string } | { refused: true } | { unavailable: true };
 
 async function exchange(subjectToken: string, request: OperatorTokenRequest): Promise<ExchangeResult> {
@@ -109,7 +145,10 @@ async function exchange(subjectToken: string, request: OperatorTokenRequest): Pr
     return { unavailable: true };
   }
   if (response.status >= 500) return { unavailable: true };
-  if (!response.ok) return { refused: true };
+  if (!response.ok) {
+    const refusal = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    return response.status === 429 || PANEL_REFUSALS.has(String(refusal?.error)) ? { unavailable: true } : { refused: true };
+  }
   const payload = (await response.json().catch(() => null)) as { access_token?: unknown } | null;
   return payload && typeof payload.access_token === "string" && payload.access_token ? { token: payload.access_token } : { unavailable: true };
 }

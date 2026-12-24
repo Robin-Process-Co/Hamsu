@@ -389,6 +389,7 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
 - Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
 - Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- While an operator uses the panel, the Admin backend renews the identity provider's session at most once a minute, so both 30-minute idle limits count the same activity. The limits themselves are unchanged. A session the identity provider has ended also ends in the panel, at the next page read.
 - The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
 
 **Key rotation.** Never activate a key that has not been delivered.
@@ -574,7 +575,7 @@ This resets **application access** for the existing singleton Super Admin. It do
 ### 5.1 Prerequisites
 
 1. Privileged shell on the target Linux host (Compose project root, typically `/opt/hamsu`).
-2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured.
+2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured. The realm administrator's password is in the operator's shell as `KEYCLOAK_ADMIN_ADMIN_PASSWORD`; `admin-panel` no longer holds it (D-164).
 3. Explicit confirmation of **target environment** (`development` | `stage` | `production` label required by the script).
 4. Do **not** run destructive recovery against an active production administrator solely as a smoke test—use an isolated environment.
 
@@ -588,7 +589,7 @@ chmod +x scripts/admin-super-admin-recover.sh
 
 The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
 
-In **development**, the temporary password is the known development bootstrap value so the mandatory setup journey (password change → TOTP QR enrollment) can be exercised without an out-of-band handoff. In **stage/production**, the temporary password is cryptographically random and must be read only from the operator file (D-131). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
+The temporary password is cryptographically random in every environment, development included, and must be read only from the operator file (D-131). It is never the development bootstrap value, which the realm policy refuses as well (D-164). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
 
 ### 5.3 Secure handling of temporary credentials
 
