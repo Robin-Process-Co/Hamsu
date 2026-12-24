@@ -82,7 +82,7 @@ for (const width of WIDTHS) {
       await openMain(page, "#M10", lang);
       await page.getByRole("button", { name: t.newAction }).click();
       const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
-      if (!(await focused(page.getByRole("heading", { level: 1 })))) throw new Error("heading not focused");
+      if ((await page.evaluate(() => document.activeElement?.tagName)) !== "H1") throw new Error("heading not focused");
       await must(page.getByText(words.warning));
       await page.getByLabel(t.subject).fill("sample subject");
       await page.getByRole("button", { name: words.back }).click();
@@ -144,28 +144,28 @@ for (const width of WIDTHS) {
         const openButton = page.getByRole("button", { name: "باز کردن T-1001" });
         await openButton.click();
         await must(page.getByRole("alertdialog", { name: "حذف پاسخ" }));
-        await page.getByRole("button", { name: "انصراف" }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "انصراف" }).click();
         if (!(await openButton.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
         if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "متن ناتمام") throw new Error("reply lost");
         await page.getByLabel("پاسخ به مشتری").fill("");
         await page.getByRole("button", { name: "تغییر به «حل‌شده»" }).click();
         await page.getByRole("button", { name: "تغییر به «بسته»" }).click();
         await must(page.getByRole("alertdialog", { name: "بستن تیکت" }));
-        await page.getByRole("button", { name: "انصراف" }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "انصراف" }).click();
       }
       if (section === "templates") {
         await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
         await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
         await page.getByRole("tab", { name: "ایمیل" }).click();
         await must(page.getByRole("alertdialog", { name: "حذف متن" }));
-        await page.getByRole("button", { name: "انصراف" }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "انصراف" }).click();
         if ((await page.getByLabel("متن پیش‌نویس تازه").inputValue()) !== "متن ناتمام") throw new Error("draft lost");
       }
       if (section === "contacts") {
         const deactivate = page.getByRole("button", { name: "غیرفعال‌سازی", exact: true }).first();
         await deactivate.click();
         await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گیرنده" }));
-        await page.getByRole("button", { name: "انصراف" }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "انصراف" }).click();
         if (!(await deactivate.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
         await page.getByRole("button", { name: "ثبت گیرنده" }).click();
         await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
