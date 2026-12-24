@@ -42,6 +42,8 @@ A legal entity has a company account and follows the company identity-verificati
 
 **Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). Natural-person opaque party id is **`user_account_id`**; legal-entity party id is **`organization_id`**. Authoritative schema: `data-models.md`.
 
+**Decision D-172 — Canonical trading party:** a party exists only after the case that proves an Iranian national identifier is approved, and stays the same when accounts, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
+
 ### Actor
 
 Each account is one `actor` in a transaction.

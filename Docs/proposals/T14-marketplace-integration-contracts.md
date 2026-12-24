@@ -12,6 +12,8 @@ Until an item is accepted, the marketplace side stays fail-closed as described p
 
 ### A.1 Participation context (consumed, synchronous)
 
+> **Superseded in part by D-172:** version 1 of the answer, its authentication and its reason codes are in `proposals/trading-party-identity.md` §4. `partyId` may be null there. The table and sample below are the original request.
+
 Both market services resolve the caller on every authenticated request. The first two calls already exist; the third is the gap.
 
 | Call | Used for | Status |

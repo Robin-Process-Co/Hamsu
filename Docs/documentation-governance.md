@@ -2215,3 +2215,21 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the wording and channel of the notification (notifications.md); the identity participation-context contract itself, which is still a DRAFT owned by TASK 13 — until it exists every automatic check is held as "eligibility unverified".
 - **Affected documents:** `data-models.md` §4.8; `competition-rules.md` §6 (reference); `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
 - **Effect:** Removes the difference between the manual and the automatic path. Adds no new eligibility rule.
+
+### D-172 — Canonical trading-party identity and participation context
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (policy). Reconciliation of existing records is not authorized.
+- **Approver:** Product owner (explicit instruction "Canonical Trading Party Identity and Security Continuation", 2026-12-24)
+- **Decision:**
+  1. One verified Iranian legal entity, identified by its national company identifier, maps to one stable trading party. One verified Iranian natural person, identified by their national identification number, maps to one stable trading party.
+  2. Accounts, representatives, memberships and marketplace roles are independent of that identity and never regenerate it. Organizer and participant activity use the same identifier.
+  3. `identity-service` is the only owner. Names, email addresses, telephone numbers and unverified identifiers are never identity keys.
+  4. A matching national identifier never grants membership or access, and a duplicate registration discloses nothing to the applicant.
+  5. The participation context separates user, organization, trading party, representative authority, verification and eligibility. The identifier is not a permission. Everything that cannot be established is refused.
+  6. Existing duplicates are never merged automatically and history is never rewritten.
+  7. Foreign parties are kept separate and stay unresolved.
+- **Implementation choices:** the party is established when the reviewer approves the company or person case; its id keeps the value of D-114 and D-115; market services authenticate with the `hamsu-services` realm (D-163).
+- **Explicitly unresolved (not settled here):** representative activation; several companies per account; foreign parties; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
+- **Affected documents:** `proposals/trading-party-identity.md`; `data-models.md` §2.1A, §2.2, §2.2E; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
+- **Effect:** Refines D-114 and D-115 without changing any stored id. D-138 stays inactive and no account becomes eligible.

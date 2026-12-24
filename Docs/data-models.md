@@ -193,7 +193,9 @@ Indexes: `(registration_lifecycle, status)`; `(email)`.
 - `national_id_number` TEXT NOT NULL
 - `created_at` TIMESTAMPTZ NOT NULL
 
-UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration).
+UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration). The database constraint covers every account, closed ones included.
+
+- `trading_party_id` UUID NULL FK → `trading_party` (§2.2E, D-172)
 
 ### 2.1B `passport_document`
 
@@ -312,7 +314,7 @@ Max five-minute validity; restricted to the named operation.
 
 ### 2.2 `organization`
 
-Legal-entity party id for other services = this PK (D-114).
+Legal-entity party id for other services = `trading_party_id`, whose value is the `organization_id` verified first (D-114, D-172).
 
 - `organization_id` UUID PK
 - `legal_name` TEXT NOT NULL
@@ -327,6 +329,19 @@ Legal-entity party id for other services = this PK (D-114).
 Indexes: `(registration_number)` where not null; `(status)`.
 
 Jurisdiction-specific corporate field checklists remain **OPEN** (Decision D-123). Structured registration (D-123 amendment 2026-12-22, identity migration V10): `organization` adds `registration_data_format` (`legacy_text` | `structured`), `company_type`, `company_type_other`, `registration_date` and nullable progressive contact columns (`official_phone`, `postal_code`, `province`, `city`, `registered_address`), and reuses `registration_number` (V7) and `company_national_id` (V9). `organization_operator` adds `ceo_first_name`, `ceo_last_name`, `ceo_nationality_country_code` and nullable `ceo_foreign_identifier`, `ceo_birth_date`, `ceo_mobile_e164`, and reuses `ceo_national_code` (V9). The legacy `company_registration_info` and `ceo_identity_info` columns are kept for existing rows and are nullable for structured rows; check constraints require one complete shape. MVP initial legal-entity attributes follow only the §2.4 minimum named in `user-registration-authentication.md` (legal name, country of incorporation, company registration information, CEO identity information, email)—do not invent extra columns from an unapproved checklist.
+
+### 2.2E `trading_party` (D-172)
+
+One row per verified Iranian company or person, written when the case that proves the identifier is approved. Identity migration V12.
+
+- `trading_party_id` UUID PK (the `organization_id` or `user_account_id` verified first)
+- `party_type` TEXT NOT NULL (`legal_entity` | `natural_person`)
+- `identifier_scheme` TEXT NOT NULL (`ir_company_national_id` | `ir_person_national_id`)
+- `identifier_value` TEXT NOT NULL (11 or 10 digits by scheme)
+- `verification_case_id` UUID NOT NULL FK → `verification_case`
+- `established_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`identifier_scheme`, `identifier_value`). Rows cannot be updated or deleted. `organization.trading_party_id` and `iranian_national_identity.trading_party_id` are NULL until verified; once set, neither the link nor the identifier can change. No scheme exists for foreign parties.
 
 ### 2.2A `organization_ceo_link`
 
