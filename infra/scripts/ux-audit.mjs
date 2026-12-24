@@ -42,6 +42,12 @@ const review = (target, lang, data = "ready") => async (page) => {
   check(titles.length === 1, `one level-one heading, got ${titles.join(" | ")}`);
 };
 
+/** Every style change is painted: reduced motion still leaves a transition of one frame. */
+const painted = (page) => page.evaluate(async () => {
+  await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+  await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+});
+
 /** Counts in the navigation use the digits of the page language. */
 const dashboard = (lang) => async (page) => {
   await review("", lang)(page);
@@ -87,6 +93,8 @@ const finance = (lang) => async (page) => {
   await review("#M07", lang)(page);
   for (const tab of [1, 2, 0]) {
     await page.getByRole("tab").nth(tab).click();
+    const selected = await page.getByRole("tab").evaluateAll((els) => els.map((el) => el.getAttribute("aria-selected")));
+    check(selected.every((s, i) => s === String(i === tab)), `only tab ${tab} selected, got ${selected}`);
     for (const number of INVOICES[tab]) await paintedLtr(page, number);
   }
 };
@@ -484,6 +492,7 @@ async function mainForm(page, lang, route) {
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
       server.commands.push({ ...body, key: r.request().headers()["idempotency-key"] });
+      if (server.answer === "rules") return json(422, { code: "RULES_NOT_ACCEPTED", message: "synthetic", details: { ruleVersion: "2" } });
       if (server.answer !== "lost") {
         server.offer = {
           versionId: "00000000-0000-4000-8000-0000000007d1", versionNo: 1, unitPrice: body.unitPrice, quantity: body.quantity, allOrNothing: false,
@@ -632,6 +641,14 @@ const offerRevoked = async (page) => {
   await f.price.waitFor({ state: "detached" });
   check(f.server.commands.length === 0, "no offer after the right was withdrawn");
 };
+/** The rules changed meanwhile: said as such, not as an offer that was judged and refused. */
+const offerRulesChanged = (lang) => async (page) => {
+  const f = await filledOffer(page, lang);
+  f.server.answer = "rules";
+  await f.send.click();
+  await page.locator("form").getByRole("alert").getByText(lang === "fa" ? "قواعد رقابت تغییر کرده است." : "The competition rules changed.").waitFor();
+  check((await f.price.inputValue()) === "123" && f.server.commands.length === 1, "the text kept and one command");
+};
 /** No answer and nothing recorded: the state is read, the text stays, and a repeat carries the same key. */
 const offerLost = async (page) => {
   const f = await filledOffer(page, "fa");
@@ -699,7 +716,7 @@ const SURFACES = {
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
-      ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
+      ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
       ["draft-signed-out-elsewhere", draftSignedOutElsewhere], ["offer-resumed-fa", offerHeld("fa", true)],
       ["offer-resumed-en", offerHeld("en", true)], ["identity-not-kept", identityNotKept],
     ].map(([name, go]) => [name, go, DEEP_WIDTHS]),
@@ -881,11 +898,7 @@ async function focusStops(page) {
   for (const key of ["Tab", "Shift+Tab"]) {
     for (let i = 0; i < 40; i += 1) {
       await page.keyboard.press(key);
-      // The reduced-motion rule leaves a transition of one frame.
-      await page.evaluate(async () => {
-        await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
-        await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
-      });
+      await painted(page);
       const stop = await page.evaluate(focusState);
       if (!stop) break;
       if (key === "Tab") {
@@ -973,6 +986,7 @@ async function capture({ name, go, width }) {
     }
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
+    await painted(page);
     await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
       await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
