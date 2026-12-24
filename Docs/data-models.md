@@ -343,16 +343,33 @@ The verified evidence of a party, with its history. Kinds and their rules: `prop
 
 - `trading_party_identifier_id` UUID PK
 - `trading_party_id` UUID NOT NULL, `party_type` TEXT NOT NULL — FK → `trading_party`
-- `identifier_scheme` TEXT NOT NULL (`ir_person_national_id` | `ir_company_national_id` | `passport` | `national_identity_document` | `residence_identifier` | `company_registration`)
-- `issuing_country` TEXT NOT NULL (alpha-2)
+- `identifier_scheme` TEXT NOT NULL (the two Iranian national identifiers, or a kind named by an approved rule)
+- `identity_evidence_rule_id` UUID NULL FK → §2.2G (NULL only for the two Iranian identifiers)
+- `issuing_country` TEXT NOT NULL (alpha-2; empty for a LEI)
 - `jurisdiction`, `issuing_authority` TEXT NOT NULL (empty when not applicable)
 - `identifier_value` TEXT NOT NULL (normalized)
-- `expires_on` DATE NULL
+- `valid_from`, `expires_on` DATE NULL
 - `replaces_identifier_id` UUID NULL FK (an identifier of the same party)
 - `verification_case_id` UUID NOT NULL FK → `verification_case`
+- `verification_document_id` UUID NULL FK → `verification_document` of the same case
 - `verified_at` TIMESTAMPTZ NOT NULL
 
 UNIQUE (`identifier_scheme`, `issuing_country`, `jurisdiction`, `issuing_authority`, `identifier_value`). Rows of both tables cannot be updated or deleted. A linked record keeps its party, and a linked Iranian record its national identifier.
+
+### 2.2G Evidence policy (D-172)
+
+`identity_policy_version`: `policy_version` INT PK; `status` (`draft` | `approved` | `retired`, forward only, one approved at a time); `prepared_by`; `approved_by` (another person), `approval_reference` and `approved_at`, NULL while draft.
+
+`identity_evidence_rule`: PK; `policy_version` FK; `party_type`; `identifier_scheme`; `issuing_country`; `jurisdiction`; `issuing_authority`; `value_pattern`; `can_establish_party`. UNIQUE per version and target. Rules are added to a draft only and never changed. The migration creates no version.
+
+### 2.2H Identity resolution (D-172)
+
+Identity migration V13; append-only; no route writes it.
+
+- `identity_resolution_case`: PK; `idempotency_key` UNIQUE; `signal`; one or two subject ids; opener and time.
+- `identity_resolution_proposal`: PK; case FK; `outcome` (`party_join` | `pre_contract_id` | `separate`); `recorded_id`, `canonical_party_id` (NULL for `separate`); `evidence_case_id` FK → `verification_case`; reason; proposer and time.
+- `identity_resolution_decision`: proposal id PK and FK; `approved`; reason; `decided_by` ≠ `proposed_by`; time.
+- `trading_party_mapping`: `recorded_id` PK; `kind`; `canonical_party_id`; `mapping_id` UNIQUE (the approved proposal); `effective_at`. The target is canonical when the row is written; no cycle can form.
 
 ### 2.2A `organization_ceo_link`
 

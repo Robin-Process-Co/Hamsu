@@ -37,17 +37,21 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
 | `ir_person_national_id` | Person | `IR` | – | – |
 | `ir_company_national_id` | Company | `IR` | – | – |
 | `passport` | Person | Any except `IR` | – | – |
-| `national_identity_document` | Person | Any except `IR` | – | Required code |
-| `residence_identifier` | Person | Any, `IR` included | – | Required code |
+| `national_identity_document` | Person | Any except `IR` | By rule | Required code |
+| `residence_identifier` | Person | Any, `IR` included | By rule | Required code |
 | `company_registration` | Company | Any except `IR` | Required: the country or its part, such as `US-DE` | Required code |
+| `lei` | Company | – | – | – |
+| Any other kind, such as `tax_identifier` | By rule | Required | By rule | Required code |
 
+- **Policy.** Every kind except the two Iranian identifiers needs an approved rule in the versioned evidence policy (`international-identity.md` §2). None exists, so the database refuses all foreign evidence today.
 - **Iranian documents.** A passport, identity document or company register of Iran is refused as evidence: for Iranian parties the national identifier decides.
 - **Authority.** Required or absent per kind, never optional, so that one document cannot be recorded in two ways.
 - **Normalization.** Two-letter country codes; upper case; Persian and Arabic digits become ASCII; spaces and separators are removed. Letters of other scripts are refused, because look-alike letters would make a second identity.
 - **Renewal and replacement.** The new document is a new row of the same party and may name the one it replaces. A reviewer verifies that it belongs to the party; the system never infers it.
 - **Expiry.** `expires_on` is kept. An expired document still points to its party. Whether an expired document blocks participation is an eligibility rule and is not decided.
 - **Several documents, nationalities or registers.** All are rows of one party. A row is never changed or removed, so the table is the history.
-- **New kinds** are added by a reviewed migration.
+- **Supporting evidence.** A rule may allow an identifier only for a party that already exists.
+- **Validity and document.** Optional start and end dates, and the reviewed document of the same case.
 
 **Limit.** The system detects a duplicate only through a document it has already verified. A person who shows two unrelated documents in two cases can receive two parties. Only a reviewer can find that, and joining them needs the authorized step of §6.
 
@@ -105,12 +109,39 @@ No national identifier, document number, nationality, name or contact is returne
 | `REPRESENTED_PARTY_AMBIGUOUS` | The account represents several companies; no rule chooses between them |
 | `IDENTITY_NOT_VERIFIED` | A required case is not approved |
 | `TRADING_PARTY_NOT_ESTABLISHED` | No party exists for the record |
+| `TRADING_PARTY_SUPERSEDED` | The party was joined to another one; access to that one is a separate decision |
 | `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction, fee debt and Under Review have no source in identity yet |
 | `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated |
 
 Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUNT_NOT_FOUND`, 503 `PARTICIPATION_CALLER_UNCONFIGURED` or `SERVICE_KEYS_UNAVAILABLE`.
 
 **Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat a null `partyId`, any other status and an unknown `contractVersion` as "cannot be established". Send both roles to the same `partyId`. The existing market adapters read this answer and refuse a null party with 503.
+
+### 4.1 Resolution of a recorded id, version 1
+
+`GET /internal/identity/trading-party-resolution/{recordedId}`, for the same callers. It is a service read, not an export. It gives exactly one answer for an id that a service stored earlier:
+
+```json
+{
+  "contractVersion": 1,
+  "recordedId": "66666666-6666-4666-8666-666666666666",
+  "status": "mapped",
+  "partyId": "22222222-2222-4222-8222-222222222222",
+  "reason": null,
+  "steps": [
+    { "mappingId": "77777777-7777-4777-8777-777777777777", "kind": "party_join",
+      "partyId": "22222222-2222-4222-8222-222222222222", "effectiveAt": "2027-01-01T00:00:00.000Z" }
+  ]
+}
+```
+
+| `status` | `partyId` | Meaning |
+|---|---|---|
+| `canonical` | The same id | A party that is not joined to another |
+| `mapped` | The final party, never an intermediate one | `steps` lists every approved step; `mappingId` is the unique audit reference |
+| `unmapped` | null | `NO_APPROVED_MAPPING`. An unknown id gives the same answer. Never replace it by a guess |
+
+A party may be joined later, so the final party of an id can change. A consumer that stores an alias keeps the `mappingId` of the last step, adds a new entry when the answer changes, and rewrites nothing. No mapping exists, and none is authorized.
 
 ## 5. Lifecycle and revocation
 
@@ -150,25 +181,17 @@ Migration V12 changes no existing record. A company or person approved before it
 | Settled volume | Agent2's proposal: an append-only alias from the old id to the party id, effective from the next Tehran day (`proposals/FEE-settlement-integration.md` §A.4) |
 | Audit | One record per mapping: both ids, evidence cases, approving owner and time |
 
-**Two parties found to be one.** Neither is deleted or changed. The join is a recorded, authorized alias to the surviving party; its procedure and storage are not designed yet.
+**Two parties found to be one.** Neither is deleted or changed. The storage and the two-person decision are built and have no route; the procedure and its permissions are proposed in `international-identity.md` §6 and §7.
 
 **Rollback.** A backup precedes the mapping. Parties and links are permanent by design, so a wrong mapping is corrected by a further authorized step that is recorded, not by an edit. Before other services store a surviving id, restoring the backup is enough; afterwards it is not.
 
-## 7. Foreign parties — identity approved, review procedure OPEN
+## 7. Foreign parties — identity approved, verification OPEN
 
-The identity rule and its storage are the same for everyone (§1, §2.1). What is missing is the authorized way to verify the evidence. Until it is approved no foreign case can be decided, and no foreign party exists. The owner needs to decide:
-
-1. Which documents and which countries are accepted, and whether a residence identifier alone is enough.
-2. Who reviews foreign cases and with which permission keys (D-124, D-144; `admin-menu.md` §3.2.4).
-3. Which evidence proves that a new document belongs to a known person, and who decides it.
-4. The approved list of company registers and document authorities, with their codes. Free spelling would let one authority appear twice.
-5. How a foreign company's registration is verified, with or without a provider.
-6. How a foreign company with an Iranian branch is treated: one party, or a separate Iranian entity.
-7. Further company identifiers. The owner's text on them arrived incomplete (section 5, "Where applicable, support additional verified identifiers…"), so none was added.
+The identity rule and its storage are the same for everyone. The evidence policy is empty and no foreign case can be decided, so no foreign party exists. The proposed procedure and the owner's decisions are in `international-identity.md` §3, §4 and §10.
 
 ## 8. Migration order and dependencies
 
-- V12 is additive and may be applied before or after V11 of PR #42.
+- V12 and V13 are additive and may be applied before or after V11 of PR #42.
 - The endpoint answers no caller until the `hamsu-services` realm, its two clients and their Vault secrets exist. Agent1 provisions them; the market services add the token to their adapter.
 - Tiered fees stay inactive until the party identity is live, historical volume is mapped and payment settlement is integrated.
 
@@ -192,7 +215,7 @@ For consumer tests; every id is invented. Company answers have `partyType: "lega
 | TP-1 | The procedure and authority that activate or replace a representative |
 | TP-2 | Whether one account may represent several companies, and how it chooses |
 | TP-3 | Authorization of the assessment on the VPS and, later, of each mapping in section 6 |
-| TP-4 | The foreign review procedure (section 7) |
-| TP-7 | The procedure that joins two parties found to be one (section 6) |
+| TP-4 | The foreign evidence policy and review procedure (`international-identity.md` §10) |
+| TP-7 | The procedure and permissions that join two parties found to be one |
 | TP-5 | How a person whose account was closed returns |
 | TP-6 | The sources of manual restriction, fee debt and Under Review for the context |
