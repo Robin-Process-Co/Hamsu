@@ -5,7 +5,7 @@ import { query } from "../../src/infra/db";
 import { readConfig, requireConfig } from "../../src/infra/config";
 import {
   applySnapshot, ConfigSyncUnavailable, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, parseSnapshot,
-  SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, type StalenessAlert, reconcileSeconds, requireSynchronizedConfig,
+  RESTRICTED_OPERATIONS, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, type StalenessAlert, reconcileSeconds, requireSynchronizedConfig,
   setConfigSource, stalenessOf, synchronizeConfig, SYNC_POLICY, syncAgeSeconds, syncState,
   type ConfigSnapshot,
 } from "../../src/infra/config-sync";
@@ -340,6 +340,9 @@ test("sync alert contract v2: one incident from first alert to recovery, a dedup
   assert.deepEqual([stale.affected_service, blocked.affected_service, recovered.affected_service], Array(3).fill(CONSUMER_SERVICE));
   assert.deepEqual([stale.severity, blocked.severity, recovered.severity], ["warning", "critical", "info"]);
   assert.deepEqual([stale.restriction_active, blocked.restriction_active, recovered.restriction_active], [false, true, false]);
+  // Decision D-157: the blocked alert names what this service refuses; the other two name nothing.
+  assert.deepEqual(RESTRICTED_OPERATIONS, ["opportunity.publication", "competition.activation"]);
+  assert.deepEqual([stale.restricted_operations, blocked.restricted_operations, recovered.restricted_operations], [[], ["opportunity.publication", "competition.activation"], []]);
   // Configuration version in use during the outage, and the one applied by the recovery.
   assert.deepEqual([stale.applied_version_no, stale.applied_config_version_id, blocked.applied_version_no], [1, first.configVersionId, 1]);
   assert.deepEqual([recovered.applied_version_no, recovered.applied_config_version_id], [2, second.configVersionId]);
@@ -373,7 +376,7 @@ test("sync alert contract v2: never synchronized is reported without an invented
   assert.deepEqual(seen.map((a) => a.event), ["config.sync_stale", "config.sync_blocked"]);
   const [stale, blocked] = seen.map(syncAlertPayload) as Array<Record<string, any>>;
   assert.deepEqual([stale.failure_started_at, stale.failure_duration_seconds, stale.age_seconds, stale.applied_config_version_id], [null, null, null, null]);
-  assert.deepEqual([blocked.incident_id, blocked.severity, blocked.restriction_active], [stale.incident_id, "critical", true]);
+  assert.deepEqual([blocked.incident_id, blocked.severity, blocked.restriction_active, blocked.restricted_operations], [stale.incident_id, "critical", true, ["opportunity.publication", "competition.activation"]]);
 });
 
 test("sync policy: a prolonged outage that starts past both thresholds raises both alerts once", async () => {

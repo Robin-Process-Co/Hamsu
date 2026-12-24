@@ -329,7 +329,8 @@ The standard event envelope (D-065) with `schema_version: 2`, `actor_id: "system
 | `observed_at` | time | When this event was decided |
 | `failure_started_at` | time or null | Last successful synchronization before the failure. Null when none ever succeeded, and on `config.sync_recovered` |
 | `failure_duration_seconds` | integer or null | Whole seconds since `failure_started_at` at `observed_at`. Null when none ever succeeded (never an invented number), and on `config.sync_recovered` |
-| `restriction_active` | boolean | True on `config.sync_blocked`: publication and activation are refused |
+| `restriction_active` | boolean | True only when the service that sent the event is itself refusing operations now. `opportunity-service`: true on `config.sync_blocked`. `competition-service`: always false, it refuses nothing (§14.7) |
+| `restricted_operations` | array of strings | The operations that service refuses now. `opportunity-service` on `config.sync_blocked`: `opportunity.publication`, `competition.activation`. Empty in every other event. Added 2026-12-25; a reader that ignores it loses nothing it had |
 | `recovered_at` | time or null | On `config.sync_recovered`: the successful synchronization that ended the outage |
 | `incident_duration_seconds` | integer or null | On `config.sync_recovered`: whole seconds from `incident_started_at` to `recovered_at` |
 | `thresholds` | object | `reconcile_seconds: 60`, `alert_seconds: 300`, `restriction_seconds: 900` |
@@ -370,10 +371,11 @@ One outage of `competition-service`, running on configuration version 7. The las
     "failure_started_at": "2027-01-10T10:00:00.000Z",
     "failure_duration_seconds": 320,
     "restriction_active": false,
+    "restricted_operations": [],
     "recovered_at": null,
     "incident_duration_seconds": null,
     "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
-    "service": "competition-service",
+    "service": "opportunity-service",
     "age_seconds": 320.412
   }
 }
@@ -384,9 +386,9 @@ One outage of `competition-service`, running on configuration version 7. The las
   "event_type": "config.sync_blocked",
   "schema_version": 2,
   "payload": {
-    "incident_id": "config-sync:competition-service:2027-01-10T10:05:20.000Z",
-    "dedupe_key": "config-sync:competition-service:2027-01-10T10:05:20.000Z:config.sync_blocked",
-    "affected_service": "competition-service",
+    "incident_id": "config-sync:opportunity-service:2027-01-10T10:05:20.000Z",
+    "dedupe_key": "config-sync:opportunity-service:2027-01-10T10:05:20.000Z:config.sync_blocked",
+    "affected_service": "opportunity-service",
     "severity": "critical",
     "applied_version_no": 7,
     "applied_config_version_id": "0b9d3c1e-5a52-4f0e-9c7e-2f1d6a8b4c10",
@@ -395,10 +397,11 @@ One outage of `competition-service`, running on configuration version 7. The las
     "failure_started_at": "2027-01-10T10:00:00.000Z",
     "failure_duration_seconds": 920,
     "restriction_active": true,
+    "restricted_operations": ["opportunity.publication", "competition.activation"],
     "recovered_at": null,
     "incident_duration_seconds": null,
     "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
-    "service": "competition-service",
+    "service": "opportunity-service",
     "age_seconds": 920.398
   }
 }
@@ -420,6 +423,7 @@ One outage of `competition-service`, running on configuration version 7. The las
     "failure_started_at": null,
     "failure_duration_seconds": null,
     "restriction_active": false,
+    "restricted_operations": [],
     "recovered_at": "2027-01-10T10:21:40.000Z",
     "incident_duration_seconds": 980,
     "thresholds": { "reconcile_seconds": 60, "alert_seconds": 300, "restriction_seconds": 900 },
@@ -431,7 +435,16 @@ One outage of `competition-service`, running on configuration version 7. The las
 
 These are illustrations of the shape. The values a service emits are fixed by the integration tests "sync alert contract v2", not by this text. A service that never synchronized emits `failure_started_at`, `failure_duration_seconds` and `age_seconds` as null.
 
-### 14.6 State
+### 14.6 What the restriction flag means, and what an outage does not do (owner clarification of D-157, 2026-12-25)
+
+- An event reports a restriction only when the service that sent it enforces one. `opportunity-service` refuses review approval (publication), remainder publication and activation from 900 s, and says so. `competition-service` has no such command and enforces nothing; its `config.sync_blocked` is still sent, still `critical`, and carries `restriction_active: false` and no restricted operation. Before 2026-12-25 it carried `true`, which was wrong.
+- A reader decides from `restriction_active` and `restricted_operations`, not from the service name.
+- An outage never cancels a running competition, an allocation or a contract, never changes announced financial conditions, never reopens a closed competition and never recalculates an obligation. No code path does any of these on staleness.
+- **Invoices.** `competition-service` does not refuse invoice issuance because its copy is out of date, and it does not need the copy for it. The rate, the tariff model and the two deadlines are the fee conditions bound when the opportunity is published (D-155), sent in `opportunity.published`, stored on `competition_opportunity` (`fee_conditions`, `fee_config_version_id`) and made unchangeable by a trigger. `resolveAllocationTerms` (`closure.ts`) reads only that row. The mutable copy is not read for any amount, so staleness cannot change an invoice, and a newer version applied on recovery changes nothing already bound. Each invoice records the rate and the bound configuration version.
+- **Missing input.** When the bound conditions are absent or incomplete, the bound model is Tiered without its inputs, or the fee basis is not IRR, no allocation and no invoice is created: the competition is held with a recorded reason, its closure record is kept, and a durable job retries. Nothing is guessed, no default is applied and Fixed is never substituted. One invoice per allocation and liable side is enforced by the database.
+- **Recovery of a held allocation.** The existing mechanism is the proposal: `finalization_hold_reason` on the competition, the `allocation_resume` job that retries it, and the two unique constraints on `invoice`. It is durable and idempotent and adds no invoice state, retry policy or workflow. Not covered: an operator view of held competitions and an alert for a hold that does not clear; neither is built or approved.
+
+### 14.7 State
 
 Payload version 2 is implemented and tested in both services (integration tests "sync alert contract v2"). Nothing consumes the events yet. Recipients, message texts, provider contracts and credentials do not exist.
 
