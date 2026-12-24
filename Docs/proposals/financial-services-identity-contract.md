@@ -27,7 +27,7 @@ Both commands are internal, are not routed by Kong and need two tokens of the Ad
 
 **Correction record.** Append-only and independent of the confirmation it corrects. Take from the caller: `operatorId`, `sessionId`, `clientId`, `tokenId`. Never store a token.
 
-**Own payment.** `rbac.md` forbids confirming one's own payment. D-056 already forbids one person from being both an operator and an active trading party, but its enforcement is not built (admin security phase P5, open item O-8). Until it is, a service cannot detect the case and must not guess from email or name.
+**Own payment.** `rbac.md` forbids confirming one's own payment. D-056 keeps this case out: an operator may not trade, and the Super Admin may not trade in any role or through another account (owner clarification of 2026-12-24, D-165 amendment; O-8 is closed). The financial services add no conflict-of-interest check, ownership model, API or permission for it, and it does not block their commands. Identity enforces D-056 in admin security phase P5.
 
 ## 3. Reads between services
 
