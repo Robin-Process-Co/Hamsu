@@ -21,6 +21,9 @@ const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
+// ONLY=<page> REPEAT=<n> runs one scenario n times per width, without the measurements, to show that it is repeatable.
+const ONLY = process.env.ONLY || null;
+const REPEAT = Number(process.env.REPEAT || 1);
 // The policy PR 48 adds at the Admin edge. Applying it here shows whether a page breaks on it.
 const ADMIN_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 if (!BASE || !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error("BASE_URL must be a loopback origin");
@@ -904,15 +907,33 @@ async function scrolledTargets() {
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
-const queue = SURFACES[SURFACE]().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
+const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || name === ONLY)).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
 const total = queue.length;
+if (!total) throw new Error(`no scenario named ${ONLY}`);
 const results = [];
+
+/** What the page asked for and where it went, so that a failure in CI can be explained afterwards. */
+function follow(page) {
+  const started = Date.now();
+  const events = [];
+  const pending = new Map();
+  const where = (url) => url.replace(BASE, "").slice(0, 120);
+  const note = (what) => { events.push(`${Date.now() - started}ms ${what}`); if (events.length > 120) events.shift(); };
+  page.on("request", (r) => { pending.set(r, `${r.method()} ${r.resourceType()} ${where(r.url())}`); note(`request ${pending.get(r)}`); });
+  page.on("requestfinished", (r) => { note(`finished ${pending.get(r)}`); pending.delete(r); });
+  page.on("requestfailed", (r) => { note(`failed ${pending.get(r)} ${r.failure()?.errorText}`); pending.delete(r); });
+  page.on("framenavigated", (f) => note(`navigated ${where(f.url())}`));
+  page.on("domcontentloaded", () => note("domcontentloaded"));
+  page.on("load", () => note("load"));
+  return () => ({ at: where(page.url()), pending: [...pending.values()], events });
+}
 
 async function capture({ name, go, width }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
   await context.addInitScript(`window.textContrast = ${textContrast}`);
   const page = await context.newPage();
   const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
+  const trail = follow(page);
   page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
   if (SURFACE === "admin-review") {
@@ -924,6 +945,12 @@ async function capture({ name, go, width }) {
   }
   try {
     await go(page);
+    if (REPEAT > 1) {
+      result.captured = true;
+      await context.close();
+      results.push(result);
+      return;
+    }
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
     await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
@@ -955,6 +982,8 @@ async function capture({ name, go, width }) {
     result.captured = true;
   } catch (error) {
     result.error = String(error.message || error).split("\n")[0];
+    result.failure = { message: String(error.message || error).slice(0, 1200), stack: String(error.stack || "").split("\n").filter((l) => l.includes("ux-audit.mjs")).slice(0, 6), ...trail() };
+    console.log(`FAILURE ${name} ${width}\n${JSON.stringify(result.failure, null, 1)}`);
   }
   await context.close();
   results.push(result);

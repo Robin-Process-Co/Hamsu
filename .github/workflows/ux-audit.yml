@@ -68,8 +68,17 @@ jobs:
       fail-fast: false
       matrix:
         surface: [main-public, main-forms, main-review, admin-review]
+        only: [""]
+        repeat: [1]
+        include:
+          # This scenario timed out once in run 51681915793; it must hold every time.
+          - surface: admin-review
+            only: command-switched-account
+            repeat: 80
     env:
       SURFACE: ${{ matrix.surface }}
+      ONLY: ${{ matrix.only }}
+      REPEAT: ${{ matrix.repeat }}
       BASE_URL: http://127.0.0.1:3000
       TESTED_SHA: ${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -120,6 +129,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ux-audit-${{ matrix.surface }}
+          name: ux-audit-${{ matrix.surface }}${{ matrix.only && '-repeated' || '' }}
           path: ux-audit-evidence
           retention-days: 14
