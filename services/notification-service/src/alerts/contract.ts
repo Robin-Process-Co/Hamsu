@@ -21,9 +21,9 @@ export type SyncAlert = {
   observedAt: Date;
   failureStartedAt: Date | null;
   recoveredAt: Date | null;
-  /** What the sending service refuses now; null when the publisher does not say (CFG §14.3). */
+  /** What the sending service refuses now; null when unknown: no list, or an invalid one. */
   restrictedOperations: string[] | null;
-  /** The list repeats itself, denies `restriction_active`, or comes from a service that stops nothing. */
+  /** The list is invalid, repeats itself, denies `restriction_active`, or contradicts the contract. */
   restrictionUnclear: boolean;
 };
 
@@ -40,17 +40,23 @@ const time = (value: unknown, field: string): Date => {
 };
 const optionalTime = (value: unknown, field: string) => (value === null ? null : time(value, field));
 
-const operations = (value: unknown): string[] | null => {
-  if (value === undefined) return null;
-  return Array.isArray(value) && value.every((v) => typeof v === "string") ? value : fail("restricted_operations");
-};
+const OPERATIONS = ["opportunity.publication", "competition.activation"];
+
+/**
+ * A bad restriction field never costs the incident: the event is kept and the status is
+ * unknown, so no text can claim a stop.
+ */
+const operations = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((v) => OPERATIONS.includes(v)) ? value : null;
 
 /** CFG §14.4 rule 9, and §14.3: competition-service refuses nothing. */
 function unclear(service: string, list: unknown, active: unknown): boolean {
-  if (!Array.isArray(list)) return false;
-  return new Set(list).size !== list.length
-    || (typeof active === "boolean" && active !== list.length > 0)
-    || (service === "competition-service" && list.length > 0);
+  if (list === undefined) return false;
+  const known = operations(list);
+  if (!known) return true;
+  return new Set(known).size !== known.length
+    || (typeof active === "boolean" && active !== known.length > 0)
+    || (service === "competition-service" && known.length > 0);
 }
 
 /** Unknown fields are ignored, so the publisher can add fields without breaking delivery. */

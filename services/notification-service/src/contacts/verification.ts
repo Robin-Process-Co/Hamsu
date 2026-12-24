@@ -14,8 +14,12 @@ import type { Providers, SendResult } from "../delivery/providers";
 import { renderTemplate } from "../delivery/templates";
 import { ContactKeysUnavailable, openContact, verificationCodeHash } from "./crypto";
 
-/** Proposed values. Verification stays off until the owner approves them. */
-export const CODE = { digits: 6, ttlMinutes: 10, maxAttempts: 5, resendSeconds: 60, maxSendsPerHour: 5 } as const;
+/** Approved on 2026-12-25 for team-contact verification only (D-178). Delivery stays off. */
+export const CODE = { digits: 6, ttlMinutes: 5, maxAttempts: 5, resendSeconds: 60, maxSendsPerHour: 5 } as const;
+
+/** What one code is good for: who asked, which contact, which address, and why. */
+const binding = (operatorId: string, contactId: string, channel: string, addressIndex: string) =>
+  ["contact_verification", operatorId.toLowerCase(), contactId.toLowerCase(), channel, addressIndex];
 
 export type VerificationChannel = "sms" | "email";
 
@@ -56,30 +60,31 @@ export async function requestVerification(
         WHERE contact_id = $1 FOR UPDATE`, [contactId], db,
     ))[0];
     if (!contact?.active || !contact.cipher || !contact.index) throw notFound("The contact has no such active channel");
-    const recent = (await query<{ sends: number; too_soon: boolean }>(
-      `SELECT COUNT(*)::int AS sends,
-              COALESCE(MAX(created_at) > clock_timestamp() - make_interval(secs => $3), FALSE) AS too_soon
+    // Parallel requests of one account or for one address take turns, so no limit is raced.
+    for (const key of [`verify-account:${operatorId.toLowerCase()}`, `verify-destination:${contact.index}`]) {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
+    }
+    // Counted over every challenge, replaced and failed ones included.
+    const recent = (await query<{ by_account: number; to_address: number; too_soon: boolean }>(
+      `SELECT COUNT(*) FILTER (WHERE requested_by = $1)::int AS by_account,
+              COUNT(*) FILTER (WHERE address_index = $2)::int AS to_address,
+              COALESCE(bool_or(address_index = $2 AND created_at > clock_timestamp() - make_interval(secs => $3)), FALSE) AS too_soon
          FROM contact_verification
-        WHERE contact_id = $1 AND channel = $2 AND created_at > clock_timestamp() - interval '1 hour'`,
-      [contactId, channel, CODE.resendSeconds], db,
+        WHERE (requested_by = $1 OR address_index = $2) AND created_at > clock_timestamp() - interval '1 hour'`,
+      [operatorId, contact.index, CODE.resendSeconds], db,
     ))[0];
-    if (recent.too_soon || recent.sends >= CODE.maxSendsPerHour) {
+    if (recent.too_soon || recent.by_account >= CODE.maxSendsPerHour || recent.to_address >= CODE.maxSendsPerHour) {
       throw conflict("VERIFICATION_RATE_LIMITED", "Wait before another code is sent");
     }
     const address = openContact(contact.cipher, `${contactId}:${name}`);
     if (channel === "sms" && !address.startsWith("+98")) {
       throw conflict("INTERNATIONAL_SMS_DISABLED", "International SMS is not activated");
     }
-    // Only the newest code of a channel can be used.
-    await db.query(
-      `UPDATE contact_verification SET invalidated_at = clock_timestamp()
-        WHERE contact_id = $1 AND channel = $2 AND consumed_at IS NULL AND invalidated_at IS NULL`,
-      [contactId, channel],
-    );
     await db.query(
       `INSERT INTO contact_verification (verification_id, contact_id, channel, address_index, code_hash, requested_by, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7))`,
-      [id, contactId, channel, contact.index, verificationCodeHash(id, contactId, code), operatorId, CODE.ttlMinutes],
+      [id, contactId, channel, contact.index, verificationCodeHash(id, binding(operatorId, contactId, channel, contact.index), code),
+        operatorId, CODE.ttlMinutes],
     );
     await audit(db, operatorId, "contact.verification_request", "operational_contact", contactId, { channel });
     return address;
@@ -112,14 +117,20 @@ export async function confirmVerification(
   const outcome = await withTransaction(async (db) => {
     const row = (await query<{
       channel: VerificationChannel; code_hash: string; failed_attempts: number; address_index: string;
-      spent: boolean; expired: boolean;
+      requested_by: string; spent: boolean; expired: boolean;
     }>(
-      `SELECT channel, code_hash, failed_attempts, address_index,
-              consumed_at IS NOT NULL OR invalidated_at IS NOT NULL AS spent, expires_at <= clock_timestamp() AS expired
-         FROM contact_verification WHERE verification_id = $1 AND contact_id = $2 FOR UPDATE`,
+      // A newer code that may have arrived replaces this one; a failed send replaces nothing.
+      `SELECT channel, code_hash, failed_attempts, address_index, requested_by,
+              consumed_at IS NOT NULL OR invalidated_at IS NOT NULL OR EXISTS (
+                SELECT 1 FROM contact_verification n
+                 WHERE n.contact_id = v.contact_id AND n.channel = v.channel AND n.created_at > v.created_at
+                   AND n.send_outcome IN ('accepted', 'unknown')) AS spent,
+              expires_at <= clock_timestamp() AS expired
+         FROM contact_verification v WHERE verification_id = $1 AND contact_id = $2 FOR UPDATE`,
       [verificationId, contactId], db,
     ))[0];
-    if (!row) throw notFound();
+    // Another operator's challenge looks like none at all.
+    if (!row || row.requested_by !== operatorId.toLowerCase()) throw notFound();
     const name = column(row.channel);
     const current = (await query<{ index: string | null }>(
       `SELECT ${name}_index AS index FROM operational_contact WHERE contact_id = $1 AND active FOR UPDATE`, [contactId], db,
@@ -131,7 +142,7 @@ export async function confirmVerification(
       result = "VERIFICATION_EXPIRED";
     } else {
       const expected = Buffer.from(row.code_hash, "hex");
-      const given = Buffer.from(verificationCodeHash(verificationId, contactId, String(code)), "hex");
+      const given = Buffer.from(verificationCodeHash(verificationId, binding(operatorId, contactId, row.channel, row.address_index), String(code)), "hex");
       result = timingSafeEqual(expected, given) ? "verified" : "VERIFICATION_CODE_WRONG";
     }
     if (result === "verified") {

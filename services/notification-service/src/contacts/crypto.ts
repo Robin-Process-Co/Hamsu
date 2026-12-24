@@ -62,7 +62,7 @@ export function contactIndex(value: string): string {
 }
 
 /** A verification code is hashed with a key of its own, derived from `index`, and bound to one attempt. */
-export function verificationCodeHash(verificationId: string, contactId: string, code: string): string {
+export function verificationCodeHash(verificationId: string, binding: string[], code: string): string {
   const key = Buffer.from(hkdfSync("sha256", keyring().index, "", "hamsu/notification/contact-code/v1", 32));
-  return createHmac("sha256", key).update(`${verificationId}|${contactId}|${code}`).digest("hex");
+  return createHmac("sha256", key).update([verificationId, ...binding, code].join("|")).digest("hex");
 }

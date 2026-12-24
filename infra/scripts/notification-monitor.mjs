@@ -10,8 +10,10 @@
  * MONITOR_BROKER_URL    base URL of the RabbitMQ management API
  * MONITOR_BROKER_USER, MONITOR_BROKER_PASSWORD_FILE
  * MONITOR_STATE_FILE    remembers the last failures, to report recovery
- * MONITOR_REPORT_URL    optional receiver of each report
+ * MONITOR_REPORT_URL    optional https receiver of each report (outbound only)
+ * MONITOR_REPORT_KEY_FILE  32+ character key that signs each report; without it nothing is sent
  */
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -62,6 +64,25 @@ export const transitions = (previous, current) => ({
   recovered: previous.filter((f) => !current.includes(f)),
 });
 
+/** One id per failure from its first report to its recovery, so a receiver can correlate them. */
+export function correlate(open, failures, newId = randomUUID) {
+  return Object.fromEntries(failures.map((f) => [f, open[f] ?? newId()]));
+}
+
+/** The signature covers the time inside the body, so a receiver can refuse an old report. */
+export function signedRequest(url, key, body) {
+  if (!url.startsWith("https://") || key.length < 32) return null;
+  return {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-monitor-signature": `sha256=${createHmac("sha256", key).update(body).digest("hex")}`,
+    },
+    body,
+    redirect: "error",
+  };
+}
+
 async function main() {
   const env = process.env;
   const password = env.MONITOR_BROKER_PASSWORD_FILE ? readFileSync(env.MONITOR_BROKER_PASSWORD_FILE, "utf8").trim() : "";
@@ -70,22 +91,35 @@ async function main() {
     brokerUrl: env.MONITOR_BROKER_URL,
     brokerAuth: `Basic ${Buffer.from(`${env.MONITOR_BROKER_USER ?? ""}:${password}`).toString("base64")}`,
   });
-  let previous = [];
+  let open = {};
   if (env.MONITOR_STATE_FILE) {
     try {
-      previous = JSON.parse(readFileSync(env.MONITOR_STATE_FILE, "utf8"));
+      open = JSON.parse(readFileSync(env.MONITOR_STATE_FILE, "utf8"));
     } catch {
       // The first run has no state.
     }
-    writeFileSync(env.MONITOR_STATE_FILE, JSON.stringify(result.failures));
   }
-  const report = { at: new Date().toISOString(), ...result, ...transitions(previous, result.failures) };
-  console.log(JSON.stringify(report));
+  const incidents = correlate(open, result.failures);
+  if (env.MONITOR_STATE_FILE) writeFileSync(env.MONITOR_STATE_FILE, JSON.stringify(incidents));
+  const report = {
+    at: new Date().toISOString(), ...result, ...transitions(Object.keys(open), result.failures),
+    incidents: { ...open, ...incidents },
+  };
+  const body = JSON.stringify(report);
+  console.log(body);
   if (env.MONITOR_REPORT_URL) {
-    await fetch(env.MONITOR_REPORT_URL, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(report),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    }).catch(() => console.error("report not delivered"));
+    let key = "";
+    try {
+      key = readFileSync(env.MONITOR_REPORT_KEY_FILE ?? "", "utf8").trim();
+    } catch {
+      // No key: nothing leaves.
+    }
+    const request = signedRequest(env.MONITOR_REPORT_URL, key, body);
+    if (!request) console.error("report not sent: https and a signing key are required");
+    else {
+      await fetch(env.MONITOR_REPORT_URL, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) })
+        .catch(() => console.error("report not delivered"));
+    }
   }
   process.exitCode = result.failures.length ? 1 : 0;
 }

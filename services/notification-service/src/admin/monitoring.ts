@@ -24,10 +24,10 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
   return query(
     `SELECT i.incident_id AS "incidentId", i.affected_service AS "affectedService", i.started_at AS "startedAt",
             i.blocked_at AS "blockedAt", i.recovered_at AS "recoveredAt",
-            -- An event without the list is read as CFG §14.4 rule 10 says.
+            -- NULL is "unknown": no usable list came with the critical event.
             CASE WHEN i.blocked_at IS NULL THEN false
                  WHEN i.restriction_unclear THEN NULL
-                 ELSE COALESCE(cardinality(i.restricted_operations) > 0, i.affected_service = 'opportunity-service')
+                 ELSE cardinality(i.restricted_operations) > 0
             END AS "restricted",
             i.restricted_operations AS "restrictedOperations",
             i.reminder_sent_at AS "reminderSentAt",

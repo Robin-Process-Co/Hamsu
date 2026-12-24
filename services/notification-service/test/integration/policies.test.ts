@@ -232,6 +232,53 @@ test("verification: disabled by default; code is single use, limited, expiring a
   await assert.rejects(confirmVerification(operator, contact, moved.verificationId, code()), /not verified/);
 });
 
+test("verification: five minutes; a failed resend keeps the old code; only the requester, only once", async () => {
+  await reset();
+  const contact = await recipient(false);
+  process.env.CONTACT_VERIFICATION_ENABLED = "true";
+  const sms = fake();
+  const providers = { sms: sms.provider, email: fake().provider };
+  const code = () => /\d{6}/.exec(sms.sent[0].text)![0];
+  const later = () => query("UPDATE contact_verification SET created_at = created_at - interval '2 minutes'");
+  const first = await requestVerification(operator, contact, "sms", providers);
+  const [{ minutes }] = await query<{ minutes: number }>(
+    "SELECT round(EXTRACT(EPOCH FROM expires_at - created_at) / 60)::int AS minutes FROM contact_verification");
+  assert.equal(minutes, 5);
+  await later();
+  const refused = fake({ outcome: "unavailable", errorCode: "DOWN" });
+  await requestVerification(operator, contact, "sms", { sms: refused.provider, email: providers.email });
+  await assert.rejects(confirmVerification(second, contact, first.verificationId, code()), /Not found/);
+  const both = await Promise.allSettled([
+    confirmVerification(operator, contact, first.verificationId, code()),
+    confirmVerification(operator, contact, first.verificationId, code()),
+  ]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
+});
+
+test("verification: five requests an hour per account and per address, also in parallel", async () => {
+  await reset();
+  const contact = await recipient(false);
+  process.env.CONTACT_VERIFICATION_ENABLED = "true";
+  const providers = { sms: fake().provider, email: fake().provider };
+  const later = () => query("UPDATE contact_verification SET created_at = created_at - interval '2 minutes'");
+  const parallel = await Promise.allSettled([1, 2, 3].map(() => requestVerification(operator, contact, "sms", providers)));
+  assert.equal(parallel.filter((r) => r.status === "fulfilled").length, 1);
+  // Four more by other accounts fill the address's hour.
+  for (let i = 0; i < 4; i++) {
+    await later();
+    await requestVerification(randomUUID(), contact, "sms", providers);
+  }
+  await later();
+  await assert.rejects(requestVerification(randomUUID(), contact, "sms", providers), /Wait before/);
+  // The first account has four left, on other addresses.
+  for (let i = 0; i < 4; i++) {
+    const other = await registry.createContact(operator, { label: `c${i}`, phone: `0912000010${i}` });
+    await requestVerification(operator, other, "sms", providers);
+  }
+  const last = await registry.createContact(operator, { label: "c9", phone: "09120000109" });
+  await assert.rejects(requestVerification(operator, last, "sms", providers), /Wait before/);
+});
+
 test("delivery retention: 180 days after the final state; holds and unknown records stay", async () => {
   await reset();
   await recipient();
@@ -555,17 +602,15 @@ const critical = () => query<{ channel: string; status: string; failure_code: st
   "SELECT channel, status, failure_code, subject, body FROM notification_record WHERE event_type = 'config.sync_blocked' ORDER BY channel");
 
 test("competition outage: exact approved title, SMS and in-app/email text, no restriction claimed", async () => {
-  for (const overrides of [{}, { restricted_operations: undefined }]) {
-    await reset();
-    await recipient();
-    await publishUnrestricted();
-    await apply(syncEnvelope("config.sync_blocked", overrides));
-    assert.deepEqual((await critical()).map((r) => [r.channel, r.subject, r.body]),
-      [["email", TITLE, LONG_TEXT], ["in_app", TITLE, LONG_TEXT], ["sms", null, SMS_TEXT]]);
-    const providers = both();
-    await dispatchDue(providers);
-    assert.deepEqual(providers.sent().map((m) => m.text).sort(), [LONG_TEXT, SMS_TEXT].sort());
-  }
+  await reset();
+  await recipient();
+  await publishUnrestricted();
+  await apply(syncEnvelope("config.sync_blocked"));
+  assert.deepEqual((await critical()).map((r) => [r.channel, r.subject, r.body]),
+    [["email", TITLE, LONG_TEXT], ["in_app", TITLE, LONG_TEXT], ["sms", null, SMS_TEXT]]);
+  const providers = both();
+  await dispatchDue(providers);
+  assert.deepEqual(providers.sent().map((m) => m.text).sort(), [LONG_TEXT, SMS_TEXT].sort());
 });
 
 test("competition outage: redelivery adds nothing; recovery cancels what is unsent; email off stays off", async () => {
@@ -616,15 +661,20 @@ test("single restriction: the approved text of exactly that operation, on every 
   }
 });
 
-test("restrictions: an unknown, repeated or contradicting list gets no critical text", async () => {
-  for (const [overrides, unclear] of [
+test("restrictions: missing, invalid or contradicting lists are unknown and claim nothing", async () => {
+  for (const [overrides, restricted] of [
     [{ affected_service: "opportunity-service", restricted_operations: [] }, false],
-    [{ affected_service: "opportunity-service", restricted_operations: ["something.else"] }, false],
-    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication", "competition.activation", "something.else"] }, false],
-    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication", "opportunity.publication"] }, true],
-    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication"], restriction_active: false }, true],
-    [{ affected_service: "competition-service", restricted_operations: ["competition.activation"] }, true],
-    [{ affected_service: "competition-service", restriction_active: true }, true],
+    [{ affected_service: "opportunity-service", restricted_operations: undefined }, null],
+    [{ affected_service: "competition-service", restricted_operations: undefined }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: undefined, restriction_active: true }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: null }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: "opportunity.publication" }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: [1] }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: ["something.else"] }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication", "opportunity.publication"] }, null],
+    [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication"], restriction_active: false }, null],
+    [{ affected_service: "competition-service", restricted_operations: ["competition.activation"] }, null],
+    [{ affected_service: "competition-service", restriction_active: true }, null],
   ] as const) {
     await reset();
     await recipient();
@@ -632,7 +682,56 @@ test("restrictions: an unknown, repeated or contradicting list gets no critical 
     assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""), JSON.stringify(overrides));
     const [incident] = (await listIncidents()) as { restricted: boolean | null; blockedAt: Date | null }[];
     assert.ok(incident.blockedAt);
-    assert.equal(incident.restricted === null, unclear);
+    assert.equal(incident.restricted, restricted, JSON.stringify(overrides));
+  }
+});
+
+test("restrictions: an unknown status keeps the incident and its warning and reminder", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  await apply(syncEnvelope("config.sync_blocked", { restricted_operations: undefined }));
+  await pastAnHour();
+  await sendDueReminders();
+  const providers = both();
+  await dispatchDue(providers);
+  assert.equal(providers.sent().length, 4);
+});
+
+test("restrictions: a delayed or out-of-order critical event after recovery sends nothing", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_recovered", { affected_service: "opportunity-service" }));
+  assert.equal(await apply(syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service" })), "superseded");
+  assert.equal(await apply(syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service" })), "duplicate");
+  assert.equal((await critical()).length, 0);
+});
+
+test("routing: operational recipients only for a confirmed restriction; recovery follows the incident", async () => {
+  for (const [service, expected] of [["competition-service", 2], ["opportunity-service", 4]] as const) {
+    await reset();
+    await recipient();
+    await query("DELETE FROM alert_route");
+    const [technical] = (await registry.listContacts()).map((c) => c.contactId);
+    const operations = await registry.createContact(operator, { label: "operations lead", phone: "09120000003", email: "lead@example.com" });
+    await query("UPDATE operational_contact SET phone_verified_at = now(), email_verified_at = now()");
+    for (const [name, contact, events] of [
+      ["technical", technical, ["config.sync_stale", "config.sync_blocked"]],
+      ["restrictions", operations, ["config.sync_blocked"]],
+    ] as const) {
+      const group = await registry.createGroup(operator, name);
+      await registry.setMembership(operator, group, contact, true);
+      for (const eventType of events) {
+        for (const channel of ["sms", "email"] as const) await registry.setRoute(operator, { eventType, groupId: group, channel, enabled: true });
+      }
+    }
+    await apply(syncEnvelope("config.sync_blocked", { affected_service: service }));
+    await apply(syncEnvelope("config.sync_recovered", { affected_service: service }));
+    const addressed = await query("SELECT 1 FROM notification_record WHERE event_type = 'config.sync_recovered' AND channel <> 'in_app' AND contact_id IS NOT NULL");
+    assert.equal(addressed.length, expected, service);
+    const providers = both();
+    await dispatchDue(providers);
+    assert.equal(providers.sent().length, expected, service);
   }
 });
 
@@ -661,8 +760,8 @@ test("incident list: a restriction is reported only where the publisher refuses 
     [{ affected_service: "competition-service" }, false, []],
     [{ affected_service: "opportunity-service" }, true, ["opportunity.publication", "competition.activation"]],
     [{ affected_service: "opportunity-service", restricted_operations: ["opportunity.publication"] }, true, ["opportunity.publication"]],
-    [{ affected_service: "competition-service", restricted_operations: undefined }, false, null],
-    [{ affected_service: "opportunity-service", restricted_operations: undefined }, true, null],
+    [{ affected_service: "competition-service", restricted_operations: undefined }, null, null],
+    [{ affected_service: "opportunity-service", restricted_operations: undefined }, null, null],
   ] as const) {
     await reset();
     await apply(syncEnvelope("config.sync_blocked", overrides));

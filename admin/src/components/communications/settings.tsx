@@ -187,8 +187,8 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
       <div className={styles.stack}>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
         <CommandState busy={command.busy} unknown={command.unknown} />
-        {/* A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
-        {Object.entries(EVENTS).filter(([eventType]) => eventType.startsWith("config.") && eventType !== "config.sync_reminder" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
+        {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
+        {Object.entries(EVENTS).filter(([eventType]) => eventType.startsWith("config.") && eventType !== "config.sync_reminder" && eventType !== "config.sync_recovered" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
           <Panel key={eventType} title={label}>
             {(["sms", "email"] as const).map((channel) => (
               <fieldset key={channel} className={styles.channel}>

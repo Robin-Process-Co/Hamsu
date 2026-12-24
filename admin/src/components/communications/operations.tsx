@@ -37,7 +37,7 @@ const FAILURES: Record<string, string> = {
 
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };
 const stopped = (i: Incident) =>
-  i.restricted === null ? "نامشخص" : !i.restricted ? "هیچ" : i.restrictedOperations?.map((o) => OPERATIONS[o] ?? o).join("، ") ?? "انتشار فرصت، فعال‌سازی رقابت";
+  i.restricted === null ? "نامشخص" : !i.restricted ? "هیچ" : (i.restrictedOperations ?? []).map((o) => OPERATIONS[o] ?? o).join("، ");
 
 const state = (i: Incident) =>
   i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="bad">وضعیت محدودیت نامشخص</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;

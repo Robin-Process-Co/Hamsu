@@ -18,19 +18,20 @@ const ACTIVATION = "competition.activation";
 export const UNRESTRICTED_TEMPLATE = "config.sync_blocked.unrestricted";
 
 /**
- * The approved text that is true for a critical event, or none. The publisher's list of
- * refused operations decides; an unknown, repeated or contradicting list has no text. A
- * payload without the list is read as agreed for CFG §14.4 rule 10: publication and
- * activation are stopped by opportunity-service and nothing by competition-service.
+ * The approved text that is true for a critical event, or none. Only the publisher's list of
+ * refused operations decides: without a usable list the restriction is unknown and nothing
+ * claims a stop or its absence.
  */
 function criticalTemplate(service: string, operations: string[] | null, unclear: boolean): string | null {
-  if (unclear) return null;
-  const list = operations ?? (service === "opportunity-service" ? [PUBLICATION, ACTIVATION] : []);
-  if (!list.length) return service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
-  if (list.some((o) => o !== PUBLICATION && o !== ACTIVATION)) return null;
-  if (list.length === 2) return "config.sync_blocked";
-  return list[0] === PUBLICATION ? "config.sync_blocked.publication" : "config.sync_blocked.activation";
+  if (unclear || !operations) return null;
+  if (!operations.length) return service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
+  if (operations.length === 2) return "config.sync_blocked";
+  return operations[0] === PUBLICATION ? "config.sync_blocked.publication" : "config.sync_blocked.activation";
 }
+
+/** Operational recipients are added only for a confirmed restriction; otherwise the technical route. */
+const criticalRoute = (operations: string[] | null, unclear: boolean) =>
+  !unclear && operations?.length ? "config.sync_blocked" : "config.sync_stale";
 
 const SERVICE_NAMES: Record<string, string> = {
   "opportunity-service": "فرصت‌ها",
@@ -86,7 +87,8 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
 
     await createNotifications(db, {
       eventType: alert.eventType,
-      routeEventType: alert.eventType,
+      routeEventType: alert.eventType === "config.sync_blocked"
+        ? criticalRoute(alert.restrictedOperations, alert.restrictionUnclear) : alert.eventType,
       incidentId: alert.incidentId,
       dedupeKey: alert.dedupeKey,
       messageClass: alert.eventType === "config.sync_recovered" ? "non_critical" : "critical",
@@ -104,7 +106,7 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
   });
 }
 
-type Recipient = { contact_id: string; verified: boolean };
+type Recipient = { contact_id: string; verified: boolean; route: string };
 
 type Notice = {
   eventType: string;
@@ -138,6 +140,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
     contactId: string | null,
     status: "pending" | "delivered" | "failed",
     failureCode: string | null,
+    route = notice.routeEventType,
   ) => {
     const templateKey = notice.eventType === "config.sync_blocked"
       ? criticalTemplate(notice.affectedService, notice.restrictedOperations ?? null, notice.restrictionUnclear ?? false)
@@ -155,7 +158,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
       [randomUUID(), notice.messageClass, notice.eventType, notice.dedupeKey, notice.incidentId, recipientKind, contactId,
         channel, message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
         refused ? "failed" : status, refused ? (templateKey ? "TEMPLATE_NOT_APPROVED" : "NO_APPROVED_TEXT") : failureCode, DELIVERY_TTL_HOURS,
-        notice.eventId, notice.routeEventType, templateKey],
+        notice.eventId, route, templateKey],
     );
   };
 
@@ -164,20 +167,26 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
   for (const channel of ["sms", "email"] as const) {
     const verifiedColumn = channel === "sms" ? "phone_verified_at" : "email_verified_at";
     const cipherColumn = channel === "sms" ? "phone_cipher" : "email_cipher";
+    // A recovery is for those this incident's alerts addressed, while their route still holds.
+    const recovery = notice.eventType === "config.sync_recovered";
     const recipients = await query<Recipient>(
-      `SELECT DISTINCT c.contact_id, c.${verifiedColumn} IS NOT NULL AS verified
+      `SELECT DISTINCT ON (c.contact_id) c.contact_id, c.${verifiedColumn} IS NOT NULL AS verified, r.event_type AS route
          FROM alert_route r
          JOIN recipient_group g ON g.group_id = r.group_id AND g.active
          JOIN recipient_group_member m ON m.group_id = g.group_id
          JOIN operational_contact c ON c.contact_id = m.contact_id AND c.active AND c.${cipherColumn} IS NOT NULL
-        WHERE r.event_type = $1 AND r.channel = $2`,
-      [notice.routeEventType, channel], db,
+        WHERE r.channel = $2 AND ${recovery
+          ? `EXISTS (SELECT 1 FROM notification_record n WHERE n.incident_id = $1 AND n.contact_id = c.contact_id
+                AND n.channel = r.channel AND n.route_event_type = r.event_type AND n.event_type <> 'config.sync_recovered')`
+          : "r.event_type = $1"}
+        ORDER BY c.contact_id, r.event_type`,
+      [recovery ? notice.incidentId : notice.routeEventType, channel], db,
     );
     // A mandatory channel without a recipient is a visible failure, never a silent skip.
     if (!recipients.length) await insert(channel, "none", null, "failed", "NO_RECIPIENT");
     for (const r of recipients) {
       await insert(channel, "operational_contact", r.contact_id, r.verified ? "pending" : "failed",
-        r.verified ? null : "CONTACT_UNVERIFIED");
+        r.verified ? null : "CONTACT_UNVERIFIED", r.route);
     }
   }
 }
@@ -191,8 +200,10 @@ export async function sendDueReminders(): Promise<number> {
   return withTransaction(async (db) => {
     const due = await query<{
       incident_id: string; affected_service: string; since: Date; blocked_at: Date | null; applied_version_no: string;
+      restricted_operations: string[] | null; restriction_unclear: boolean;
     }>(
-      `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, blocked_at, applied_version_no
+      `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, blocked_at, applied_version_no,
+              restricted_operations, restriction_unclear
          FROM incident
         WHERE recovered_at IS NULL AND reminder_sent_at IS NULL
           AND COALESCE(stale_at, blocked_at) <= clock_timestamp() - make_interval(mins => $1)
@@ -203,7 +214,7 @@ export async function sendDueReminders(): Promise<number> {
       await db.query("UPDATE incident SET reminder_sent_at = clock_timestamp() WHERE incident_id = $1", [incident.incident_id]);
       await createNotifications(db, {
         eventType: "config.sync_reminder",
-        routeEventType: incident.blocked_at ? "config.sync_blocked" : "config.sync_stale",
+        routeEventType: criticalRoute(incident.restricted_operations, incident.restriction_unclear),
         incidentId: incident.incident_id,
         dedupeKey: `${incident.incident_id}:config.sync_reminder`,
         messageClass: "critical",

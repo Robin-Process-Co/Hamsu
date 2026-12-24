@@ -1,7 +1,7 @@
 /** Synthetic broker and service answers: this proves the evaluation, not an outage drill. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { probe, transitions } from "./notification-monitor.mjs";
+import { correlate, probe, signedRequest, transitions } from "./notification-monitor.mjs";
 
 const healthy = {
   "notification.config-sync": { messages: 0, consumers: 1 },
@@ -41,4 +41,21 @@ test("stalled worker, lost consumer, backlog and dead letters", async () => {
 test("recovery and new failures are told apart", () => {
   assert.deepEqual(transitions(["service_unreachable"], ["dead_letters"]),
     { started: ["dead_letters"], recovered: ["service_unreachable"] });
+});
+
+test("one id follows a failure until it recovers", () => {
+  let n = 0;
+  const id = () => `id-${++n}`;
+  const first = correlate({}, ["dead_letters"], id);
+  assert.deepEqual(correlate(first, ["dead_letters", "queue_backlog"], id), { dead_letters: "id-1", queue_backlog: "id-2" });
+  assert.deepEqual(correlate(first, [], id), {});
+});
+
+test("a report leaves only signed and over https", () => {
+  const key = "k".repeat(32);
+  assert.equal(signedRequest("http://receiver", key, "{}"), null);
+  assert.equal(signedRequest("https://receiver", "short", "{}"), null);
+  const request = signedRequest("https://receiver", key, "{}");
+  assert.match(request.headers["x-monitor-signature"], /^sha256=[0-9a-f]{64}$/);
+  assert.equal(request.redirect, "error");
 });
