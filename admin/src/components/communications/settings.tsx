@@ -17,13 +17,28 @@ export type Template = { templateKey: string; channel: "in_app" | "sms" | "email
 const reach = (value: string | null, verified: boolean) =>
   value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
 
-export function Contacts({ can, contacts, groups, onAdd, onToggle }: {
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
   can: Can; contacts: Contact[]; groups: Group[];
+  onSendCode: (contactId: string, channel: "sms" | "email") => void;
+  onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean;
   onAdd: (input: { label: string; phone: string; email: string }) => void; onToggle: (contactId: string) => void;
 }) {
   const [form, setForm] = useState({ label: "", phone: "", email: "" });
   const [error, setError] = useState<string | null>(null);
   const manage = can("communications:recipients_manage");
+  const [pending, setPending] = useState<{ id: string; channel: "sms" | "email"; code: string; wrong: boolean } | null>(null);
+  const verify = (c: Contact) => ([["sms", c.phone, c.phoneVerified], ["email", c.email, c.emailVerified]] as const)
+    .filter(([, value, verified]) => value && !verified && c.active)
+    .map(([channel]) => (
+      <Button key={channel} variant="secondary" onClick={() => { onSendCode(c.contactId, channel); setPending({ id: c.contactId, channel, code: "", wrong: false }); }}>
+        {channel === "sms" ? "ارسال کد به شماره" : "ارسال کد به ایمیل"}
+      </Button>
+    ));
+  function confirm(event: FormEvent) {
+    event.preventDefault();
+    if (!pending) return;
+    setPending(onConfirm(pending.id, pending.channel, pending.code.trim()) ? null : { ...pending, wrong: true });
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!form.label.trim() || (!form.phone.trim() && !form.email.trim())) {
@@ -45,10 +60,23 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle }: {
               { label: "شماره", cell: (c) => reach(c.phone, c.phoneVerified) },
               { label: "ایمیل", cell: (c) => reach(c.email, c.emailVerified) },
               { label: "وضعیت", cell: (c) => <Tag tone={c.active ? "good" : "plain"}>{c.active ? "فعال" : "غیرفعال"}</Tag> },
-              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <Button variant="secondary" onClick={() => onToggle(c.contactId)}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button> }] : []),
+              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <div className={styles.row}><Button variant="secondary" onClick={() => onToggle(c.contactId)}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button>{verify(c)}</div> }] : []),
             ]}
           />
         </Panel>
+        {manage && pending ? (
+          <Panel title="تأیید مخاطب">
+            <form className={styles.stack} onSubmit={confirm} noValidate>
+              <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به مخاطب را وارد کنید. کد ده دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
+              <div className={styles.row}>
+                <TextInput label="کد تأیید" ltr inputMode="numeric" maxLength={6} autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: e.target.value, wrong: false })} />
+                <Button type="submit" disabled={pending.code.trim().length !== 6}>تأیید</Button>
+                <Button variant="ghost" onClick={() => setPending(null)}>انصراف</Button>
+              </div>
+              {pending.wrong ? <StatusBanner tone="error">کد پذیرفته نشد.</StatusBanner> : null}
+            </form>
+          </Panel>
+        ) : null}
         {manage ? (
           <Panel title="افزودن مخاطب">
             <form className={styles.stack} onSubmit={submit} noValidate>
@@ -58,7 +86,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle }: {
                 <TextInput label="ایمیل سازمانی" ltr type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-              <p className={styles.muted}>مخاطب تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. روش تأیید هنوز تصویب نشده است.</p>
+              <p className={styles.muted}>مخاطب تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. ارسال کد تا فعال‌سازی صریح بسته است.</p>
               <div><Button type="submit">ثبت مخاطب</Button></div>
             </form>
           </Panel>
@@ -88,7 +116,7 @@ export function Templates({ can, templates, onSaveDraft, onPublish }: {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <p className={styles.muted}>نویسنده یک پیش‌نویس نمی‌تواند آن را منتشر کند. انتشار تا فعال‌سازی صریح بسته است.</p>
+        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود و انتشار تا فعال‌سازی صریح بسته است.</p>
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => { setChannel(id); setEditing(null); }}
           items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
         <TabPanel idBase="template" id={channel} active>

@@ -10,6 +10,7 @@ import styles from "./comms.module.css";
 export type TicketStatus = "new" | "in_progress" | "waiting_for_customer" | "resolved" | "closed";
 export type Ticket = {
   id: string; reference: string; subject: string; status: TicketStatus; assigneeId: string | null; updatedAt: string;
+  unread?: number; assignments?: { at: string; assigneeId: string }[];
   messages: { seq: number; from: "customer" | "operator"; internal: boolean; body: string; createdAt: string }[];
 };
 export type Operator = { id: string; name: string };
@@ -61,6 +62,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   { label: "شماره", cell: (t) => <bdi dir="ltr">{t.reference}</bdi> },
                   { label: "موضوع", cell: (t) => t.subject },
                   { label: "وضعیت", cell: (t) => tag(t.status) },
+                  { label: "خوانده‌نشده", cell: (t) => num(t.unread ?? 0) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
                   { label: "گفتگو", cell: (t) => <Button variant="secondary" aria-expanded={openId === t.id} onClick={() => { setOpenId(t.id); setDraft(""); }}>باز کردن</Button> },
                 ]}
@@ -76,6 +78,11 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                     )) : null}
                   </div>
                   {assign ? <div className={styles.row}>{assignSelect(open)}</div> : null}
+                  {open.assignments?.length ? (
+                    <ul className={styles.muted} aria-label="تاریخچه ارجاع">
+                      {open.assignments.map((a, i) => <li key={`${a.at}-${i}`}>{when(a.at)} — ارجاع به {operators.find((o) => o.id === a.assigneeId)?.name ?? "کارشناس"}</li>)}
+                    </ul>
+                  ) : null}
                   <ol className={styles.thread}>
                     {open.messages.map((m) => (
                       <li key={m.seq} className={styles.message} data-from={m.from} data-internal={m.internal}>

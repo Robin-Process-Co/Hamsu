@@ -11,7 +11,7 @@ const main = process.env.MAIN_URL;
 const admin = process.env.ADMIN_URL;
 const out = process.env.OUT_DIR || "review-evidence";
 mkdirSync(out, { recursive: true });
-const WIDTHS = [320, 768, 1440];
+const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 const results = [];
 const browser = await chromium.launch();
 
@@ -71,6 +71,27 @@ for (const width of WIDTHS) {
       await page.getByRole("button", { name: /sample subject/ }).click();
       await must(page.getByText("sample body"));
     });
+
+    await step(`main-support-reopen-and-files-${lang}`, width, async (page) => {
+      const labels = lang === "fa"
+        ? { old: "درخواست قدیمی", recent: "تغییر زبان حساب", open: "پرسش درباره مدارک", back: "بازگشت به درخواست‌ها", reason: "دلیل بازگشایی", reopen: "بازگشایی درخواست", reply: "پاسخ شما", add: "افزودن پرونده", type: "فقط PDF، JPG و PNG پذیرفته می‌شود.", size: "حجم پرونده بیش از ۵ مگابایت است.", scanning: "در انتظار بررسی امنیتی", expired: "مهلت بازگشایی" }
+        : { old: "Old request", recent: "Changing the account language", open: "Question about company documents", back: "Back to requests", reason: "Why you are reopening", reopen: "Reopen request", reply: "Your reply", add: "Add a file", type: "Only PDF, JPG and PNG are accepted.", size: "The file is larger than 5 MiB.", scanning: "Waiting for security scan", expired: "The reopening time has passed" };
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: new RegExp(labels.old) }).click();
+      await must(page.getByText(labels.expired));
+      await page.getByRole("button", { name: labels.back }).click();
+      await page.getByRole("button", { name: new RegExp(labels.recent) }).click();
+      await page.getByLabel(labels.reason).fill("sample reason");
+      await page.getByRole("button", { name: labels.reopen }).click();
+      await must(page.getByLabel(labels.reply));
+      const pick = (name, size) => page.getByLabel(labels.add).setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.alloc(size, 1) });
+      await pick("sample.exe", 10);
+      await must(page.getByRole("alert").filter({ hasText: labels.type }));
+      await pick("large.pdf", 5_242_881);
+      await must(page.getByRole("alert").filter({ hasText: labels.size }));
+      await pick("ok.pdf", 10);
+      await must(page.getByText(labels.scanning));
+    });
   }
 
   for (const section of ["overview", "incidents", "contacts", "templates", "routing", "delivery", "support", "reports"]) {
@@ -87,6 +108,13 @@ for (const width of WIDTHS) {
       if (section === "contacts") {
         await page.getByRole("button", { name: "ثبت مخاطب" }).click();
         await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
+        await page.getByRole("button", { name: "ارسال کد به ایمیل" }).first().click();
+        await page.getByLabel("کد تأیید").fill("000000");
+        await page.getByRole("button", { name: "تأیید", exact: true }).click();
+        await must(page.getByRole("alert").filter({ hasText: "کد پذیرفته نشد" }));
+        await page.getByLabel("کد تأیید").fill("123456");
+        await page.getByRole("button", { name: "تأیید", exact: true }).click();
+        await page.getByLabel("کد تأیید").waitFor({ state: "detached" });
       }
     });
   }

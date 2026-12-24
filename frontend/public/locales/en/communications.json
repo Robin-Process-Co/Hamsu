@@ -28,13 +28,37 @@
     "conversation": "Conversation",
     "you": "You",
     "team": "Hamsu support",
-    "closedNote": "This request is finished and takes no new replies.",
+    "closedNote": "The reopening time has passed. Open a new request to follow up.",
     "status": {
       "new": "Received",
       "in_progress": "In progress",
       "waiting_for_customer": "Waiting for you",
       "resolved": "Resolved",
       "closed": "Closed"
+    },
+    "unread": "{{count}} new",
+    "reopen": "Reopen request",
+    "reopenReason": "Why you are reopening",
+    "reopenHint": "A request can be reopened within seven days after it is resolved.",
+    "files": {
+      "title": "Attachments",
+      "add": "Add a file",
+      "limits": "PDF, JPG or PNG; up to 5 MiB each and 5 files per request.",
+      "uploading": "Uploading…",
+      "disabled": "Attachments are not available yet.",
+      "state": {
+        "clean": "Checked",
+        "scanning": "Waiting for security scan",
+        "rescan": "Waiting for a new scan",
+        "rejected": "Rejected"
+      },
+      "error": {
+        "type": "Only PDF, JPG and PNG are accepted.",
+        "size": "The file is larger than 5 MiB.",
+        "count": "This request already has five files.",
+        "busy": "Two other uploads are running.",
+        "failed": "The upload did not finish."
+      }
     }
   }
 }

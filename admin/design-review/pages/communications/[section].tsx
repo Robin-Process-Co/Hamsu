@@ -22,7 +22,7 @@ const NOW = Date.parse("2026-12-21T07:30:00.000Z");
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
 
 const INCIDENTS: Incident[] = [
-  { incidentId: "i1", affectedService: "competition-service", startedAt: at(-1), blockedAt: at(-0.8), recoveredAt: null, undelivered: 1, pending: 1 },
+  { incidentId: "i1", affectedService: "competition-service", startedAt: at(-1.2), blockedAt: at(-0.8), recoveredAt: null, reminderSentAt: at(-0.1), undelivered: 1, pending: 1 },
   { incidentId: "i2", affectedService: "opportunity-service", startedAt: at(-30), blockedAt: null, recoveredAt: at(-29), undelivered: 0, pending: 0 },
 ];
 const delivery = (notificationId: string, channel: Delivery["channel"], status: string, failureCode: string | null, recipientLabel: string | null, recipient: string | null): Delivery =>
@@ -32,6 +32,7 @@ const DELIVERIES: Delivery[] = [
   delivery("d2", "sms", "failed", "SMS_PROVIDER_NOT_CONFIGURED", "کشیک عملیات (نمونه)", "+98******0001"),
   delivery("d3", "email", "accepted", null, "کشیک عملیات (نمونه)", "o***@example.test"),
   delivery("d4", "email", "pending", null, "سرپرست فنی (نمونه)", "t***@example.test"),
+  { ...delivery("d5", "email", "cancelled", "SUPERSEDED_BY_RECOVERY", "کشیک عملیات (نمونه)", "o***@example.test"), cancelledAt: at(-0.5) },
 ];
 const CONTACTS: Contact[] = [
   { contactId: "c1", label: "کشیک عملیات (نمونه)", phone: "+98******0001", email: "o***@example.test", phoneVerified: true, emailVerified: true, active: true, version: 1 },
@@ -40,12 +41,12 @@ const CONTACTS: Contact[] = [
 const GROUPS: Group[] = [{ groupId: "g1", name: "عملیات", members: ["c1"] }, { groupId: "g2", name: "فنی", members: ["c2"] }];
 const ROUTES: Route[] = [{ eventType: "config.sync_blocked", groupId: "g1", channel: "sms" }, { eventType: "config.sync_blocked", groupId: "g1", channel: "email" }];
 const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) => [
-  { templateKey: "config.sync_blocked", channel, version: 1, status: "active" as const, subject: channel === "sms" ? null : "توقف عملیات", body: "همسو: همگام‌سازی پیکربندی سرویس {{service_name}} متوقف است (متن نمونه)." },
+  { templateKey: "config.sync_blocked", channel, version: 2, status: "active" as const, subject: channel === "sms" ? null : "توقف عملیات", body: "همسو: همگام‌سازی پیکربندی سرویس {{service_name}} متوقف است (متن نمونه)." },
   { templateKey: "config.sync_recovered", channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : "رفع مشکل", body: "همسو: همگام‌سازی سرویس {{service_name}} برقرار شد (پیش‌نویس نمونه)." },
 ]);
 const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
 const TICKETS: Ticket[] = [
-  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", updatedAt: at(-2), messages: [
+  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
     { seq: 1, from: "customer", internal: false, body: "سلام، وضعیت درخواست من چیست؟", createdAt: at(-5) },
     { seq: 2, from: "operator", internal: true, body: "پرونده در صف بررسی است (یادداشت نمونه).", createdAt: at(-3) },
     { seq: 3, from: "operator", internal: false, body: "درخواست شما ثبت شده و در حال بررسی است.", createdAt: at(-2) },
@@ -78,7 +79,14 @@ export default function CommunicationsReview() {
         {section === "contacts" ? (
           <Contacts can={can} contacts={contacts} groups={GROUPS}
             onAdd={(input) => setContacts([...contacts, { contactId: `c${contacts.length + 1}`, label: input.label, phone: input.phone ? "+98******0000" : null, email: input.email ? "n***@example.test" : null, phoneVerified: false, emailVerified: false, active: true, version: 1 }])}
-            onToggle={(id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))} />
+            onToggle={(id) => setContacts(contacts.map((c) => (c.contactId === id ? { ...c, active: !c.active } : c)))}
+            onSendCode={() => undefined}
+            onConfirm={(id, channel, code) => {
+              // Synthetic rule: this preview sends nothing and accepts only 123456.
+              if (code !== "123456") return false;
+              setContacts(contacts.map((c) => (c.contactId === id ? { ...c, ...(channel === "sms" ? { phoneVerified: true } : { emailVerified: true }) } : c)));
+              return true;
+            }} />
         ) : null}
         {section === "templates" ? (
           <Templates can={can} templates={templates}
@@ -94,7 +102,7 @@ export default function CommunicationsReview() {
         ) : null}
         {section === "support" ? (
           <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets}
-            onAssign={(id, assigneeId) => patch(id, () => ({ assigneeId }))}
+            onAssign={(id, assigneeId) => patch(id, (t) => ({ assigneeId, assignments: [...(t.assignments ?? []), { at: at(0), assigneeId }] }))}
             onStatus={(id, status) => patch(id, () => ({ status }))}
             onReply={(id, body, internal) => patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }))} />
         ) : null}

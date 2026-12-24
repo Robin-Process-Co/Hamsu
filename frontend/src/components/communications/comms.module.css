@@ -28,3 +28,6 @@
 .message[data-own="true"] { justify-self: end; background: var(--color-surface-selected); }
 .message p { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.subtitle { margin: 0; font-size: 16px; }
+.files { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.field input[type="file"] { max-inline-size: 100%; }

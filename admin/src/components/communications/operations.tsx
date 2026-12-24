@@ -8,14 +8,15 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
-export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; recoveredAt: string | null; undelivered: number; pending: number };
-export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null };
+export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
+export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null };
 
 const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
 export const EVENTS: Record<string, string> = {
   "config.sync_stale": "تأخیر همگام‌سازی",
   "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
   "config.sync_recovered": "رفع مشکل همگام‌سازی",
+  "config.sync_reminder": "یادآوری ۶۰ دقیقه‌ای",
 };
 export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "ایمیل" } as const;
 const STATUS: Record<string, [string, Tone]> = {
@@ -25,7 +26,8 @@ const STATUS: Record<string, [string, Tone]> = {
 };
 const FAILURES: Record<string, string> = {
   NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
-  SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد",
+  SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد", TEMPLATE_NOT_APPROVED: "متن تأیید نشده است",
+  RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
 };
 
 const state = (i: Incident) =>
@@ -63,6 +65,7 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
         { label: "شروع", cell: (i) => when(i.startedAt) },
         { label: "توقف", cell: (i) => when(i.blockedAt) },
         { label: "رفع", cell: (i) => when(i.recoveredAt) },
+        { label: "یادآوری", cell: (i) => when(i.reminderSentAt ?? null) },
         { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },
         { label: "در صف", cell: (i) => num(i.pending) },
       ]}
@@ -102,6 +105,7 @@ export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Del
               { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <bdi dir="ltr">{d.failureCode}</bdi> : "—") },
               { label: "تلاش", cell: (d) => num(d.attemptCount) },
               { label: "زمان", cell: (d) => when(d.createdAt) },
+              { label: "زمان لغو", cell: (d) => when(d.cancelledAt ?? null) },
             ]}
           />
           {can("communications:delivery_retry") ? (
