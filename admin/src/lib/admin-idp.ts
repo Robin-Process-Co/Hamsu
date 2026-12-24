@@ -161,8 +161,11 @@ export async function refreshGrant(refreshToken: string): Promise<TokenResponse 
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
+      signal: AbortSignal.timeout(10_000),
     },
   );
+  // Only an answer of the identity provider about this session ends it; an outage does not.
+  if (res.status >= 500) throw new Error("ADMIN_IDP_UNAVAILABLE");
   if (!res.ok) return null;
   return (await res.json()) as TokenResponse;
 }

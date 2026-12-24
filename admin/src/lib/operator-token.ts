@@ -1,5 +1,5 @@
 import { adminIssuer, decodeJwtPayload, refreshGrant } from "./admin-idp";
-import { query } from "./admin-db";
+import { withAdminTransaction } from "./admin-db";
 import { openSealed, seal } from "./crypto-box";
 import type { AdminSession } from "./admin-auth-service";
 
@@ -51,22 +51,35 @@ const expiryOf = (token: string): number => {
   }
 };
 
-/** A new session token from the stored refresh token, saved sealed. Null when the identity provider no longer honours the session. */
-async function refreshSessionToken(sessionId: string): Promise<string | null> {
-  const { rows } = await query<{ refresh_token_ciphertext: string | null }>(
-    `SELECT refresh_token_ciphertext FROM admin_auth_session WHERE session_id = $1 AND revoked_at IS NULL`,
-    [sessionId],
-  );
-  const sealed = rows[0]?.refresh_token_ciphertext;
-  if (!sealed) return null;
-  const grant = await refreshGrant(openSealed(sealed));
-  if (!grant?.access_token) return null;
-  await query(
-    `UPDATE admin_auth_session SET access_token_ciphertext = $2, refresh_token_ciphertext = COALESCE($3, refresh_token_ciphertext)
-      WHERE session_id = $1 AND revoked_at IS NULL`,
-    [sessionId, seal(grant.access_token), grant.refresh_token ? seal(grant.refresh_token) : null],
-  );
-  return grant.access_token;
+/**
+ * A usable session token other than `rejected`, renewed from the stored refresh token when
+ * needed and saved sealed. Null when the identity provider no longer honours the session.
+ *
+ * The session row is locked meanwhile. The realm accepts a refresh token once and ends the
+ * whole session when one comes back, so parallel commands must not renew at the same time:
+ * the later ones wait and use the token the first one obtained.
+ */
+async function renewSessionToken(sessionId: string, rejected: string | null): Promise<string | null> {
+  return withAdminTransaction(async (client) => {
+    const { rows } = await client.query<{ access_token_ciphertext: string | null; refresh_token_ciphertext: string | null }>(
+      `SELECT access_token_ciphertext, refresh_token_ciphertext FROM admin_auth_session
+        WHERE session_id = $1 AND revoked_at IS NULL FOR UPDATE`,
+      [sessionId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    const stored = row.access_token_ciphertext ? openSealed(row.access_token_ciphertext) : null;
+    if (stored && stored !== rejected && expiryOf(stored) > Date.now() + 5_000) return stored;
+    if (!row.refresh_token_ciphertext) return null;
+    const grant = await refreshGrant(openSealed(row.refresh_token_ciphertext));
+    if (!grant?.access_token) return null;
+    await client.query(
+      `UPDATE admin_auth_session SET access_token_ciphertext = $2, refresh_token_ciphertext = COALESCE($3, refresh_token_ciphertext)
+        WHERE session_id = $1`,
+      [sessionId, seal(grant.access_token), grant.refresh_token ? seal(grant.refresh_token) : null],
+    );
+    return grant.access_token;
+  });
 }
 
 type ExchangeResult = { token: string } | { refused: true } | { unavailable: true };
@@ -119,13 +132,13 @@ export async function operatorToken(session: AdminSession, request: OperatorToke
   let refreshed = false;
   // The session token is short-lived; an expired one is renewed from the session's refresh token.
   if (!subject || expiryOf(subject) <= now + 5_000) {
-    subject = await refreshSessionToken(session.sessionId);
+    subject = await renewSessionToken(session.sessionId, subject);
     refreshed = true;
     if (!subject) throw new OperatorTokenRefused("The operator session can no longer be used");
   }
   let result = await exchange(subject, request);
   if ("refused" in result && !refreshed) {
-    const renewed = await refreshSessionToken(session.sessionId);
+    const renewed = await renewSessionToken(session.sessionId, subject);
     if (!renewed) throw new OperatorTokenRefused("The operator session can no longer be used");
     result = await exchange(renewed, request);
   }
