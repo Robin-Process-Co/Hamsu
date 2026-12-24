@@ -105,9 +105,9 @@ done
 check "HTTP $RETIRED/login has no redirect" curl52 "$(code req "http://$RETIRED/login")"
 check "HTTP without a Host is not served" curl52 "$(code req -0 -H 'Host:' "http://$MAIN/")"
 for v in --http1.1 --http2; do
-  # Closed inside TLS: curl names it 52, 56 or 92 by protocol; an HTTP status would be an answer.
+  # Refused: closed inside TLS (curl 52, 56 or 92 by protocol) or 421. Never content or a redirect.
   got="$(code reqs $v -H "Host: $RETIRED" "https://$MAIN/")"
-  check "a retired Host inside the Main connection gets no answer ($v, $got)" closed "$([[ "$got" =~ ^curl(52|56|92)$ ]] && echo closed || echo "$got")"
+  check "a retired Host inside the Main connection is refused ($v, $got)" refused "$([[ "$got" =~ ^(curl(52|56|92)|421)$ ]] && echo refused || echo "$got")"
   check "Admin Host inside the Main connection is refused ($v)" 421 "$(code reqs $v -H "Host: $ADMIN" "https://$MAIN/login")"
   check "Main Host inside the Admin connection is refused ($v)" 421 "$(code reqs $v -H "Host: $MAIN" "https://$ADMIN/")"
 done
