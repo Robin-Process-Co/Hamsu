@@ -71,6 +71,27 @@ test("upload: type, signature, size and total limits; random private storage key
   assert.equal(await code(up(pdf(), actor(), "offer")), "NOT_FOUND");
 });
 
+test("D-156 boundaries at the published byte values: 10,485,760 per file, 52,428,800 in total", async () => {
+  const storage = await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput());
+  const sized = (bytes: number, name: string) => ({
+    filename: name, declaredType: "application/pdf", bytes: Buffer.concat([PDF, Buffer.alloc(bytes - PDF.length, 0x20)]),
+  });
+  const up = (file: Record<string, unknown>) => uploadDocument(organizer, draft.opportunityId, "opportunity", file as never);
+  assert.equal(await code(up(sized(10_485_761, "over.pdf"))), "DOCUMENT_TOO_LARGE");
+  assert.equal(storage.objects.size, 0);
+  for (let i = 1; i <= 5; i++) {
+    const stored = await up(sized(10_485_760, `exact-${i}.pdf`));
+    assert.equal(stored.sizeBytes, 10_485_760);
+  }
+  const total = (await query<{ total: string }>("SELECT sum(size_bytes)::text AS total FROM document"))[0].total;
+  assert.equal(total, "52428800");
+  // Exactly at the aggregate limit; one more file of any size goes above it.
+  assert.equal(await code(up(pdf("one-more.pdf"))), "DOCUMENT_TOTAL_TOO_LARGE");
+  assert.equal(storage.objects.size, 5);
+});
+
 test("limits hold under concurrent uploads and after a removal; the participant total is its own setting", async () => {
   const storage = await fresh({ "documents.max_file_bytes": 200, "documents.max_total_bytes": PDF.length * 3, "documents.max_participant_total_bytes": PDF.length });
   const organizer = actor();

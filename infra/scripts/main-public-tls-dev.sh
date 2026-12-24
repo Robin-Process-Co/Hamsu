@@ -891,6 +891,21 @@ legacy_redirect() {
   echo "admin_tls_legacy_redirect: PASS ${LEGACY_HOST} -> ${ORIGIN}"
 }
 
+# Re-renders the active HTTPS server from the current template (for example after a route
+# limit changes), keeping the transition server. Backup, nginx -t and reload are verified;
+# any failure restores the previous file. No certificate, DNS or environment change.
+refresh_https() {
+  tls_init
+  acquire_lock || return 1
+  if ! https_is_live; then
+    echo "BLOCKER: ${MAIN_HOST} HTTPS is not active; nothing to refresh"
+    return 1
+  fi
+  backup_tree
+  activate_https || return 1
+  echo "${PLANE}_tls_refresh: PASS ${MAIN_HOST}"
+}
+
 main() {
   local cmd="${1:-check}"
   case "$cmd" in
@@ -899,8 +914,9 @@ main() {
     issue) issue_cert ;;
     dev-issue) issue_development_origin ;;
     legacy-redirect) legacy_redirect ;;
+    refresh) refresh_https ;;
     *)
-      echo "usage: $0 {check|prepare|issue|dev-issue|legacy-redirect}" >&2
+      echo "usage: $0 {check|prepare|issue|dev-issue|legacy-redirect|refresh}" >&2
       return 1
       ;;
   esac

@@ -320,6 +320,43 @@ The other application services (`contract`, `notification`, `audit`, `config`) a
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
+### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
+
+The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes per scope, enforced in `opportunity-service`. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
+
+| Layer | Setting | Other routes |
+|---|---|---|
+| Edge nginx (`main-https.conf.template`) | `location ~ "^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$"` with `client_max_body_size 12m`. Same proxy headers and edge-auth include as `/api/`. | Default 1 MiB. Visual KYC keeps 6 MiB (D-118). |
+| Kong (`kong.yml`) | Route `opportunity-document-upload` (POST, same regex) with `request-size-limiting` at 12,582,912 bytes | Unchanged. The Kong proxy sets no body limit; the edge enforces 1 MiB. |
+| `opportunity-service` raw parser | `TRANSPORT_LIMIT_BYTES` = 12 MiB (was 26 MiB) | JSON parser unchanged |
+| Domain | `DOCUMENT_TOO_LARGE`, `DOCUMENT_TOTAL_TOO_LARGE` on the received bytes | — |
+
+The Main application maps a gateway 413 on this route to the localized `DOCUMENT_TOO_LARGE` message.
+
+**Buffering.** The raw parser holds a body in memory, at most 12 MiB per request. Edge nginx and Kong buffer request bodies in unlinked temporary files.
+- In the laboratory, 20 concurrent 10 MiB uploads held 200 MiB of Kong temporary files until the upstream answered; all were released afterwards.
+- Disk use is therefore bounded by concurrent uploads × 12 MiB.
+- No per-client concurrency cap exists. Choosing one is an owner decision; no numeric cap is invented here.
+
+**Apply on the development VPS** (separate owner authorization; not part of `deploy-vps`):
+1. Deploy the commit through `deploy-vps`. That rebuilds `opportunity-service` and the frontend. Kong is only recreated when its image changes.
+2. Recreate Kong so it reads the new declarative file: `docker compose … up -d --force-recreate --no-deps kong`. Before that, `kong config parse` must pass (CI runs it with the pinned image).
+3. Re-render the Main edge server from the template:
+   - `bash infra/scripts/main-public-tls-dev.sh refresh`
+   - It backs up `var/nginx/hamsu`, keeps the transition server, and runs `nginx -t` and a reload.
+   - It restores the previous file on any failure.
+4. Verify:
+   - exactly 10 MiB is accepted through the public origin with a synthetic test organizer
+   - 12 MiB + 1 byte gets 413
+   - `POST /api/v1/opportunities` above 1 MiB gets 413
+   - visual KYC is unchanged
+
+**Rollback.**
+- Edge: restore `main-https.conf` from the backup directory that `refresh` printed, then `nginx -t` and reload. Or run `refresh` again from the previous template.
+- Kong: recreate with the previous `kong.yml`.
+- Service and frontend: redeploy the previous SHA.
+- No data migration is involved.
+
 ## 2. Backup and restore
 
 ### 2.1 Targets (from `architecture.md` §12)

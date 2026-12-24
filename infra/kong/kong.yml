@@ -50,6 +50,20 @@ services:
         paths:
           - /api/v1/opportunities
         strip_path: false
+      # D-156 document upload: the only opportunity route that carries a file body.
+      # Kong's proxy sets no body limit, so the 12 MiB ceiling is enforced here as well.
+      - name: opportunity-document-upload
+        methods:
+          - POST
+        paths:
+          - "~/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$"
+        strip_path: false
+        plugins:
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 12582912
+              size_unit: bytes
+              require_content_length: false
 
   - name: competition-service
     url: http://competition-service:3003
