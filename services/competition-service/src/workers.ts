@@ -7,7 +7,7 @@ import { EVENT_BINDINGS, EVENT_HANDLERS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
-import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, synchronizeConfig } from "./infra/config-sync";
+import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
 
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
@@ -111,9 +111,10 @@ export async function startWorkers(): Promise<() => Promise<void>> {
       eventType: alert.event,
       aggregateId: SYNC_ALERT_AGGREGATE,
       actorId: "system",
-      payload: { service: CONSUMER_SERVICE, age_seconds: alert.ageSeconds, applied_version_no: alert.appliedVersionNo },
+      schemaVersion: SYNC_ALERT_SCHEMA_VERSION,
+      payload: syncAlertPayload(alert),
     }).then(() => undefined));
-    for (const alert of alerts) log("config_sync_alert", { alert: alert.event, ageSeconds: alert.ageSeconds, appliedVersionNo: alert.appliedVersionNo });
+    for (const alert of alerts) log("config_sync_alert", { alert: alert.event, ageSeconds: alert.ageSeconds, appliedVersionNo: alert.appliedVersionNo, incidentStartedAt: alert.incidentStartedAt });
   };
   await syncTick().catch((err) => log("worker_error", { worker: "config-sync", error: String(err.message).slice(0, 300) }));
   stops.push(loop("config-sync", everySeconds * 1000, syncTick));

@@ -263,7 +263,55 @@ export async function requireSynchronizedConfig(db?: PoolClient): Promise<void> 
   }
 }
 
-export type StalenessAlert = { event: "config.sync_stale" | "config.sync_blocked" | "config.sync_recovered"; ageSeconds: number | null; appliedVersionNo: number };
+export type StalenessAlert = {
+  event: "config.sync_stale" | "config.sync_blocked" | "config.sync_recovered";
+  /** Seconds since the last successful synchronization; null when none ever succeeded. */
+  ageSeconds: number | null;
+  appliedVersionNo: number;
+  appliedConfigVersionId: string | null;
+  /** When this outage was first reported. The same on every event of one outage, so it identifies the incident. */
+  incidentStartedAt: string;
+  observedAt: string;
+  lastSyncedAt: string | null;
+};
+
+/** Version of the payload below, sent as the envelope's `schema_version`. Version 1 carried only `service`, `age_seconds` and `applied_version_no`. */
+export const SYNC_ALERT_SCHEMA_VERSION = 2;
+
+/**
+ * Payload of `config.sync_stale`, `config.sync_blocked` and `config.sync_recovered`
+ * (CFG-operational-configuration.md §14). The events state facts about synchronization.
+ * Choosing recipients and delivering a message belongs to the shared notification platform;
+ * nothing here says that anybody was told.
+ */
+export function syncAlertPayload(alert: StalenessAlert): Record<string, unknown> {
+  const incidentId = `config-sync:${CONSUMER_SERVICE}:${alert.incidentStartedAt}`;
+  const failing = alert.event !== "config.sync_recovered";
+  const recoveredAt = failing ? null : alert.lastSyncedAt;
+  return {
+    // Version 1 fields, unchanged.
+    service: CONSUMER_SERVICE,
+    age_seconds: alert.ageSeconds,
+    applied_version_no: alert.appliedVersionNo,
+    // Correlation and deduplication: one incident per outage, one event of each type per incident.
+    incident_id: incidentId,
+    dedupe_key: `${incidentId}:${alert.event}`,
+    affected_service: CONSUMER_SERVICE,
+    severity: alert.event === "config.sync_blocked" ? "critical" : failing ? "warning" : "info",
+    applied_config_version_id: alert.appliedConfigVersionId,
+    incident_started_at: alert.incidentStartedAt,
+    observed_at: alert.observedAt,
+    // The failure: since the last successful synchronization. Null duration means none ever succeeded.
+    failure_started_at: failing ? alert.lastSyncedAt : null,
+    failure_duration_seconds: failing && alert.ageSeconds !== null ? Math.floor(alert.ageSeconds) : null,
+    /** True from 900 s: publication and activation are refused (Decision D-157). */
+    restriction_active: alert.event === "config.sync_blocked",
+    // Recovery: the synchronization that ended the outage, and how long the incident was open.
+    recovered_at: recoveredAt,
+    incident_duration_seconds: recoveredAt === null ? null : Math.max(0, Math.floor((Date.parse(recoveredAt) - Date.parse(alert.incidentStartedAt)) / 1000)),
+    thresholds: { reconcile_seconds: SYNC_POLICY.reconcileSeconds, alert_seconds: SYNC_POLICY.alertSeconds, restriction_seconds: SYNC_POLICY.blockSeconds },
+  };
+}
 
 /**
  * Decides, once per outage and per level, that operators must be told. Each alert is written
@@ -272,24 +320,34 @@ export type StalenessAlert = { event: "config.sync_stale" | "config.sync_blocked
  */
 export async function evaluateStaleness(enqueue: (db: PoolClient, alert: StalenessAlert) => Promise<void>): Promise<StalenessAlert[]> {
   return withTransaction(async (db: PoolClient) => {
-    const row = (await query<{ age: string | null; applied_version_no: string; stale_alerted_at: Date | null; blocked_alerted_at: Date | null }>(
-      `SELECT EXTRACT(EPOCH FROM clock_timestamp() - last_synced_at)::text AS age, applied_version_no, stale_alerted_at, blocked_alerted_at
+    const row = (await query<{
+      now: Date; age: string | null; applied_version_no: string; applied_config_version_id: string | null;
+      last_synced_at: Date | null; stale_alerted_at: Date | null; blocked_alerted_at: Date | null;
+    }>(
+      `SELECT date_trunc('milliseconds', clock_timestamp()) AS now, EXTRACT(EPOCH FROM clock_timestamp() - last_synced_at)::text AS age,
+              applied_version_no, applied_config_version_id, last_synced_at, stale_alerted_at, blocked_alerted_at
          FROM config_sync_state FOR UPDATE`, [], db,
     ))[0];
     const ageSeconds = row.age === null ? null : Number(row.age);
     const level = stalenessOf(ageSeconds);
     const appliedVersionNo = Number(row.applied_version_no);
     const alerts: StalenessAlert[] = [];
+    // The first marker of the outage is the incident's identity until recovery clears it.
+    const facts = {
+      ageSeconds, appliedVersionNo, appliedConfigVersionId: row.applied_config_version_id,
+      incidentStartedAt: (row.stale_alerted_at ?? row.blocked_alerted_at ?? row.now).toISOString(),
+      observedAt: row.now.toISOString(), lastSyncedAt: row.last_synced_at ? row.last_synced_at.toISOString() : null,
+    };
     if (level !== "fresh" && !row.stale_alerted_at) {
-      alerts.push({ event: "config.sync_stale", ageSeconds, appliedVersionNo });
-      await db.query("UPDATE config_sync_state SET stale_alerted_at = clock_timestamp()");
+      alerts.push({ event: "config.sync_stale", ...facts });
+      await db.query("UPDATE config_sync_state SET stale_alerted_at = $1", [row.now]);
     }
     if (level === "blocked" && !row.blocked_alerted_at) {
-      alerts.push({ event: "config.sync_blocked", ageSeconds, appliedVersionNo });
-      await db.query("UPDATE config_sync_state SET blocked_alerted_at = clock_timestamp()");
+      alerts.push({ event: "config.sync_blocked", ...facts });
+      await db.query("UPDATE config_sync_state SET blocked_alerted_at = $1", [row.now]);
     }
     if (level === "fresh" && (row.stale_alerted_at || row.blocked_alerted_at)) {
-      alerts.push({ event: "config.sync_recovered", ageSeconds, appliedVersionNo });
+      alerts.push({ event: "config.sync_recovered", ...facts });
       await db.query("UPDATE config_sync_state SET stale_alerted_at = NULL, blocked_alerted_at = NULL");
     }
     for (const alert of alerts) await enqueue(db, alert);
