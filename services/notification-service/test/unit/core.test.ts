@@ -9,7 +9,19 @@ import { contactIndex, ContactKeysUnavailable, openContact, sealContact } from "
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "../../src/contacts/normalize";
 import { classifySmtpError } from "../../src/delivery/email";
 import { substitute } from "../../src/delivery/templates";
+import { unconfiguredSms } from "../../src/delivery/providers";
 import { syncEnvelope } from "../fixtures";
+import { smsContract, syntheticSms } from "../sms-contract";
+
+smsContract("not configured", () => unconfiguredSms);
+for (const behavior of ["accept", "refuse", "timeout"] as const) smsContract(`synthetic ${behavior}`, () => syntheticSms(behavior));
+
+test("sms reconciliation: a timed-out send can be resolved by its message key, without resending", async () => {
+  const adapter = syntheticSms("timeout");
+  const result = await adapter.send({ to: "+989000000000", subject: null, text: "sample", messageKey: "key-2" });
+  assert.equal(result.outcome, "unknown");
+  assert.deepEqual(await adapter.report!({ providerMessageId: null, messageKey: "key-2" }), { state: "delivered" });
+});
 
 test("contract v2: a stale alert is read and unknown fields are ignored", () => {
   const envelope = syncEnvelope("config.sync_stale");

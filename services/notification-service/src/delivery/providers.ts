@@ -20,7 +20,18 @@ export type OutboundMessage = {
   messageKey: string;
 };
 
-export type ChannelProvider = { name: string; send(message: OutboundMessage): Promise<SendResult> };
+/** What a provider says later about a message. `unknown` changes nothing and resends nothing. */
+export type DeliveryReport = { state: "submitted" | "delivered" | "failed" | "unknown" };
+
+export type ChannelProvider = {
+  name: string;
+  send(message: OutboundMessage): Promise<SendResult>;
+  /**
+   * Reconciliation, only where a provider document offers a status query. `messageKey` finds a
+   * message whose send gave no id. No adapter has it yet and nothing calls it.
+   */
+  report?(ref: { providerMessageId: string | null; messageKey: string }): Promise<DeliveryReport>;
+};
 
 export type Providers = { sms: ChannelProvider; email: ChannelProvider };
 
