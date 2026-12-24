@@ -196,7 +196,7 @@ function CategoryView(props: { id: string; capabilities: MarketCapabilities | nu
     <div className={styles.stack}>
       <p><Link href="/marketplace/catalog">بازگشت به کاتالوگ</Link></p>
       <Panel title={category.labelFa}>
-        <CategoryForm key={category.rowVersion} category={category} catalog={catalog.data} mayManage={mayManage} onChanged={reload} />
+        <CategoryForm key={`${category.rowVersion}-${mayManage}`} category={category} catalog={catalog.data} mayManage={mayManage} onChanged={reload} />
       </Panel>
       <Panel title="محصولات و گریدها">
         <Products categoryId={category.categoryId} products={products} mayManage={mayManage} onChanged={reload} />

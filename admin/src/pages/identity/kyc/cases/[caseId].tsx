@@ -18,6 +18,8 @@ import {
   providerScore,
   providerText,
 } from "../../../../lib/kyc-labels";
+import { readUnauthenticated, sendAdminCommand, useCommandHold, useHoldRefresh } from "../../../../lib/admin-command";
+import { refusalMessage } from "../../../../lib/command-outcome";
 import styles from "../../../../components/ui/Collection.module.css";
 
 type CaseDetail = {
@@ -92,33 +94,43 @@ export default function KycCasePage() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
 
-  const load = useCallback(async () => {
-    if (!caseId) return;
+  // Applicant evidence is not shown without a session; the typed reason stays.
+  const signedOut = useCommandHold().phase === "signed_out";
+
+  /** True when the server gave a definite answer. */
+  const load = useCallback(async (): Promise<boolean> => {
+    if (!caseId) return true;
     try {
       const res = await fetch(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}`);
       const body = await res.json().catch(() => ({}));
       if (res.status === 401) {
-        window.location.assign("/login");
-        return;
+        readUnauthenticated();
+        return false;
       }
       if (res.status === 403) {
         setDenied(true);
-        return;
+        setDetail(null);
+        setReason("");
+        return true;
       }
       if (res.status === 404 || res.status === 400) {
         setNotFound(true);
-        return;
+        return true;
       }
       if (!res.ok) {
         setError(typeof body.message === "string" ? body.message : "بارگذاری پرونده ممکن نشد.");
-        return;
+        return false;
       }
       setDetail(body.case);
       setCaps(body.capabilities);
+      if (!body.capabilities?.finalDecision && !body.capabilities?.preliminaryReview) setReason("");
+      return true;
     } catch {
       setError("سرویس پرونده در دسترس نیست.");
+      return false;
     }
   }, [caseId]);
+  useHoldRefresh(load);
 
   useEffect(() => {
     void load();
@@ -128,29 +140,20 @@ export default function KycCasePage() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    try {
-      const res = await fetch(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}/${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const code = typeof body.code === "string" ? body.code : "";
-        setError(ERROR_TEXT[code] || `اقدام انجام نشد (${res.status}).`);
-        setConfirming(null);
-        return;
-      }
-      setNotice(success);
-      setReason("");
-      setConfirming(null);
-      await load();
-    } catch {
-      setError("سرویس در دسترس نیست. تغییری اعمال نشد.");
-      setConfirming(null);
-    } finally {
-      setBusy(false);
+    const reply = await sendAdminCommand(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}/${path}`, payload);
+    setBusy(false);
+    setConfirming(null);
+    if (reply.kind === "held") {
+      setError(reply.message || null);
+      return;
     }
+    if (reply.kind === "refused") {
+      setError(reply.message ?? ERROR_TEXT[reply.code ?? ""] ?? refusalMessage(reply.status) ?? `اقدام انجام نشد (${reply.status}).`);
+      return;
+    }
+    setNotice(success);
+    setReason("");
+    await load();
   }
 
   const actionable = detail?.status === "under_review";
@@ -174,6 +177,8 @@ export default function KycCasePage() {
         {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
         {detail ? (
           <>
+            {signedOut ? null : (
+            <>
             <Panel title="خلاصه پرونده">
               <dl className={styles.sectionList}>
                 <dt>شناسه</dt>
@@ -230,6 +235,8 @@ export default function KycCasePage() {
                 نتایج ارائه‌دهنده فقط شواهد بررسی‌اند. آستانه عددی تعیین نشده است و تصمیم با بازبین است.
               </p>
             </Panel>
+            </>
+            )}
 
             {caps?.finalDecision || caps?.preliminaryReview ? (
               <Panel title="اقدام بازبین">
@@ -310,6 +317,7 @@ export default function KycCasePage() {
               </Panel>
             ) : null}
 
+            {signedOut ? null : (
             <Panel title="سابقه تصمیم‌ها">
               {detail.history.length === 0 ? (
                 <p className={panelStyles.body}>اقدامی ثبت نشده است.</p>
@@ -328,6 +336,7 @@ export default function KycCasePage() {
                 </ol>
               )}
             </Panel>
+            )}
           </>
         ) : null}
       </AdminShell>

@@ -185,5 +185,24 @@ assert.equal(shellCss.includes("min-width: min(12rem, calc(100vw - var(--space-8
 assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);
 assert.equal(shellCss.includes("white-space: nowrap"), true);
 
+// Session loss and unknown outcomes (TASK 16): only a proven refusal may be called "not executed".
+const { commandOutcome, refusalMessage } = require("./command-outcome.ts");
+const OUTCOMES = [
+  [200, null, "ok"], [204, null, "ok"],
+  [401, "UNAUTHORIZED", "unauthenticated"], [401, "OPERATOR_TOKEN_INVALID", "unauthenticated"],
+  [400, "VALIDATION", "refused"], [403, "FORBIDDEN", "refused"], [409, "VERSION_CONFLICT", "refused"], [429, null, "refused"],
+  [503, "PERMISSION_LOOKUP_FAILED", "refused"], [503, "MARKET_COMMAND_UNCONFIGURED", "refused"],
+  // Both codes also cover a timeout after the command was sent.
+  [503, "MARKET_COMMAND_UNAVAILABLE", "unknown"], [503, "KYC_COMMAND_UNAVAILABLE", "unknown"],
+  [0, null, "unknown"], [408, null, "unknown"], [500, null, "unknown"], [502, null, "unknown"], [504, null, "unknown"],
+];
+for (const [status, code, expected] of OUTCOMES) assert.equal(commandOutcome(status, code), expected, `${status} ${code}`);
+assert.equal(new Set([403, 409, 429].map(refusalMessage)).size, 3);
+assert.equal(refusalMessage(503), null);
+for (const name of ["admin-command.ts", "use-admin-access.ts", "use-market-admin.ts"]) {
+  const text = fs.readFileSync(path.join(__dirname, name), "utf8");
+  assert.equal(/localStorage|sessionStorage|document\.cookie|indexedDB|history\.(push|replace)State/.test(text), false, `${name} must keep typed text in memory only`);
+}
+
 console.log("admin-shell-behavior.test.cjs: ok");
 console.log("integration not executed: unauthenticated browser, incomplete setup browser, direct unauthorized API, Main identity rejection");

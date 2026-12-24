@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { readUnauthenticated, sendAdminCommand, useHoldRefresh } from "./admin-command";
 import { marketErrorLabel } from "./market-admin-labels";
 
 export type MarketCapabilities = Record<string, { keyApproved: boolean; granted: boolean }>;
@@ -7,21 +8,27 @@ export type MarketResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; code: string | null; message: string };
 
-/** One same-origin call to the Admin marketplace API. A lost session returns to the login page. */
+/**
+ * One same-origin call to the Admin marketplace API. A command is sent once; after a lost session
+ * or an unknown outcome the page is held (lib/admin-command.ts), so typed text is not lost.
+ */
 export async function marketFetch<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
+  const url = `/api/marketplace${path}`;
+  if (init?.method === "POST") {
+    const reply = await sendAdminCommand(url, init.body);
+    if (reply.kind === "ok") return { ok: true, data: reply.body as T };
+    if (reply.kind === "held") return { ok: false, status: 0, code: null, message: reply.message };
+    return { ok: false, status: reply.status, code: reply.code, message: reply.message ?? marketErrorLabel(reply.code, reply.status) };
+  }
   let res: Response;
   try {
-    res = await fetch(`/api/marketplace${path}`, {
-      method: init?.method ?? "GET",
-      headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-    });
+    res = await fetch(url);
   } catch {
-    return { ok: false, status: 0, code: null, message: "ارتباط با پنل برقرار نشد. تغییری انجام نشد." };
+    return { ok: false, status: 0, code: null, message: "ارتباط با پنل برقرار نشد." };
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401) {
-    window.location.assign("/login");
+    readUnauthenticated();
     return { ok: false, status: 401, code: "UNAUTHORIZED", message: "" };
   }
   if (!res.ok) {
@@ -46,6 +53,11 @@ export function useMarketCapabilities(): { capabilities: MarketCapabilities | nu
       live = false;
     };
   }, []);
+  useHoldRefresh(async () => {
+    const result = await marketFetch<{ commands: MarketCapabilities }>("/capabilities");
+    if (result.ok) setCapabilities(result.data.commands);
+    return result.ok;
+  });
   return { capabilities, error };
 }
 
@@ -67,7 +79,7 @@ export function useMarketLoad<T>(path: string | null): {
     void marketFetch<T>(path).then((result) => {
       if (!live) return;
       if (result.ok) setData(result.data);
-      else {
+      else if (result.status !== 401) {
         setData(null);
         setError(result.message);
       }
@@ -77,6 +89,20 @@ export function useMarketLoad<T>(path: string | null): {
       live = false;
     };
   }, [path, tick]);
+  // Data already on the page is dropped only on a definite answer; dropping it would unmount the forms.
+  useHoldRefresh(async () => {
+    if (path === null) return true;
+    const result = await marketFetch<T>(path);
+    if (result.ok) {
+      setData(result.data);
+      setError(null);
+      return true;
+    }
+    if (result.status !== 403 && result.status !== 404) return false;
+    setData(null);
+    setError(result.message);
+    return true;
+  });
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { data, loading, error, reload };
 }

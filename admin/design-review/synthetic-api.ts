@@ -251,12 +251,20 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
-  // Read-only marketplace pages: this reviewer may look, and no command is granted.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true } } }]],
+  // Read-only marketplace pages: this reviewer may look, and may open the cancel form.
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true } } }]],
   [
     "GET",
     /^marketplace\/opportunities$/,
     (_m, req) => [200, { items: OPPORTUNITIES.filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
+  ],
+  [
+    "GET",
+    /^marketplace\/opportunities\/([0-9a-f-]+)$/,
+    (m) => {
+      const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
+      return item ? [200, { ...item, specification: null, partialDeliveryAllowed: null, history: [], approvals: [], cancellation: null }] : [404, { code: "NOT_FOUND" }];
+    },
   ],
 ];
 

@@ -54,7 +54,7 @@ jobs:
         working-directory: ${{ matrix.app }}
         run: |
           test -s .next/BUILD_ID && test -d .next/server/pages
-          markers='synthetic-review|review-enter|reviewer\.synthetic|OPP-SYN|بازبینی طراحی|axe-core'
+          markers='synthetic-review|review-enter|reviewer\.synthetic|OPP-SYN|00000000-0000-4000-8000-0000000005|بازبینی طراحی|axe-core'
           # The markers do exist in the review sources, so an empty search below means something.
           grep -rqE "$markers" design-review
           if grep -rlE "$markers" .next/server .next/static --include='*.js' --include='*.json' --include='*.html'; then

@@ -1,3 +1,5 @@
+import { refusalMessage } from "./command-outcome";
+
 /** Persian labels for the marketplace supervision screens. Unknown values are shown as received. */
 
 export const OPPORTUNITY_STATES = [
@@ -84,7 +86,7 @@ const ERROR_LABELS: Record<string, string> = {
 /** Message for a failed request: a known stable code in Persian, otherwise a general line with the status. */
 export function marketErrorLabel(code: unknown, status: number): string {
   if (typeof code === "string" && ERROR_LABELS[code]) return ERROR_LABELS[code];
-  return `انجام درخواست ممکن نشد (${status}). تغییری انجام نشد.`;
+  return refusalMessage(status) ?? `انجام درخواست ممکن نشد (${status}).`;
 }
 
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {

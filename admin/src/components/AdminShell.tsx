@@ -29,8 +29,10 @@ import {
   writeOpenGroups,
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
+import { clearHold, useCommandHold } from "../lib/admin-command";
 import { clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
 import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
+import { CommandNotice } from "./CommandNotice";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import styles from "./AdminShell.module.css";
@@ -92,6 +94,7 @@ type ShellAccess = {
   isSingletonSuperAdmin: boolean;
   retrying: boolean;
   retry: () => void;
+  recheck: () => void;
 };
 
 /**
@@ -107,11 +110,19 @@ export function AdminShellView(props: {
   access: ShellAccess;
   pathname: string;
 }) {
-  const access = props.access;
+  const hold = useCommandHold();
+  const signedOut = hold.phase === "signed_out";
+  // A held page stays open without a session, so nothing here may still look signed in.
+  const access: ShellAccess = signedOut
+    ? { ...props.access, username: null, permissions: [], isSingletonSuperAdmin: false }
+    : props.access;
+  const wasReady = useRef(false);
+  if (props.access.phase === "ready") wasReady.current = true;
   const router = useRouter();
   const path = normalizePath(props.pathname);
   const tree = buildNavTree(accessContextFromSnapshot(access));
   const crumbs = buildBreadcrumbs(path, tree, props.title);
+  useEffect(() => clearHold, []); // a hold belongs to the page that raised it
   const headerLabel = headerContextLabel(path, tree);
   const currentGroup = activeGroupId(path, tree);
   const groupKey = tree.groups.map((group) => group.id).join("|");
@@ -512,7 +523,7 @@ export function AdminShellView(props: {
             </Button>
           </div>
         </header>
-        <main className={styles.main} aria-labelledby={pageTitleId}>
+        <main className={styles.main} aria-labelledby={pageTitleId} tabIndex={-1}>
           {logoutState === "failed" ? (
             <StatusBanner tone="error">خروج کامل نشد و نشست شما هنوز باز است. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
           ) : null}
@@ -545,6 +556,7 @@ export function AdminShellView(props: {
             </div>
             {props.pageAction ? <div className={styles.pageAction}>{props.pageAction}</div> : null}
           </div>
+          <CommandNotice hold={hold} onRecheck={access.recheck} />
           {access.phase === "error" && !props.landing ? (
             <div className={styles.accessError}>
               <StatusBanner tone="error">{ADMIN_COPY.accessError}</StatusBanner>
@@ -559,8 +571,9 @@ export function AdminShellView(props: {
               </Button>
             </div>
           ) : null}
-          <div className={styles.content}>
-            {access.phase === "error" && !props.landing ? null : props.children}
+          {/* A failed re-check hides an opened page but keeps it mounted, so typed text survives. */}
+          <div className={styles.content} hidden={access.phase === "error" && !props.landing}>
+            {access.phase === "error" && !props.landing && !wasReady.current ? null : props.children}
           </div>
         </main>
       </div>

@@ -4,7 +4,8 @@
 //
 // main-public is the real production build without a backend; the two review surfaces are the
 // synthetic design-review builds. The run records defects and fails only when a page cannot be
-// captured, so a finding never blocks unrelated work. An empty axe result is not WCAG conformance.
+// captured or a tested behaviour differs, so a presentation finding never blocks unrelated work.
+// An empty axe result is not WCAG conformance.
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -53,6 +54,176 @@ const filteredOpportunities = async (page) => {
   await page.waitForURL(/state=Published/);
 };
 
+const TYPED = "دلیل نمونه که نباید از دست برود";
+const NOTICE = {
+  signed_out: "نشست کاربری شما منقضی شده است. اطلاعات واردشده حفظ شده‌اند. لطفاً دوباره وارد شوید و پس از بررسی اطلاعات، درخواست خود را مجدداً ارسال کنید.",
+  unknown: "نتیجه‌ی درخواست مشخص نیست و ممکن است ثبت شده باشد. اطلاعات واردشده حفظ شده‌اند. پیش از ارسال دوباره، وضعیت تازه را بخوانید.",
+  stale: "دوباره وارد شده‌اید. تا وضعیت تازه‌ی این صفحه خوانده نشود، درخواستی ارسال نمی‌شود.",
+  review: "وضعیت این صفحه تازه شد. درخواست قبلی به‌صورت خودکار تکرار نمی‌شود. وضعیت و اطلاعات واردشده را بررسی کنید و در صورت نیاز، خودتان درخواست را دوباره ثبت کنید.",
+};
+const HELD_AGAIN = "این درخواست ارسال نشد. ابتدا پیام بالای صفحه را بررسی کنید.";
+const check = (ok, what) => { if (!ok) throw new Error(`EXPECTED ${what}`); };
+const MARKET_FORM = { route: "/marketplace/opportunities/00000000-0000-4000-8000-000000000503", resource: "/api/marketplace/opportunities/", send: ["لغو مدیریتی فرصت"] };
+const KYC_FORM = { route: "/identity/kyc/cases/00000000-0000-4000-8000-000000000301", resource: "/api/identity/kyc/cases/", send: ["درخواست اصلاح از متقاضی", "ارسال درخواست"] };
+
+/**
+ * One operator form with a typed reason and a simulated server: `answer` decides what each command
+ * gets, and `server` is the session the page sees. All of it is SIMULATED: whether and when the
+ * identity provider refuses an operator is proven only by the Keycloak tests of the Admin app.
+ */
+async function commandForm(page, form, answer) {
+  const server = { signedIn: true, username: null, denied: false, failReads: false, sent: 0, reads: 0 };
+  await page.route("**/api/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (pathname === "/api/auth/logout") { server.signedIn = false; return json(200, {}); }
+    if (r.request().method() === "POST") { server.sent += 1; return answer(server, json, r); }
+    if (pathname === "/api/auth/review-enter") return r.fallback();
+    if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
+    if (pathname === "/api/auth/me" && server.username) return json(200, { ...(await (await r.fetch()).json()), username: server.username });
+    if (pathname === "/api/marketplace/capabilities" && server.denied) return json(200, { commands: { "opportunity.review": { keyApproved: true, granted: true } } });
+    if (pathname.startsWith(form.resource)) {
+      server.reads += 1;
+      if (server.failReads) return json(503, { code: "UNAVAILABLE" });
+    }
+    return r.fallback();
+  });
+  await admin(form.route)(page);
+  const reason = page.getByLabel(/^دلیل/);
+  await reason.fill(TYPED);
+  const send = async () => { for (const name of form.send) await page.getByRole("button", { name, exact: true }).click(); };
+  /** The notice of a phase: its exact text in the page's own alert, the focus on it, and nothing lost. */
+  const notice = async (phase, sent) => {
+    const box = page.locator(`[data-command-hold="${phase}"]`);
+    await box.waitFor();
+    const text = (await box.locator('[role="alert"] p').innerText()).replace(/\s+/g, " ").trim();
+    check(text.endsWith(NOTICE[phase]), `the ${phase} message, got: ${text}`);
+    await page.waitForFunction((p) => document.activeElement?.getAttribute("data-command-hold") === p, phase);
+    check(new URL(page.url()).pathname === form.route, `to stay on the page, got ${page.url()}`);
+    check((await reason.inputValue()) === TYPED, "the typed text to be kept");
+    check(server.sent === sent, `${sent} sent commands, got ${server.sent}`);
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+    check(!stored.includes(TYPED) && !stored.includes(encodeURIComponent(TYPED)), "no typed text outside component memory");
+    return box;
+  };
+  return { server, reason, send, notice };
+}
+
+const endSession = (server, json) => { server.signedIn = false; return json(401, { code: "OPERATOR_TOKEN_INVALID" }); };
+
+/** Session ended: held page, sign-in path, and no command leaves while it is held. */
+const refused = (form) => async (page) => {
+  const { server, send, notice } = await commandForm(page, form, endSession);
+  const account = await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username);
+  await send();
+  const box = await notice("signed_out", 1);
+  check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
+  const signIn = box.getByRole("link", { name: "ورود دوباره در برگه‌ی تازه" });
+  check((await signIn.getAttribute("href")) === "/login" && (await signIn.getAttribute("target")) === "_blank", "a sign-in link in a new tab");
+  await page.keyboard.press("Tab");
+  check(await signIn.evaluate((el) => el === document.activeElement), "the sign-in link to be the next keyboard stop");
+  await send();
+  await page.getByText(HELD_AGAIN).waitFor();
+  await notice("signed_out", 1);
+  await box.getByRole("button", { name: "وارد شدم، ادامه" }).click(); // still signed out
+  await page.getByText("هنوز وارد نشده‌اید.").waitFor();
+  check(server.sent === 1, "no replay of the command");
+};
+
+/** Signs in again as the same operator and returns to the page, as a new tab would cause. */
+const signInAgain = async (page, server) => {
+  server.signedIn = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+};
+
+/** After a new sign-in: rights and state are read again, and only the operator can send again. */
+const resumed = (form, resend) => async (page) => {
+  let ended = false;
+  const { server, send, notice, reason } = await commandForm(page, form, (s, json) => {
+    if (ended) return json(200, {});
+    ended = true;
+    return endSession(s, json);
+  });
+  await send();
+  await notice("signed_out", 1);
+  const reads = server.reads;
+  server.failReads = true;
+  await signInAgain(page, server);
+  await page.getByText("وضعیت تازه خوانده نشد. دوباره تلاش کنید.").waitFor();
+  const stale = await notice("stale", 1);
+  server.failReads = false;
+  await stale.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+  const box = await notice("review", 1);
+  check(server.reads >= reads + 2, "the resource to be read again");
+  if (!resend) return;
+  await send();
+  await notice("review", 1);
+  await box.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await box.waitFor({ state: "detached" });
+  check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+  await send();
+  await page.waitForFunction(() => !document.querySelector("textarea")?.value);
+  check(server.sent === 2, "exactly one new command after the confirmation");
+};
+
+/** No answer, or an answer that also covers a timeout: never called "not executed". */
+const unknownOutcome = (form, answer) => async (page) => {
+  const { server, send, notice } = await commandForm(page, form, answer);
+  await send();
+  const box = await notice("unknown", 1);
+  check(!/تغییری (انجام|اعمال) نشد/.test(await page.locator("main").innerText()), "no claim that nothing was changed");
+  await send();
+  await notice("unknown", 1);
+  const reads = server.reads;
+  await box.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+  await notice("review", 1);
+  check(server.reads > reads, "the state to be read before a new command");
+};
+
+/** The right was withdrawn: its own message, no hold, and the text goes with the right. */
+const denied = async (page) => {
+  const { server, send, reason } = await commandForm(page, MARKET_FORM, (s, json) => { s.denied = true; return json(403, { code: "FORBIDDEN" }); });
+  await send();
+  await page.getByRole("alert").getByText("مجوز این عملیات برای حساب شما ثبت نشده است.").waitFor();
+  await reason.waitFor({ state: "detached" });
+  check((await page.locator("[data-command-hold]").count()) === 0 && server.sent === 1, "a denial not to be treated as a lost session");
+};
+
+/** The target service answers 401 while the Admin session is fine. */
+const serviceRefusal = async (page) => {
+  const { send, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(401, { code: "COMMAND_CLIENT_REJECTED" }));
+  await send();
+  await page.getByRole("alert").getByText("سرویس مقصد این درخواست را نپذیرفت و درخواست ثبت نشد. نشست شما همچنان معتبر است.").waitFor();
+  check((await reason.inputValue()) === TYPED && (await page.locator("[data-command-hold]").count()) === 0, "the page to stay usable");
+};
+
+/** Another account signs in: the first operator's text must not be shown to it. */
+const switchedAccount = async (page) => {
+  const { server, send, notice } = await commandForm(page, MARKET_FORM, endSession);
+  await send();
+  await notice("signed_out", 1);
+  await page.evaluate(() => { window.firstOperatorPage = true; });
+  server.username = "another.synthetic";
+  const left = page.waitForURL((url) => url.pathname === "/");
+  await signInAgain(page, server);
+  await left;
+  check(!(await page.evaluate(() => window.firstOperatorPage)), "a full load that drops the first operator's memory");
+  await admin(MARKET_FORM.route)(page);
+  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && server.sent === 1, "an empty form for the other account");
+};
+
+/** Explicit sign-out from a held page drops the text and the hold. */
+const signedOut = async (page) => {
+  const { server, send, notice } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
+  await send();
+  await notice("unknown", 1);
+  await page.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/login$/);
+  server.signedIn = true;
+  await admin(MARKET_FORM.route)(page);
+  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && (await page.locator("[data-command-hold]").count()) === 0, "no text and no hold after sign-out");
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -73,6 +244,13 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
+    ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
+    ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
+    ["command-resent-market", resumed(MARKET_FORM, true), DEEP_WIDTHS], ["command-resent-kyc", resumed(KYC_FORM, true), DEEP_WIDTHS],
+    ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
+    ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(503, { code: "KYC_COMMAND_UNAVAILABLE" })), DEEP_WIDTHS],
+    ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
+    ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
@@ -134,7 +312,7 @@ async function focusStops(page) {
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
-const queue = SURFACES[SURFACE]().flatMap(([name, go]) => WIDTHS.map((width) => ({ name, go, width })));
+const queue = SURFACES[SURFACE]().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
 const total = queue.length;
 const results = [];
 

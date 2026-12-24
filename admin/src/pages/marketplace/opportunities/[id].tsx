@@ -1,6 +1,6 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
@@ -75,8 +75,18 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   const mayApprove = pending && canRun(capabilities, "opportunity.approve");
   const mayReject = pending && canRun(capabilities, "opportunity.reject");
   const mayCancel = CANCELLABLE.includes(item.state) && canRun(capabilities, "opportunity.cancel");
-  if (!mayApprove && !mayReject && !mayCancel) {
-    return <p className={styles.muted}>در وضعیت فعلی و با مجوزهای شما، عملیاتی روی این فرصت در دسترس نیست.</p>;
+  const mayAct = mayApprove || mayReject || mayCancel;
+  useEffect(() => {
+    if (!mayAct) setReason(""); // the right or the state behind this text is gone
+  }, [mayAct]);
+  if (!mayAct) {
+    return (
+      <>
+        {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
+        <p className={styles.muted}>در وضعیت فعلی و با مجوزهای شما، عملیاتی روی این فرصت در دسترس نیست.</p>
+      </>
+    );
   }
 
   async function run(action: "approve" | "reject" | "cancel", success: string) {
