@@ -209,6 +209,13 @@
   display: block;
 }
 
+/* The teal focus ring has too little contrast on the dark sections. */
+.hero,
+.finalCta,
+.footer {
+  --focus-outline: 2px solid var(--color-text-inverse);
+}
+
 .hero {
   background: #0a2a38;
   color: #ffffff;

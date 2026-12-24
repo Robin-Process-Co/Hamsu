@@ -44,6 +44,11 @@
   cursor: pointer;
 }
 
+/* The player clips what lies outside it, so the ring is drawn inside the tab. */
+.tab:focus-visible {
+  outline-offset: -4px;
+}
+
 .tabAuction.tabSelected {
   background: var(--color-surface-default);
   color: var(--color-brand-navy);

@@ -19,6 +19,11 @@ html {
   scroll-padding-block-start: calc(var(--header-height) + var(--space-3));
 }
 
+/* The same above a form footer that stays at the bottom. */
+html:has([data-bottom-bar]) {
+  scroll-padding-block-end: 120px;
+}
+
 html[data-admin-drawer="open"],
 html[data-admin-drawer="open"] body {
   overflow: hidden;

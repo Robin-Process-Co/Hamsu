@@ -23,6 +23,11 @@ html {
   scroll-padding-block-start: 84px;
 }
 
+/* A page with a bar fixed to the bottom keeps the focused element above it. */
+html:has([data-bottom-bar]) {
+  scroll-padding-block-end: 88px;
+}
+
 body {
   font-family: var(--font-family-base);
   font-size: 16px;

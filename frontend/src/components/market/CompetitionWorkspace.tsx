@@ -762,7 +762,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       </div>
 
       {participant && state.status === "open" && !exited && !blocked ? (
-        <div className={styles.mobileBar}>
+        <div className={styles.mobileBar} data-bottom-bar>
           <span>
             {current && mine.data?.offer?.rank
               ? <>{t("market:fields.rank")}: <Amount value={String(mine.data.offer.rank)} /></>
