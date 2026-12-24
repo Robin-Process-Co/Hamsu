@@ -2299,8 +2299,13 @@ This section records explicit product-owner decisions that amend documentation a
   4. The provisioner's residual Keycloak deletion capability is covered by admin events, reconciliation and an alert marker.
   5. There is no silent fallback to unrestricted realm administration. The master-realm credentials are removed from the Admin application in the approved implementation plan (§15.9 P1).
 - **Explicitly unresolved (not settled here):** the external alert channel. SS03: the setup client's `manage` scope also allows disabling the singleton; this is accepted as residual and retested in P1.
-- **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §6.1, §15.1; this Decision Log.
-- **Effect:** Specification only until P1 is implemented. Today's master credential (finding F1) stays nonconforming until then.
+- **Amendment 2026-12-24** (owner instruction "Security, release and external service integration", §2: "Complete the approved D-161 through D-165 architecture… Administrative operator lifecycle. D-056 enforcement. Singleton Super Admin protection… No legacy authentication fallback"):
+  1. The operator lifecycle specified in `proposals/admin-operator-lifecycle.md` §2 is authorized for implementation, together with D-056 enforcement and the singleton protection.
+  2. Release follows the mandatory review, CI, security, integration and rollback gates. Merge and deployment stay separate steps.
+  3. The authorization creates no permission key and changes no existing account.
+  4. It does not decide O-7 (claim retention and release), O-8 (trading-identity predicate and gates) or O-12 (existing development conflict). The fail-closed interim rules of D-165 stay in force.
+- **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §6.1, §15.1, §15.13; this Decision Log.
+- **Effect:** The master credential (finding F1) stays nonconforming in every deployed revision until P1 is deployed. Status: `proposals/admin-operator-lifecycle.md` §15.13.
 
 ### D-165 — D-056 enforcement architecture
 

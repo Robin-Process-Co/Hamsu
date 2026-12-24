@@ -1,11 +1,12 @@
-# Admin operator account lifecycle — consolidated decision package (DRAFT, revision 4)
+# Admin operator account lifecycle — consolidated decision package (revision 5)
 
-- **Status:** DRAFT for owner approval. Nothing here is approved, activated, implemented or deployed. No account was provisioned and the deployed Keycloak was not changed.
+- **Status:** architecture authorized for completion by the owner on 2026-12-24 (D-164, amendment). Three points stay open and fail closed: O-7, O-8 and O-12 (§15.10). §15.13 is the implementation status. Nothing is deployed, no operator account was provisioned and the deployed Keycloak was not changed.
+- **Revision 5 (2026-12-24):** records the owner's release authorization, the phase status and the evidence of the implementation in PR #42. Statements of revisions 1–4 that nothing is approved or implemented are superseded by §15.13.
 - **Revision 4 (2026-12-24):** the owner's instruction "Admin security architecture finalization" approved O-15a/b/c, O-17a, O-19, O-20, O-3b/c/d, O-7, O-8 (interim rule only), O-10, O-12 (investigation), O-14 and O-18 as directions. They are recorded in the Decision Log as amendments to **D-161** and **D-162** and as **D-163** (issuers and one-way key delivery), **D-164** (Admin identity clients) and **D-165** (D-056 enforcement architecture). §15 holds the laboratory evidence on the pinned versions, the final token and issuer contracts, the D-161 compliance inventory, the cutover plan and the remaining open items. Approval of the specification as a whole (§2) and the O-8 predicate are still open. Nothing is implemented or deployed.
 - **Revision 3 (2026-12-24):** the owner approved O-15 and O-17, recorded as **D-161** and **D-162** in the Decision Log. §6.7 now holds the exact token contract, agreed with the configuration platform (PR #40), and §14 the issuer architecture and the remaining open decisions. Everything else in this file is still a proposal.
 - **Revision 2 (2026-12-24):** applies the owner's review corrections of 2026-12-23 (§0) and the results of a disposable Keycloak lab (§6.2).
 - **Base:** `main` at `ac5bf20`. Configuration platform: PR #40 (D-153, D-154, not merged).
-- **Decision identifier:** none. The owner assigns one at approval. It is called **"the operator decision"** below. D-153 and D-154 belong to PR #40.
+- **Decision identifier:** none assigned. The authorization to complete the lifecycle is recorded as an amendment to D-164. The specification of §2 is called **"the operator decision"** below. D-153 and D-154 belong to PR #40.
 
 ## 0. Review corrections and where they are applied
 
@@ -984,7 +985,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 
 | # | Open item | Blocks |
 |---|---|---|
-| §2 | Approval of the operator decision as a whole | Everything |
+| §2 | **Settled 2026-12-24:** the owner directed completion of the operator lifecycle, D-056 enforcement and singleton protection (D-164, amendment) | — |
 | O-8 | Trading-identity predicate and gates (§15.6) | P5 trading side, operator creation beyond `D056_UNDETERMINED` |
 | O-7 | Claim retention and release policy | Any release |
 | O-12 | Choice of the resolution in §15.7 | Operational acceptance |
@@ -1020,3 +1021,23 @@ Agent3's areas (support and notification) were not reachable from this session f
 7. Reconciliation reports exactly one `super_admin` and flags an operator deleted directly in Keycloak.
 8. D-056 in both directions with the O-8 gates, and the race test on the deployed system.
 9. All of it is run by distinct persons for operational acceptance (§13.2).
+
+### 15.13 Implementation status (2026-12-24)
+
+"Implemented" means code and tests on PR #42. Nothing in this table is merged or deployed.
+
+| Phase | Status | Evidence or remaining work |
+|---|---|---|
+| P1 Admin IdP hardening | Implemented, except the provisioner | `admin-panel` holds no realm administrator. The reader and the singleton-setup client replace it, with secrets from Vault. Lockout, single-use TOTP and password policy are set by provisioning. Real Keycloak 26.8.4 and Vault 2.2.2: 12 of 12 isolation checks passed (CI run 51565917894). The provisioner is created with P6, so that no unused credential with write rights exists. |
+| P2 Key delivery | Implemented; `hamsu-services` realm not started | Publisher, Vault, Agent and shared key reader. The realm for service-to-service credentials follows with its first consumer. |
+| P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
+| P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
+| P5 D-056 claims | Not started | Mechanism approved (D-165). The trading side needs O-8. |
+| P6 Operator management | Not started | Needs P4 and P5. Until O-8 is decided, creation follows the `D056_UNDETERMINED` rule. |
+| P7 Reconciliation | Not started | The reader client of P1 is its data source. |
+| P8 Acceptance | Not started | Needs deployment, real operators and O-12. |
+
+Consequences until P4–P7 exist:
+- The singleton Super Admin is the only Admin person. Suspension and permission revocation are enforced for tokens and grants, but there is no operator to manage in the product.
+- D-056 is not enforced in code.
+- Maker-checker rules that need a second person cannot be accepted with real operators.
