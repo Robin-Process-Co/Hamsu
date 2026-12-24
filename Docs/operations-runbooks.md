@@ -137,7 +137,7 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 ### 1.6 Public development Admin Panel access (HTTPS)
 
-**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). The canonical Admin URL is **`https://norvex407.site/`** (D-143), recorded in `infra/nginx/admin-public.env`. The earlier development hostname `admin.149-33-57-212.sslip.io` is kept only as a transition redirect. The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). Until that name resolves to this server, the IP `:80` server block still serves the PWA. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
+**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). The canonical Admin URL is **`https://norvex407.site/`** (D-143), recorded in `infra/nginx/admin-public.env`. The earlier development hostname `admin.149-33-57-212.sslip.io` is retired and is refused without a redirect (D-143 amendment, 2026-12-24). The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). The server IP and every other name are refused over HTTP and HTTPS. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
 
 Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COOKIE_SECURE=true` so session cookies use the `Secure` attribute. Login posts to same-origin Admin APIs; the Admin IdP remains server-side.
 
@@ -159,14 +159,29 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 `admin-public-tls-dev.sh` runs the shared TLS implementation (`main-public-tls-dev.sh`) with `TLS_PROFILE=admin`. It has the same `check`, `prepare` and `issue` modes and the same authoritative DNS, AA-flag, AAAA and parent-CAA checks, backup, `nginx -t` gate and rollback as §1.7. It uses the hardened `hamsu/certbot:5.12.1` image, `--cert-name norvex407.site` and the shared lock. It never recreates `edge-proxy` or `admin-panel` and never touches the Main certificate or Main files.
 
-- `prepare` renders HTTP servers for `norvex407.site` and the legacy sslip name (ACME, GET/HEAD redirect to HTTPS, `403` for any other method). It keeps the working Admin HTTPS server.
-- `issue` issues `norvex407.site` only. It renders the Admin HTTPS server with the legacy sslip server appended, then writes `ADMIN_PUBLIC_HOST`, `ADMIN_PUBLIC_URL`, `ADMIN_PANEL_ORIGIN` and `ADMIN_COOKIE_SECURE=true` to `.env`. It runs a scoped renewal dry-run and installs the shared renewal schedule (§1.7).
+- `prepare` renders the HTTP server for `norvex407.site` (ACME, GET/HEAD redirect to HTTPS, `403` for any other method). It keeps the working Admin HTTPS server.
+- `issue` issues `norvex407.site` only. It renders the Admin HTTPS server, then writes `ADMIN_PUBLIC_HOST`, `ADMIN_PUBLIC_URL`, `ADMIN_PANEL_ORIGIN` and `ADMIN_COOKIE_SECURE=true` to `.env`. It runs a scoped renewal dry-run and installs the shared renewal schedule (§1.7).
 - After `issue`, recreate admin-panel alone so it reads the new origin: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --no-deps --no-build --pull never --force-recreate admin-panel`. Confirm the image ID, mounts, ports and networks are unchanged.
-- `legacy-redirect` runs only after the new host is verified. It replaces the legacy sslip HTTPS server with a redirect-only server: GET and HEAD go to the same path on `norvex407.site` without the query string, other methods get `403`, and nothing is proxied to Admin. The legacy certificate stays.
+- `refresh` renders the HTTP and HTTPS servers again from the templates, for the canonical name only, behind `nginx -t` with rollback. It removes a retired name left by an earlier rendering. The deploy workflow runs it for both planes. Certificate files are not touched.
 
 No Keycloak realm or client change is needed, because Admin sign-in is a server-side call to the Admin IdP. Super Admin credentials, TOTP and RBAC are not touched.
 
 **Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA. There was no CAA at `norvex407.site` or `site`, and Google and Cloudflare agreed. The responses carried no CDN proxy headers. An exact-content ACME probe passed from the VPS and from outside, with plain nginx headers, then was removed and returned `404`. HTTP-01 issued `norvex407.site` (Let's Encrypt YE1, 2026-12-20 to 2027-03-20, SAN `norvex407.site` only). admin-panel alone was recreated from image `sha256:048b13fb…`, and no other container changed. The Main certificate fingerprint was unchanged. Backups are `/opt/hamsu/var/backups/admin-tls-20261220T175457Z` (old Admin templates and scripts, `edge.conf`, `var/nginx/hamsu`, `.env`, the old cron file, the admin-panel image ID) and the `edge-20261220T1755*` directories written by the script. After external acceptance, `legacy-redirect` ran. The sslip Admin host now answers GET with `301` to the same path on `norvex407.site` without the query string, and POST with `403`. It keeps its certificate (fingerprint unchanged). The renewal schedule replaced the main-only cron. Both scoped dry-runs passed, and a no-change run renewed nothing and did not reload the edge.
+
+**Hostname retirement (D-143 amendment, 2026-12-24).** Prepared in the repository; not deployed. The redirect described above stays live until an authorized deployment. After it, check from outside the server:
+
+| Check | Expected |
+|---|---|
+| `https://app-hamsu.com/`, `https://norvex407.site/login` | `200` |
+| `http://` and `https://` of `admin.149-33-57-212.sslip.io`, `app.149-33-57-212.sslip.io`, `149.33.57.212`, and an unknown `Host` | No HTTP answer; TLS handshake refused; no `Location` |
+| `norvex407.site` as `Host` on a TLS connection opened for `app-hamsu.com` | `421` |
+| `/api/v1/auth/session` with `Origin: https://example.com` | `403`, no `Access-Control-Allow-Origin` |
+| `https://norvex407.site/login` headers | CSP with `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| Scoped renewal dry-run for both names | Pass |
+
+CI runs the same rules on the real edge and Kong images: `infra/scripts/edge-hostname.integration.sh`. To roll back, restore `edge.conf` and `var/nginx/hamsu` from the backup that `refresh` wrote, run `nginx -t`, and reload.
+
+The live realms keep any redirect URI that an earlier import created. Compare the `hamsu-admin-panel` and Main clients with the realm files before you remove an entry; that change needs its own authorization.
 
 **Rollback (Admin only).** Restore `var/nginx/hamsu/admin-http.conf` and `admin-https.conf` from the backup, run `nginx -t`, and reload `edge-proxy`. Restore the four Admin keys in `.env` from the backup, then recreate admin-panel alone with the command above. Restore the old Admin templates and scripts from `infra-nginx/` and `infra-scripts/` in the backup if needed. Keep `var/certbot/conf`, including both Admin certificates and the Main certificate. Leave Main files, the Main certificate, the renewal schedule and identity-service alone.
 
@@ -174,7 +189,7 @@ No Keycloak realm or client change is needed, because Admin sign-in is a server-
 
 **Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin has its own hostname and certificate (§1.6, D-143). `HAMSU_APP_ENV` stays `development`.
 
-**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The development IP on port 80 still serves the PWA. The edge proxies only `/api/v1/` to Kong.
+**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The server IP and unknown names get no answer on port 80 (D-143 amendment). The edge proxies only `/api/v1/` to Kong.
 
 **Script:** `infra/scripts/main-public-tls-dev.sh`
 
@@ -202,7 +217,7 @@ The CAA preflight queries the requested hostname on every authoritative nameserv
 - The edge is reloaded only when the certificate fingerprint on disk changed. A marker `var/certbot/<name>.reload-pending` is written first. The reload runs only after `nginx -t` passes. The marker is cleared only when the served certificate matches the disk. A failed `nginx -t`, reload or served check leaves the marker for the next run.
 - A failed renewal keeps the current certificate and writes `var/certbot/<name>.last-failure`.
 - `monitor` checks every approved name. It reports days left (bands `WARN_30D`, `WARN_14D`, `WARN_7D`, `CRITICAL_3D`, `EXPIRED`), served versus disk fingerprint, served chain validity, a pending reload, the last failure, and a missing schedule line. It only logs: syslog tag `hamsu-certbot` (`journalctl -t hamsu-certbot`). It sends no email or SMS.
-- The sslip Main and Admin transition certificates are not on the schedule and are not renewed. Retiring them needs owner approval.
+- The sslip Main and Admin certificates are not on the schedule, are not renewed and, after the D-143 amendment is deployed, are served to no one. Deleting their files needs owner approval.
 - Fixture tests: `infra/scripts/certbot-renewal.test.sh` (no network, no Docker, no ACME) and `main-public-tls-dev.test.sh`. CI runs both.
 
 **Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA record and no CAA at the name or at `com`. The edge was prepared, and an external probe confirmed the exact content of a temporary ACME file, which was then removed. HTTP-01 issued `app-hamsu.com` (Let's Encrypt YE2, valid 2026-12-20 to 2027-03-20, SAN `app-hamsu.com` only). The renewal dry-run passed and `/etc/cron.d/hamsu-main-certbot` was installed. identity-service alone was recreated from its existing image. On startup it set the Keycloak main client redirect to `https://app-hamsu.com/api/v1/auth/oidc/callback`, set web origin, root and base URL to `https://app-hamsu.com`, set the post-logout URI to `https://app-hamsu.com/auth/login`, and kept PKCE S256. The sslip development HTTPS server stays in `main-https.conf` for transition. Sign-in on it no longer works, because the client accepts only the canonical redirect. The Admin certificate fingerprint was unchanged. Backups are under `/opt/hamsu/var/backups/edge-08j-20261220T170333Z` (also `kc-client.json` with the secret removed) and the `edge-2026122*` directories written by the script.
@@ -263,9 +278,9 @@ This plan is the authorized review of the published ports. It does not change th
 
 **6. Order.** Start databases and wait for their health checks, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then identity and the other services, then Kong, then reload the edge and confirm Kong can resolve `identity-service`.
 
-**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both the main IP homepage and the Admin hostname answer.
+**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both `https://app-hamsu.com/` and `https://norvex407.site/login` answer.
 
-**8. Admin regression.** `https://admin.149-33-57-212.sslip.io/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
+**8. Admin regression.** `https://norvex407.site/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
 
 **9. Rollback.** Restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
 

@@ -179,6 +179,14 @@ jobs:
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
+  edge-hostnames:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - run: bash infra/scripts/edge-hostname.integration.sh
+
   network-backup-drill:
     runs-on: ubuntu-latest
     steps:

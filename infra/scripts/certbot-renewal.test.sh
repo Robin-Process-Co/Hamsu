@@ -26,7 +26,7 @@ setup() {
   WORK="$(mktemp -d)"
   mkdir -p "$WORK/infra/nginx" "$WORK/var/certbot/www"
   printf 'MAIN_PUBLIC_HOST=app-hamsu.com\nMAIN_PUBLIC_IPV4=149.33.57.212\n' > "$WORK/infra/nginx/main-public.env"
-  printf 'ADMIN_PUBLIC_HOST=norvex407.site\nADMIN_PUBLIC_IPV4=149.33.57.212\nADMIN_LEGACY_HOST=admin.149-33-57-212.sslip.io\n' > "$WORK/infra/nginx/admin-public.env"
+  printf 'ADMIN_PUBLIC_HOST=norvex407.site\nADMIN_PUBLIC_IPV4=149.33.57.212\n' > "$WORK/infra/nginx/admin-public.env"
   export HAMSU_ROOT="$WORK" HAMSU_RELOAD_SETTLE=0 HAMSU_CERT_LOCK_WAIT=1
   export HAMSU_CRON_FILE="$WORK/cron"
   renewal_init
