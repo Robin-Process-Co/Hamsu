@@ -44,7 +44,7 @@ export async function resetDb(): Promise<void> {
     `TRUNCATE invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
               competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model,
-              party_volume_entry, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
+              party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
   );
   await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");

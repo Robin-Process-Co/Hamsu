@@ -223,7 +223,7 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
     assert.ok([401, 503].includes(withSession.status), `${path} ${withSession.status}`);
   }
 
-  // Decision D-168: the correction and reconciliation routes. A Main session, a stated authority
+  // Decisions D-168, D-175: the removed correction route and the reconciliation route. A Main session, a stated authority
   // without the service bearer, or a forged bearer never reaches the ledger.
   const body = {
     paymentConfirmationId: "pc-1", invoiceId: "6f1c0c6e-0000-4000-8000-0000000000aa", reason: "entered in error", evidence: { reference: "FIN-1" },
@@ -239,7 +239,8 @@ test("http internal commands: no bearer, a Main session or an unapproved key nev
   ];
   for (const attempt of attempts) {
     const withdraw = await call("/internal/marketplace/fees/payment-confirmations/withdraw", { ...attempt, method: "POST", body });
-    assert.ok([401, 403, 503].includes(withdraw.status), `withdraw ${withdraw.status}`);
+    // D-175, D-177: this service has no correction command at all; the only one is in contract-service.
+    assert.equal(withdraw.status, 404, `withdraw ${withdraw.status}`);
     const reconciliation = await call("/internal/marketplace/fees/volume-ledger/reconciliation", attempt);
     assert.ok([401, 403, 503].includes(reconciliation.status), `reconciliation ${reconciliation.status}`);
     assert.equal(reconciliation.body?.entryCount, undefined);

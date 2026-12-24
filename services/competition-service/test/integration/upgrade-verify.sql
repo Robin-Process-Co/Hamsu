@@ -52,7 +52,7 @@ BEGIN
   IF (SELECT count(*) FROM invoice WHERE tier_determination_id IS NOT NULL) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must not attach a tier determination to an existing invoice';
   END IF;
-  IF (SELECT (SELECT count(*) FROM party_volume_entry) + (SELECT count(*) FROM invoice_settlement) + (SELECT count(*) FROM volume_correction)
+  IF (SELECT (SELECT count(*) FROM party_volume_entry) + (SELECT count(*) FROM invoice_settlement) + (SELECT count(*) FROM volume_correction) + (SELECT count(*) FROM invoice_status_transition)
            + (SELECT count(*) FROM party_tier_determination) + (SELECT count(*) FROM volume_ledger_milestone)) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must leave the settled-volume ledger empty and its history incomplete';
   END IF;

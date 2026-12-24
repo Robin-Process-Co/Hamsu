@@ -2481,3 +2481,19 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the confirming command and its authorization (`payment:confirm`, D-005, after the dual-token contract is merged); how "nobody confirms their own payment" is enforced; the service-to-service reads and their provisioning; whether `causation_id` joins the shared envelope.
 - **Affected documents:** `architecture.md`; `data-models.md` §5.4; `fees-invoices-payment.md` §7; `state-machines.md` §14; `proposals/FEE-settlement-integration.md` part B; this Decision Log.
 - **Effect:** Settles ownership and the event contract. The producer has no route and no publisher yet: it is not operational.
+
+### D-177 — Financial state transitions after a payment confirmation withdrawal
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final owner decisions and Agent2 execution directive", 2026-12-24, §2 to §6: "The approved C.6 financial decisions are final")
+- **Decision:**
+  1. **Invoice status.** After a withdrawal the invoice settlement status is recomputed only from the payment confirmations that still stand. If one remains, the invoice stays settled. If none remains, the invoice returns to the unpaid status of the existing lifecycle (`debt_posted` when debt was posted for it, otherwise `issued`) and `settled_at` is cleared. A withdrawn, rejected, invalid, duplicated or unverified confirmation is never settlement. No new invoice status is introduced and no previous status is copied back. The status is a projection; its evidence and every transition are append-only. Amount, currency, calculation basis and fee determination never change.
+  2. **Partial payments stay disabled.** No command, endpoint, UI action, workflow or event. A partial payment gives no settled volume and clears no debt. A payment confirmation is the fact of full settlement; several receipts may stand behind one confirmation, and they are not several confirmations. Existing schema elements are kept.
+  3. **Bank refunds.** An actual refund is a separate financial operation and is never represented by `payment.confirmation_withdrawn`. The refund workflow stays inactive: no command, execution, event, debt or eligibility transition, ledger adjustment, UI action or contract cancellation. A future refund policy needs separate approval (D-031 stays in force).
+  4. **Debt and eligibility.** When a withdrawal leaves an invoice unpaid, the outstanding debt and the existing debt restrictions apply again (D-017, D-032); a valid new confirmation clears them under the existing rules. No restriction or penalty is added. No contract, allocation, signed commitment, competition or marketplace transaction is cancelled, reopened or reversed, no invoice amount is changed and no historical fee is recalculated. Settlement is not a general authorization to participate.
+  5. **Order of events.** A withdrawal received before its confirmation is kept durably; the confirmation, when it arrives, never restores settlement or volume. Reconciliation reports the differences and repairs nothing.
+  6. **One correction.** The authoritative correction originates in `contract-service`. `competition-service` has no correction command and follows the event (D-175).
+- **Explicitly unresolved (not settled here):** none of the above. Activation of the commands, of the publisher and of the Tiered tariff remain separate authorizations.
+- **Affected documents:** `fees-invoices-payment.md` §7, §10; `state-machines.md` §14; `data-models.md` §4; `proposals/FEE-settlement-integration.md` part C; this Decision Log.
+- **Effect:** Supersedes the earlier behavior that left an invoice `settled` after its only confirmation was withdrawn. Activates nothing.

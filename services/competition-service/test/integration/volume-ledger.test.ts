@@ -5,8 +5,8 @@ import {
 } from "../../src/competition/closure";
 import { submitOffer } from "../../src/competition/offers";
 import {
-  executeHistoricalImport, onPaymentConfirmed, planHistoricalImport, reconcileLedger, recordPaymentConfirmation,
-  withdrawPaymentConfirmation, type CorrectionInput,
+  executeHistoricalImport, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
+  recordConfirmationWithdrawal, recordPaymentConfirmation, type ConfirmationWithdrawalInput,
 } from "../../src/competition/volume-ledger";
 import { planIdentityMapping, type PartyResolution } from "../../src/competition/identity-mapping-plan";
 import { getPool, query, withTransaction } from "../../src/infra/db";
@@ -143,6 +143,34 @@ const paymentEvent = (payload: Record<string, unknown>) => ({
   actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload,
 });
 const code = (promise: Promise<unknown>) => promise.then(() => "ok", (e: DomainError) => e.code ?? String(e));
+
+/** `payment.confirmation_withdrawn` as contract-service states it, applied at `recordedMs`. No producer runs here. */
+const withdraw = (paymentConfirmationId: string, invoiceId: string, ms: number, extra: Partial<ConfirmationWithdrawalInput> = {}, recordedMs = ms) =>
+  recordConfirmationWithdrawal(
+    {
+      withdrawalId: randomUUID(), paymentConfirmationId, invoiceId, withdrawnAt: iso(ms), actorId: "super-admin-1",
+      eventId: randomUUID(), correlationId: "req-1", causationId: randomUUID(), ...extra,
+    },
+    at(recordedMs),
+  );
+type InvoiceState = { status: string; settled_at: Date | null; fee: string; rate: string; basis: string; currency: string; tariff_model: string; tier_determination_id: string | null; tariff_config_version_id: string };
+const stateOf = async (invoiceId: string) =>
+  (await query<InvoiceState>(
+    `SELECT status, settled_at, fee_amount_irr::text AS fee, fee_rate_percent::text AS rate, fee_basis_amount::text AS basis, currency,
+            tariff_model, tier_determination_id, tariff_config_version_id FROM invoice WHERE invoice_id = $1`,
+    [invoiceId],
+  ))[0];
+const settledAt = async (invoiceId: string) => {
+  const s = await stateOf(invoiceId);
+  return [s.status, s.settled_at ? iso(s.settled_at.getTime()) : null];
+};
+const transitionsOf = (invoiceId: string) =>
+  query<{ previous_status: string; resulting_status: string; cause: string; payment_confirmation_id: string; valid: string[]; correction_id: string | null; previous_settled_at: Date | null; resulting_settled_at: Date | null }>(
+    `SELECT previous_status, resulting_status, cause, payment_confirmation_id, valid_confirmation_ids AS valid, correction_id,
+            previous_settled_at, resulting_settled_at
+       FROM invoice_status_transition WHERE invoice_id = $1 ORDER BY transition_seq`,
+    [invoiceId],
+  );
 
 test("ledger D-167: a party is credited only when the competition is Closed, allocated and its own invoice is fully settled, in either order", async () => {
   await fresh();
@@ -376,7 +404,7 @@ test("late events D-166: a confirmation processed late counts from the next Tehr
   assert.deepEqual([report.missingCredits.length, report.settledWithoutConfirmation.length, report.historyComplete, report.timeZone], [0, 0, true, "Asia/Tehran"]);
 });
 
-test("corrections D-168: an authorized withdrawal appends a reversal, is idempotent, and changes only future days", async () => {
+test("withdrawal D-175, D-177: the event appends a reversal, is applied once, and changes only future days", async () => {
   await fresh();
   const party = actor();
   const deal = await settledDeal(randomUUID(), party, 200_000, tehran("2027-03-10", "10:00:00.000"));
@@ -385,23 +413,32 @@ test("corrections D-168: an authorized withdrawal appends a reversal, is idempot
   assert.equal(rated.participantInvoice.rate, "0.8");
   const evidenceBefore = await determinationOf(rated.participantInvoice.tier_determination_id);
 
-  const input: CorrectionInput = {
-    idempotencyKey: "corr-2027-0001", paymentConfirmationId: credit.payment_confirmation_id, invoiceId: deal.participantInvoice.invoice_id,
-    ledgerEntryId: credit.entry_id, reason: "Bank reversed the transfer; the confirmation was entered in error",
-    evidence: { reference: "FIN-2027-0012", bankLetter: "L-88" }, actorId: "super-admin-1", correlationId: "req-1",
-  };
   const withdrawnAt = tehran("2027-03-11", "12:00:00.000");
-  const result = await withdrawPaymentConfirmation(input, at(withdrawnAt));
-  assert.equal(result.replayed, false);
+  const input = { withdrawalId: randomUUID(), eventId: randomUUID(), causationId: randomUUID() };
+  const result = await withdraw(credit.payment_confirmation_id, deal.participantInvoice.invoice_id, withdrawnAt - 5000, input, withdrawnAt);
+  assert.equal(result.outcome, "reversed");
   const ledger = await entries(party.partyId);
   assert.deepEqual(ledger.map((e) => [e.entry_type, e.amount, e.reverses_entry_id]), [["credit", "200000", null], ["reversal", "-200000", credit.entry_id]]);
   assert.equal(ledger[1].entry_id, result.reversalEntryId);
   assert.equal(iso(ledger[1].qualified_at.getTime()), iso(credit.qualified_at.getTime())); // it counts wherever its credit counts
-  const [record] = await query<{ actor_id: string; reason: string; evidence: any; before_state: any; after_state: any; correlation_id: string }>(
-    "SELECT actor_id, reason, evidence, before_state, after_state, correlation_id FROM volume_correction WHERE correction_id = $1", [result.correctionId]);
-  assert.deepEqual([record.actor_id, record.reason, record.evidence.reference, record.correlation_id], ["super-admin-1", input.reason, "FIN-2027-0012", "req-1"]);
-  assert.deepEqual([record.before_state.confirmationCounts, record.before_state.creditedAmountIrr, record.after_state.confirmationCounts, record.after_state.reversedAmountIrr], [true, "200000", false, "-200000"]);
-  assert.equal((await events("fee.payment_confirmation_withdrawn")).length, 1);
+  // What this service keeps: the identifiers, the operator, both clocks and the state it found. Reason and evidence stay in PG-contract.
+  const [record] = await query<Record<string, any>>("SELECT * FROM volume_correction WHERE correction_id = $1", [result.correctionId]);
+  assert.deepEqual(
+    [record.withdrawal_id, record.payment_confirmation_id, record.invoice_id, record.actor_id, iso(record.withdrawn_at.getTime()), iso(record.created_at.getTime()),
+      record.confirmation_known, record.source_event_id, record.correlation_id, record.causation_id],
+    [input.withdrawalId, credit.payment_confirmation_id, deal.participantInvoice.invoice_id, "super-admin-1", iso(withdrawnAt - 5000), iso(withdrawnAt),
+      true, input.eventId, "req-1", input.causationId],
+  );
+  assert.deepEqual(
+    [record.before_state.invoiceStatus, record.before_state.ledgerEntryId, record.before_state.creditedAmountIrr, record.before_state.tradingPartyId],
+    ["settled", credit.entry_id, "200000", party.partyId],
+  );
+  assert.deepEqual(Object.keys(record).sort(), [
+    "actor_id", "before_state", "causation_id", "confirmation_known", "correction_id", "correlation_id", "created_at", "invoice_id",
+    "payment_confirmation_id", "source_event_id", "withdrawal_id", "withdrawn_at",
+  ]);
+  const announced = await events("fee.payment_confirmation_withdrawn");
+  assert.equal(announced.length, 1);
 
   // The day that was already determined keeps its tier, and the invoice issued from it is untouched.
   const sameDay = await tieredAllocation(randomUUID(), party, tehran("2027-03-11", "15:00:00.000"));
@@ -413,36 +450,49 @@ test("corrections D-168: an authorized withdrawal appends a reversal, is idempot
   const after = await determinationOf(nextDay.participantInvoice.tier_determination_id);
   assert.deepEqual([after.volume, nextDay.participantInvoice.rate, after.counted], ["0", "1", [credit.entry_id, result.reversalEntryId]]);
 
-  // Replay protection.
-  const replay = await withdrawPaymentConfirmation(input, at(withdrawnAt + HOUR));
-  assert.deepEqual([replay.replayed, replay.correctionId, replay.reversalEntryId], [true, result.correctionId, result.reversalEntryId]);
-  assert.equal(await code(withdrawPaymentConfirmation({ ...input, reason: "another reason" }, at(withdrawnAt + HOUR))), "IDEMPOTENCY_KEY_REUSED");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...input, idempotencyKey: "corr-2027-0002" }, at(withdrawnAt + HOUR))), "CONFIRMATION_ALREADY_WITHDRAWN");
-  assert.deepEqual([await count("volume_correction"), await count("party_volume_entry WHERE entry_type = 'reversal'")], [1, 1]);
+  // Redelivery of the same withdrawal, also much later: the first result, nothing written.
+  for (const later of [HOUR, 48 * HOUR]) {
+    const replay = await withdraw(credit.payment_confirmation_id, deal.participantInvoice.invoice_id, withdrawnAt - 5000, input, withdrawnAt + later);
+    assert.deepEqual([replay.outcome, replay.correctionId, replay.reversalEntryId], ["duplicate", result.correctionId, result.reversalEntryId]);
+  }
+  // A second, different withdrawal of the same confirmation, and a withdrawal id that names something else: refused and reported.
+  assert.equal((await withdraw(credit.payment_confirmation_id, deal.participantInvoice.invoice_id, withdrawnAt + HOUR)).outcome, "conflict");
+  assert.equal((await withdraw(`pc-${deal.organizerInvoice.invoice_id}`, deal.organizerInvoice.invoice_id, withdrawnAt + HOUR, { withdrawalId: input.withdrawalId })).outcome, "conflict");
+  assert.deepEqual([await count("volume_correction"), await count("party_volume_entry WHERE entry_type = 'reversal'"), (await events("fee.settlement_conflict")).length], [1, 1, 2]);
 
-  // Requests that do not identify exactly what they withdraw, or carry no reason or evidence, change nothing.
-  const organizerCredit = (await entries(deal.organizerInvoice.liable_party_id))[0];
-  const other: CorrectionInput = { ...input, idempotencyKey: "corr-2027-0003", paymentConfirmationId: organizerCredit.payment_confirmation_id, invoiceId: deal.organizerInvoice.invoice_id, ledgerEntryId: organizerCredit.entry_id };
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, ledgerEntryId: credit.entry_id })), "LEDGER_REFERENCE_MISMATCH");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, ledgerEntryId: null })), "LEDGER_REFERENCE_MISMATCH");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, invoiceId: deal.participantInvoice.invoice_id })), "NOT_FOUND");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, paymentConfirmationId: "pc-unknown" })), "NOT_FOUND");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, reason: "  " })), "REASON_REQUIRED");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, evidence: {} })), "EVIDENCE_REQUIRED");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, evidence: null as unknown as Record<string, unknown> })), "EVIDENCE_REQUIRED");
-  assert.equal(await code(withdrawPaymentConfirmation({ ...other, idempotencyKey: "short" })), "IDEMPOTENCY_KEY_REQUIRED");
+  // An event that disagrees with the invoice it names changes nothing.
+  const organizerConfirmation = `pc-${deal.organizerInvoice.invoice_id}`;
+  for (const wrong of [
+    { tradingPartyId: randomUUID() }, { allocationId: randomUUID() }, { currency: "USD" }, { amountIrr: "1" },
+  ]) {
+    assert.equal((await withdraw(organizerConfirmation, deal.organizerInvoice.invoice_id, withdrawnAt + HOUR, wrong)).outcome, "conflict", JSON.stringify(wrong));
+  }
+  assert.equal((await withdraw(credit.payment_confirmation_id, deal.organizerInvoice.invoice_id, withdrawnAt + HOUR, { withdrawalId: randomUUID() })).outcome, "conflict");
+  // None of them moved the organizer's invoice.
+  assert.equal((await settledAt(deal.organizerInvoice.invoice_id))[0], "settled");
+  // An event for an invoice that does not exist yet is retried, never dropped; a malformed one is not accepted.
+  await assert.rejects(withdraw("pc-x", randomUUID(), withdrawnAt), /not known yet/);
+  await assert.rejects(withdraw("pc-x", deal.organizerInvoice.invoice_id, withdrawnAt, { withdrawalId: "" }), /withdrawal_id/);
+  await assert.rejects(withdraw("pc-x", deal.organizerInvoice.invoice_id, withdrawnAt, { actorId: " " }), /actor_id/);
+  await assert.rejects(withdraw("pc-x", deal.organizerInvoice.invoice_id, withdrawnAt, { withdrawnAt: "yesterday" }), /not a time/);
   assert.deepEqual([await count("volume_correction"), await count("party_volume_entry")], [1, 3]);
 
   // After the withdrawal a new authorized confirmation of the same invoice counts again, once.
   assert.equal((await settle(deal.participantInvoice.invoice_id, tehran("2027-03-12", "12:00:00.000"), tehran("2027-03-12", "12:00:00.000"), "pc-replacement")).outcome, "credited");
   const restored = await tieredAllocation(randomUUID(), party, tehran("2027-03-13", "09:00:00.000"));
   assert.deepEqual([(await determinationOf(restored.participantInvoice.tier_determination_id)).volume, restored.participantInvoice.rate], ["200000", "0.8"]);
+  // The withdrawn confirmation delivered again after the reconfirmation restores nothing and adds nothing.
+  assert.equal((await settle(deal.participantInvoice.invoice_id, tehran("2027-03-10", "10:00:00.000"), tehran("2027-03-13", "10:00:00.000"))).outcome, "duplicate");
+  assert.deepEqual((await entries(party.partyId)).map((e) => [e.entry_type, e.amount, e.payment_confirmation_id]), [
+    ["credit", "200000", credit.payment_confirmation_id], ["reversal", "-200000", credit.payment_confirmation_id], ["credit", "200000", "pc-replacement"],
+  ]);
 
   // Nothing in the ledger can be edited or deleted, by anyone.
   for (const statement of [
     "UPDATE party_volume_entry SET amount_irr = 1", "DELETE FROM party_volume_entry",
-    "UPDATE volume_correction SET reason = 'x'", "DELETE FROM volume_correction",
+    "UPDATE volume_correction SET actor_id = 'x'", "DELETE FROM volume_correction",
     "UPDATE invoice_settlement SET confirmed_at = clock_timestamp()", "DELETE FROM invoice_settlement",
+    "UPDATE invoice_status_transition SET resulting_status = 'settled'", "DELETE FROM invoice_status_transition",
     "UPDATE party_tier_determination SET fee_rate_percent = 0", "DELETE FROM party_tier_determination",
     "UPDATE volume_ledger_milestone SET approval_reference = 'x'", "DELETE FROM volume_ledger_milestone",
   ]) {
@@ -450,7 +500,7 @@ test("corrections D-168: an authorized withdrawal appends a reversal, is idempot
   }
 });
 
-test("corrections D-168: outside the current window, and before any credit, past determinations and invoices stay as issued", async () => {
+test("withdrawal D-175: outside the current window, and before any credit, past determinations and invoices stay as issued", async () => {
   await fresh();
   const party = actor();
   const old = await settledDeal(randomUUID(), party, 200_000, tehran("2027-01-05", "10:00:00.000"));
@@ -460,11 +510,7 @@ test("corrections D-168: outside the current window, and before any credit, past
   const evidence = await determinationOf(historical.participantInvoice.tier_determination_id);
 
   // Withdrawn two months later, long after the credit left every window.
-  const result = await withdrawPaymentConfirmation({
-    idempotencyKey: "corr-2027-0100", paymentConfirmationId: credit.payment_confirmation_id, invoiceId: old.participantInvoice.invoice_id,
-    ledgerEntryId: credit.entry_id, reason: "Confirmation entered for the wrong invoice", evidence: { reference: "FIN-2027-0100" },
-    actorId: "super-admin-1", correlationId: null,
-  }, at(tehran("2027-03-11", "12:00:00.000")));
+  const result = await withdraw(credit.payment_confirmation_id, old.participantInvoice.invoice_id, tehran("2027-03-11", "12:00:00.000"));
   assert.ok(result.reversalEntryId);
   assert.deepEqual(await determinationOf(historical.participantInvoice.tier_determination_id), evidence);
   assert.deepEqual((await invoicesOf(historical.opportunityId))[1], historical.participantInvoice);
@@ -477,13 +523,250 @@ test("corrections D-168: outside the current window, and before any credit, past
   const opportunityId = await runToEnd({ organizer: randomUUID(), bidder: pending, amount: 80_000, endMs: tehran("2027-03-12", "10:00:00.000") });
   const invoice = (await invoicesOf(opportunityId))[1];
   assert.equal((await settle(invoice.invoice_id, tehran("2027-03-12", "11:00:00.000"))).outcome, "recorded");
-  const early = await withdrawPaymentConfirmation({
-    idempotencyKey: "corr-2027-0101", paymentConfirmationId: `pc-${invoice.invoice_id}`, invoiceId: invoice.invoice_id, ledgerEntryId: null,
-    reason: "Duplicate bank notification", evidence: { reference: "FIN-2027-0101" }, actorId: "super-admin-1", correlationId: null,
-  }, at(tehran("2027-03-12", "12:00:00.000")));
-  assert.equal(early.reversalEntryId, null);
+  const early = await withdraw(`pc-${invoice.invoice_id}`, invoice.invoice_id, tehran("2027-03-12", "12:00:00.000"));
+  assert.deepEqual([early.outcome, early.reversalEntryId], ["withdrawn", null]);
+  assert.deepEqual(await settledAt(invoice.invoice_id), ["issued", null]);
   await close(opportunityId, pending, tehran("2027-03-12", "13:00:00.000"));
   assert.equal((await entries(pending.partyId)).length, 0);
+});
+
+test("invoice D-177: the settlement status is recomputed from the confirmations that still stand; amounts, fees, allocations and competitions are untouched", async () => {
+  await fresh();
+  const party = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const deal = await settledDeal(randomUUID(), party, 200_000, when);
+  const invoiceId = deal.participantInvoice.invoice_id;
+  const fixed = async () => {
+    const s = await stateOf(invoiceId);
+    return [s.fee, s.rate, s.basis, s.currency, s.tariff_model, s.tier_determination_id, s.tariff_config_version_id];
+  };
+  const marketState = () => query(
+    `SELECT a.status AS allocation_status, a.accepted_quantity::text AS quantity, a.unit_price::text AS price, co.outcome, co.closed_allocated_at
+       FROM allocation a JOIN competition_opportunity co ON co.opportunity_id = a.opportunity_id WHERE a.opportunity_id = $1`,
+    [deal.opportunityId],
+  );
+  const amounts = await fixed();
+  const market = await marketState();
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when)]);
+
+  // I4: the only confirmation is withdrawn. No debt was posted for this invoice, so it is `issued` again; `settled_at` is cleared.
+  const first = await withdraw(`pc-${invoiceId}`, invoiceId, when + HOUR);
+  assert.deepEqual(await settledAt(invoiceId), ["issued", null]);
+  // The other liable party's invoice is a separate fact.
+  assert.deepEqual(await settledAt(deal.organizerInvoice.invoice_id), ["settled", iso(when)]);
+
+  // I5: a new confirmation with a new identifier settles it again, dated by that confirmation, and is credited once.
+  assert.equal((await settle(invoiceId, when + 3 * HOUR, when + 3 * HOUR, "pc-second")).outcome, "credited");
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 3 * HOUR)]);
+  // I6: while it stands, another confirmation is refused and the status does not move.
+  assert.equal((await settle(invoiceId, when + 4 * HOUR, when + 4 * HOUR, "pc-third")).outcome, "conflict");
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 3 * HOUR)]);
+
+  // Debt posted for the invoice (D-017; fixture, no code posts it yet): after a withdrawal the invoice is `debt_posted`, the unpaid
+  // status of the approved lifecycle, derived from the invoice's own facts.
+  await query("UPDATE invoice SET debt_posted_at = $2 WHERE invoice_id = $1", [invoiceId, iso(when - HOUR)]);
+  const second = await withdraw("pc-second", invoiceId, when + 5 * HOUR);
+  assert.deepEqual(await settledAt(invoiceId), ["debt_posted", null]);
+  assert.equal((await settle(invoiceId, when + 6 * HOUR, when + 6 * HOUR, "pc-fourth")).outcome, "credited");
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 6 * HOUR)]);
+
+  // Every change is in the append-only history, with its cause and the confirmations that stood.
+  assert.deepEqual(
+    (await transitionsOf(invoiceId)).map((x) => [x.previous_status, x.resulting_status, x.cause, x.payment_confirmation_id, x.valid, x.correction_id]),
+    [
+      ["issued", "settled", "payment_confirmed", `pc-${invoiceId}`, [`pc-${invoiceId}`], null],
+      ["settled", "issued", "confirmation_withdrawn", `pc-${invoiceId}`, [], first.correctionId],
+      ["issued", "settled", "payment_confirmed", "pc-second", ["pc-second"], null],
+      ["settled", "debt_posted", "confirmation_withdrawn", "pc-second", [], second.correctionId],
+      ["debt_posted", "settled", "payment_confirmed", "pc-fourth", ["pc-fourth"], null],
+    ],
+  );
+  // The announcement states whether the fee is outstanding (D-017, D-032): the debt owner applies its existing rules.
+  assert.deepEqual(
+    (await events("fee.invoice_settlement_changed", invoiceId)).map((e) => [e.resulting_status, e.fee_outstanding, e.trading_party_id]),
+    [["settled", false], ["issued", true], ["settled", false], ["debt_posted", true], ["settled", false]].map((x) => [...x, party.partyId]),
+  );
+  // Three confirmations and two withdrawals are all still there; nothing was overwritten.
+  assert.deepEqual(
+    [await count("invoice_settlement WHERE invoice_id = $1", [invoiceId]), await count("volume_correction WHERE invoice_id = $1", [invoiceId])], [3, 2]);
+  assert.deepEqual(
+    (await entries(party.partyId)).map((e) => [e.entry_type, e.amount, e.payment_confirmation_id]),
+    [
+      ["credit", "200000", `pc-${invoiceId}`], ["reversal", "-200000", `pc-${invoiceId}`],
+      ["credit", "200000", "pc-second"], ["reversal", "-200000", "pc-second"], ["credit", "200000", "pc-fourth"],
+    ],
+  );
+  // No invoice amount, rate, basis or tariff evidence moved, and no allocation or competition was reopened, cancelled or changed.
+  assert.deepEqual(await fixed(), amounts);
+  assert.deepEqual(await marketState(), market);
+  assert.equal(await count("invoice WHERE opportunity_id = $1", [deal.opportunityId]), 2);
+
+  // A partial-payment label is not written by any code and is not settlement: a withdrawal for such an invoice leaves it as it is.
+  const other = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 50_000, endMs: when + 10 * HOUR });
+  const labelled = (await invoicesOf(other))[1].invoice_id;
+  await query("UPDATE invoice SET status = 'partially_paid' WHERE invoice_id = $1", [labelled]);
+  assert.equal((await withdraw("pc-never-seen", labelled, when + 12 * HOUR)).outcome, "recorded_before_confirmation");
+  assert.deepEqual(await settledAt(labelled), ["partially_paid", null]);
+  await onPaymentConfirmed(paymentEvent({ invoice_id: labelled, payment_confirmation_id: "pc-part", confirmed_at: iso(when), fully_settled: false }));
+  assert.deepEqual([await settledAt(labelled), await count("invoice_settlement WHERE invoice_id = $1", [labelled])], [["partially_paid", null], 0]);
+  // I7: a voided invoice is never settled and never changed.
+  await query("UPDATE invoice SET status = 'voided' WHERE invoice_id = $1", [labelled]);
+  assert.equal((await settle(labelled, when + 13 * HOUR, when + 13 * HOUR, "pc-void")).outcome, "conflict");
+  assert.deepEqual([await settledAt(labelled), (await transitionsOf(labelled)).length], [["voided", null], 0]);
+});
+
+test("event order D-177 (I8): a withdrawal that arrives before its confirmation is kept, and the late confirmation never settles or credits", async () => {
+  await fresh();
+  const party = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, party, when - HOUR);
+  const invoiceId = (await invoicesOf(opportunityId))[1].invoice_id;
+
+  // The withdrawal overtakes its confirmation.
+  const early = await withdraw("pc-late", invoiceId, when + HOUR);
+  assert.deepEqual([early.outcome, early.reversalEntryId], ["recorded_before_confirmation", null]);
+  assert.deepEqual([await settledAt(invoiceId), await count("volume_correction"), (await transitionsOf(invoiceId)).length], [["issued", null], 1, 0]);
+  assert.equal((await query<{ k: boolean }>("SELECT confirmation_known AS k FROM volume_correction"))[0].k, false);
+  let report = await reconcileLedger(getPool());
+  assert.deepEqual(report.withdrawalsWithoutConfirmation.map((w) => [w.paymentConfirmationId, w.invoiceId, w.correctionId]), [["pc-late", invoiceId, early.correctionId]]);
+
+  // The confirmation arrives afterwards, then again, then again after a long delay: kept once as evidence, nothing else.
+  assert.equal((await settle(invoiceId, when, when + 2 * HOUR, "pc-late")).outcome, "withdrawn_before_arrival");
+  assert.equal((await settle(invoiceId, when, when + 3 * HOUR, "pc-late")).outcome, "duplicate");
+  assert.equal((await settle(invoiceId, when, when + 30 * 24 * HOUR, "pc-late")).outcome, "duplicate");
+  assert.deepEqual(
+    [await settledAt(invoiceId), await count("invoice_settlement"), await count("party_volume_entry"), (await transitionsOf(invoiceId)).length],
+    [["issued", null], 1, 0, 0],
+  );
+  const rejected = await events("fee.settlement_rejected", invoiceId);
+  assert.deepEqual(rejected.map((e) => [e.reason, e.correction_id]), [["confirmation_already_withdrawn", early.correctionId]]);
+  report = await reconcileLedger(getPool());
+  assert.deepEqual([report.withdrawalsWithoutConfirmation, report.missingCredits, report.settledWithoutConfirmation, report.unsettledWithConfirmation], [[], [], [], []]);
+  // Its tier is that of a party with no volume.
+  const rated = await tieredAllocation(randomUUID(), party, when + 26 * HOUR);
+  assert.deepEqual([rated.hold, (await determinationOf(rated.participantInvoice.tier_determination_id)).volume, rated.participantInvoice.rate], [null, "0", "1"]);
+
+  // A valid new confirmation is independent of the withdrawn one.
+  assert.equal((await settle(invoiceId, when + 27 * HOUR, when + 27 * HOUR, "pc-valid")).outcome, "credited");
+  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 27 * HOUR)]);
+  assert.deepEqual((await entries(party.partyId)).map((e) => [e.entry_type, e.amount, e.payment_confirmation_id]), [["credit", "60000", "pc-valid"]]);
+
+  // The same order before the competition is closed: closing later credits nothing for the withdrawn confirmation.
+  const second = actor();
+  const open = await runToEnd({ organizer: randomUUID(), bidder: second, amount: 40_000, endMs: when + 30 * HOUR });
+  const openInvoice = (await invoicesOf(open))[1].invoice_id;
+  assert.equal((await withdraw("pc-open", openInvoice, when + 31 * HOUR)).outcome, "recorded_before_confirmation");
+  assert.equal((await settle(openInvoice, when + 31 * HOUR, when + 32 * HOUR, "pc-open")).outcome, "withdrawn_before_arrival");
+  await close(open, second, when + 33 * HOUR);
+  assert.deepEqual([(await entries(second.partyId)).length, await settledAt(openInvoice)], [0, ["issued", null]]);
+});
+
+test("event integrity D-177: redelivered and concurrent withdrawals, a withdrawal racing its confirmation, and the envelope contract-service writes", async () => {
+  // Dates before the real clock: the handlers use the service clock, as they do in operation.
+  await fresh(tehran("2026-11-01"));
+  const party = actor();
+  const when = tehran("2026-11-10", "10:00:00.000");
+  const deal = await settledDeal(randomUUID(), party, 60_000, when);
+  const invoice = deal.participantInvoice;
+  const confirmationId = `pc-${invoice.invoice_id}`;
+
+  // Exactly the envelope and payload of services/contract-service/src/payment/payment-confirmation.ts. Built here: no producer runs.
+  const produced = {
+    event_id: randomUUID(), event_type: "payment.confirmation_withdrawn", timestamp: iso(when + HOUR), aggregate_id: invoice.invoice_id,
+    actor_id: "super-admin-1", anonymous_alias: null, correlation_id: "corr-w", schema_version: 1,
+    payload: {
+      withdrawal_id: randomUUID(), payment_confirmation_id: confirmationId, invoice_id: invoice.invoice_id, allocation_id: invoice.allocation_id,
+      trading_party_id: invoice.liable_party_id, amount: `${invoice.fee}.00`, currency: "IRR", withdrawn_at: iso(when + HOUR), causation_id: randomUUID(),
+    },
+  };
+  // Eight deliveries of the same event at once, as after a consumer restart with an unacknowledged message.
+  await Promise.all(Array.from({ length: 8 }, () => onPaymentConfirmationWithdrawn(produced)));
+  await onPaymentConfirmationWithdrawn(produced);
+  assert.deepEqual(
+    [await count("volume_correction"), await count("party_volume_entry WHERE entry_type = 'reversal'"), (await events("fee.payment_confirmation_withdrawn")).length,
+      (await transitionsOf(invoice.invoice_id)).length, await settledAt(invoice.invoice_id)],
+    [1, 1, 1, 2, ["issued", null]],
+  );
+  const [stored] = await query<Record<string, any>>("SELECT withdrawal_id, actor_id, source_event_id, correlation_id, causation_id FROM volume_correction");
+  assert.deepEqual(stored, {
+    withdrawal_id: produced.payload.withdrawal_id, actor_id: "super-admin-1", source_event_id: produced.event_id, correlation_id: "corr-w",
+    causation_id: produced.payload.causation_id,
+  });
+  // A payload without its identifiers is not applied and is retried by the broker, not guessed.
+  for (const missing of ["withdrawal_id", "payment_confirmation_id", "invoice_id", "withdrawn_at"]) {
+    await assert.rejects(onPaymentConfirmationWithdrawn({ ...produced, payload: { ...produced.payload, [missing]: undefined } }), new RegExp(missing));
+  }
+  await assert.rejects(onPaymentConfirmationWithdrawn({ ...produced, actor_id: null as unknown as string, payload: { ...produced.payload, withdrawal_id: randomUUID(), payment_confirmation_id: "pc-other" } }), /actor_id/);
+
+  // Eight different withdrawals of one confirmation at once: one is applied, seven are refused and reported.
+  const organizerInvoice = deal.organizerInvoice.invoice_id;
+  const raced = await Promise.all(Array.from({ length: 8 }, () => withdraw(`pc-${organizerInvoice}`, organizerInvoice, when + 2 * HOUR)));
+  assert.deepEqual([raced.filter((r) => r.outcome === "reversed").length, raced.filter((r) => r.outcome === "conflict").length], [1, 7]);
+  assert.deepEqual([await count("volume_correction"), await count("party_volume_entry WHERE entry_type = 'reversal'")], [2, 2]);
+
+  // A confirmation and its withdrawal delivered at the same moment, in whichever order they are processed: never settled, never credited.
+  for (let round = 0; round < 6; round++) {
+    const bidder = actor();
+    const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 10_000, endMs: when + (10 + round) * HOUR });
+    await close(opportunityId, bidder, when + (10 + round) * HOUR + 60_000);
+    const invoiceId = (await invoicesOf(opportunityId))[1].invoice_id;
+    const moment = when + (11 + round) * HOUR;
+    const [confirmed, withdrawn] = await Promise.all([settle(invoiceId, moment, moment, `pc-race-${round}`), withdraw(`pc-race-${round}`, invoiceId, moment)]);
+    assert.ok(
+      (confirmed.outcome === "credited" && withdrawn.outcome === "reversed") || (confirmed.outcome === "withdrawn_before_arrival" && withdrawn.outcome === "recorded_before_confirmation"),
+      `${confirmed.outcome}/${withdrawn.outcome}`,
+    );
+    assert.deepEqual(await settledAt(invoiceId), ["issued", null]);
+    const net = await query<{ total: string | null }>("SELECT sum(amount_irr)::text AS total FROM party_volume_entry WHERE invoice_id = $1", [invoiceId]);
+    assert.ok(net[0].total === null || net[0].total === "0", String(net[0].total));
+  }
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual(
+    [report.missingCredits, report.settledWithoutConfirmation, report.unsettledWithConfirmation, report.creditsOfWithdrawnConfirmations, report.withdrawalsWithoutConfirmation, report.invoicesWithSeveralConfirmations],
+    [[], [], [], [], [], []],
+  );
+});
+
+test("reconciliation D-177: differences between invoices, confirmations, withdrawals and credits are reported and never repaired", async () => {
+  await fresh();
+  const party = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const a = await settledDeal(randomUUID(), party, 60_000, when);
+  const b = await settledDeal(randomUUID(), party, 70_000, when + 5 * HOUR);
+  const clean = await reconcileLedger(getPool());
+  assert.deepEqual(
+    [clean.missingCredits, clean.settledWithoutConfirmation, clean.unsettledWithConfirmation, clean.creditsOfWithdrawnConfirmations, clean.withdrawalsWithoutConfirmation, clean.invoicesWithSeveralConfirmations],
+    [[], [], [], [], [], []],
+  );
+
+  // Faults written directly, as a defect or a manual change would leave them. No service code can produce them.
+  const unpaid = (await invoicesOf(await runToEnd({ organizer: randomUUID(), bidder: party, amount: 10_000, endMs: when + 20 * HOUR })))[1].invoice_id;
+  await query("UPDATE invoice SET status = 'settled', settled_at = $2 WHERE invoice_id = $1", [unpaid, iso(when)]);
+  await query("UPDATE invoice SET status = 'issued', settled_at = NULL WHERE invoice_id = $1", [a.organizerInvoice.invoice_id]);
+  await query(
+    `INSERT INTO volume_correction (correction_id, withdrawal_id, payment_confirmation_id, invoice_id, actor_id, withdrawn_at, confirmation_known, before_state)
+     VALUES ($1, 'w-fault', $2, $3, 'fixture', $4, true, '{}'::jsonb)`,
+    [randomUUID(), `pc-${a.participantInvoice.invoice_id}`, a.participantInvoice.invoice_id, iso(when)],
+  );
+  await query(
+    "INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, source) VALUES ('pc-extra', $1, $2, 'event')",
+    [b.organizerInvoice.invoice_id, iso(when)],
+  );
+  const snapshot = async () => [
+    await query("SELECT invoice_id, status, settled_at FROM invoice ORDER BY invoice_id"),
+    await count("party_volume_entry"), await count("invoice_settlement"), await count("volume_correction"), await count("invoice_status_transition"), await count("outbox_message"),
+  ];
+  const before = await snapshot();
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual(report.settledWithoutConfirmation.sort(), [unpaid, a.participantInvoice.invoice_id].sort());
+  assert.deepEqual(report.unsettledWithConfirmation, [a.organizerInvoice.invoice_id]);
+  assert.deepEqual(report.creditsOfWithdrawnConfirmations.map((c) => [c.paymentConfirmationId, c.tradingPartyId]), [[`pc-${a.participantInvoice.invoice_id}`, party.partyId]]);
+  assert.deepEqual(report.invoicesWithSeveralConfirmations, [b.organizerInvoice.invoice_id]);
+  assert.deepEqual(report.withdrawalsWithoutConfirmation, []);
+  // Reading twice changes nothing: the report is the whole effect.
+  assert.deepEqual(await reconcileLedger(getPool()), report);
+  assert.deepEqual(await snapshot(), before);
 });
 
 test("history D-169: without an approved import the ledger is incomplete, never a zero volume; dry run, exclusions, duplicates and refusals", async () => {

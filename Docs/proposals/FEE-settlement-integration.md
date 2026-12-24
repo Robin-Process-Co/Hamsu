@@ -305,105 +305,97 @@ Consumer side (`competition-service`, test "producer contract v1"): the producer
 
 ---
 
-## C. Financial correction workflow (D-168, D-175)
+## C. Financial correction workflow (D-168, D-175, D-177) — FINAL
 
-**Owner decision 2026-12-24 (D-175):** the append-only, audited withdrawal by the Super Admin is approved, with a required reason, the operator, the original confirmation, the time, and protection against duplicate and concurrent withdrawals. An administrative withdrawal is not a bank refund and cancels no contract, allocation or commitment. C-1 is thereby settled as option 1 in substance: the withdrawal is recorded where the confirmation lives. **Still to be approved before any activation: the exact transitions of C.6.** Built on this branch, without a route: `withdrawPaymentConfirmation` in `contract-service` (table `payment_confirmation_withdrawal`, event `payment.confirmation_withdrawn` version 1). Not built: the consumer of that event in `competition-service`; the ledger's own withdrawal function exists, stays closed and is not connected to it.
+**Owner decisions:** D-175 (2026-12-24) approves the append-only, audited withdrawal by the Super Admin. D-177 (2026-12-24) settles the state transitions below: the invoice status is recomputed from the confirmations that still stand, partial payments stay disabled, a bank refund is a separate inactive workflow, and an unpaid invoice is outstanding debt under the existing rules. The earlier questions C-1 to C-6 are closed by these two decisions.
 
-### C.1 State today
+**Status of this part: approved; implemented on PR #44; inactive.** Neither command has a route or an authorization, and nothing publishes from `contract-service` (see C.4).
 
-The command is **closed**. `POST /internal/marketplace/fees/payment-confirmations/withdraw` and the reconciliation read refuse every request with `503 FINANCIAL_COMMAND_DISABLED`; the Admin route checks the session and then answers the same without calling the service. No header stated by a caller is read as an authority. The ledger function behind the command is built and tested directly.
+### C.1 One correction, in one place
 
-### C.2 Open point: where the correction starts
+The only correction command is `withdrawPaymentConfirmation` in `contract-service`, where the confirmation lives. `competition-service` has no correction command: its earlier closed route and function were removed, because two commands could leave two different financial states. The ledger follows the event.
 
-`contract-service` is the system of record of the confirmation. A correction that changes only the ledger would leave the record of origin saying "confirmed".
-
-| Option | Flow | Consequence |
+| Step | Where | State |
 |---|---|---|
-| **1 (proposed)** | The Super Admin withdraws the confirmation in `contract-service`. It appends a withdrawal record and publishes `payment.confirmation_withdrawn` through its outbox. `competition-service` consumes it idempotently and appends the correction and the ledger reversal | One source of truth; both services converge by the same mechanism as the confirmation. Needs the `contract-service` implementer |
-| 2 | The command acts on `competition-service` (as built) and `contract-service` is corrected separately | Two commands that can disagree; not recommended |
+| 1. Current Super Admin authority (realm role in the verified operator token, single use, D-161) | Admin backend and `contract-service` | **Not built.** Waits for PR #42 on `main` and for the `contract-service` command client |
+| 2. Validate the confirmation and the request (existing, `succeeded`, reason present, not already withdrawn) | `contract-service` | Built, tested |
+| 3. Append `payment_confirmation_withdrawal` | `contract-service` | Built, tested |
+| 4. Withdrawal row and outbox event in one transaction | `contract-service` | Built, tested |
+| 5. Publish `payment.confirmation_withdrawn` to RabbitMQ | `contract-service` | **Not built.** The service starts no outbox publisher |
+| 6. Consume once | `competition-service` (`onPaymentConfirmationWithdrawn`, bound to its inbox queue) | Built, tested by calling the handler; no message has passed through a broker |
+| 7. Recompute the invoice settlement projection | `competition-service` (`recomputeInvoiceSettlement`) | Built, tested |
+| 8. Append the settled-volume reversal | `competition-service` | Built, tested |
+| 9. Debt and eligibility | See C.3 | Status restored and announced; the debt check itself is not in this service |
+| 10. Reconciliation and audit evidence | `competition-service` (`reconcileLedger`, `invoice_status_transition`, `volume_correction`) | Built, tested; the route that serves it is closed |
 
-No distributed transaction is proposed in either case. Each service commits locally and publishes through its outbox; the consumer is idempotent on the correction identity; a reconciliation lists withdrawals that one side has and the other lacks.
+Where each required fact is kept:
 
-### C.3 Rules proposed
-
-| Topic | Rule |
-|---|---|
-| Original confirmation | Kept unchanged, forever. A withdrawal is a new record that refers to it |
-| Evidence | Append-only: who (operator from the verified token), when, reason, evidence reference, idempotency key, the confirmation, the invoice, the ledger row, and the state before and after |
-| Ledger | A reversal row of the same amount, linked to the credit; one reversal per credit. Nothing is edited or deleted |
-| Time | Prospective: counts from the Tehran day after it is recorded (D-166, D-168) |
-| Expired windows | A correction of volume that has already left every window, or that fed a past determination, changes no determination, no invoice and no fee. It is still recorded |
-| Duplicates | One withdrawal per confirmation; the same idempotency key with the same request replays the result, with a different request is refused |
-| Reconfirmation | A new confirmation with a new id is accepted after a withdrawal and credits once, from its own qualification time |
-| Invoice amounts | Never changed. Historical fees are never recalculated |
-| Authorization | The singleton Super Admin only, not delegable, no Permission Catalog key. The Admin backend checks the singleton on the current session; the service requires the `super_admin` role from the verified operator token (D-161), takes the operator from its subject and consumes the token once |
-| Audit | Every attempt, including refused ones, in the Admin audit log; every executed correction as an event |
-
-### C.4 Invoice state after a withdrawal — decision needed
-
-The invoice statuses are `issued`, `debt_posted`, `partially_paid`, `settled`, `voided`. Today a withdrawal leaves the invoice row unchanged (`settled`); only the settlement evidence shows the withdrawal.
-
-| Option | After withdrawal the invoice is | Note |
+| Fact | `PG-contract` | `PG-competition` |
 |---|---|---|
-| a | `settled`, with the withdrawal visible only in evidence (as built) | Simplest; the invoice then states something that is no longer true |
-| **b (proposed)** | Back to the status it had before the confirmation (`issued` or `debt_posted`), with `settled_at` cleared and the transition recorded | The debt and eligibility consequences of an unpaid invoice return; these belong to rules outside the ledger and must be confirmed |
-| c | A new status such as `settlement_withdrawn` | Changes the approved status list |
+| Original confirmation, unchanged | `payment_confirmation` | `invoice_settlement` (its copy from the event) |
+| Withdrawal identifier, confirmation, invoice | `payment_confirmation_withdrawal` | `volume_correction` (`withdrawal_id`, `payment_confirmation_id`, `invoice_id`) |
+| Trading party, original amount and currency | `payment_confirmation` | `invoice`, `party_volume_entry` |
+| Operator | `withdrawn_by_actor_id` | `actor_id` (from the envelope) |
+| Reason and evidence reference | `reason`, `evidence_reference` | Not copied: they are not in the event |
+| Trusted server time | `withdrawn_at` | `withdrawn_at` (stated) and `created_at` (this service's clock) |
+| Idempotency key | `request_id` | `withdrawal_id`, `source_event_id` |
+| Correlation and causation | `correlation_id`; `request_id` is the causation | `correlation_id`, `causation_id` |
+| Previous and resulting settlement state | — | `invoice_status_transition`, `volume_correction.before_state` |
+| Ledger references | — | reversal row with `reverses_entry_id` and `correction_id` |
 
-### C.6 State transition matrix — PROPOSED, for owner approval before any activation
+### C.2 State transition matrix (D-177)
 
-Two records, each with its own owner. Neither is ever edited: every transition appends.
+**Payment confirmation** (`contract-service`)
 
-**Payment confirmation (`contract-service`)**
+| ID | Operation | Behavior | Implementation and test |
+|---|---|---|---|
+| P1 | Valid full settlement confirmation | Append a `succeeded` confirmation and write `payment.confirmed` in the same transaction | `confirmPayment`; contract tests "one transaction", "payload" |
+| P2 | Rejected payment evidence | A rejection gives no settlement credit and no `payment.confirmed` | **No code path writes a `rejected` row yet** (no rejecting command exists). The schema allows the status; the ledger never reads it |
+| P3 | Erroneous confirmation | Append an administrative withdrawal and write `payment.confirmation_withdrawn` | `withdrawPaymentConfirmation`; contract tests "correction D-175" |
+| P4 | Incorrect payment date or reference | Withdraw the confirmation, then make a new confirmation that is validated on its own | P3 then P1; there is no edit of a confirmation |
+| P5 | Actual bank refund | A separate financial workflow, inactive. Never a withdrawal | Nothing built: no command, event, ledger or debt effect (D-031, D-177) |
+| P6 | Valid reconfirmation after withdrawal | A new confirmation with a new identifier | Trigger `payment_confirmation_one_effective`; contract test "duplicate and concurrent withdrawals" |
+| P7 | Repeated withdrawal | The same request identifier with the same content returns the first result; anything else is refused (`REQUEST_ID_REUSED`, `CONFIRMATION_ALREADY_WITHDRAWN`) | Same test |
+| P8 | Withdrawal of a rejected confirmation | Refused (`CONFIRMATION_NOT_WITHDRAWABLE`) | Code path present; **not tested**, because no rejected row can be produced (P2) |
 
-| # | From | Operation | To | Effect |
-|---|---|---|---|---|
-| P1 | none | Authorized confirmation of full settlement | `succeeded` | `payment.confirmed` |
-| P2 | none | Evidence reviewed and not accepted | `rejected` | No event |
-| P3 | `succeeded` | **Administrative revocation**: the confirmation was wrong (wrong invoice, wrong party, funds never arrived) | `succeeded` row unchanged + withdrawal record | `payment.confirmation_withdrawn`, reason `confirmed_in_error` |
-| P4 | `succeeded` | **Correction of evidence** (wrong payment time or reference; the payment itself is valid) | Withdrawal record, then a new confirmation with a new id | Withdrawn, then confirmed again; never an edit of the first |
-| P5 | `succeeded` | **Actual bank refund**: the funds were received and later returned | **Not an administrative withdrawal (D-175) and not modelled.** A refund is a financial event of its own, with its own evidence and its own decision; no record or transition is proposed here | None |
-| P6 | withdrawn | New valid payment | New `succeeded` row (the partial unique rule counts only confirmations that are not withdrawn) | `payment.confirmed` with a new id |
-| P7 | withdrawn | A second withdrawal of the same confirmation | Refused | Same request id: the first result. Another request: refused |
-| P8 | `rejected` | Any withdrawal | Refused | Nothing to withdraw |
+**Invoice and ledger** (`competition-service`)
 
-**Fee invoice (`competition-service`)**
+| ID | Operation | Behavior | Implementation and test |
+|---|---|---|---|
+| I1 | Valid full settlement | `settled`, `settled_at` = the confirmation time; credited when the competition is also `Closed, allocated` | `recordPaymentConfirmation`; ledger test "ledger D-167" |
+| I2 | Partial payment | Disabled. An event that is not `fully_settled: true` records nothing; no code writes `partially_paid`; a label already on an invoice is left as it is and is neither settlement nor volume | Test "invoice D-177" |
+| I3 | Full settlement from legitimate evidence | One confirmation states one full settlement, whatever the number of receipts behind it. Settled once, credited once | One credit per confirmation (unique index) and per allocation and party |
+| I4 | Confirmation withdrawn | Status recomputed from the confirmations that still stand; none left: `debt_posted` when debt was posted for the invoice, otherwise `issued`; `settled_at` cleared; credit reversed by an appended row | Tests "withdrawal D-175, D-177", "invoice D-177" |
+| I5 | Valid reconfirmation | `settled` again, dated by the new confirmation; a new credit under its own qualification time | Same tests |
+| I6 | Conflicting additional confirmation | Refused and reported (`fee.settlement_conflict`); nothing changes | Tests "duplicate, conflicting and premature", "invoice D-177" |
+| I7 | Confirmation against a voided invoice | Refused; the invoice is never changed | Test "invoice D-177" |
+| I8 | Withdrawal before its confirmation | The withdrawal is recorded with `confirmation_known = false`. When the confirmation arrives it is kept as evidence, announced as `fee.settlement_rejected` (`confirmation_already_withdrawn`), and never settles or credits, also when the competition closes later. Reconciliation lists a withdrawal whose confirmation never arrived | Test "event order D-177 (I8)" |
 
-| # | From | Event | To (proposed, option b of C.4) | Ledger | Debt and eligibility |
-|---|---|---|---|---|---|
-| I1 | `issued` / `debt_posted` | `payment.confirmed`, full | `settled` | Credit when the competition is `Closed, allocated` | Debt cleared (existing rule) |
-| I2 | `issued` / `debt_posted` | Partial payment | `partially_paid` — **no producer, no rule; not built** | Nothing. A partial payment is never volume | Debt stays (D-032: only full settlement clears it) |
-| I3 | `partially_paid` | Further payments reaching the full amount, then confirmation | `settled` | One credit, at the confirmation | Cleared |
-| I4 | `settled` | `payment.confirmation_withdrawn` (P3) | The status before the confirmation, `settled_at` cleared | Reversal row of the same amount, counting from the next Tehran day | **Open (C-2):** the debt and the restriction return |
-| I5 | status after I4 | `payment.confirmed` with a new id (P6) | `settled` | A new credit, from its own time | Cleared |
-| I6 | `settled` | A second `payment.confirmed` with another id | unchanged | Refused: `fee.settlement_conflict` | — |
-| I7 | `voided` | Any confirmation | unchanged | Refused | — |
-| I8 | any | Withdrawal of a confirmation the ledger never received | unchanged | Recorded; nothing to reverse; reported by reconciliation | — |
+Rules that hold across the matrix:
 
-**Rules that hold in every row**
+- The recomputation reads facts, not the previous status: a confirmation that is withdrawn, refused, duplicated or unknown is never counted.
+- Invoice amount, currency, rate, basis, tariff model, bound configuration version and tier determination are never written by any transition.
+- A reversal counts from the Tehran day after it is recorded, like every ledger row. A day already determined and an invoice already issued never change (D-029, D-166).
+- A withdrawal and a reconfirmation never count twice: a withdrawn credit and its reversal cancel, and the new credit counts from the day after it is recorded.
+- No transition cancels or changes a contract, allocation, commitment, competition or marketplace transaction.
+- Every change of status is appended to `invoice_status_transition` with its cause, the confirmation, the withdrawal and the confirmations that stood.
 
-| Topic | Rule proposed |
+### C.3 Debt and eligibility
+
+- The fee is outstanding until its invoice is fully settled (D-017, D-032). After a withdrawal that leaves no confirmation the invoice is unpaid again and the event `fee.invoice_settlement_changed` says so (`fee_outstanding: true`); after a valid reconfirmation it says `false`.
+- **Gap, not created by this work:** no code posts debt (`invoice.debt_posted_at` is never written; D-017 ties it to commitment signing, which belongs to the unfinished contract flow), and the eligibility decision is taken by identity (`kyc-eligibility.md`), which does not read invoices today. So the status is restored truthfully here, and the participation and organizer bars follow only when that existing, separately owned enforcement is built. No new restriction or penalty is added.
+- Settlement is not an authorization to take part: every other restriction stays as it is.
+
+### C.4 What is not built
+
+| Item | Why |
 |---|---|
-| Revocation and refund | An administrative withdrawal excludes the volume from future determinations. A bank refund is a different event and is not handled by a withdrawal (D-175); its treatment is open (C-6) |
-| Multiple payments for one invoice | The confirmation is one fact about full settlement. Individual transfers are evidence (`payment_receipt`), not confirmations; their sum is checked by the confirming operator, not added by the ledger |
-| Concurrent corrections | One withdrawal per confirmation (unique rule); the second concurrent command is refused or replayed |
-| Duplicate commands | Request id: same request replays, different request refused |
-| History | Fees, invoices amounts and past tier determinations are never recalculated; the reversal counts from the next Tehran day |
-| Contracts, allocations, commitments | Never cancelled or changed by a correction. Any consequence for them is a separate, authorized decision |
-| Authority | Singleton Super Admin only, verified from the operator token (PR #42) and the current session; no caller-stated authority |
-| Reconciliation | Read-only comparison of confirmations and withdrawals in `contract-service` with settlements, corrections and ledger rows in `competition-service`; a difference is reported, never repaired automatically |
-
-Nothing in this matrix is active. The existing ledger function implements I4 as "invoice unchanged" (option a) and stays closed.
-
-### C.5 Decisions needed
-
-| # | Decision |
-|---|---|
-| C-1 | Option 1 or 2 of C.2 |
-| C-2 | Invoice state after a withdrawal (C.4), and its effect on debt and eligibility |
-| C-3 | Approval of the rules in C.3 |
-| C-4 | Authorization to open the command, after the operator-token integration is accepted |
-| C-5 | Approval of the matrix of C.6, in particular P4 to P6 (a withdrawn confirmation frees the invoice for a new one) and I2 (partial payments stay unsupported) |
-| C-6 | Whether a bank refund (P5) has consequences beyond the ledger: debt, eligibility, the contract. Proposed: debt returns, nothing is cancelled automatically |
+| Routes and authorization of the two commands | PR #42 not on `main`; the `contract-service` command client and audience are not provisioned |
+| Outbox publisher of `contract-service` | Starting it needs the broker credentials and deployment change of the infrastructure owner; until then a committed fact stays in the outbox and is not lost |
+| A rejecting command (P2) | Not requested; receipts and their review are not built |
+| Refunds, partial payments | Not authorized (D-177) |
+| Admin screens | None exist for invoices, payments or corrections. The closed Admin API route `api/finance/payment-confirmations/withdraw` still describes the earlier request shape and forwards nothing |
+| Reading reconciliation over HTTP | The route is closed until the operator token is integrated |
 
 ---
 

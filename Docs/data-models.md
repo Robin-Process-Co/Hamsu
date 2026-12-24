@@ -1022,11 +1022,20 @@ Added columns:
 
 Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one credit per confirmation. Partial UNIQUE (`reverses_entry_id`): a credit is reversed at most once.
 
-`volume_correction` — authorized withdrawal of a payment confirmation (D-168).
+`volume_correction` — what this service did with one `payment.confirmation_withdrawn` of `contract-service` (D-168, D-175, D-177). The authoritative withdrawal, with its reason and evidence reference, is `payment_confirmation_withdrawal` in `PG-contract` (§5.4.1). Append-only.
 
-- `correction_id` UUID PK; `idempotency_key` TEXT UNIQUE; `request_fingerprint` TEXT
-- `payment_confirmation_id` TEXT UNIQUE FK → `invoice_settlement`; `invoice_id` UUID FK
-- `actor_id` TEXT NOT NULL (the singleton Super Admin); `reason` TEXT NOT NULL; `evidence`, `before_state`, `after_state` JSONB NOT NULL; `correlation_id` TEXT NULL; `created_at`
+- `correction_id` UUID PK; `withdrawal_id` TEXT UNIQUE (the producer's identifier; one withdrawal is applied once)
+- `payment_confirmation_id` TEXT UNIQUE, deliberately **without** a foreign key: a withdrawal may arrive before its confirmation and must still stop it from counting; `invoice_id` UUID FK
+- `actor_id` TEXT NOT NULL (the operator named by the event envelope); `withdrawn_at` TIMESTAMPTZ (the producer's clock); `created_at` TIMESTAMPTZ (this service's clock)
+- `confirmation_known` BOOLEAN (false when the confirmation had not arrived); `before_state` JSONB
+- `source_event_id` UUID NULL; `correlation_id`, `causation_id` TEXT NULL
+
+`invoice_status_transition` — history of the settlement status of an invoice (D-177). `invoice.status` and `invoice.settled_at` are a projection of the confirmations that still stand; every change is appended here. Append-only.
+
+- `transition_id` UUID PK; `transition_seq` BIGINT identity; `invoice_id` UUID FK
+- `previous_status`, `resulting_status` TEXT; `previous_settled_at`, `resulting_settled_at` TIMESTAMPTZ NULL
+- `cause` TEXT (`payment_confirmed` | `confirmation_withdrawn`); `payment_confirmation_id` TEXT; `correction_id` UUID NULL FK → `volume_correction`
+- `valid_confirmation_ids` JSONB (the confirmations that stood); `source_event_id` UUID NULL; `recorded_at` TIMESTAMPTZ
 
 `party_tier_determination` — the volume and tier of one party on one Tehran day under one bound configuration version; the calculation evidence of the invoices that name it (D-029).
 

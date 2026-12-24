@@ -1,5 +1,4 @@
 -- Decisions D-166 to D-170: settled-volume ledger for the Tiered tariff.
--- V8 is left free for the operator-token contract of the Admin operator lifecycle.
 -- Every table here is append-only: a correction is a new row, never an edit.
 
 -- When the competition reached `Closed, allocated`. Set once, by the transaction that decides it.
@@ -29,24 +28,53 @@ CREATE TRIGGER invoice_settlement_append_only
   BEFORE UPDATE OR DELETE ON invoice_settlement
   FOR EACH ROW EXECUTE FUNCTION append_only_guard();
 
--- Authorized withdrawal of an erroneous payment confirmation (D-168). Immutable.
+-- Withdrawal of a payment confirmation, as stated by contract-service in
+-- `payment.confirmation_withdrawn` (D-168, D-175, D-177). The authoritative record, with its
+-- reason and evidence reference, is in PG-contract; this row is what this service did with it.
+-- `payment_confirmation_id` has no foreign key on purpose: a withdrawal may arrive before
+-- its confirmation, and it must still stop that confirmation from ever counting.
 CREATE TABLE volume_correction (
   correction_id           UUID PRIMARY KEY,
-  idempotency_key         TEXT NOT NULL UNIQUE CHECK (length(idempotency_key) BETWEEN 8 AND 200),
-  request_fingerprint     TEXT NOT NULL,
-  payment_confirmation_id TEXT NOT NULL UNIQUE REFERENCES invoice_settlement (payment_confirmation_id),
+  withdrawal_id           TEXT NOT NULL UNIQUE CHECK (length(withdrawal_id) BETWEEN 1 AND 200),
+  payment_confirmation_id TEXT NOT NULL UNIQUE CHECK (length(payment_confirmation_id) BETWEEN 1 AND 200),
   invoice_id              UUID NOT NULL REFERENCES invoice (invoice_id),
-  -- The singleton Super Admin who authorized it, as authenticated by the Admin backend.
+  -- The operator named by the envelope of the event. Verified by the producer, not here.
   actor_id                TEXT NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 200),
-  reason                  TEXT NOT NULL CHECK (length(reason) BETWEEN 3 AND 2000),
-  evidence                JSONB NOT NULL,
+  withdrawn_at            TIMESTAMPTZ NOT NULL,
+  -- False when the withdrawal was recorded before its confirmation was known here.
+  confirmation_known      BOOLEAN NOT NULL,
   before_state            JSONB NOT NULL,
-  after_state             JSONB NOT NULL,
+  source_event_id         UUID NULL,
   correlation_id          TEXT NULL,
+  causation_id            TEXT NULL,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TRIGGER volume_correction_append_only
   BEFORE UPDATE OR DELETE ON volume_correction
+  FOR EACH ROW EXECUTE FUNCTION append_only_guard();
+
+-- Every change of an invoice's settlement status (D-177). `invoice.status` and
+-- `invoice.settled_at` are a projection of the confirmations that still stand; this table is
+-- its history and is never edited.
+CREATE TABLE invoice_status_transition (
+  transition_id            UUID PRIMARY KEY,
+  transition_seq           BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  invoice_id               UUID NOT NULL REFERENCES invoice (invoice_id),
+  previous_status          TEXT NOT NULL,
+  resulting_status         TEXT NOT NULL,
+  previous_settled_at      TIMESTAMPTZ NULL,
+  resulting_settled_at     TIMESTAMPTZ NULL,
+  cause                    TEXT NOT NULL CHECK (cause IN ('payment_confirmed', 'confirmation_withdrawn')),
+  payment_confirmation_id  TEXT NOT NULL,
+  correction_id            UUID NULL REFERENCES volume_correction (correction_id),
+  -- The confirmations that stood when the status was computed.
+  valid_confirmation_ids   JSONB NOT NULL,
+  source_event_id          UUID NULL,
+  recorded_at              TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX invoice_status_transition_invoice_idx ON invoice_status_transition (invoice_id, transition_seq);
+CREATE TRIGGER invoice_status_transition_append_only
+  BEFORE UPDATE OR DELETE ON invoice_status_transition
   FOR EACH ROW EXECUTE FUNCTION append_only_guard();
 
 -- The ledger. `trading_party_id` is the party identity of the identity service, the same

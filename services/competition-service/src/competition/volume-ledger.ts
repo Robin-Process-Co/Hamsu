@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { Frac, mustNumeric, parseDecimal } from "../domain/decimal";
 import { parseSchedule, selectTier, volumeWindow, VOLUME_TIME_ZONE, type Tier } from "../domain/tiered";
 import { query, withTransaction, type Db } from "../infra/db";
-import { badRequest, conflict, notFound, requireUuid } from "../infra/errors";
+import { badRequest, conflict, requireUuid } from "../infra/errors";
 import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent } from "../infra/outbox";
 import { dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
@@ -17,7 +17,8 @@ import { dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
  *   authorized confirmation. The two liable parties qualify independently.
  * - The party is the identity service's party id: the same for all of its representatives
  *   and for its organizer and participant roles. No other identity is derived here.
- * - Rows are appended, never changed. A correction is a reversal row.
+ * - Rows are appended, never changed. A correction is a reversal row, written when
+ *   contract-service announces that a confirmation was withdrawn (D-175, D-177).
  * - A row counts from the Tehran day after it is recorded, so a tier never moves during a day.
  * - Writers of one competition are serialized by the competition lock, and writers and tier
  *   determinations of one party by the party lock, so neither a credit nor a day's evidence
@@ -135,6 +136,76 @@ export async function recordClosedAllocated(db: PoolClient, opportunityId: strin
   await creditQualifying(db, "i.opportunity_id = $1", [opportunityId], clock);
 }
 
+export type SettlementCause = {
+  cause: "payment_confirmed" | "confirmation_withdrawn";
+  paymentConfirmationId: string;
+  correctionId: string | null;
+  eventId: string | null;
+};
+export type SettlementState = { status: string; settledAt: string | null };
+
+/**
+ * Sets the invoice's settlement status from the confirmations that still stand (Decision D-177).
+ *
+ * - At least one confirmation that is not withdrawn: `settled`, dated by the earliest of them.
+ * - None, and the invoice was `settled`: back to the unpaid status of the approved lifecycle,
+ *   `debt_posted` when debt was posted for it and `issued` otherwise. It is derived from the
+ *   invoice's own facts, not copied from what the status was before.
+ * - None, and the invoice was not `settled`: unchanged. No code here writes `partially_paid`;
+ *   a label already on the invoice is left as it is, and a partial payment settles nothing.
+ * - A voided invoice is never changed.
+ *
+ * Amount, currency, rate, basis and tier determination are never touched. Every change is
+ * appended to `invoice_status_transition` and announced as `fee.invoice_settlement_changed`.
+ * The caller holds the competition lock.
+ */
+export async function recomputeInvoiceSettlement(db: PoolClient, invoiceId: string, clock: Clock, why: SettlementCause): Promise<{ changed: boolean; previous: SettlementState; resulting: SettlementState }> {
+  const invoice = (await query<{ status: string; settled_at: Date | null; debt_posted_at: Date | null; liable_party_id: string; allocation_id: string }>(
+    "SELECT status, settled_at, debt_posted_at, liable_party_id, allocation_id FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
+  ))[0];
+  if (!invoice) throw new Error("Invoice is not known yet");
+  const previous: SettlementState = { status: invoice.status, settledAt: invoice.settled_at?.toISOString() ?? null };
+  if (invoice.status === "voided") return { changed: false, previous, resulting: previous };
+  const valid = await query<{ payment_confirmation_id: string; confirmed_at: Date }>(
+    `SELECT s.payment_confirmation_id, s.confirmed_at FROM invoice_settlement s
+      WHERE s.invoice_id = $1 AND ${UNWITHDRAWN} ORDER BY s.confirmed_at, s.payment_confirmation_id`,
+    [invoiceId],
+    db,
+  );
+  const resulting: SettlementState = valid.length > 0
+    ? { status: "settled", settledAt: valid[0].confirmed_at.toISOString() }
+    : { status: invoice.status === "settled" ? (invoice.debt_posted_at ? "debt_posted" : "issued") : invoice.status, settledAt: null };
+  if (resulting.status === previous.status && resulting.settledAt === previous.settledAt) return { changed: false, previous, resulting };
+
+  await query("UPDATE invoice SET status = $2, settled_at = $3, updated_at = $4 WHERE invoice_id = $1", [invoiceId, resulting.status, resulting.settledAt, clock.iso], db);
+  const transitionId = randomUUID();
+  await query(
+    `INSERT INTO invoice_status_transition
+       (transition_id, invoice_id, previous_status, resulting_status, previous_settled_at, resulting_settled_at, cause,
+        payment_confirmation_id, correction_id, valid_confirmation_ids, source_event_id, recorded_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12)`,
+    [
+      transitionId, invoiceId, previous.status, resulting.status, previous.settledAt, resulting.settledAt, why.cause, why.paymentConfirmationId,
+      why.correctionId, JSON.stringify(valid.map((v) => v.payment_confirmation_id)), why.eventId, clock.iso,
+    ],
+    db,
+  );
+  await enqueueEvent(db, {
+    eventType: "fee.invoice_settlement_changed",
+    aggregateId: invoiceId,
+    actorId: "system",
+    payload: {
+      transition_id: transitionId, invoice_id: invoiceId, allocation_id: invoice.allocation_id, trading_party_id: invoice.liable_party_id,
+      previous_status: previous.status, resulting_status: resulting.status, previous_settled_at: previous.settledAt,
+      resulting_settled_at: resulting.settledAt, cause: why.cause, payment_confirmation_id: why.paymentConfirmationId,
+      correction_id: why.correctionId,
+      // Decisions D-017 and D-032: the fee is outstanding until the invoice is fully settled.
+      fee_outstanding: resulting.status !== "settled",
+    },
+  });
+  return { changed: true, previous, resulting };
+}
+
 export type PaymentConfirmationInput = {
   invoiceId: string;
   paymentConfirmationId: string;
@@ -151,11 +222,16 @@ export type PaymentConfirmationInput = {
 };
 export type PaymentOutcome =
   | "credited" | "recorded" | "ignored_partial" | "duplicate" | "conflict"
+  /** The confirmation was withdrawn before it arrived here. It is kept as evidence and never counts (D-177, I8). */
+  | "withdrawn_before_arrival"
   /** Decision D-174: a confirmation or payment dated after this service's clock is refused. No tolerance, no override. */
   | "rejected_future_dated";
 
 /** A refused event leaves evidence and nothing else: no settlement, no status change, no volume. */
-async function refuse(db: PoolClient, input: PaymentConfirmationInput, eventType: string, reason: string, outcome: PaymentOutcome, detail: Record<string, unknown> = {}): Promise<{ outcome: PaymentOutcome }> {
+async function refuse<O extends string>(
+  db: PoolClient, input: { invoiceId: string; paymentConfirmationId: string; eventId: string | null }, eventType: string, reason: string, outcome: O,
+  detail: Record<string, unknown> = {},
+): Promise<{ outcome: O }> {
   await enqueueEvent(db, {
     eventType,
     aggregateId: input.invoiceId,
@@ -166,8 +242,7 @@ async function refuse(db: PoolClient, input: PaymentConfirmationInput, eventType
 }
 
 /**
- * DRAFT consumer contract (FEE-payment-confirmed-contract.md). `payment.confirmed` is an
- * event of contract-service (D-110) whose payload is not final. A credit needs all of:
+ * Consumer of `payment.confirmed`, version 1, of contract-service (D-110, D-176). A credit needs all of:
  * `invoice_id`, `payment_confirmation_id`, `confirmed_at` and `fully_settled: true`.
  * A partial or unconfirmed payment credits nothing. Statements about the allocation, the
  * party, the amount and the currency are checked against this service's own invoice and
@@ -218,7 +293,19 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
     if (input.tradingPartyId && input.tradingPartyId !== invoice.liable_party_id) return refuse(db, input, "fee.settlement_conflict", "trading_party_mismatch", "conflict");
     if (input.currency && input.currency !== invoice.currency) return refuse(db, input, "fee.settlement_conflict", "currency_mismatch", "conflict");
     if (statedAmount && !statedAmount.eq(mustNumeric(invoice.fee_amount_irr))) return refuse(db, input, "fee.settlement_conflict", "amount_mismatch", "conflict");
-    // Decision D-110: at most one successful confirmation per invoice. A second one is evidence of a fault upstream.
+    // A confirmation whose withdrawal arrived first (D-177, I8): it is kept, because it did happen,
+    // and it settles nothing and credits nothing, now or when the competition closes.
+    const withdrawn = (await query<{ correction_id: string }>("SELECT correction_id FROM volume_correction WHERE payment_confirmation_id = $1", [input.paymentConfirmationId], db))[0];
+    if (withdrawn) {
+      await query(
+        `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, paid_at, source_event_id, source, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, 'event', $6)`,
+        [input.paymentConfirmationId, input.invoiceId, new Date(confirmedMs).toISOString(), paidMs === null ? null : new Date(paidMs).toISOString(), input.eventId, clock.iso],
+        db,
+      );
+      return refuse(db, input, "fee.settlement_rejected", "confirmation_already_withdrawn", "withdrawn_before_arrival", { correction_id: withdrawn.correction_id });
+    }
+    // Decision D-110: at most one confirmation in force per invoice. A second one is evidence of a fault upstream.
     const other = await query(`SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = $1 AND ${UNWITHDRAWN}`, [input.invoiceId], db);
     if (other.length > 0) return refuse(db, input, "fee.settlement_conflict", "second_confirmation_for_invoice", "conflict");
 
@@ -228,12 +315,7 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
       [input.paymentConfirmationId, input.invoiceId, new Date(confirmedMs).toISOString(), paidMs === null ? null : new Date(paidMs).toISOString(), input.eventId, clock.iso],
       db,
     );
-    await query(
-      `UPDATE invoice SET status = 'settled', settled_at = $2, updated_at = $3
-        WHERE invoice_id = $1 AND status IN ('issued', 'debt_posted', 'partially_paid')`,
-      [input.invoiceId, new Date(confirmedMs).toISOString(), clock.iso],
-      db,
-    );
+    await recomputeInvoiceSettlement(db, input.invoiceId, clock, { cause: "payment_confirmed", paymentConfirmationId: input.paymentConfirmationId, correctionId: null, eventId: input.eventId });
     const credited = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
     return { outcome: credited.length ? "credited" : "recorded" };
   });
@@ -375,112 +457,132 @@ export async function determineTiers(db: PoolClient, partyIds: string[], conditi
 }
 
 // ---------------------------------------------------------------------------------------
-// Correction of an erroneous payment confirmation (Decision D-168)
+// Withdrawal of a payment confirmation (Decisions D-168, D-175, D-177)
 // ---------------------------------------------------------------------------------------
 
-export type CorrectionInput = {
-  idempotencyKey: string;
+export type ConfirmationWithdrawalInput = {
+  /** Identifier of the withdrawal in contract-service. One withdrawal is applied once. */
+  withdrawalId: string;
   paymentConfirmationId: string;
   invoiceId: string;
-  /** The credit the confirmation produced; null when it produced none yet. */
-  ledgerEntryId: string | null;
-  reason: string;
-  evidence: Record<string, unknown>;
-  /** The singleton Super Admin, as authenticated by the Admin backend. */
+  /** The producer's clock at the withdrawal. Evidence only: this service orders by its own clock. */
+  withdrawnAt: string;
+  /** The operator named by the event envelope. */
   actorId: string;
-  correlationId: string | null;
+  eventId: string | null;
+  correlationId?: string | null;
+  causationId?: string | null;
+  /** Optional statements of the event. When present they must agree with the invoice. */
+  allocationId?: string | null;
+  tradingPartyId?: string | null;
+  amountIrr?: string | null;
+  currency?: string | null;
 };
-
-export type CorrectionResult = { correctionId: string; reversalEntryId: string | null; replayed: boolean; before: unknown; after: unknown };
-
-function evidenceOf(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("EVIDENCE_REQUIRED", "Supporting evidence is required");
-  const evidence = value as Record<string, unknown>;
-  const reference = typeof evidence.reference === "string" ? evidence.reference.trim() : "";
-  if (reference.length < 3 || reference.length > 500 || JSON.stringify(evidence).length > 8000) {
-    throw badRequest("EVIDENCE_REQUIRED", "Supporting evidence with a reference is required");
-  }
-  return evidence;
-}
+export type WithdrawalOutcome =
+  /** The confirmation's credit was reversed. */
+  | "reversed"
+  /** The confirmation was known and had produced no credit. */
+  | "withdrawn"
+  /** The confirmation is not known here yet; the withdrawal is kept so that it can never count. */
+  | "recorded_before_confirmation"
+  | "duplicate" | "conflict";
 
 /**
- * Withdraws one payment confirmation. The confirmation stops counting: its credit, if any,
- * is reversed by an appended row. Nothing is edited, no past determination or invoice is
- * recalculated, and the reversal counts from the next Tehran day like every ledger row.
+ * Applies one `payment.confirmation_withdrawn` of contract-service. There is no correction
+ * command in this service: the only authoritative withdrawal is the one recorded where the
+ * confirmation lives (D-175), and this is its consequence here.
+ *
+ * - The confirmation stops counting. Its credit, if any, is reversed by an appended row that
+ *   counts from the next Tehran day, like every ledger row. Nothing is edited and no past
+ *   determination or invoice is recalculated.
+ * - The invoice's settlement status is recomputed from the confirmations that still stand.
+ * - It is not a refund and it changes no contract, allocation or commitment.
+ * - A withdrawal that arrives before its confirmation is recorded all the same; the
+ *   confirmation is then kept as evidence when it arrives and never settles or credits.
  */
-export async function withdrawPaymentConfirmation(input: CorrectionInput, clockFn: ClockFn = dbClock): Promise<CorrectionResult> {
-  const key = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
-  if (key.length < 8 || key.length > 200) throw badRequest("IDEMPOTENCY_KEY_REQUIRED", "An idempotency key is required");
-  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if (reason.length < 3 || reason.length > 2000) throw badRequest("REASON_REQUIRED", "A recorded reason is required");
-  const evidence = evidenceOf(input.evidence);
+export async function recordConfirmationWithdrawal(input: ConfirmationWithdrawalInput, clockFn: ClockFn = dbClock): Promise<{ outcome: WithdrawalOutcome; correctionId: string | null; reversalEntryId: string | null }> {
+  const withdrawalId = typeof input.withdrawalId === "string" ? input.withdrawalId.trim() : "";
   const confirmationId = typeof input.paymentConfirmationId === "string" ? input.paymentConfirmationId.trim() : "";
-  if (!confirmationId) throw badRequest("VALIDATION_FAILED", "paymentConfirmationId is required");
-  const invoiceId = requireUuid(input.invoiceId, "invoiceId");
-  const ledgerEntryId = input.ledgerEntryId === null || input.ledgerEntryId === undefined ? null : requireUuid(input.ledgerEntryId, "ledgerEntryId");
-  const fingerprint = createHash("sha256")
-    .update(JSON.stringify([confirmationId, invoiceId, ledgerEntryId, reason, evidence, input.actorId]))
-    .digest("hex");
+  if (!withdrawalId || withdrawalId.length > 200) throw new Error("Event payload field withdrawal_id is missing");
+  if (!confirmationId || confirmationId.length > 200) throw new Error("Event payload field payment_confirmation_id is missing");
+  const withdrawnMs = Date.parse(input.withdrawnAt);
+  if (!Number.isFinite(withdrawnMs)) throw new Error("Event payload field withdrawn_at is not a time");
+  const actorId = typeof input.actorId === "string" && input.actorId.trim() ? input.actorId.trim().slice(0, 200) : "";
+  if (!actorId) throw new Error("Event actor_id is missing");
+  const statedAmount = input.amountIrr === null || input.amountIrr === undefined ? null : parseDecimal(input.amountIrr);
+  if (input.amountIrr !== null && input.amountIrr !== undefined && !statedAmount) throw new Error("Event payload field amount is not a decimal string");
+  const invoiceId = requireUuid(input.invoiceId, "invoice_id");
+  const named = { invoiceId, paymentConfirmationId: confirmationId, eventId: input.eventId };
+  const none = { correctionId: null, reversalEntryId: null };
 
   return withTransaction(async (db) => {
-    const clock = await clockFn(db);
-    // One correction at a time per key, also while the first request is still running.
-    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 168))", [key]);
-    const replay = (await query<{ correction_id: string; request_fingerprint: string; before_state: unknown; after_state: unknown }>(
-      "SELECT correction_id, request_fingerprint, before_state, after_state FROM volume_correction WHERE idempotency_key = $1", [key], db,
-    ))[0];
-    if (replay) {
-      if (replay.request_fingerprint !== fingerprint) throw conflict("IDEMPOTENCY_KEY_REUSED", "This key was used for a different correction");
-      const reversal = (await query<{ entry_id: string }>("SELECT entry_id FROM party_volume_entry WHERE correction_id = $1", [replay.correction_id], db))[0];
-      return { correctionId: replay.correction_id, reversalEntryId: reversal?.entry_id ?? null, replayed: true, before: replay.before_state, after: replay.after_state };
-    }
-
+    // An unknown invoice is retried: the withdrawal may have overtaken the allocation.
     const known = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM invoice WHERE invoice_id = $1", [invoiceId], db))[0];
-    if (known) await lockCompetition(db, known.opportunity_id);
-    const invoice = (await query<{ invoice_id: string; status: string; settled_at: Date | null; liable_party_id: string }>(
-      "SELECT invoice_id, status, settled_at, liable_party_id FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
+    if (!known) throw new Error("Invoice is not known yet");
+    // The same lock as confirmations and the closing transaction: one of them at a time per competition.
+    await lockCompetition(db, known.opportunity_id);
+    const clock = await clockFn(db);
+    const invoice = (await query<{ status: string; settled_at: Date | null; allocation_id: string; liable_party_id: string; fee_amount_irr: string; currency: string }>(
+      "SELECT status, settled_at, allocation_id, liable_party_id, fee_amount_irr::text, currency FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
     ))[0];
+    if (!invoice) throw new Error("Invoice is not known yet");
+
+    const applied = (await query<{ correction_id: string; payment_confirmation_id: string; invoice_id: string }>(
+      "SELECT correction_id, payment_confirmation_id, invoice_id FROM volume_correction WHERE withdrawal_id = $1", [withdrawalId], db,
+    ))[0];
+    if (applied) {
+      // A redelivery. The same withdrawal naming something else is a fault upstream.
+      if (applied.payment_confirmation_id !== confirmationId || applied.invoice_id !== invoiceId) {
+        return { ...(await refuse(db, named, "fee.settlement_conflict", "withdrawal_id_reused", "conflict" as const, { withdrawal_id: withdrawalId })), ...none };
+      }
+      const reversal = (await query<{ entry_id: string }>("SELECT entry_id FROM party_volume_entry WHERE correction_id = $1", [applied.correction_id], db))[0];
+      return { outcome: "duplicate" as const, correctionId: applied.correction_id, reversalEntryId: reversal?.entry_id ?? null };
+    }
+    if ((await query("SELECT 1 FROM volume_correction WHERE payment_confirmation_id = $1", [confirmationId], db)).length > 0) {
+      return { ...(await refuse(db, named, "fee.settlement_conflict", "second_withdrawal_for_confirmation", "conflict" as const, { withdrawal_id: withdrawalId })), ...none };
+    }
+    // The event may not disagree with the invoice it names.
+    const mismatch =
+      input.allocationId && input.allocationId !== invoice.allocation_id ? "allocation_mismatch"
+      : input.tradingPartyId && input.tradingPartyId !== invoice.liable_party_id ? "trading_party_mismatch"
+      : input.currency && input.currency !== invoice.currency ? "currency_mismatch"
+      : statedAmount && !statedAmount.eq(mustNumeric(invoice.fee_amount_irr)) ? "amount_mismatch"
+      : null;
+    if (mismatch) return { ...(await refuse(db, named, "fee.settlement_conflict", mismatch, "conflict" as const, { withdrawal_id: withdrawalId })), ...none };
     const settlement = (await query<{ invoice_id: string; confirmed_at: Date }>(
       "SELECT invoice_id, confirmed_at FROM invoice_settlement WHERE payment_confirmation_id = $1", [confirmationId], db,
     ))[0];
-    if (!invoice || !settlement || settlement.invoice_id !== invoiceId) throw notFound("Payment confirmation not found for this invoice");
-    if ((await query("SELECT 1 FROM volume_correction WHERE payment_confirmation_id = $1", [confirmationId], db)).length > 0) {
-      throw conflict("CONFIRMATION_ALREADY_WITHDRAWN", "This payment confirmation was already withdrawn");
+    if (settlement && settlement.invoice_id !== invoiceId) {
+      return { ...(await refuse(db, named, "fee.settlement_conflict", "confirmation_of_another_invoice", "conflict" as const, { withdrawal_id: withdrawalId })), ...none };
     }
 
     await lockParties(db, [invoice.liable_party_id]);
     const credit = (await query<{
       entry_id: string; trading_party_id: string; side: Side; allocation_id: string; opportunity_id: string; amount_irr: string;
-      closed_allocated_at: Date; settled_at: Date; qualified_at: Date; recorded_at: Date;
+      closed_allocated_at: Date; settled_at: Date; qualified_at: Date;
     }>(
-      `SELECT entry_id, trading_party_id, side, allocation_id, opportunity_id, amount_irr::text, closed_allocated_at, settled_at, qualified_at, recorded_at
+      `SELECT entry_id, trading_party_id, side, allocation_id, opportunity_id, amount_irr::text, closed_allocated_at, settled_at, qualified_at
          FROM party_volume_entry WHERE payment_confirmation_id = $1 AND entry_type <> 'reversal'`,
       [confirmationId],
       db,
     ))[0];
-    // The request must name the ledger row it withdraws, and must not name one that does not exist.
-    if ((credit?.entry_id ?? null) !== ledgerEntryId) {
-      throw conflict("LEDGER_REFERENCE_MISMATCH", "The ledger reference does not match the confirmation's ledger entry");
-    }
 
     const correctionId = randomUUID();
     const reversalEntryId = credit ? randomUUID() : null;
     const before = {
-      paymentConfirmationId: confirmationId, confirmationCounts: true, confirmedAt: settlement.confirmed_at.toISOString(),
-      invoiceId, invoiceStatus: invoice.status, invoiceSettledAt: invoice.settled_at?.toISOString() ?? null,
+      confirmationKnown: Boolean(settlement), confirmedAt: settlement?.confirmed_at.toISOString() ?? null,
+      invoiceStatus: invoice.status, invoiceSettledAt: invoice.settled_at?.toISOString() ?? null,
       ledgerEntryId: credit?.entry_id ?? null, creditedAmountIrr: credit?.amount_irr ?? null, tradingPartyId: invoice.liable_party_id,
-    };
-    const after = {
-      ...before, confirmationCounts: false, reversalEntryId, reversedAmountIrr: credit ? `-${credit.amount_irr}` : null,
-      // No approved rule moves an invoice out of `settled`; the invoice row is left as it is.
-      invoiceStatus: invoice.status, recordedAt: clock.iso, counts: "from the Tehran day after it is recorded",
     };
     await query(
       `INSERT INTO volume_correction
-         (correction_id, idempotency_key, request_fingerprint, payment_confirmation_id, invoice_id, actor_id, reason, evidence,
-          before_state, after_state, correlation_id, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12)`,
-      [correctionId, key, fingerprint, confirmationId, invoiceId, input.actorId, reason, JSON.stringify(evidence), JSON.stringify(before), JSON.stringify(after), input.correlationId, clock.iso],
+         (correction_id, withdrawal_id, payment_confirmation_id, invoice_id, actor_id, withdrawn_at, confirmation_known, before_state,
+          source_event_id, correlation_id, causation_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)`,
+      [
+        correctionId, withdrawalId, confirmationId, invoiceId, actorId, new Date(withdrawnMs).toISOString(), Boolean(settlement),
+        JSON.stringify(before), input.eventId, input.correlationId ?? null, input.causationId ?? null, clock.iso,
+      ],
       db,
     );
     if (credit && reversalEntryId) {
@@ -494,24 +596,42 @@ export async function withdrawPaymentConfirmation(input: CorrectionInput, clockF
         [
           reversalEntryId, credit.trading_party_id, credit.side, credit.allocation_id, invoiceId, credit.opportunity_id, confirmationId,
           credit.entry_id, correctionId, credit.amount_irr, credit.closed_allocated_at.toISOString(), credit.settled_at.toISOString(),
-          credit.qualified_at.toISOString(), clock.iso, JSON.stringify({ correctionId, reversesEntryId: credit.entry_id }),
+          credit.qualified_at.toISOString(), clock.iso, JSON.stringify({ correctionId, withdrawalId, reversesEntryId: credit.entry_id }),
         ],
         db,
       );
     }
+    const settlementChange = await recomputeInvoiceSettlement(db, invoiceId, clock, { cause: "confirmation_withdrawn", paymentConfirmationId: confirmationId, correctionId, eventId: input.eventId });
     await enqueueEvent(db, {
       eventType: "fee.payment_confirmation_withdrawn",
       aggregateId: invoiceId,
-      actorId: input.actorId,
-      correlationId: input.correlationId,
+      actorId,
+      correlationId: input.correlationId ?? null,
       payload: {
-        correction_id: correctionId, invoice_id: invoiceId, payment_confirmation_id: confirmationId,
-        reversal_entry_id: reversalEntryId, reversed_entry_id: credit?.entry_id ?? null, trading_party_id: invoice.liable_party_id,
+        correction_id: correctionId, withdrawal_id: withdrawalId, invoice_id: invoiceId, payment_confirmation_id: confirmationId,
+        confirmation_known: Boolean(settlement), reversal_entry_id: reversalEntryId, reversed_entry_id: credit?.entry_id ?? null,
+        trading_party_id: invoice.liable_party_id, previous_invoice_status: settlementChange.previous.status,
+        resulting_invoice_status: settlementChange.resulting.status, source_event_id: input.eventId,
       },
     });
-    return { correctionId, reversalEntryId, replayed: false, before, after };
+    return { outcome: credit ? "reversed" as const : settlement ? "withdrawn" as const : "recorded_before_confirmation" as const, correctionId, reversalEntryId };
   });
 }
+
+export const onPaymentConfirmationWithdrawn: EventHandler = async (envelope) => {
+  const p = envelope.payload;
+  for (const field of ["withdrawal_id", "payment_confirmation_id", "invoice_id", "withdrawn_at"]) {
+    if (typeof p[field] !== "string" || !p[field]) throw new Error(`Event payload field ${field} is missing`);
+  }
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+  await recordConfirmationWithdrawal({
+    withdrawalId: p.withdrawal_id as string, paymentConfirmationId: p.payment_confirmation_id as string,
+    invoiceId: requireUuid(p.invoice_id, "invoice_id"), withdrawnAt: p.withdrawn_at as string,
+    actorId: text(envelope.actor_id) ?? "", eventId: envelope.event_id, correlationId: text(envelope.correlation_id),
+    causationId: text(p.causation_id), allocationId: text(p.allocation_id), tradingPartyId: text(p.trading_party_id),
+    amountIrr: text(p.amount), currency: text(p.currency),
+  });
+};
 
 // ---------------------------------------------------------------------------------------
 // Reconciliation and historical import (Decision D-169)
@@ -525,8 +645,16 @@ export type Reconciliation = {
   missingCredits: Array<{ invoiceId: string; allocationId: string; opportunityId: string; tradingPartyId: string; reason: string }>;
   /** Rows recorded on a later Tehran day than the day they qualified: they counted late. */
   lateEntries: Array<{ entryId: string; tradingPartyId: string; qualifiedAt: string; recordedAt: string }>;
-  /** Invoices marked settled with no recorded confirmation: their settlement cannot be verified. */
+  /** Invoices marked settled with no confirmation in force: their settlement cannot be verified. */
   settledWithoutConfirmation: string[];
+  /** Invoices with a confirmation in force that are not marked settled. */
+  unsettledWithConfirmation: string[];
+  /** Credits that still count although their confirmation was withdrawn. */
+  creditsOfWithdrawnConfirmations: Array<{ entryId: string; paymentConfirmationId: string; tradingPartyId: string }>;
+  /** Withdrawals whose confirmation has never arrived here. */
+  withdrawalsWithoutConfirmation: Array<{ correctionId: string; withdrawalId: string; paymentConfirmationId: string; invoiceId: string }>;
+  /** Invoices with more than one confirmation in force. */
+  invoicesWithSeveralConfirmations: string[];
   entryCount: number;
 };
 
@@ -555,8 +683,34 @@ export async function reconcileLedger(db: Db): Promise<Reconciliation> {
   );
   const unverified = await query<{ invoice_id: string }>(
     `SELECT i.invoice_id FROM invoice i
-      WHERE i.status = 'settled' AND NOT EXISTS (SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = i.invoice_id)
+      WHERE i.status = 'settled' AND NOT EXISTS (SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = i.invoice_id AND ${UNWITHDRAWN})
       ORDER BY i.invoice_id`,
+    [],
+    db,
+  );
+  const unsettled = await query<{ invoice_id: string }>(
+    `SELECT i.invoice_id FROM invoice i
+      WHERE i.status NOT IN ('settled', 'voided') AND EXISTS (SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = i.invoice_id AND ${UNWITHDRAWN})
+      ORDER BY i.invoice_id`,
+    [],
+    db,
+  );
+  const staleCredits = await query<{ entry_id: string; payment_confirmation_id: string; trading_party_id: string }>(
+    `SELECT e.entry_id, e.payment_confirmation_id, e.trading_party_id FROM party_volume_entry e
+      WHERE ${LIVE_CREDIT} AND EXISTS (SELECT 1 FROM volume_correction c WHERE c.payment_confirmation_id = e.payment_confirmation_id)
+      ORDER BY e.entry_seq`,
+    [],
+    db,
+  );
+  const orphanWithdrawals = await query<{ correction_id: string; withdrawal_id: string; payment_confirmation_id: string; invoice_id: string }>(
+    `SELECT c.correction_id, c.withdrawal_id, c.payment_confirmation_id, c.invoice_id FROM volume_correction c
+      WHERE NOT EXISTS (SELECT 1 FROM invoice_settlement s WHERE s.payment_confirmation_id = c.payment_confirmation_id)
+      ORDER BY c.created_at, c.correction_id`,
+    [],
+    db,
+  );
+  const several = await query<{ invoice_id: string }>(
+    `SELECT s.invoice_id FROM invoice_settlement s WHERE ${UNWITHDRAWN} GROUP BY s.invoice_id HAVING count(*) > 1 ORDER BY s.invoice_id`,
     [],
     db,
   );
@@ -571,6 +725,10 @@ export async function reconcileLedger(db: Db): Promise<Reconciliation> {
     })),
     lateEntries: late.map((l) => ({ entryId: l.entry_id, tradingPartyId: l.trading_party_id, qualifiedAt: l.qualified_at.toISOString(), recordedAt: l.recorded_at.toISOString() })),
     settledWithoutConfirmation: unverified.map((u) => u.invoice_id),
+    unsettledWithConfirmation: unsettled.map((u) => u.invoice_id),
+    creditsOfWithdrawnConfirmations: staleCredits.map((c) => ({ entryId: c.entry_id, paymentConfirmationId: c.payment_confirmation_id, tradingPartyId: c.trading_party_id })),
+    withdrawalsWithoutConfirmation: orphanWithdrawals.map((w) => ({ correctionId: w.correction_id, withdrawalId: w.withdrawal_id, paymentConfirmationId: w.payment_confirmation_id, invoiceId: w.invoice_id })),
+    invoicesWithSeveralConfirmations: several.map((s) => s.invoice_id),
     entryCount: Number(total[0].n),
   };
 }
