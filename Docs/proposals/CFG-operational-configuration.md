@@ -11,7 +11,7 @@
 | Published versions, entries, outbox, consumer status, immutability triggers | `services/config-service/flyway/sql/V2__config_store.sql` | Implemented |
 | Typed setting registry | `services/config-service/src/config/registry.ts` | Implemented |
 | Publication, validation, history and retrieval APIs (`/internal/config`, not in Kong) | `services/config-service/src` | Implemented |
-| Synchronization: start, event, reconciliation, atomic replacement, forward-only versions | `services/{opportunity,competition}-service/src/infra/config-sync.ts`, `V6__config_sync_state.sql` | Implemented |
+| Synchronization: start, event, reconciliation, atomic replacement, forward-only versions | `services/{opportunity,competition}-service/src/infra/config-sync.ts`, `V7__config_sync_state.sql`, `V8__fee_conditions_and_sync_policy.sql` | Implemented |
 | Drafts, approvals, publication, audit, four permission keys, screens in Persian and English | `admin/src/lib/config-*.ts`, `admin/src/pages/api/config`, `admin/src/pages/system/configuration` | Implemented |
 | Runtime wiring: Compose service, databases, Admin IdP client `CONFIG_COMMAND_*`, Vault secret | Agent1 | Not deployed |
 | Service credential for consumer retrieval | Owner decision, then Agent1 | OPEN (§6) |
@@ -187,14 +187,14 @@ Merging does not deploy. Each step below needs its own authorization and is Agen
 | Step | Action | Check |
 |---|---|---|
 | 1 | Build `config-service` from the merged commit; record the image digest; run the D-132 scans on it | Digest recorded; scan result reported with its date |
-| 2 | Flyway: `config` V2; `opportunity` and `competition` V6 | `flyway validate`; a second `migrate` reports nothing to do |
+| 2 | Flyway: `config` V2 and V3; `opportunity` and `competition` V7 and V8 (V6 is the operator-token table of PR #42, which merges first) | `flyway validate`; a second `migrate` reports nothing to do |
 | 3 | Start `config-service` with database and RabbitMQ only | `/health` and `/ready` 200; `/internal/config/current` without a token 401; through Kong 404 |
 | 4 | Admin command client and its Vault secret; set the `CONFIG_COMMAND_*` variables | Admin screen loads for an operator holding `config:view`; version 0 |
 | 5 | Consumer read clients and secrets (after the issuer decision); set the `CONFIG_*` variables and `CONFIG_RECONCILE_SECONDS` | `/ready/config` 503 with `appliedVersionNo` 0 and no error: nothing is published yet |
 | 6 | Two real operators receive the keys through the audited grant screen | Grants in the audit history; the Super Admin holds none |
 | 7 | First publication: operator A drafts, operator B approves and publishes | Version 1; both consumers report it; `/ready/config` 200 |
 
-**Order and compatibility.** V2 and V6 only add tables and columns. A consumer started without the `CONFIG_*` variables behaves as it does today: it does not synchronize and its local model is untouched. So the services can be replaced one at a time, in any order, before step 5. After step 5 a consumer replaces its whole local model with the published snapshot: any row placed in `config_local_read_model` by hand disappears at the first synchronization of version 1.
+**Order and compatibility.** These migrations only add tables and columns. A consumer started without the `CONFIG_*` variables behaves as it does today: it does not synchronize and its local model is untouched. So the services can be replaced one at a time, in any order, before step 5. After step 5 a consumer replaces its whole local model with the published snapshot: any row placed in `config_local_read_model` by hand disappears at the first synchronization of version 1.
 
 **Rollback.** Before step 7: redeploy the previous commit; the added tables stay unused; no data migration back is needed. After step 7: published versions are never deleted. A wrong value is corrected by a new approved publication. Rolling the code back leaves the last applied version in each consumer's local model.
 
