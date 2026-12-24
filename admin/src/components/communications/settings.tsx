@@ -176,7 +176,7 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
-        {// A reminder goes to the recipients of the alert it repeats, so it has no route of its own.
+        {/* A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
         {Object.entries(EVENTS).filter(([eventType]) => eventType !== "config.sync_reminder").map(([eventType, label]) => (
           <Panel key={eventType} title={label}>
             {(["sms", "email"] as const).map((channel) => (
