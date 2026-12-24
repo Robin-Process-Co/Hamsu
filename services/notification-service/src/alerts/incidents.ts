@@ -14,6 +14,11 @@ export const DELIVERY_TTL_HOURS = 24;
 
 /** Publication and activation are commands of this service alone. */
 const RESTRICTING_SERVICE = "opportunity-service";
+const STOPPED_BY_TEXT = ["opportunity.publication", "competition.activation"];
+
+/** Whether both stops the critical text names are in force. An older publisher names only itself. */
+const stopsAsStated = (service: string, operations: string[] | null) =>
+  operations ? STOPPED_BY_TEXT.every((o) => operations.includes(o)) : service === RESTRICTING_SERVICE;
 
 const SERVICE_NAMES: Record<string, string> = {
   "opportunity-service": "فرصت‌ها",
@@ -70,6 +75,7 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
       dedupeKey: alert.dedupeKey,
       messageClass: alert.eventType === "config.sync_recovered" ? "non_critical" : "critical",
       affectedService: alert.affectedService,
+      restrictedOperations: alert.restrictedOperations,
       ...(alert.eventType === "config.sync_recovered"
         ? { recoveredAt: alert.recoveredAt ?? alert.observedAt }
         : { startedAt: alert.failureStartedAt ?? alert.incidentStartedAt }),
@@ -91,6 +97,7 @@ type Notice = {
   dedupeKey: string;
   messageClass: "critical" | "non_critical";
   affectedService: string;
+  restrictedOperations?: string[] | null;
   /** Start of the outage; for a recovery notice, `recoveredAt` is set instead. */
   startedAt?: Date;
   recoveredAt?: Date;
@@ -116,7 +123,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
   ) => {
     // The critical text says publication and activation are stopped. Only the service that
     // enforces that stop (D-157) may send it; for any other it would be false.
-    const untrue = notice.eventType === "config.sync_blocked" && notice.affectedService !== RESTRICTING_SERVICE;
+    const untrue = notice.eventType === "config.sync_blocked" && !stopsAsStated(notice.affectedService, notice.restrictedOperations ?? null);
     const message = untrue ? null : await renderTemplate(db, notice.eventType, channel, variables);
     // Without an approved, accurate text nothing is sent; the record says why.
     const refused = !message && status !== "failed";

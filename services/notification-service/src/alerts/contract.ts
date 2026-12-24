@@ -21,6 +21,8 @@ export type SyncAlert = {
   observedAt: Date;
   failureStartedAt: Date | null;
   recoveredAt: Date | null;
+  /** What the sending service refuses now; null when the publisher does not say (CFG §14.3). */
+  restrictedOperations: string[] | null;
 };
 
 /** A message that can never be processed. It is dead-lettered, not retried. */
@@ -35,6 +37,11 @@ const time = (value: unknown, field: string): Date => {
   return date && !Number.isNaN(date.getTime()) ? date : fail(field);
 };
 const optionalTime = (value: unknown, field: string) => (value === null ? null : time(value, field));
+
+const operations = (value: unknown): string[] | null => {
+  if (value === undefined) return null;
+  return Array.isArray(value) && value.every((v) => typeof v === "string") ? value : fail("restricted_operations");
+};
 
 /** Unknown fields are ignored, so the publisher can add fields without breaking delivery. */
 export function parseSyncAlert(envelope: unknown): SyncAlert {
@@ -67,5 +74,6 @@ export function parseSyncAlert(envelope: unknown): SyncAlert {
     observedAt: time(p.observed_at, "observed_at"),
     failureStartedAt: optionalTime(p.failure_started_at, "failure_started_at"),
     recoveredAt,
+    restrictedOperations: operations(p.restricted_operations),
   };
 }

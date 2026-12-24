@@ -508,6 +508,19 @@ test("approved wording: the restriction text is never made for a service that st
   assert.equal(providers.sent().length, 0);
 });
 
+test("approved wording: the publisher's list of refused operations decides the restriction text", async () => {
+  for (const [operations, code] of [
+    [["opportunity.publication", "competition.activation"], null],
+    [[], "RESTRICTION_NOT_ENFORCED"],
+  ] as const) {
+    await reset();
+    await recipient();
+    await apply(syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service", restricted_operations: operations }));
+    const external = (await rows("config.sync_blocked")).filter((r) => r.channel !== "in_app");
+    assert.deepEqual([...new Set(external.map((r) => r.failure_code))], [code]);
+  }
+});
+
 test("queued delivery: superseded text, inactive contact and expiry each stop the send; unknown is not resent", async () => {
   for (const [change, status, code] of [
     ["UPDATE notification_template SET status = 'retired'", "failed", "TEMPLATE_SUPERSEDED"],
