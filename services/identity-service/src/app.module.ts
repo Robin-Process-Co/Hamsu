@@ -13,7 +13,6 @@ import { KeycloakService } from "./keycloak.service";
 import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import { OtpChallengeService } from "./otp/otp-challenge.service";
-import { AdminBearerGuard } from "./admin-auth";
 import { RegistrationEmailDeliveryCleanupService } from "./registration-email-delivery.cleanup";
 import { applyIdentitySchemaBootstrap } from "./schema-bootstrap";
 import { pingDb } from "./db";
@@ -53,7 +52,6 @@ import { ParticipationContextService } from "./participation/participation-conte
     OtpChallengeService,
     OidcBffService,
     LoginTransactionService,
-    AdminBearerGuard,
     RegistrationEmailDeliveryCleanupService,
     KycService,
     ParticipationContextService,

@@ -82,7 +82,7 @@ export default function SetupPasswordPage() {
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           required
-          minLength={8}
+          minLength={14}
           autoComplete="new-password"
         />
         <TextInput
@@ -92,7 +92,7 @@ export default function SetupPasswordPage() {
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           required
-          minLength={8}
+          minLength={14}
           autoComplete="new-password"
         />
         <Button type="submit" variant="primary" block disabled={busy}>

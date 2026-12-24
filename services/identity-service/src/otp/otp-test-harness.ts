@@ -32,6 +32,7 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     DROP FUNCTION IF EXISTS identity_evidence_rule_guard CASCADE;
     DROP FUNCTION IF EXISTS identity_evidence_shape_ok CASCADE;
     DROP FUNCTION IF EXISTS iranian_identity_of_party_is_permanent CASCADE;
+    DROP TABLE IF EXISTS operator_token_use CASCADE;
     DROP TABLE IF EXISTS registration_email_delivery_attempt CASCADE;
     DROP TABLE IF EXISTS registration_password_continuation CASCADE;
     DROP TABLE IF EXISTS verification_decision_audit CASCADE;

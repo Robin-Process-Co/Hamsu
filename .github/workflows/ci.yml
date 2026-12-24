@@ -41,6 +41,8 @@ jobs:
           cache: npm
       - run: npm install
       - run: npm run build:shared
+      - name: Admin command contract — tokens, key delivery, publisher
+        run: npm test -w @hamsu/shared
       - run: npm run build:services
       - run: npm run test -w @hamsu/identity-service
 
@@ -332,3 +334,92 @@ jobs:
         run: |
           npm ci
           node src/lib/market-admin-policy.test.cjs
+
+  # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
+  # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
+  # users; every credential is generated in the job and never printed.
+  admin-operator-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: identity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - name: Create the Admin database
+        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -c "CREATE DATABASE admin"
+      - run: npm install
+      - run: npm run build:shared
+      - run: npm run build -w @hamsu/identity-service
+      - run: npm ci
+        working-directory: admin
+      - name: Operator contract with real Keycloak and Vault
+        run: bash infra/scripts/admin-operator-contract.integration.sh
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+
+  admin-command-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: identity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - name: Create the Admin database and a disposable read-only identity role
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -q \
+            -c "CREATE DATABASE admin" \
+            -c "CREATE ROLE identity_read LOGIN PASSWORD 'test' NOSUPERUSER NOINHERIT" \
+            -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
+      - run: npm ci
+        working-directory: admin
+      - name: Admin KYC and support commands
+        working-directory: admin
+        run: node src/lib/kyc-review.integration.test.cjs
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+          IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity

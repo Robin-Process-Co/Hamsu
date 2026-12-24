@@ -1,0 +1,194 @@
+/**
+ * Admin identity clients with a real Keycloak and Vault (D-164): the application's own functions work
+ * without the realm administrator, and Keycloak itself refuses everything beyond them.
+ * Started by infra/scripts/admin-operator-contract.integration.sh, which owns the containers.
+ * Prints check names only, never a token, password or secret.
+ */
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { OPC_WORK: WORK, OPC_KC: KC, OPC_VAULT: VAULT, OPC_KC_PASSWORD, OPC_SINGLETON: ROOT_ID, OPC_RUNTIME_TOKEN } = process.env;
+if (!WORK || !KC || !VAULT || !OPC_KC_PASSWORD || !ROOT_ID || !OPC_RUNTIME_TOKEN) {
+  console.error("admin-idp-clients.live.test.cjs: start it with infra/scripts/admin-operator-contract.integration.sh");
+  process.exit(1);
+}
+const FILES = { reader: path.join(WORK, "private/idp-reader"), setup: path.join(WORK, "private/idp-setup") };
+const IDS = { reader: "hamsu-admin-idp-reader", setup: "hamsu-admin-singleton-setup" };
+Object.assign(process.env, {
+  ADMIN_IDP_URL: KC, ADMIN_OIDC_ISSUER: `${KC}/realms/hamsu-admin`, ADMIN_OIDC_CLIENT_ID: "hamsu-admin-panel",
+  ADMIN_IDP_READER_SECRET_FILE: FILES.reader, ADMIN_IDP_SETUP_SECRET_FILE: FILES.setup,
+});
+require("ts-node").register({
+  transpileOnly: true,
+  compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
+  project: path.join(__dirname, "../../tsconfig.json"),
+});
+const idp = require("./admin-idp.ts");
+
+const password = () => randomBytes(18).toString("base64url");
+async function token(realm, data) {
+  const res = await fetch(`${KC}/realms/${realm}/protocol/openid-connect/token`, { method: "POST", body: new URLSearchParams(data) });
+  return { status: res.status, value: (await res.json().catch(() => ({}))).access_token };
+}
+async function call(bearer, method, route, body) {
+  const res = await fetch(`${KC}/admin/realms/hamsu-admin${route}`, {
+    method, headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  return { status: res.status, body: parsed, id: res.headers.get("location")?.split("/").pop() };
+}
+/** Realm administrator of the test, never available to the application code under test. */
+async function root(method, route, body) {
+  const login = await token("master", { grant_type: "password", client_id: "admin-cli", username: "admin", password: OPC_KC_PASSWORD });
+  const res = await call(login.value, method, route, body);
+  assert.ok(res.status < 300, `${method} ${route.replace(/[0-9a-f-]{36}/g, "<id>")} ${res.status}`);
+  return res;
+}
+const as = async (kind) => (await token("hamsu-admin", { grant_type: "client_credentials", client_id: IDS[kind], client_secret: fs.readFileSync(FILES[kind], "utf8") })).value;
+const status = async (bearer, ...rest) => (await call(bearer, ...rest)).status;
+const vaultRead = (route) => fetch(`${VAULT}/v1/secret/data/${route}`, { headers: { "X-Vault-Token": OPC_RUNTIME_TOKEN } });
+async function fetchSecrets() {
+  for (const [kind, route] of [["reader", "dev/admin/idp-reader"], ["setup", "dev/admin/idp-singleton-setup"]]) {
+    const res = await vaultRead(route);
+    assert.equal(res.status, 200, route);
+    fs.writeFileSync(FILES[kind], (await res.json()).data.data.client_secret, { mode: 0o600 });
+  }
+}
+const credentials = async () => (await root("GET", `/users/${ROOT_ID}/credentials`)).body.map((c) => c.type);
+const signIn = (value) => idp.passwordGrant({ username: "hamsuadmin", password: value });
+
+const checks = [];
+const check = (name, fn) => checks.push([name, fn]);
+let operator, current, superRole;
+
+check("not configured: every call fails closed, also with a realm administrator password in the environment", async () => {
+  process.env.KEYCLOAK_ADMIN_ADMIN_PASSWORD = OPC_KC_PASSWORD;
+  await assert.rejects(idp.listSuperAdminUsers(), { code: "ADMIN_IDP_CLIENT_UNCONFIGURED" });
+  await assert.rejects(idp.resetUserPassword(ROOT_ID, password()), { code: "ADMIN_IDP_CLIENT_UNCONFIGURED" });
+  delete process.env.KEYCLOAK_ADMIN_ADMIN_PASSWORD;
+});
+check("delivery: the Admin runtime role reads both secrets from Vault and no other identity path", async () => {
+  await fetchSecrets();
+  assert.equal((await vaultRead("hamsu/admin-idp/signing-keys")).status, 403);
+  const panel = (await root("GET", "/clients?clientId=hamsu-admin-panel")).body[0];
+  process.env.ADMIN_OIDC_CLIENT_SECRET = (await root("GET", `/clients/${panel.id}/client-secret`)).body.value;
+  operator = (await root("POST", "/users", { username: "op-isolation", enabled: true, email: "op-isolation@example.invalid", emailVerified: true, firstName: "T", lastName: "O" })).id;
+  superRole = (await root("GET", "/roles/super_admin")).body;
+});
+check("reader: finds accounts and exactly one Super Admin", async () => {
+  assert.deepEqual((await idp.listSuperAdminUsers()).map((u) => u.id), [ROOT_ID]);
+  assert.equal((await idp.findUserByUsername("hamsuadmin")).id, ROOT_ID);
+  assert.equal((await idp.findUserById(operator)).enabled, true);
+  assert.equal(await idp.findUserById("00000000-0000-4000-8000-000000000000"), null);
+});
+check("reader: Keycloak refuses every change", async () => {
+  const t = await as("reader");
+  const refused = [
+    await status(t, "PUT", `/users/${operator}`, { firstName: "X" }),
+    await status(t, "PUT", `/users/${ROOT_ID}/reset-password`, { type: "password", value: password(), temporary: false }),
+    await status(t, "POST", `/users/${operator}/role-mappings/realm`, [superRole]),
+    await status(t, "POST", `/users/${ROOT_ID}/logout`),
+    await status(t, "DELETE", `/users/${operator}`),
+    await status(t, "POST", "/users", { username: "op-stray" }),
+    await status(t, "PUT", "", { bruteForceProtected: false }),
+  ];
+  assert.deepEqual(refused, Array(7).fill(403));
+});
+check("setup: the Super Admin's password changes, and the old one stops working", async () => {
+  const first = password();
+  await idp.resetUserPassword(ROOT_ID, first);
+  assert.equal((await signIn(first)).ok, true);
+  current = password();
+  await idp.resetUserPassword(ROOT_ID, current);
+  assert.equal((await signIn(first)).ok, false);
+  assert.equal((await signIn(current)).ok, true);
+});
+check("password policy: short, equal to the username and recently used passwords are refused", async () => {
+  for (const refused of ["Short-1", "hamsuadmin", current]) {
+    await assert.rejects(idp.resetUserPassword(ROOT_ID, refused), { code: "PASSWORD_POLICY" });
+  }
+  assert.equal((await signIn(current)).ok, true);
+});
+check("setup: required actions are cleared, TOTP is registered, replaced and removed", async () => {
+  await root("PUT", `/users/${ROOT_ID}`, { requiredActions: ["UPDATE_PASSWORD"] });
+  await idp.clearIdpRequiredActions(ROOT_ID);
+  assert.deepEqual((await root("GET", `/users/${ROOT_ID}`)).body.requiredActions, []);
+  await idp.putOtpCredential(ROOT_ID, "JBSWY3DPEHPK3PXP");
+  await idp.putOtpCredential(ROOT_ID, "JBSWY3DPEHPK3PXQ");
+  assert.equal((await credentials()).filter((t) => t === "otp").length, 1);
+  assert.equal((await signIn(current)).ok, false, "password alone is no longer enough");
+  await idp.deleteOtpCredentials(ROOT_ID);
+  assert.equal((await credentials()).includes("otp"), false);
+  assert.deepEqual((await idp.listSuperAdminUsers()).map((u) => u.id), [ROOT_ID], "the role is untouched");
+});
+check("setup: signing out ends the refresh token", async () => {
+  const grant = await signIn(current);
+  await idp.logoutAllUserSessions(ROOT_ID);
+  assert.equal(await idp.refreshGrant(grant.tokens.refresh_token), null);
+});
+check("setup: Keycloak refuses every other account, role mapping, creation, listing and realm change", async () => {
+  const t = await as("setup");
+  await assert.rejects(idp.resetUserPassword(operator, password()), /403/);
+  const refused = [
+    await status(t, "PUT", `/users/${operator}`, { enabled: false }),
+    await status(t, "DELETE", `/users/${operator}`),
+    await status(t, "POST", `/users/${operator}/logout`),
+    await status(t, "POST", `/users/${operator}/role-mappings/realm`, [superRole]),
+    await status(t, "POST", "/users", { username: "op-stray" }),
+    await status(t, "GET", "/roles/super_admin/users"),
+    await status(t, "PUT", "", { bruteForceProtected: false }),
+  ];
+  assert.deepEqual(refused, Array(7).fill(403));
+  assert.equal((await root("GET", `/users/${operator}`)).body.enabled, true);
+});
+check("lockout: five failures refuse the right password for a while", async () => {
+  const value = password();
+  await root("PUT", `/users/${operator}/reset-password`, { type: "password", value, temporary: false });
+  const attempt = (p) => idp.passwordGrant({ username: "op-isolation", password: p });
+  assert.equal((await attempt(value)).ok, true);
+  for (let i = 0; i < 5; i += 1) await attempt(`wrong-${i}`);
+  assert.equal((await attempt(value)).ok, false);
+  const state = (await root("GET", `/attack-detection/brute-force/users/${operator}`)).body;
+  assert.equal(state.disabled, true);
+});
+check("a second Super Admin is seen, recorded as an admin event, and stops provisioning unchanged", async () => {
+  await root("POST", `/users/${operator}/role-mappings/realm`, [superRole]);
+  assert.equal((await idp.listSuperAdminUsers()).length, 2);
+  const events = await call(await as("reader"), "GET", "/admin-events?resourceTypes=REALM_ROLE_MAPPING&max=20");
+  assert.equal(events.status, 200);
+  assert.ok(events.body.some((e) => e.operationType === "CREATE" && String(e.resourcePath).includes(operator)));
+  assert.ok(events.body.every((e) => e.representation === undefined), "events carry no request bodies");
+  const run = (...args) => execFileSync("bash", [path.join(__dirname, "../../../infra/scripts/admin-idp-clients-provision.sh"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.throws(() => run(), (e) => /exactly one super_admin holder/.test(e.stderr));
+  await root("DELETE", `/users/${operator}/role-mappings/realm`, [superRole]);
+  const old = fs.readFileSync(FILES.setup, "utf8");
+  run("--rotate-secrets");
+  await assert.rejects(idp.resetUserPassword(ROOT_ID, password()), /sign-in failed/, "the replaced secret no longer works");
+  await fetchSecrets();
+  assert.notEqual(fs.readFileSync(FILES.setup, "utf8"), old);
+  await idp.resetUserPassword(ROOT_ID, password());
+  await assert.rejects(idp.resetUserPassword(operator, password()), /403/, "the limits survive a second provisioning run");
+});
+// Last: the operator contract test that follows starts from a realm with one Super Admin.
+check("clean-up of the synthetic operator", () => root("DELETE", `/users/${operator}`));
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of checks) {
+    try {
+      await fn();
+      console.log(`ok   ${name}`);
+    } catch (err) {
+      failed += 1;
+      console.log(`FAIL ${name}\n     ${String(err?.message ?? err).split("\n").slice(0, 12).join("\n     ").slice(0, 900)}`);
+    }
+  }
+  console.log(`\n${checks.length - failed}/${checks.length} passed`);
+  process.exit(failed ? 1 : 0);
+})();

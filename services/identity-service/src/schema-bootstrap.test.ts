@@ -29,8 +29,9 @@ async function run() {
   assert.deepEqual(files, [...files].sort(compareFlywaySqlFiles));
   assert.equal(files[files.length - 1], "V13__identity_resolution.sql");
   assert.equal(files[files.length - 2], "V12__trading_party.sql");
-  assert.equal(files[files.length - 3], "V10__structured_legal_entity_registration.sql");
-  assert.equal(files[files.length - 4], "V9__kyc_kyb_provider_evidence.sql");
+  assert.equal(files[files.length - 3], "V11__operator_token_use.sql");
+  assert.equal(files[files.length - 4], "V10__structured_legal_entity_registration.sql");
+  assert.equal(files[files.length - 5], "V9__kyc_kyb_provider_evidence.sql");
   // Ordering beyond V9: numeric, not lexical; same-version files keep name order.
   assert.deepEqual(
     ["V10__next.sql", "V9__kyc.sql", "V7__b.sql", "V100__later.sql", "V7__a.sql", "V2__x.sql"].sort(compareFlywaySqlFiles),
@@ -117,7 +118,7 @@ async function run() {
   // --- V10 structured legal-entity registration: upgrade of a V9 database keeps legacy rows
   // verbatim, new rows are structured, and neither shape can be stored empty.
   const v9Dir = mkdtempSync(join(tmpdir(), "identity-sql-v9-"));
-  for (const f of files.filter((name) => !name.startsWith("V10__"))) {
+  for (const f of files.filter((name) => !name.startsWith("V10__") && !name.startsWith("V11__"))) {
     copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(v9Dir, f));
   }
   await query(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;`);
@@ -141,7 +142,7 @@ async function run() {
     [legacyUser, legacyOrg],
   );
   const upgradeV10 = await applyIdentitySchemaBootstrap();
-  assert.deepEqual(upgradeV10.applied, ["V10__structured_legal_entity_registration.sql"]);
+  assert.deepEqual(upgradeV10.applied, ["V10__structured_legal_entity_registration.sql", "V11__operator_token_use.sql"]);
   const { rows: legacyRows } = await query<{
     company_registration_info: string; registration_data_format: string; company_type: string | null;
     registration_number: string | null; ceo_identity_info: string; ceo_first_name: string | null;
@@ -201,7 +202,7 @@ async function run() {
   );
   assert.equal((await applyIdentitySchemaBootstrap()).applied.length, 0, "V10 is skipped on restart");
 
-  // --- Beyond V10: numeric ordering (V11 after V10), failure leaves nothing applied or recorded,
+  // --- Later migrations: numeric ordering, a failure leaves nothing applied or recorded,
   // and the corrected file then applies once.
   const dir = mkdtempSync(join(tmpdir(), "identity-sql-"));
   for (const f of files) copyFileSync(join(__dirname, "..", "flyway", "sql", f), join(dir, f));

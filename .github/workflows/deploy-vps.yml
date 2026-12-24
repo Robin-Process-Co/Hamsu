@@ -218,7 +218,7 @@ jobs:
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
             $COMPOSE up -d keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
-            # The bootstrap container reaches keycloak-admin on backend-net, so host port 8081 is not required.
+            # The bootstrap container reaches keycloak-admin on admin-idp-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             $COMPOSE up -d --build identity-service
@@ -242,7 +242,12 @@ jobs:
             bash infra/scripts/finnotech-vault-provision.sh
             # Admin runtime secrets (D-141 pattern): KYC and marketplace command clients, identity read
             # role, vault-agent-admin. Idempotent; secrets go Keycloak → Vault → file, never printed.
+            # Admin identity clients first (D-164): the next script delivers their secrets.
+            bash infra/scripts/admin-idp-clients-provision.sh
             bash infra/scripts/admin-runtime-provision.sh
+            # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
+            # has run once, Admin commands are refused (fail closed); nothing else depends on it.
+            bash infra/scripts/admin-operator-contract-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
