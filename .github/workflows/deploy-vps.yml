@@ -240,6 +240,9 @@ jobs:
             bash infra/scripts/vault-smtp-dev-bootstrap.sh
             # Finnotech credential store (TASK 11B): policies, AppRoles, cas_required. Idempotent.
             bash infra/scripts/finnotech-vault-provision.sh
+            # notification-service secrets: read-only AppRole, contact keyring (created once), Agent. The
+            # bootstrap above removes every vault container, so the Agent is started again here.
+            bash infra/scripts/notification-vault-provision.sh
             # Admin runtime secrets (D-141 pattern): KYC and marketplace command clients, identity read
             # role, vault-agent-admin. Idempotent; secrets go Keycloak → Vault → file, never printed.
             bash infra/scripts/admin-runtime-provision.sh

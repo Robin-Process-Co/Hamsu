@@ -99,6 +99,24 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 | Evidence layers | **Host verify** (`/opt/hamsu/var/smtp-readiness/dev-host-verify.md`) + matching `SMTP_SECURE_STORAGE_READY=1` / revision opens the Admin credential gate only. **Admin UI verify** (`dev-admin-ui-smtp-verify.md` via `vault-smtp-admin-ui-verify-check.sh`) requires authenticated save + test-email + controlled sink **receipt**. Transport acceptance alone is not sink receipt; neither is registration OTP proof. |
 | Vault image Trivy | Pinned `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` under temporary exception **`SE-132-VAULT-2.2.2-18c03dcc`** ([Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6); expires `2027-01-13T18:22:16Z`). Daily monitor: `vault-d132-monitor.yml`. A green Vault job is **passed with a temporary Vault D-132 exception**, not a clean scan. |
 
+#### 1.2.4 notification-service secrets (D-122, architecture §8.4)
+
+`notification-service` has no SMTP password in `docker-compose.dev.yml`. Both of its secrets come from Vault through `vault-agent-notification`, in a volume that only this pair mounts (read-only in the service).
+
+| Topic | Procedure / contract |
+|---|---|
+| Provision | `bash infra/scripts/notification-vault-provision.sh` on the authorized host; `deploy-vps` runs it on every deployment, because the bootstrap removes every Vault container. Idempotent; prints outcomes only. |
+| Access | AppRole `notification-runtime`, policy `notification-runtime-read`: read on `secret/dev/main/smtp` and `secret/dev/main/notification-contact-keys`, nothing else. Tokens last 15 min, 1 h at most. Its files are in `var/vault/approle-notification/`, outside `var/vault/approle/`, which other containers mount whole. |
+| SMTP password | Written only in Admin (D-128). A replaced value reaches the service in about a minute, without a restart. |
+| Contact keyring | `CONTACT_KEYS_FILE` JSON: `active`, `keys`, `index`. Created once with check-and-set on version 0. **Losing it makes stored contacts unreadable**, so a tested Vault backup (§1.2.3) comes before the first real contact is stored. |
+| Rotate a contact key | `--rotate-contact-key` adds a key and makes it active. Older keys stay, so stored values remain readable. `index` never changes, because duplicate detection depends on it. |
+| Rotate the AppRole secret ID | `--rotate-secret-id` issues a new one, restarts the Agent and destroys every earlier one. |
+| Vault sealed or stopped | The rendered files stay, so the last value remains in use. After a first start against a sealed Vault there are no files: the service has neither password nor keys and sends nothing. Unseal; the Agent recovers by itself. |
+| Old plaintext file | `--legacy-report` compares `infra/secrets/smtp_password` with Vault and prints one state: `absent_or_empty`, `placeholder`, `same_as_vault` or `differs_from_vault`. It changes nothing. `same_as_vault` means that the live password also lies on disk in plaintext: replace it in Admin first, check a sign-in code, then clear the file with owner authorization. |
+| Evidence | Workflow `vault-smtp-lab`, job `notification-secrets`: the deployed Compose files, policy, Agent and script against a file-backed Vault, with synthetic values. It does not prove the development host. |
+
+This delivers secrets only. It does not activate email delivery by `notification-service`.
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.

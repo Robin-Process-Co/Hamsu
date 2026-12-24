@@ -50,6 +50,41 @@ services:
     networks:
       - backend-net
 
+  # notification-service secrets: SMTP password and contact-encryption keyring, rendered by a
+  # dedicated AppRole (policy notification-runtime-read). Provisioned by
+  # infra/scripts/notification-vault-provision.sh; only its own AppRole files are mounted.
+  vault-agent-notification:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-notification: waiting for AppRole files from notification-vault-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-notification.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-notification:/vault/approle:ro
+      - hamsu-notification-secrets:/run/secrets
+    networks:
+      - backend-net
+
+  notification-service:
+    environment:
+      SMTP_SECRET_BACKEND: vault
+      SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
+      CONTACT_KEYS_FILE: /run/vault-secrets/contact_keys.json
+    volumes:
+      - hamsu-notification-secrets:/run/vault-secrets:ro
+
   # Admin runtime secrets (D-141 command client secret, D-142 read connection), rendered from
   # Vault by a dedicated AppRole (policy admin-runtime-read). Provisioned by
   # infra/scripts/admin-runtime-provision.sh; waits until its AppRole files exist.
@@ -123,4 +158,5 @@ services:
 volumes:
   vault-data:
   hamsu-smtp-secret:
+  hamsu-notification-secrets:
   hamsu-admin-runtime-secrets:

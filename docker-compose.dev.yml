@@ -403,14 +403,12 @@ services:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      # No SMTP password here: it comes only from Vault (docker-compose.vault.yml).
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
       # SMS provider mapping OPEN (D-121); resolve dynamically when SMS capability is built (D-127)
       SMS_PROVIDER: ${SMS_PROVIDER:-}
     volumes:
-      - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     # No host publish. Kong reaches notification-service:3005 on backend-net.
     depends_on:
