@@ -25,7 +25,7 @@ Documentation gate cleared (D-127). This artifact remains a satisfied gate depen
 2. Admin DB vs main plane: D-054–D-060; config publish → `PG-config` (D-103/D-104).
 3. Redis is the idempotency SoR (D-062); not modeled as SQL.
 4. Event envelope minimum: `event_id`, `timestamp`, `aggregate_id`, `actor_id` or `anonymous_alias`, `payload`, `schema_version` (D-065).
-5. Natural-person party id = `user_account_id`; legal-entity party id = `organization_id` (D-114/D-115).
+5. Party id of a person or a legal entity = the generated `trading_party_id` (D-172, replacing the values of D-114/D-115).
 
 ### 0.2 Shared pattern: `outbox_message` (per publishing service DB)
 
@@ -163,7 +163,7 @@ Governing functional specification for registration, authentication, recovery, a
 
 ### 2.1 `user_account`
 
-Natural-person party id for other services = this PK (D-115). Stable internal account identifier independent of passport/national-ID document numbers.
+The party id for other services is `trading_party_id`, not this PK (D-172). Stable internal account identifier independent of passport/national-ID document numbers.
 
 - `user_account_id` UUID PK
 - `keycloak_subject` TEXT NULL UNIQUE (main-app Keycloak subject; assigned when the main-plane IdP user is provisioned/linked under Decision D-126 session/OIDC mapping—Admin IdP subjects must not be stored here)
@@ -181,6 +181,7 @@ Natural-person party id for other services = this PK (D-115). Stable internal ac
 - `updated_at` TIMESTAMPTZ NOT NULL
 - `deactivated_at` TIMESTAMPTZ NULL
 - `deactivation_reason` TEXT NULL
+- `trading_party_id` UUID NULL FK → `trading_party` (§2.2E, D-172): the person, of any nationality; permanent once set; NULL for an account that operates a company
 
 UNIQUE (`email`) among rows where `registration_lifecycle` ≠ `deactivated_incomplete` (exact partial-unique form is physical; business rule: active/pending registrations cannot reuse email of another active account).
 Indexes: `(registration_lifecycle, status)`; `(email)`.
@@ -193,9 +194,7 @@ Indexes: `(registration_lifecycle, status)`; `(email)`.
 - `national_id_number` TEXT NOT NULL
 - `created_at` TIMESTAMPTZ NOT NULL
 
-UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration). The database constraint covers every account, closed ones included.
-
-- `trading_party_id` UUID NULL FK → `trading_party` (§2.2E, D-172)
+UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration). The database constraint covers every account, closed ones included. The number cannot change once the account has a trading party (D-172).
 
 ### 2.1B `passport_document`
 
@@ -203,7 +202,7 @@ Non-Iranian (and renewal) passport evidence; stable person remains `user_account
 
 - `passport_document_id` UUID PK
 - `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
-- `country_of_issuance` TEXT NOT NULL (not inferred from nationality alone)
+- `country_of_issuance` TEXT NOT NULL (ISO 3166-1 alpha-2; not inferred from nationality alone)
 - `passport_number` TEXT NOT NULL
 - `is_current` BOOLEAN NOT NULL DEFAULT TRUE
 - `object_key` TEXT NULL (MinIO image/scan)
@@ -314,7 +313,7 @@ Max five-minute validity; restricted to the named operation.
 
 ### 2.2 `organization`
 
-Legal-entity party id for other services = `trading_party_id`, whose value is the `organization_id` verified first (D-114, D-172).
+Legal-entity party id for other services = `trading_party_id` (NULL until verified, then permanent), not `organization_id` (D-172).
 
 - `organization_id` UUID PK
 - `legal_name` TEXT NOT NULL
@@ -332,16 +331,28 @@ Jurisdiction-specific corporate field checklists remain **OPEN** (Decision D-123
 
 ### 2.2E `trading_party` (D-172)
 
-One row per verified Iranian company or person, written when the case that proves the identifier is approved. Identity migration V12.
+One row per verified person or legal entity of any nationality. Identity migration V12.
 
-- `trading_party_id` UUID PK (the `organization_id` or `user_account_id` verified first)
+- `trading_party_id` UUID PK (generated; equals no other id)
 - `party_type` TEXT NOT NULL (`legal_entity` | `natural_person`)
-- `identifier_scheme` TEXT NOT NULL (`ir_company_national_id` | `ir_person_national_id`)
-- `identifier_value` TEXT NOT NULL (11 or 10 digits by scheme)
-- `verification_case_id` UUID NOT NULL FK → `verification_case`
 - `established_at` TIMESTAMPTZ NOT NULL
 
-UNIQUE (`identifier_scheme`, `identifier_value`). Rows cannot be updated or deleted. `organization.trading_party_id` and `iranian_national_identity.trading_party_id` are NULL until verified; once set, neither the link nor the identifier can change. No scheme exists for foreign parties.
+### 2.2F `trading_party_identifier` (D-172)
+
+The verified evidence of a party, with its history. Kinds and their rules: `proposals/trading-party-identity.md` §2.1.
+
+- `trading_party_identifier_id` UUID PK
+- `trading_party_id` UUID NOT NULL, `party_type` TEXT NOT NULL — FK → `trading_party`
+- `identifier_scheme` TEXT NOT NULL (`ir_person_national_id` | `ir_company_national_id` | `passport` | `national_identity_document` | `residence_identifier` | `company_registration`)
+- `issuing_country` TEXT NOT NULL (alpha-2)
+- `jurisdiction`, `issuing_authority` TEXT NOT NULL (empty when not applicable)
+- `identifier_value` TEXT NOT NULL (normalized)
+- `expires_on` DATE NULL
+- `replaces_identifier_id` UUID NULL FK (an identifier of the same party)
+- `verification_case_id` UUID NOT NULL FK → `verification_case`
+- `verified_at` TIMESTAMPTZ NOT NULL
+
+UNIQUE (`identifier_scheme`, `issuing_country`, `jurisdiction`, `issuing_authority`, `identifier_value`). Rows of both tables cannot be updated or deleted. A linked record keeps its party, and a linked Iranian record its national identifier.
 
 ### 2.2A `organization_ceo_link`
 
@@ -1219,8 +1230,8 @@ No hard-delete (D-101).
 
 ## 10. Party id quick reference
 
-- Natural person → `user_account_id` (D-115)
-- Legal entity → `organization_id` (D-114)
+- Natural person and legal entity → `trading_party_id` (D-172)
+- Rows written before D-172 may hold a `user_account_id` or `organization_id` (D-115, D-114); they are not rewritten
 - Downstream columns named `participant_party_id`, `organizer_party_id`, `liable_party_id`, `signing_party_id`, `party_id` store these opaque UUIDs with **no FK** outside `PG-identity`
 
 ---

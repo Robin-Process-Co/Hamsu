@@ -1637,7 +1637,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 114 Option 1)
 - **Decision:** Durable MVP identity entities in `PG-identity` are: **`user_account`** (authentication / login principal, synced with main-app Keycloak as architecture requires); **`organization`** (legal-entity trading party); **`organization_membership`** (links `user_account` to `organization`); **`representative_authority`** (authorized representative verification and change-request state for a legal entity—**one active verified representative per company in v1** per `kyc-eligibility.md`). **Natural-person trading party** = the `user_account` acting as party. **Legal-entity trading party** = the `organization` (opaque `organization_id` used as `participant_party_id` / organizer party id in other services). Downstream services continue to store **opaque party ids only** (no FK to `PG-identity`). KYC/verification records attach to the appropriate party. Does not weaken D-056 mutual exclusion with Admin IdP. Exact natural-person party id exposure settled by Decision D-115 (`user_account_id`).
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116.
+- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116. **Party-id value superseded by D-172.**
 
 ### D-115 — Natural-person party id is `user_account_id`
 
@@ -1646,7 +1646,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 115 Option 1, affirmed in batch authorization for data-model completion)
 - **Decision:** For natural-person trading parties, downstream opaque `participant_party_id` / organizer party id values **are the `user_account_id`**. No separate person-party table is required in MVP. Legal-entity parties continue to use `organization_id` (D-114). Other services store opaque UUIDs only—no FK to `PG-identity`.
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the D-114 physical party-id choice for natural persons.
+- **Effect:** Closes the D-114 physical party-id choice for natural persons. **Superseded by D-172:** the party id is the generated `trading_party_id`.
 
 ### D-116 — Adopt Cursor proposals for remaining `data-models.md` durable-shape gaps
 
@@ -2222,14 +2222,17 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed (policy). Reconciliation of existing records is not authorized.
 - **Approver:** Product owner (explicit instruction "Canonical Trading Party Identity and Security Continuation", 2026-12-24)
 - **Decision:**
-  1. One verified Iranian legal entity, identified by its national company identifier, maps to one stable trading party. One verified Iranian natural person, identified by their national identification number, maps to one stable trading party.
+  1. One verified natural person or independent legal entity, Iranian or foreign, maps to one stable trading party. For Iranian parties the national identification number and the national company identifier decide.
   2. Accounts, representatives, memberships and marketplace roles are independent of that identity and never regenerate it. Organizer and participant activity use the same identifier.
   3. `identity-service` is the only owner. Names, email addresses, telephone numbers and unverified identifiers are never identity keys.
   4. A matching national identifier never grants membership or access, and a duplicate registration discloses nothing to the applicant.
   5. The participation context separates user, organization, trading party, representative authority, verification and eligibility. The identifier is not a permission. Everything that cannot be established is refused.
   6. Existing duplicates are never merged automatically and history is never rewritten.
-  7. Foreign parties are kept separate and stay unresolved.
-- **Implementation choices:** the party is established when the reviewer approves the company or person case; its id keeps the value of D-114 and D-115; market services authenticate with the `hamsu-services` realm (D-163).
-- **Explicitly unresolved (not settled here):** representative activation; several companies per account; foreign parties; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
-- **Affected documents:** `proposals/trading-party-identity.md`; `data-models.md` §2.1A, §2.2, §2.2E; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
-- **Effect:** Refines D-114 and D-115 without changing any stored id. D-138 stays inactive and no account becomes eligible.
+  7. The canonical id is internally generated, unique, immutable and never reassigned. It is independent of nationality, documents, accounts, representatives, memberships and roles, and no document or registration number is used as a downstream id.
+  8. Foreign evidence is unique by kind, issuing country, jurisdiction, issuing authority and normalized value together. A document number alone is not unique and a passport is not the identity. Several documents, nationalities and registrations of one verified party resolve to that party, and their history is kept.
+  9. Similar names, birth dates or nationality never merge anyone; that needs verified evidence and an authorized process.
+- **Amendment (2026-12-24, owner decision "Global Canonical Trading Party Identity"):** items 1 and 7 to 9 replace the first version, which covered Iranian parties only and left foreign parties for later.
+- **Implementation choices:** the party is established when the reviewer approves the company or person case; its evidence is kept in an append-only table; country codes have two letters; market services authenticate with the `hamsu-services` realm (D-163).
+- **Explicitly unresolved (not settled here):** representative activation; several companies per account; the review procedure, permissions, accepted documents and register codes for foreign parties; joining two parties found to be one; further company identifiers (the owner's text arrived incomplete); the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
+- **Affected documents:** `proposals/trading-party-identity.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E, §2.2F, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
+- **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
