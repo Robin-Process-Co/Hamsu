@@ -876,6 +876,27 @@ Every identifier falls into exactly one category:
   - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
 - A test checks that every approved code key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
+### Communications and support keys (Decision D-173)
+
+Approved by the owner on 2026-12-24, all delegable. **No role holds any of them by default, `super_admin` included**, and the permissions page cannot grant them yet. Because a self-grant is refused and only the Super Admin grants, they can be held only by separate operator accounts once operator management exists. Approval grants nothing and activates nothing. The service checks the key of each operation through the D-161 operator token; until that verifier is bound, every operation is refused.
+
+| Key | Allows | Does not allow |
+|---|---|---|
+| `communications:view` | Read incidents, the Admin alert feed, templates, channel routes; masked contacts | Any change |
+| `communications:recipients_manage` | Contacts, groups, membership, contact activation | Routes, templates, reading full contact values |
+| `communications:templates_manage` | Create and edit draft templates | Activation |
+| `communications:templates_publish` | Activate a draft written by another operator | Editing it |
+| `communications:channels_manage` | Event-to-group-and-channel routes | Provider credentials |
+| `communications:delivery_view` | Delivery records and attempts | Retry |
+| `communications:delivery_retry` | Audited manual retry under an approved retry policy (none yet) | Retry of an `unknown` outcome without authoritative reconciliation |
+| `support:view` | Read tickets assigned to the operator or in a queue the operator serves | All tickets, identity documents, marketplace attachments |
+| `support:handle` | Reply, internal notes, status of those tickets | Assigning others, any business decision |
+| `support:assign` | Assign and reassign tickets (number and status only for unassigned ones) | Reading or replying |
+| `support:manage` | Categories, priorities, queues | Ticket content outside `support:view` |
+| `support:reports_view` | Aggregate reports without message content | Ticket content |
+
+Ticket and organization access is checked on every request, independently of the key. A shared trading party (D-172) gives no access to another representative's tickets, messages or notifications.
+
 ### `audit:view`
 
 - **Description:** Read and search the administrative Audit Log.

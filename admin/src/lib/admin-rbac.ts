@@ -75,6 +75,25 @@ const SUPER_ADMIN_DAY_ONE_PERMISSIONS: readonly string[] = [
 
 
 /**
+ * TASK 15 communications and support keys (D-173, approved 2026-12-24). No role holds them by
+ * default, `super_admin` included, and the permissions page cannot grant them yet.
+ */
+export const COMMUNICATION_PERMISSIONS: readonly string[] = [
+  "communications:view",
+  "communications:recipients_manage",
+  "communications:templates_manage",
+  "communications:templates_publish",
+  "communications:channels_manage",
+  "communications:delivery_view",
+  "communications:delivery_retry",
+  "support:view",
+  "support:handle",
+  "support:assign",
+  "support:manage",
+  "support:reports_view",
+];
+
+/**
  * Permission lifecycle (`Docs/rbac.md` §15). Five facts are kept apart:
  * 1. Approved permission: the key is `delegable` or `restricted` below.
  * 2. Default role assignment: `SUPER_ADMIN_DAY_ONE_PERMISSIONS`, held by the singleton Super Admin.
@@ -107,6 +126,7 @@ export const DELEGABLE_WITHOUT_GRANT_INTERFACE: readonly string[] = [
   "organizer:clear_under_review", // §15
   "organizer:reset_self_cancel_count", // D-081
   "payment:confirm", // D-005
+  ...COMMUNICATION_PERMISSIONS, // D-173
 ];
 
 export type PermissionCatalog = {

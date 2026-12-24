@@ -2228,6 +2228,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Configuration synchronization incidents (D-157, D-171) are delivered in-app (Admin), by SMS and by organizational email. `notification-service` enforces no marketplace restriction.
   5. An SMS or email whose outcome is unknown is not resent and not moved to another provider automatically. Acceptance by a provider is not delivery.
   6. Secure attachments reuse the existing storage and scanner adapters. Marketplace limits (D-148, D-156) do not become support limits.
-- **Explicitly unresolved (not settled here):** the permission keys; the contact verification mechanism; repeat and escalation policy; primary SMS provider and provider failover; support policies; the recipient list (`proposals/T15-communications.md`).
+- **Amendment 2026-12-24 (owner, "TASK 15 permission approval and continued execution" §1):** the 12 `communications:*` and `support:*` keys are approved with the boundaries in `rbac.md` §15. No role holds them by default, `super_admin` included. Approval authorizes no grant, activation or deployment.
+- **Explicitly unresolved (not settled here):** the contact verification mechanism; repeat and escalation policy; primary SMS provider and provider failover; support policies; the recipient list (`proposals/T15-communications.md`).
 - **Affected documents:** `architecture.md` §2.5; `data-models.md` §7; `proposals/T15-communications.md`; this Decision Log.
 - **Effect:** Gives general support and operational contacts an owner. Adds no permission, recipient or provider contract.
