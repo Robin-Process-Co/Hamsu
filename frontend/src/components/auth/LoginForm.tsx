@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
+import fieldStyles from "@/components/ui/Field.module.css";
 import { Button } from "@/components/ui/Button";
 
 const ERRORS: Record<string, string> = {
@@ -25,7 +26,7 @@ export function LoginForm() {
   const cancelled = router.query.cancelled === "1";
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
+    <div className={fieldStyles.stack}>
       {errorKey ? (
         <Alert tone="error" title={t("auth:loginErrorTitle")}>
           {t(`auth:${errorKey}`)}
@@ -56,14 +57,7 @@ export function LoginForm() {
       >
         {t("auth:signIn")}
       </Button>
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          justifyContent: "space-between",
-        }}
-      >
+      <div className={fieldStyles.links}>
         <Link href="/auth/recover/password">{t("auth:forgotPassword")}</Link>
         <Link href="/auth/recover/username">{t("auth:forgotUsername")}</Link>
       </div>

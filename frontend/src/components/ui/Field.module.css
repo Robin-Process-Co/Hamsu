@@ -195,3 +195,23 @@
   accent-color: var(--color-action-primary);
   cursor: pointer;
 }
+
+/* Vertical rhythm of an account form: one gap between fields, messages and actions. */
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.question {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--color-text-primary);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
