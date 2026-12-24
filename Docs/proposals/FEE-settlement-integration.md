@@ -613,6 +613,8 @@ A competition whose allocation cannot be invoiced correctly is held (CFG-operati
 | Recovery | The retry job releases the hold when the input exists; the allocation and its invoices are created once | Unchanged. No manual release, no override |
 | Incident closure | None | The hold-released event closes it; a hold that ends in `closed_no_winner` or cancellation closes it too |
 
+**Event shape the notification platform needs (Agent3, proposal):** the envelope's `event_id` and `schema_version`; `incident_id` stable for one hold and repeated unchanged on release, with its own prefix (`allocation-hold:<opportunity_id>:<reason_code>:<started_at>`); `dedupe_key` = `incident_id:event_type`; `affected_service`; `started_at`, `observed_at`, and `released_at` on release; `reason_code` from the closed list above. The reader orders by content: a release may arrive first and closes only the incident it names. No actor, amount, party data or free text.
+
 Not proposed: any change to a held competition's financial conditions, any substitute rate, any state of the invoice or the competition.
 
 ---
