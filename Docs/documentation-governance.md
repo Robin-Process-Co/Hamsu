@@ -2232,3 +2232,31 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the contact verification mechanism; repeat and escalation policy; primary SMS provider and provider failover; support policies; the recipient list (`proposals/T15-communications.md`).
 - **Affected documents:** `architecture.md` §2.5; `data-models.md` §7; `proposals/T15-communications.md`; this Decision Log.
 - **Effect:** Gives general support and operational contacts an owner. Adds no permission, recipient or provider contract.
+
+### D-178 — Communications and support operating policies
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner ("TASK 15 final owner decisions and execution directive")
+- **Decision:**
+  1. Organizational mobile numbers and email addresses are verified by a code sent to that channel. Changing an address ends its verification. Unverified contacts receive no operational alert. This is not the authentication OTP.
+  2. An unresolved incident gets one additional reminder after 60 minutes. The 60, 300 and 900 second behavior of D-157 and D-171 is unchanged.
+  3. Recovery is announced on Admin in-app, SMS and organizational email, once per incident, recipient and channel. Delivery changes no business restriction.
+  4. Unsent failure alerts of a resolved incident are cancelled; history is kept.
+  5. RabbitMQ and `notification-service` are monitored from outside `notification-service`.
+  6. A template is published by an authorized operator who neither created nor edited the revision. The version 1 alert texts are drafts until their wording is approved.
+  7. Delivery records are kept 180 days.
+  8. Support tickets and conversations are kept two years after closure; a reopened ticket is not deleted.
+  9. A resolved ticket can be reopened within seven days.
+  10. Tickets are assigned manually.
+  11. Support conversation is asynchronous; live chat is a later evaluation.
+  12. An organization ticket is visible to its authorized creator and to representatives given explicit access; membership alone gives none.
+  13. Support attachments: PDF, JPG, JPEG, PNG; at most 5 per ticket and 5,242,880 bytes each.
+  14. At most two simultaneous support uploads per account.
+  15. Support attachments are rescanned every 30 days and when scanner signatures change.
+  16. International SMS stays off until a provider document and acceptance exist.
+  17. The Finnotech authentication OTP workflow is unchanged.
+  18. Identity verification notices go only to the applicant and carry no sensitive identity information.
+- **Not authorized:** permission grants, merge, deployment, production deletion, or activation of email, SMS, uploads, identity or financial notifications, live chat or preview routes.
+- **Still open:** alert wording, recipients and routing, escalation, monitoring placement and channel, SMS providers and limits, support categories, priorities, remaining transitions, hours and SLA, financial and identity notification mappings (`proposals/T15-communications.md`).
+- **Affected documents:** `notifications.md` §10a; `data-models.md` §7.6; `rbac.md` §15 (unchanged keys); `proposals/T15-communications.md`.

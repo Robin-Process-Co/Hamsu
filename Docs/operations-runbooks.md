@@ -308,7 +308,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V7, D-173; forward-only).
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V8, D-173, D-178; forward-only).
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -320,7 +320,7 @@ The other application services (`contract`, `notification`, `audit`, `config`) a
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
-Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on.
+Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. `CONTACT_VERIFICATION_ENABLED` and `RETENTION_CLEANUP_ENABLED` are also off by default. The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 

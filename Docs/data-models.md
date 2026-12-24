@@ -1173,6 +1173,21 @@ Also: `outbox_message` if emitting; Redis idempotency for inbound consumers (D-0
 
 ---
 
+### 7.6 Verification, retention and support policies (Decision D-178; `notification` V8)
+
+| Table or column | Holds |
+|---|---|
+| `contact_verification` | one code attempt: keyed code hash, address index, expiry, failures, single use |
+| `incident.reminder_sent_at`, `notification_record.cancelled_at`, `route_event_type` | the single reminder and cancellation |
+| `notification_template.editors` | everyone who wrote a revision; published versions are immutable |
+| `retention_hold`, `retention_run` | holds and the record of each cleanup |
+| `customer_ticket.organization_ref`, `resolved_at`, `closed_at` | organization scope; reopening and retention anchors |
+| `customer_ticket_history`, `support_ticket_read`, `support_ticket_access` | assignment and status history, unread position per reader, explicit access |
+| `support_attachment`, `support_attachment_scan`, `support_upload_slot` | file state, scan history, two-upload limit |
+| `worker_heartbeat` | liveness for the outside monitor |
+
+Support retention: two years after `closed_at`. A resolved ticket that was never closed is not deleted. Organization representation is asked from `identity-service`; no representative registry exists here.
+
 ## 8. `PG-audit` (`audit-service`)
 
 ### 8.1 `audit_record`

@@ -273,6 +273,15 @@ Delivery monitoring records and the shared Audit Log have different purposes. Au
 
 Dispatch failures, queue problems, and provider errors require operational monitoring under the architecture and administrative specifications. They are not automatically participant-facing business notices or changes to the underlying business state. Broader non-registration dispatch monitoring beyond D-133 remains separately scoped.
 
+## 10a. Operational alerts, contacts and support messages (Decisions D-173, D-178)
+
+- **Reminder:** one per incident, due 60 minutes after the observation time of its first alert (`stale`, or `blocked` if no `stale` arrived). It goes to the recipients of the current level. A recovered incident gets none.
+- **Recovery:** Admin in-app, SMS and email, routed by `config.sync_recovered`.
+- **Cancellation:** unsent failure alerts and reminders of a recovered incident become `cancelled` with time and reason. A message a provider already took, or with an unknown outcome, keeps that state.
+- **Before every send:** expiry, incident relevance, recipient active, verified and still routed, approved template version, channel switch, idempotency and cancellation are checked again. A message already in flight when the recovery arrives cannot be recalled.
+- **Templates:** only a published version is rendered. Without one, the record is `failed` with `TEMPLATE_NOT_APPROVED`; the incident itself is still recorded.
+- **Retention:** 180 days from the last change of a final record (`accepted`, `delivered`, `failed`, `expired`, `cancelled`), including Main in-app items. `pending`, `sending` and `unknown` are kept. A hold on a record or incident stops deletion. Cleanup runs only with `RETENTION_CLEANUP_ENABLED`.
+
 ## 10. Outstanding decisions and verification limits
 
 The module remains incomplete until the owners resolve:
