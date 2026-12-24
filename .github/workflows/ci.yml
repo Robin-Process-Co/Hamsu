@@ -423,3 +423,16 @@ jobs:
           ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
           IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
           IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity
+      - name: Admin sessions, sign-out and a silent identity provider
+        if: always()
+        working-directory: admin
+        run: |
+          code=0
+          for t in admin-idp-outage.integration d133-idp-lookup-failclosed d133-singleton-failclosed.integration d133-session-gates.integration d133-report-auth.integration d133-secrets-surfaces.integration; do
+            echo "== $t"; node "src/lib/$t.test.cjs" || code=1
+          done
+          exit $code
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+          IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity
