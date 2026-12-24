@@ -4,7 +4,7 @@ import { badRequest, conflict, notFound, requireUuid, unavailable, unprocessable
 import { enqueueEvent } from "../infra/outbox";
 
 /**
- * Authoritative payment confirmation (Decisions D-063 and D-110).
+ * Authoritative payment confirmation (Decisions D-063, D-110, D-174 to D-176).
  *
  * The persisted `payment_confirmation` row is the financial fact. `payment.confirmed` is
  * written to the outbox in the same transaction and repeats the row; it is never the
@@ -17,6 +17,26 @@ import { enqueueEvent } from "../infra/outbox";
 export const PAYMENT_CONFIRMED = "payment.confirmed";
 /** Version of the `payment.confirmed` payload this producer writes. */
 export const PAYMENT_CONFIRMED_SCHEMA_VERSION = 1;
+export const PAYMENT_CONFIRMATION_WITHDRAWN = "payment.confirmation_withdrawn";
+export const PAYMENT_CONFIRMATION_WITHDRAWN_SCHEMA_VERSION = 1;
+
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
+/**
+ * Reads one ISO-8601 instant with an explicit offset, or returns null. A time without an
+ * offset is not read as local time, and a date that does not exist is not rolled over.
+ */
+export function parseInstant(value: unknown): Date | null {
+  if (typeof value !== "string") return null;
+  const m = INSTANT.exec(value);
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  if (m[8] !== "Z" && (Number(m[8].slice(1, 3)) > 14 || Number(m[8].slice(4, 6)) > 59)) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 /** What the invoice owner (`competition-service`, `PG-competition`) states about one fee invoice. */
 export type InvoiceFacts = {
@@ -91,21 +111,21 @@ function replay(existing: Row, invoiceId: string, paidAt: Date, actorId: string)
 /**
  * Records that one fee invoice was fully settled and queues `payment.confirmed`.
  *
- * - The confirmation time is the service clock. The payment time is stated from the bank
- *   evidence and may not be later than the service clock (PROPOSED rule, not yet a decision).
+ * - The confirmation time is the service clock; no caller can state it. The payment time is
+ *   stated from the bank evidence and is refused when it is later than the service clock
+ *   (Decision D-174): no tolerance, no override for any operator. A scheduled payment is
+ *   therefore never a confirmation.
  * - Amount, currency, allocation and liable party are read from the invoice owner. They are
  *   never taken from the caller.
- * - One successful confirmation per invoice. A partial payment is not a confirmation.
+ * - One confirmation in force per invoice. A partial payment is not a confirmation.
  */
 export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Date = () => new Date()): Promise<ConfirmPaymentResult> {
   const requestId = requireUuid(input.requestId, "requestId");
   const invoiceId = requireUuid(input.invoiceId, "invoiceId");
   const actorId = typeof input.actorId === "string" ? input.actorId.trim() : "";
   if (!actorId) throw badRequest("VALIDATION_FAILED", "actorId is required");
-  const paidAt = new Date(typeof input.paidAt === "string" ? input.paidAt : "");
-  if (Number.isNaN(paidAt.getTime()) || !/(Z|[+-]\d{2}:\d{2})$/.test(input.paidAt)) {
-    throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
-  }
+  const paidAt = parseInstant(input.paidAt);
+  if (!paidAt) throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
 
   const earlier = await byRequest(requestId);
   if (earlier) return replay(earlier, invoiceId, paidAt, actorId);
@@ -170,10 +190,122 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
     // The same command arrived twice at once: the other one wrote the row.
     const winner = await byRequest(requestId);
     if (winner) return replay(winner, invoiceId, paidAt, actorId);
-    if (pg.constraint === "payment_confirmation_one_success_idx") {
-      throw conflict("INVOICE_ALREADY_CONFIRMED", "This invoice already has a successful confirmation");
+    if (pg.constraint === "payment_confirmation_one_effective") {
+      throw conflict("INVOICE_ALREADY_CONFIRMED", "This invoice already has a confirmation in force");
     }
     throw err;
   }
   return { paymentConfirmationId, invoiceId, confirmedAt: confirmedAt.toISOString(), replayed: false };
+}
+
+export type WithdrawConfirmationInput = {
+  /** Identifier of this command. The same identifier always returns the first result. */
+  requestId: string;
+  paymentConfirmationId: string;
+  /** Why the confirmation should not stand. Required. */
+  reason: string;
+  /** Reference to the evidence held outside this service. Never the evidence itself. */
+  evidenceReference?: string | null;
+  /** The authenticated Super Admin. Supplied by the authorization layer, never by the request body. */
+  actorId: string;
+  correlationId?: string | null;
+};
+export type WithdrawConfirmationResult = { withdrawalId: string; paymentConfirmationId: string; invoiceId: string; withdrawnAt: string; replayed: boolean };
+
+type WithdrawalRow = { withdrawal_id: string; payment_confirmation_id: string; invoice_id: string; reason: string; withdrawn_by_actor_id: string; withdrawn_at: Date };
+
+async function withdrawalByRequest(requestId: string): Promise<WithdrawalRow | null> {
+  const rows = await query<WithdrawalRow>(
+    `SELECT withdrawal_id, payment_confirmation_id, invoice_id, reason, withdrawn_by_actor_id, withdrawn_at
+       FROM payment_confirmation_withdrawal WHERE request_id = $1`,
+    [requestId],
+  );
+  return rows[0] ?? null;
+}
+
+function replayWithdrawal(existing: WithdrawalRow, paymentConfirmationId: string, reason: string, actorId: string): WithdrawConfirmationResult {
+  if (existing.payment_confirmation_id !== paymentConfirmationId || existing.reason !== reason || existing.withdrawn_by_actor_id !== actorId) {
+    throw conflict("REQUEST_ID_REUSED", "This request identifier was used for another withdrawal");
+  }
+  return {
+    withdrawalId: existing.withdrawal_id, paymentConfirmationId, invoiceId: existing.invoice_id,
+    withdrawnAt: existing.withdrawn_at.toISOString(), replayed: true,
+  };
+}
+
+/**
+ * Withdraws one confirmation (Decisions D-168 and D-175) and queues `payment.confirmation_withdrawn`.
+ *
+ * - The confirmation row stays exactly as it was. The withdrawal is a new, append-only record
+ *   naming it, with the operator, the reason and the service clock.
+ * - One withdrawal per confirmation. After it the invoice may be confirmed again, as a new
+ *   confirmation with a new identifier.
+ * - This is an administrative statement, not a bank refund. It cancels no contract,
+ *   allocation or commitment; the event carries neither the reason nor any evidence.
+ *
+ * Nothing calls this yet and it has no route. Only the singleton Super Admin may use it,
+ * verified by the operator authorization contract, which this function does not replace.
+ */
+export async function withdrawPaymentConfirmation(input: WithdrawConfirmationInput, clock: () => Date = () => new Date()): Promise<WithdrawConfirmationResult> {
+  const requestId = requireUuid(input.requestId, "requestId");
+  const paymentConfirmationId = requireUuid(input.paymentConfirmationId, "paymentConfirmationId");
+  const actorId = typeof input.actorId === "string" ? input.actorId.trim() : "";
+  if (!actorId) throw badRequest("VALIDATION_FAILED", "actorId is required");
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (!reason) throw badRequest("CORRECTION_REASON_REQUIRED", "A reason is required");
+  if (reason.length > 2000) throw badRequest("VALIDATION_FAILED", "reason is too long");
+
+  const earlier = await withdrawalByRequest(requestId);
+  if (earlier) return replayWithdrawal(earlier, paymentConfirmationId, reason, actorId);
+
+  const confirmations = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; status: string; amount: string }>(
+    `SELECT invoice_id, allocation_id, liable_party_id, status, amount::text AS amount
+       FROM payment_confirmation WHERE payment_confirmation_id = $1`,
+    [paymentConfirmationId],
+  );
+  const confirmation = confirmations[0];
+  if (!confirmation) throw notFound("Payment confirmation not found");
+  if (confirmation.status !== "succeeded") throw conflict("CONFIRMATION_NOT_WITHDRAWABLE", "Only a successful confirmation can be withdrawn");
+
+  const withdrawalId = randomUUID();
+  const withdrawnAt = clock();
+  try {
+    await withTransaction(async (db) => {
+      await query(
+        `INSERT INTO payment_confirmation_withdrawal
+           (withdrawal_id, payment_confirmation_id, invoice_id, reason, evidence_reference, withdrawn_by_actor_id, withdrawn_at, request_id, correlation_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          withdrawalId, paymentConfirmationId, confirmation.invoice_id, reason, input.evidenceReference?.trim() || null, actorId, withdrawnAt,
+          requestId, input.correlationId ?? null,
+        ],
+        db,
+      );
+      await enqueueEvent(db, {
+        eventType: PAYMENT_CONFIRMATION_WITHDRAWN,
+        aggregateId: confirmation.invoice_id,
+        actorId,
+        correlationId: input.correlationId ?? null,
+        schemaVersion: PAYMENT_CONFIRMATION_WITHDRAWN_SCHEMA_VERSION,
+        payload: {
+          withdrawal_id: withdrawalId,
+          payment_confirmation_id: paymentConfirmationId,
+          invoice_id: confirmation.invoice_id,
+          allocation_id: confirmation.allocation_id,
+          trading_party_id: confirmation.liable_party_id,
+          amount: confirmation.amount,
+          currency: "IRR",
+          withdrawn_at: withdrawnAt.toISOString(),
+          causation_id: requestId,
+        },
+      });
+    });
+  } catch (err) {
+    const pg = err as { code?: string; constraint?: string };
+    if (pg.code !== "23505") throw err;
+    const winner = await withdrawalByRequest(requestId);
+    if (winner) return replayWithdrawal(winner, paymentConfirmationId, reason, actorId);
+    throw conflict("CONFIRMATION_ALREADY_WITHDRAWN", "This confirmation was already withdrawn");
+  }
+  return { withdrawalId, paymentConfirmationId, invoiceId: confirmation.invoice_id, withdrawnAt: withdrawnAt.toISOString(), replayed: false };
 }

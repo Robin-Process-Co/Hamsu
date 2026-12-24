@@ -4,7 +4,8 @@ import { query } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import { publishPending, type Envelope } from "../../src/infra/outbox";
 import {
-  confirmPayment, PAYMENT_CONFIRMED, setInvoiceReadPort, type ConfirmPaymentInput, type InvoiceFacts,
+  confirmPayment, parseInstant, PAYMENT_CONFIRMATION_WITHDRAWN, PAYMENT_CONFIRMED, setInvoiceReadPort, withdrawPaymentConfirmation,
+  type ConfirmPaymentInput, type InvoiceFacts, type WithdrawConfirmationInput,
 } from "../../src/payment/payment-confirmation";
 import { test } from "../harness";
 
@@ -29,7 +30,7 @@ const command = (invoiceId: string, extra: Partial<ConfirmPaymentInput> = {}): C
   requestId: randomUUID(), invoiceId, paidAt: iso(NOW - 3_600_000), actorId: "operator-1", correlationId: "corr-1", ...extra,
 });
 async function fresh(): Promise<void> {
-  await query("TRUNCATE payment_confirmation, outbox_message");
+  await query("TRUNCATE payment_confirmation_withdrawal, payment_confirmation, outbox_message");
   invoices.clear();
   setInvoiceReadPort({ invoice: async (id) => invoices.get(id) ?? null });
 }
@@ -193,7 +194,7 @@ test("immutability: a stored confirmation cannot be changed or deleted", async (
   assert.equal(await count("payment_confirmation"), 1);
 });
 
-test("payment time (PROPOSED rule): a payment later than the service clock is refused; the three times stay independent", async () => {
+test("payment time D-174: a payment later than the service clock is refused; the three times stay independent", async () => {
   await fresh();
   // One millisecond in the future, and a scheduled payment days ahead: neither is a completed payment.
   assert.equal(await code(confirmPayment(command(invoice().invoiceId, { paidAt: iso(NOW + 1) }), at(NOW))), "PAYMENT_DATED_IN_FUTURE");
@@ -223,4 +224,220 @@ test("payment time (PROPOSED rule): a payment later than the service clock is re
     ),
     /payment_confirmation_paid_before_confirmed/,
   );
+});
+
+const TEHRAN_MIDNIGHT = Date.parse("2027-03-11T00:00:00.000+03:30");
+const paidOf = async (invoiceId: string) =>
+  (await query<{ paid_at: Date; confirmed_at: Date; created_at: Date }>(
+    "SELECT paid_at, confirmed_at, created_at FROM payment_confirmation WHERE invoice_id = $1 ORDER BY created_at DESC LIMIT 1", [invoiceId],
+  ))[0];
+
+test("D-174 accepted times: historical payments, a payment at the current instant, and a late confirmation of an earlier payment", async () => {
+  await fresh();
+  // One second, one day, thirty days and three years before the confirmation: all are completed payments.
+  for (const ago of [1000, 86_400_000, 30 * 86_400_000, 3 * 365 * 86_400_000]) {
+    const inv = invoice();
+    const result = await confirmPayment(command(inv.invoiceId, { paidAt: iso(NOW - ago) }), at(NOW));
+    const row = await paidOf(inv.invoiceId);
+    // The payment keeps its own time; the confirmation is dated when it was made, not when the money moved.
+    assert.deepEqual([iso(row.paid_at.getTime()), iso(row.confirmed_at.getTime()), result.confirmedAt], [iso(NOW - ago), iso(NOW), iso(NOW)], String(ago));
+  }
+  const current = invoice();
+  await confirmPayment(command(current.invoiceId, { paidAt: iso(NOW) }), at(NOW));
+  assert.equal(iso((await paidOf(current.invoiceId)).paid_at.getTime()), iso(NOW));
+  assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [5, 5]);
+});
+
+test("D-174 refused times: future payments, with no tolerance and no override for any operator or justification", async () => {
+  await fresh();
+  const future = [1, 1000, 60_000, 86_400_000, 365 * 86_400_000];
+  for (const ahead of future) {
+    assert.equal(await code(confirmPayment(command(invoice().invoiceId, { paidAt: iso(NOW + ahead) }), at(NOW))), "PAYMENT_DATED_IN_FUTURE", String(ahead));
+  }
+  // Administrative attempts: no actor and no wording changes the answer, and no input field switches the rule off.
+  for (const extra of [
+    { actorId: "super_admin" }, { actorId: "finance" }, { justification: "override: approved by the owner" },
+    { allowFuture: true, override: true, force: true, skipValidation: true } as Partial<ConfirmPaymentInput>,
+  ]) {
+    assert.equal(await code(confirmPayment(command(invoice().invoiceId, { paidAt: iso(NOW + 1), ...extra }), at(NOW))), "PAYMENT_DATED_IN_FUTURE", JSON.stringify(extra));
+  }
+  // A scheduled payment becomes confirmable only when the service clock has reached it.
+  const scheduled = invoice();
+  const due = NOW + 2 * 86_400_000;
+  const cmd = command(scheduled.invoiceId, { paidAt: iso(due) });
+  assert.equal(await code(confirmPayment(cmd, at(NOW))), "PAYMENT_DATED_IN_FUTURE");
+  assert.equal(await code(confirmPayment(cmd, at(due - 1))), "PAYMENT_DATED_IN_FUTURE");
+  assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+  assert.equal((await confirmPayment(cmd, at(due))).replayed, false);
+  assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [1, 1]);
+});
+
+test("D-174 manipulated client clocks: the caller cannot state the confirmation time or the current time", async () => {
+  await fresh();
+  // A client whose clock runs a day ahead sends "its" present as the payment time and tries to state the other times too.
+  const ahead = NOW + 86_400_000;
+  const forged = { confirmedAt: iso(ahead), confirmed_at: iso(ahead), createdAt: iso(ahead), now: iso(ahead), clientTime: iso(ahead), serverTime: iso(ahead) };
+  const refused = invoice();
+  assert.equal(await code(confirmPayment({ ...command(refused.invoiceId, { paidAt: iso(ahead) }), ...forged } as ConfirmPaymentInput, at(NOW))), "PAYMENT_DATED_IN_FUTURE");
+  // A client whose clock runs behind: a valid past payment, and its stated confirmation time is ignored.
+  const behind = NOW - 5 * 86_400_000;
+  const accepted = invoice();
+  await confirmPayment({ ...command(accepted.invoiceId, { paidAt: iso(behind) }), ...forged, confirmedAt: iso(behind) } as ConfirmPaymentInput, at(NOW));
+  const row = await paidOf(accepted.invoiceId);
+  assert.deepEqual([iso(row.paid_at.getTime()), iso(row.confirmed_at.getTime())], [iso(behind), iso(NOW)]);
+  const event = (await outbox())[0];
+  assert.deepEqual([event.payload.paid_at, event.payload.confirmed_at], [iso(behind), iso(NOW)]);
+  assert.deepEqual(Object.keys(event.payload).sort(), [
+    "allocation_id", "amount", "causation_id", "confirmed_at", "currency", "fully_settled", "invoice_id", "paid_at", "payment_confirmation_id", "trading_party_id",
+  ]);
+});
+
+test("D-174 time zones and Tehran midnight: the instant decides, never the wall-clock text; storage is UTC", async () => {
+  await fresh();
+  // The service clock is exactly Tehran midnight, 2027-03-11 00:00 (+03:30) = 2027-03-10T20:30:00Z.
+  const accepted: Array<[string, string]> = [
+    ["2027-03-10T23:59:59.999+03:30", "2027-03-10T20:29:59.999Z"], // the last millisecond of the previous Tehran day
+    ["2027-03-11T00:00:00.000+03:30", "2027-03-10T20:30:00.000Z"], // midnight itself
+    ["2027-03-10T20:30:00Z", "2027-03-10T20:30:00.000Z"], // the same instant in UTC
+    ["2027-03-10T12:30:00-08:00", "2027-03-10T20:30:00.000Z"], // and on the previous local day elsewhere
+    ["2027-03-11T05:30:00+09:00", "2027-03-10T20:30:00.000Z"], // a wall clock that already shows the next day
+  ];
+  for (const [stated, stored] of accepted) {
+    const inv = invoice();
+    await confirmPayment(command(inv.invoiceId, { paidAt: stated }), at(TEHRAN_MIDNIGHT));
+    assert.equal((await paidOf(inv.invoiceId)).paid_at.toISOString(), stored, stated);
+  }
+  const refused = [
+    "2027-03-11T00:00:00.001+03:30", // one millisecond into the new Tehran day
+    "2027-03-10T20:30:00.001Z",
+    "2027-03-10T23:59:59.999Z", // "yesterday" by its text in UTC, but later than the clock
+    "2027-03-10T21:00:00+00:00",
+    "2027-03-10T12:30:00.001-08:00",
+  ];
+  for (const stated of refused) {
+    assert.equal(await code(confirmPayment(command(invoice().invoiceId, { paidAt: stated }), at(TEHRAN_MIDNIGHT))), "PAYMENT_DATED_IN_FUTURE", stated);
+  }
+  assert.equal(await count("payment_confirmation"), accepted.length);
+  // The database holds instants: the session time zone does not change what was stored.
+  const zones = await query<{ utc: string; tehran: string }>(
+    `SELECT to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS utc,
+            to_char(paid_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD"T"HH24:MI:SS.MS') AS tehran
+       FROM payment_confirmation ORDER BY paid_at LIMIT 1`,
+  );
+  assert.deepEqual(zones[0], { utc: "2027-03-10T20:29:59.999", tehran: "2027-03-10T23:59:59.999" });
+});
+
+test("D-174 invalid payment times: anything that is not one ISO-8601 instant with an offset is refused, never guessed", async () => {
+  await fresh();
+  const invalid: unknown[] = [
+    "", " ", "yesterday", "now", "2027-03-10", "2027-03-10T08:00:00", "2027-03-10 08:00:00Z", "2027-03-10T08:00Z", "10/03/2027 08:00",
+    "1405-12-19T08:00:00+03:30x", "2027-02-30T08:00:00Z", "2027-13-01T08:00:00Z", "2027-03-10T24:00:00Z", "2027-03-10T08:60:00Z",
+    "2027-03-10T08:00:00+25:00", "2027-03-10T08:00:00.1234Z", "+002027-03-10T08:00:00Z", 1804667400000, null, undefined, {}, ["2027-03-10T08:00:00Z"],
+  ];
+  for (const paidAt of invalid) {
+    assert.equal(parseInstant(paidAt), null, JSON.stringify(paidAt));
+    assert.equal(await code(confirmPayment({ ...command(invoice().invoiceId), paidAt: paidAt as string }, at(NOW))), "VALIDATION_FAILED", JSON.stringify(paidAt));
+  }
+  assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+  assert.equal(parseInstant("2027-03-10T08:00:00.5+03:30")!.toISOString(), "2027-03-10T04:30:00.500Z");
+  assert.equal(parseInstant("2028-02-29T00:00:00Z")!.toISOString(), "2028-02-29T00:00:00.000Z");
+});
+
+const withdrawal = (paymentConfirmationId: string, extra: Partial<WithdrawConfirmationInput> = {}): WithdrawConfirmationInput => ({
+  requestId: randomUUID(), paymentConfirmationId, reason: "confirmed against the wrong invoice", actorId: "super-admin-1", correlationId: "corr-w", ...extra,
+});
+
+test("correction D-175: a withdrawal is a new audited record; the confirmation and its evidence are never changed", async () => {
+  await fresh();
+  const inv = invoice({ amount: "600" });
+  const confirmed = await confirmPayment(command(inv.invoiceId), at(NOW));
+  const original = await query<Record<string, unknown>>("SELECT * FROM payment_confirmation");
+
+  // A reason is required, and only an existing successful confirmation can be withdrawn.
+  for (const reason of ["", "   ", undefined as unknown as string]) {
+    assert.equal(await code(withdrawPaymentConfirmation(withdrawal(confirmed.paymentConfirmationId, { reason }), at(NOW + 1000))), "CORRECTION_REASON_REQUIRED");
+  }
+  assert.equal(await code(withdrawPaymentConfirmation(withdrawal(confirmed.paymentConfirmationId, { actorId: "" }), at(NOW + 1000))), "VALIDATION_FAILED");
+  assert.equal(await code(withdrawPaymentConfirmation(withdrawal(randomUUID()), at(NOW + 1000))), "NOT_FOUND");
+  assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], [0, 1]);
+
+  const cmd = withdrawal(confirmed.paymentConfirmationId, { evidenceReference: " case-2027-014 " });
+  const result = await withdrawPaymentConfirmation(cmd, at(NOW + 3_600_000));
+  assert.equal(result.replayed, false);
+  const rows = await query<Record<string, any>>("SELECT * FROM payment_confirmation_withdrawal");
+  assert.equal(rows.length, 1);
+  assert.deepEqual(
+    [rows[0].withdrawal_id, rows[0].payment_confirmation_id, rows[0].invoice_id, rows[0].reason, rows[0].evidence_reference, rows[0].withdrawn_by_actor_id, iso(rows[0].withdrawn_at.getTime()), rows[0].request_id, rows[0].correlation_id],
+    [result.withdrawalId, confirmed.paymentConfirmationId, inv.invoiceId, "confirmed against the wrong invoice", "case-2027-014", "super-admin-1", iso(NOW + 3_600_000), cmd.requestId, "corr-w"],
+  );
+  // The original confirmation is byte for byte what it was.
+  assert.deepEqual(await query<Record<string, unknown>>("SELECT * FROM payment_confirmation"), original);
+
+  const events = await outbox();
+  assert.deepEqual(events.map((e) => e.event_type), [PAYMENT_CONFIRMED, PAYMENT_CONFIRMATION_WITHDRAWN]);
+  assert.deepEqual([events[1].aggregate_id, events[1].schema_version, events[1].headers], [inv.invoiceId, 1, { actor_id: "super-admin-1", anonymous_alias: null, correlation_id: "corr-w" }]);
+  // The event names the facts. It carries neither the reason nor any evidence.
+  assert.deepEqual(events[1].payload, {
+    withdrawal_id: result.withdrawalId, payment_confirmation_id: confirmed.paymentConfirmationId, invoice_id: inv.invoiceId,
+    allocation_id: inv.allocationId, trading_party_id: inv.liablePartyId, amount: "600", currency: "IRR",
+    withdrawn_at: iso(NOW + 3_600_000), causation_id: cmd.requestId,
+  });
+
+  // Neither record can be edited or removed.
+  await assert.rejects(query("UPDATE payment_confirmation_withdrawal SET reason = 'other'"), /append-only/);
+  await assert.rejects(query("DELETE FROM payment_confirmation_withdrawal"), /append-only/);
+  await assert.rejects(query("DELETE FROM payment_confirmation"), /append-only|violates foreign key/);
+});
+
+test("correction D-175: duplicate and concurrent withdrawals happen once; a new confirmation is possible afterwards and only then", async () => {
+  await fresh();
+  const inv = invoice();
+  const first = await confirmPayment(command(inv.invoiceId), at(NOW));
+  const cmd = withdrawal(first.paymentConfirmationId);
+
+  // Ten different withdrawal commands at once: one record, one event.
+  const raced = await Promise.all(Array.from({ length: 10 }, () => code(withdrawPaymentConfirmation(withdrawal(first.paymentConfirmationId), at(NOW + 1000)))));
+  assert.deepEqual([raced.filter((r) => r === "ok").length, raced.filter((r) => r === "CONFIRMATION_ALREADY_WITHDRAWN").length], [1, 9]);
+  assert.equal(await code(withdrawPaymentConfirmation(cmd, at(NOW + 2000))), "CONFIRMATION_ALREADY_WITHDRAWN");
+  assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], [1, 2]);
+
+  // The same command repeated returns the first result; its identifier cannot carry another request.
+  const second = await confirmPayment(command(inv.invoiceId, { paidAt: iso(NOW) }), at(NOW + 3000));
+  assert.notEqual(second.paymentConfirmationId, first.paymentConfirmationId);
+  const again = withdrawal(second.paymentConfirmationId);
+  const done = await withdrawPaymentConfirmation(again, at(NOW + 4000));
+  const repeated = await Promise.all(Array.from({ length: 5 }, () => withdrawPaymentConfirmation(again, at(NOW + 9000))));
+  assert.deepEqual(repeated.map((r) => [r.withdrawalId, r.withdrawnAt, r.replayed]), Array.from({ length: 5 }, () => [done.withdrawalId, iso(NOW + 4000), true]));
+  assert.equal(await code(withdrawPaymentConfirmation({ ...again, reason: "another reason" }, at(NOW + 9000))), "REQUEST_ID_REUSED");
+  assert.equal(await code(withdrawPaymentConfirmation({ ...again, actorId: "someone-else" }, at(NOW + 9000))), "REQUEST_ID_REUSED");
+
+  // While a confirmation is in force a second one is refused; after its withdrawal exactly one new one is accepted.
+  const third = await confirmPayment(command(inv.invoiceId), at(NOW + 10_000));
+  assert.equal(await code(confirmPayment(command(inv.invoiceId), at(NOW + 11_000))), "INVOICE_ALREADY_CONFIRMED");
+  await withdrawPaymentConfirmation(withdrawal(third.paymentConfirmationId), at(NOW + 12_000));
+  const reconfirm = await Promise.all(Array.from({ length: 8 }, () => code(confirmPayment(command(inv.invoiceId), at(NOW + 13_000)))));
+  assert.deepEqual([reconfirm.filter((r) => r === "ok").length, reconfirm.filter((r) => r === "INVOICE_ALREADY_CONFIRMED").length], [1, 7]);
+
+  // Complete history: four confirmations, three withdrawals, seven events, nothing removed.
+  assert.deepEqual([await count("payment_confirmation"), await count("payment_confirmation_withdrawal"), await count("outbox_message")], [4, 3, 7]);
+  const inForce = await query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM payment_confirmation c
+      WHERE c.status = 'succeeded' AND NOT EXISTS (SELECT 1 FROM payment_confirmation_withdrawal w WHERE w.payment_confirmation_id = c.payment_confirmation_id)`,
+  );
+  assert.equal(inForce[0].n, "1");
+});
+
+test("correction D-175: when the event cannot be written the withdrawal does not exist", async () => {
+  await fresh();
+  const confirmed = await confirmPayment(command(invoice().invoiceId), at(NOW));
+  const cmd = withdrawal(confirmed.paymentConfirmationId);
+  await query("ALTER TABLE outbox_message ADD CONSTRAINT test_refuse_withdrawal CHECK (event_type <> 'payment.confirmation_withdrawn') NOT VALID");
+  try {
+    await assert.rejects(withdrawPaymentConfirmation(cmd, at(NOW + 1000)), /test_refuse_withdrawal/);
+    assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], [0, 1]);
+  } finally {
+    await query("ALTER TABLE outbox_message DROP CONSTRAINT test_refuse_withdrawal");
+  }
+  assert.equal((await withdrawPaymentConfirmation(cmd, at(NOW + 1000))).replayed, false);
+  assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], [1, 2]);
 });

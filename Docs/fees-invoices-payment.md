@@ -224,6 +224,9 @@ Confirmed rule:
 - Under Decision D-063, the authoritative payment-confirmation record is persisted by `contract-service` / `PG-contract`; invoice/billing status in competition/billing storage is updated eventually from `payment.confirmed` and must not invent a second confirmation authority.
 - Under Decision D-110, confirmation rows and `payment.confirmed` identify the settled fee invoice by opaque **`invoice_id`** (one successful confirmation per invoice; per-side independence preserved).
 - Organizers and participants cannot confirm their own payments.
+- **Decision D-176:** `payment.confirmed` originates only from a committed confirmation in `contract-service`, through its outbox, and carries the confirmation, invoice and allocation identifiers, the canonical trading-party identifier, amount, currency, payment time and confirmation time. Delivery of the event alone is not proof of payment.
+- **Decision D-174:** a completed payment whose actual time is later than trusted server time is rejected at the backend, with no override and no tolerance. A scheduled payment or an unfulfilled commitment is not a completed payment and never enters settled volume.
+- **Decision D-175:** a confirmation is corrected only by an append-only, audited withdrawal by the Super Admin, with a required reason. The original confirmation and its evidence are never changed. A withdrawal is not a bank refund and cancels no contract, allocation or commitment. The exact invoice and ledger transitions await owner approval; the command is closed.
 - Upload of a receipt, a transaction ID, or a reconciliation finding is not itself final confirmation.
 
 Earlier Markdown passages that assigned exclusive confirmation to only `admin`, only `finance`, or an unresolved conflict are superseded by this decision for executable authority. Historical provenance notes that cited binary sources for competing exclusive roles are not Phase 2 authority under Decision D-001.

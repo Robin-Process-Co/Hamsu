@@ -2436,3 +2436,48 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
+
+### D-174 — A completed payment dated in the future is rejected
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §3: "The owner explicitly approves rejection of completed payments whose actual occurrence timestamp is in the future. Trusted server time is authoritative… This business policy is approved for implementation")
+- **Decision:**
+  1. A payment whose actual occurrence time (`paid_at`) is later than trusted server time is rejected, and so is any attempt to confirm it. The time of a client device never decides validity.
+  2. The rule is enforced at the authoritative backend boundary: by the producer of the confirmation, and again by the settled-volume ledger when it consumes the event. Frontend validation is a convenience only.
+  3. There is no administrative override and no clock-skew tolerance.
+  4. `paid_at`, `confirmed_at` and `created_at` stay independent. `confirmed_at` is the service clock at the confirmation and is never stated by a caller. All are stored in UTC; Tehran business days are computed from the instant (D-166).
+  5. A scheduled payment and an unfulfilled payment commitment are not completed payments: they cannot be confirmed and never enter settled volume.
+- **Explicitly unresolved (not settled here):** none.
+- **Affected documents:** `fees-invoices-payment.md` §6, §7; `data-models.md` §5.4; `proposals/FEE-settlement-integration.md` part D; this Decision Log.
+- **Effect:** Makes the safeguard already in the ledger a binding rule. Activates nothing.
+
+### D-175 — Payment confirmation correction is an append-only, audited withdrawal by the Super Admin
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §2: "The owner approves independent, append-only and audited payment confirmation correction")
+- **Decision:**
+  1. The original payment confirmation is never deleted and its evidence is never overwritten. A correction is a separate record that names the confirmation; the complete financial history is kept.
+  2. Only the Super Admin may withdraw a confirmation (D-168). The operator's identity, authority and session are validated with the approved dual-token architecture (D-161); no temporary or caller-stated authority is accepted.
+  3. A withdrawal requires a reason and records the operator identifier, the original confirmation, the time and the audit evidence. Duplicate and concurrent withdrawals of one confirmation take effect once.
+  4. Ledger entries stay immutable: the withdrawal is followed by a reversal entry, and the withdrawn volume is excluded from future eligible-volume calculations. Historical fees are not rewritten (D-028, D-029, D-168).
+  5. An administrative withdrawal is not a bank refund. It cancels no contract, allocation or commitment.
+- **Explicitly unresolved (not settled here):** the exact invoice-settlement, ledger-reversal and reconfirmation state transitions (`proposals/FEE-settlement-integration.md` §C.6), which the owner approves before operational activation; the treatment of an actual bank refund; the consequences of a withdrawal for debt and eligibility.
+- **Affected documents:** `fees-invoices-payment.md` §7; `data-models.md` §5.4; `state-machines.md` §14; `proposals/FEE-settlement-integration.md` part C; this Decision Log.
+- **Effect:** Approves the correction model. The command stays closed until the state transitions are approved and the operator authorization is integrated.
+
+### D-176 — The authoritative `payment.confirmed` producer is `contract-service`
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §4: "Agent2 is explicitly assigned responsibility for completing the authoritative payment confirmation event producer and its financial integration")
+- **Decision:**
+  1. `payment.confirmed` originates only from an authoritative, successfully committed payment confirmation transaction in `contract-service` / `PG-contract` (D-063, D-110), written through the transactional outbox (D-065). No other payment registry and no new service is introduced.
+  2. The versioned contract (version 1) carries: event identifier and version; payment confirmation, invoice and allocation identifiers; the canonical trading-party identifier; the confirmed amount and currency; the actual payment time and the confirmation time; correlation and causation identifiers.
+  3. To publish those fields from persisted state, `payment_confirmation` also holds `paid_at`, `amount`, `currency`, `request_id`, `correlation_id` and `created_at`.
+  4. The invoice stays owned by `competition-service`. The producer reads amount, currency, allocation and liable party from the invoice owner and keeps no invoice of its own; the consumer checks the event against its invoice. Delivery of an event alone never proves a payment.
+  5. Settled volume is recognized once per confirmation: duplicate, delayed and out-of-order events write nothing twice.
+- **Explicitly unresolved (not settled here):** the confirming command and its authorization (`payment:confirm`, D-005, after the dual-token contract is merged); how "nobody confirms their own payment" is enforced; the service-to-service reads and their provisioning; whether `causation_id` joins the shared envelope.
+- **Affected documents:** `architecture.md`; `data-models.md` §5.4; `fees-invoices-payment.md` §7; `state-machines.md` §14; `proposals/FEE-settlement-integration.md` part B; this Decision Log.
+- **Effect:** Settles ownership and the event contract. The producer has no route and no publisher yet: it is not operational.

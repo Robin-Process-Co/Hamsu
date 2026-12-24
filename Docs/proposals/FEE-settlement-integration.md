@@ -216,7 +216,7 @@ In every alternative the approval is of one report by its hash, and the mapping 
 
 **Ownership (established 2026-12-24 from the decisions and the code, not from the service name):** D-063 makes `contract-service` / `PG-contract` the system of record of payment confirmation; D-110 keys the confirmation by `invoice_id` with at most one success per invoice; `data-models.md` §5.4 places the `payment_confirmation` table there; D-005 names who may confirm. `competition-service` owns the invoice and must not become a second confirmation authority (`fees-invoices-payment.md` §7). In the code `contract-service` was an empty skeleton (health endpoint and a placeholder migration): no table, no command and no outbox. No session had it as its task; the owner assigned its resolution to Agent2 on 2026-12-24.
 
-**State: PREPARED, NOT OPERATIONAL.** The producer's transaction exists in `contract-service` (B.6). It has no route, no operator authorization, no invoice read and no running publisher, so no real `payment.confirmed` can be produced. The consumer in `competition-service` has been exercised only with events constructed by tests. **This is not an operational integration.**
+**Owner decision 2026-12-24 (D-176):** ownership and contract version 1 are approved, including the persisted columns of B.6. **State: PREPARED, NOT OPERATIONAL.** The producer's transaction exists in `contract-service` (B.6). It has no route, no operator authorization, no invoice read and no running publisher, so no real `payment.confirmed` can be produced. The consumer in `competition-service` has been exercised only with events constructed by tests. **This is not an operational integration.**
 
 ### B.1 Envelope
 
@@ -262,8 +262,8 @@ The ledger's reconciliation compares settled invoices with credits inside `compe
 
 ### B.6 The producer in `contract-service` (built on this branch; not wired)
 
-- **Migration `V2__payment_confirmation.sql`:** `payment_confirmation` as in `data-models.md` §5.4, and `outbox_message` as in §0. Added to the documented columns, because the owner's contract requires them to be persisted before they can be published: `paid_at`, `amount`, `currency`, `request_id`, `correlation_id`, `created_at`. **These additions are proposed; recording them in `data-models.md` needs the owner's approval and a decision identifier.** Constraints: one success per invoice; `paid_at` not later than `confirmed_at`; `IRR` only; a successful row is complete; rows cannot be updated or deleted.
-- **`confirmPayment`** (`src/payment/payment-confirmation.ts`): validates the command; replays a repeated `request_id`; sets `confirmed_at` from the service clock; refuses a payment time later than that clock (PROPOSED rule, part D); reads allocation, liable party, amount, currency and status from the invoice owner; inserts the confirmation and the outbox event in one transaction. The event is built from the stored row.
+- **Migration `V2__payment_confirmation.sql`:** `payment_confirmation` as in `data-models.md` §5.4, and `outbox_message` as in §0. Added to the documented columns, because the owner's contract requires them to be persisted before they can be published: `paid_at`, `amount`, `currency`, `request_id`, `correlation_id`, `created_at`. They are recorded in `data-models.md` §5.4 under D-176. Constraints: one success per invoice; `paid_at` not later than `confirmed_at`; `IRR` only; a successful row is complete; rows cannot be updated or deleted.
+- **`confirmPayment`** (`src/payment/payment-confirmation.ts`): validates the command; replays a repeated `request_id`; sets `confirmed_at` from the service clock; refuses a payment time later than that clock (D-174); reads allocation, liable party, amount, currency and status from the invoice owner; inserts the confirmation and the outbox event in one transaction. The event is built from the stored row.
 - **No second source of truth:** the service keeps no invoice. The amount comes from the invoice owner at confirmation time and is checked again by the consumer against the invoice.
 - **Fail closed:** the invoice read is a port whose default refuses with `INVOICE_SOURCE_UNAVAILABLE`. No approved read from `competition-service` exists (B-3), so in a deployed service nothing could be confirmed.
 - **Not built, deliberately:** an HTTP route; the operator authorization (waits for PR #42; D-005 permission and the Admin flow); the broker publisher process and its credentials (infrastructure, Agent1); receipts (`payment_receipt`); rejection records; the withdrawal of part C.
@@ -305,7 +305,9 @@ Consumer side (`competition-service`, test "producer contract v1"): the producer
 
 ---
 
-## C. Financial correction workflow (D-168)
+## C. Financial correction workflow (D-168, D-175)
+
+**Owner decision 2026-12-24 (D-175):** the append-only, audited withdrawal by the Super Admin is approved, with a required reason, the operator, the original confirmation, the time, and protection against duplicate and concurrent withdrawals. An administrative withdrawal is not a bank refund and cancels no contract, allocation or commitment. C-1 is thereby settled as option 1 in substance: the withdrawal is recorded where the confirmation lives. **Still to be approved before any activation: the exact transitions of C.6.** Built on this branch, without a route: `withdrawPaymentConfirmation` in `contract-service` (table `payment_confirmation_withdrawal`, event `payment.confirmation_withdrawn` version 1). Not built: the consumer of that event in `competition-service`; the ledger's own withdrawal function exists, stays closed and is not connected to it.
 
 ### C.1 State today
 
@@ -359,7 +361,7 @@ Two records, each with its own owner. Neither is ever edited: every transition a
 | P2 | none | Evidence reviewed and not accepted | `rejected` | No event |
 | P3 | `succeeded` | **Administrative revocation**: the confirmation was wrong (wrong invoice, wrong party, funds never arrived) | `succeeded` row unchanged + withdrawal record | `payment.confirmation_withdrawn`, reason `confirmed_in_error` |
 | P4 | `succeeded` | **Correction of evidence** (wrong payment time or reference; the payment itself is valid) | Withdrawal record, then a new confirmation with a new id | Withdrawn, then confirmed again; never an edit of the first |
-| P5 | `succeeded` | **Actual bank refund**: the funds were received and later returned | `succeeded` row unchanged + withdrawal record, reason `funds_returned`, with the refund time and bank reference | `payment.confirmation_withdrawn` |
+| P5 | `succeeded` | **Actual bank refund**: the funds were received and later returned | **Not an administrative withdrawal (D-175) and not modelled.** A refund is a financial event of its own, with its own evidence and its own decision; no record or transition is proposed here | None |
 | P6 | withdrawn | New valid payment | New `succeeded` row (the partial unique rule counts only confirmations that are not withdrawn) | `payment.confirmed` with a new id |
 | P7 | withdrawn | A second withdrawal of the same confirmation | Refused | Same request id: the first result. Another request: refused |
 | P8 | `rejected` | Any withdrawal | Refused | Nothing to withdraw |
@@ -371,7 +373,7 @@ Two records, each with its own owner. Neither is ever edited: every transition a
 | I1 | `issued` / `debt_posted` | `payment.confirmed`, full | `settled` | Credit when the competition is `Closed, allocated` | Debt cleared (existing rule) |
 | I2 | `issued` / `debt_posted` | Partial payment | `partially_paid` — **no producer, no rule; not built** | Nothing. A partial payment is never volume | Debt stays (D-032: only full settlement clears it) |
 | I3 | `partially_paid` | Further payments reaching the full amount, then confirmation | `settled` | One credit, at the confirmation | Cleared |
-| I4 | `settled` | `payment.confirmation_withdrawn` (P3, P5) | The status before the confirmation, `settled_at` cleared | Reversal row of the same amount, counting from the next Tehran day | **Open (C-2):** the debt and the restriction return |
+| I4 | `settled` | `payment.confirmation_withdrawn` (P3) | The status before the confirmation, `settled_at` cleared | Reversal row of the same amount, counting from the next Tehran day | **Open (C-2):** the debt and the restriction return |
 | I5 | status after I4 | `payment.confirmed` with a new id (P6) | `settled` | A new credit, from its own time | Cleared |
 | I6 | `settled` | A second `payment.confirmed` with another id | unchanged | Refused: `fee.settlement_conflict` | — |
 | I7 | `voided` | Any confirmation | unchanged | Refused | — |
@@ -381,7 +383,7 @@ Two records, each with its own owner. Neither is ever edited: every transition a
 
 | Topic | Rule proposed |
 |---|---|
-| Revocation and refund | Both exclude the volume from future determinations. They differ only in the recorded reason and evidence; a refund also carries the bank's return time |
+| Revocation and refund | An administrative withdrawal excludes the volume from future determinations. A bank refund is a different event and is not handled by a withdrawal (D-175); its treatment is open (C-6) |
 | Multiple payments for one invoice | The confirmation is one fact about full settlement. Individual transfers are evidence (`payment_receipt`), not confirmations; their sum is checked by the confirming operator, not added by the ledger |
 | Concurrent corrections | One withdrawal per confirmation (unique rule); the second concurrent command is refused or replayed |
 | Duplicate commands | Request id: same request replays, different request refused |
@@ -405,7 +407,9 @@ Nothing in this matrix is active. The existing ledger function implements I4 as 
 
 ---
 
-## D. Future-dated payment confirmations
+## D. Future-dated payment confirmations — APPROVED as Decision D-174
+
+**Owner decision 2026-12-24:** the rule below is binding (D-174): rejection at the backend boundary, no administrative override, no clock tolerance, independent `paid_at`, `confirmed_at` and `created_at`, UTC storage. D-1 is decided (refuse), D-2 is decided (no tolerance), D-3 is decided (the producer refuses first; the ledger refuses again).
 
 ### D.1 Three times
 
@@ -418,7 +422,7 @@ Nothing in this matrix is active. The existing ledger function implements I4 as 
 
 The ledger adds a fourth, its own: the time it recorded the fact, which decides the cutoff of D-166.
 
-### D.2 Proposed rule (implemented as a safeguard; the business rule is not recorded as a decision)
+### D.2 Rule (D-174; implemented in the producer and in the ledger)
 
 1. A confirmation whose `confirmed_at` is later than the ledger's clock is **refused**: no settlement, no invoice status change, no volume. `fee.settlement_rejected` records it with the reason and both times.
 2. The same when `paid_at` is later than the clock.

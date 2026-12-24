@@ -785,7 +785,8 @@ In particular:
 - `allocation.created` does not establish whether the allocation is provisional or finalized.
 - `commitment.signed` must identify the relevant commitment and party; it does not inherently mean both parties have signed.
 - `fee.invoice_issued` does not establish collection.
-- `payment.confirmed` must represent the approved financial confirmation meaning, not receipt upload.
+- `payment.confirmed` must represent the approved financial confirmation meaning, not receipt upload. It is written only together with a committed confirmation in `contract-service` (Decision D-176) and never for a payment dated after server time (Decision D-174).
+- `payment.confirmation_withdrawn` (Decision D-175) states that a confirmation no longer stands. It does not delete the confirmation, is not a bank refund, and changes no contract, allocation or commitment. The invoice and ledger transitions it causes are not approved yet (`proposals/FEE-settlement-integration.md` §C.6); nothing consumes it.
 - `identity.revealed` records an authorized disclosure result; it is not permission to bypass its guard.
 - `contract.status_changed` does not represent an opportunity or payment-state change.
 

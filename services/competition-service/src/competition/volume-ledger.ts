@@ -151,7 +151,7 @@ export type PaymentConfirmationInput = {
 };
 export type PaymentOutcome =
   | "credited" | "recorded" | "ignored_partial" | "duplicate" | "conflict"
-  /** PROPOSED rule, not yet an owner decision: a confirmation or payment dated after this service's clock is refused. */
+  /** Decision D-174: a confirmation or payment dated after this service's clock is refused. No tolerance, no override. */
   | "rejected_future_dated";
 
 /** A refused event leaves evidence and nothing else: no settlement, no status change, no volume. */

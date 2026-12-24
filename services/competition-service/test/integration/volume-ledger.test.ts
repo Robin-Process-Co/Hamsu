@@ -648,7 +648,7 @@ test("prerequisite D-167: while the trading-party identity is unconfirmed no tie
   assert.equal(await count("party_tier_determination"), 0);
 });
 
-test("future-dated confirmations (PROPOSED rule): a confirmation or payment dated after now is refused and leaves no settlement, status or volume", async () => {
+test("future-dated confirmations D-174: a confirmation or payment dated after now is refused and leaves no settlement, status or volume", async () => {
   await fresh();
   const bidder = actor();
   const now = tehran("2027-03-05", "10:00:00.000");

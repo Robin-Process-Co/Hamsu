@@ -1100,7 +1100,28 @@ Indexes: `(invoice_id)`.
 
 On success, emit `payment.confirmed` carrying at least `invoice_id` for eventual invoice status sync in `PG-competition`.
 
-**Implementation note (2026-12-24, PR #44, not merged):** migration `V2__payment_confirmation.sql` of `contract-service` creates this table and `outbox_message` (§0). It also carries `paid_at`, `amount`, `currency`, `request_id`, `correlation_id` and `created_at`, which the `payment.confirmed` contract needs persisted. **Those six columns are PROPOSED, not part of this approved model:** see `proposals/FEE-settlement-integration.md` §B.6. Rows are append-only. No route writes the table yet.
+**Decisions D-174 to D-176 (2026-12-24; implemented on PR #44, not merged):**
+
+- Further columns, so that `payment.confirmed` repeats persisted state (D-176): `paid_at` TIMESTAMPTZ (actual payment time; never later than `confirmed_at`, D-174), `amount` NUMERIC and `currency` TEXT (`IRR` only) as read from the invoice owner, `request_id` UUID UNIQUE (idempotency of the confirming command), `correlation_id` TEXT NULL, `created_at` TIMESTAMPTZ. A `succeeded` row has allocation, liable party, payment time, amount and currency.
+- `confirmed_at` is the service clock at the confirmation.
+- Rows are append-only (update and delete are refused).
+- "At most one successful confirmation per invoice" means one that is not withdrawn; it is enforced by a trigger that serializes the confirmations and withdrawals of one invoice.
+- `outbox_message` as in §0.
+
+#### 5.4.1 `payment_confirmation_withdrawal` (D-175)
+
+Append-only. One row per withdrawn confirmation.
+
+- `withdrawal_id` UUID PK
+- `payment_confirmation_id` UUID NOT NULL UNIQUE FK → `payment_confirmation`
+- `invoice_id` UUID NOT NULL
+- `reason` TEXT NOT NULL (not blank)
+- `evidence_reference` TEXT NULL (a reference, never the evidence)
+- `withdrawn_by_actor_id` TEXT NOT NULL
+- `withdrawn_at` TIMESTAMPTZ NOT NULL (service clock)
+- `request_id` UUID NOT NULL UNIQUE; `correlation_id` TEXT NULL; `created_at` TIMESTAMPTZ NOT NULL
+
+On insert, emit `payment.confirmation_withdrawn` with the identifiers, amount and time; never the reason or evidence. No route writes either table yet.
 
 ### 5.5 `payment_receipt`
 
