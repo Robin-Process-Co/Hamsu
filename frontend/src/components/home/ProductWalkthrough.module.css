@@ -179,8 +179,9 @@
   box-shadow: 0 0 0 1px var(--color-action-primary);
 }
 
+/* Out of focus, but still text to read: the surface recedes and the text keeps its contrast. */
 .cardDim {
-  opacity: 0.42;
+  background: var(--color-surface-subtle);
 }
 
 .statusCard {
