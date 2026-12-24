@@ -945,6 +945,17 @@ const total = queue.length;
 if (!total) throw new Error(`no scenario named ${ONLY}`);
 const results = [];
 
+/** Keyboard focus kept as a picture, for a person to judge: dark and light sections, and controls near a bottom bar. */
+const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=1', walkthrough: '[role="tab"][aria-selected="true"]', question: "summary >> nth=0", footer: "footer a >> nth=1" };
+const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
+async function focusPictures(page, name, width) {
+  for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
+    await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
+    await painted(page);
+    await page.screenshot({ path: `${OUT}/${name}-${width}-focus-${part}.png` });
+  }
+}
+
 /** What the page asked for and where it went, so that a failure in CI can be explained afterwards. */
 function follow(page) {
   const started = Date.now();
@@ -1012,6 +1023,7 @@ async function capture({ name, go, width }) {
       result.axeContrastUnsure = axe.unsure;
       result.scrolledTargets = await page.evaluate(scrolledTargets);
       Object.assign(result, await focusStops(page));
+      await focusPictures(page, name, width);
     }
     result.captured = true;
   } catch (error) {
