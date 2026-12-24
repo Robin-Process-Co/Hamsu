@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-service and competition-service (D-084).
-# Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
+# Development Flyway migrations for opportunity-, competition- and notification-service (D-084).
+# Authorized Linux host only; deploy-vps runs it after identity is ready and before the
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
 # Safeguards (owner authorization 2026-12-23):
@@ -23,7 +23,7 @@ COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/dock
 NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition)
+SERVICES=(opportunity competition notification)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }

@@ -56,3 +56,24 @@ An alert travels through RabbitMQ and `notification-service`, so neither can rep
 | The heartbeat sender fails | heartbeat missing |
 
 Coordinated with Agent1: prefer an outbound heartbeat from the host to an off-host runner with its own notification path, carrying only status and queue counts; publish neither `/health/ready` nor the broker to the internet. A probe on the same host fails with the host. **Owner decisions needed:** where it runs, its channel, its recipients and its thresholds. Nothing is built or activated.
+
+## 4. Settings `notification-service` reads (names only)
+
+| Name | Purpose | When missing or invalid |
+|---|---|---|
+| `DATABASE_URL` | notification database | workers do not start; requests needing data fail; readiness fails |
+| `RABBITMQ_URL` | alert events | workers do not start: no consumption and no dispatch |
+| `IDENTITY_BASE_URL` | Main session check | notification center and support answer unavailable |
+| `CONTACT_KEYS_FILE` | contact encryption and duplicate index | a contact cannot be added; a queued SMS or email is not sent and is retried |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, `SMTP_SETTINGS_PATH`, `SMTP_PASSWORD_FILE`, `SMTP_SECRET_BACKEND` | email, as for the platform (D-122, D-128) | email is not delivered; with the `vault` backend the environment password is never used |
+| `SMTP_PASSWORD` | development fallback only | — |
+| `NOTIFICATION_CENTER_ENABLED`, `CUSTOMER_SUPPORT_ENABLED` | activation switches | the routes answer 404 |
+| `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
+| `ALERT_CANCEL_OBSOLETE_ENABLED` | unapproved policy switch | queued failure alerts are still sent after recovery |
+| `ADMIN_SIGNING_KEYS_FILE` (planned, after PR #42) | operator command verification; not read yet | every Admin operation is refused (the case today) |
+| `PORT`, `DB_POOL_MAX` | runtime | defaults |
+
+No SMS provider setting is read: no adapter exists, so SMS fails as not configured.
+
+**`CONTACT_KEYS_FILE` format:** JSON `{"active":"<key id>","keys":{"<key id>":"<base64 of 32 random bytes>"},"index":"<base64 of 32 random bytes>"}`. Rotation: add a key and move `active`. Nothing re-encrypts old values, so earlier keys stay in the file. `index` does not rotate; changing it breaks duplicate detection. A rotation period is an open owner item.
+
