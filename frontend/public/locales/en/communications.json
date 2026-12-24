@@ -59,6 +59,7 @@
         "busy": "Two other uploads are running.",
         "failed": "The upload did not finish."
       }
-    }
+    },
+    "sendFailed": "Sending failed. Your text is kept; try again."
   }
 }

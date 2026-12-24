@@ -26,8 +26,8 @@ const TONE: Record<TicketStatus, "plain" | "warn" | "good"> = { new: "plain", in
 
 export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReopen, onOpen, onAttach, onRetry }: {
   tickets: SupportTicket[]; state: ViewState; readOnly: boolean;
-  onCreate: (subject: string, body: string) => void; onReply: (ticketId: string, body: string) => void; onRetry: () => void;
-  onReopen: (ticketId: string, reason: string) => void; onOpen?: (ticketId: string) => void;
+  onCreate: (subject: string, body: string) => Promise<unknown>; onReply: (ticketId: string, body: string) => Promise<unknown>; onRetry: () => void;
+  onReopen: (ticketId: string, reason: string) => Promise<unknown>; onOpen?: (ticketId: string) => void;
   onAttach?: (ticketId: string, file: File) => Promise<AttachError | null>;
 }) {
   const { t, i18n } = useTranslation("communications");
@@ -37,30 +37,44 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
   const [submitted, setSubmitted] = useState(false);
   const [attachError, setAttachError] = useState<AttachError | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
   const ticket = view.kind === "ticket" ? tickets.find((x) => x.id === view.id) : undefined;
-  const go = (next: typeof view) => { setSubject(""); setBody(""); setSubmitted(false); setAttachError(null); setView(next); };
+  const go = (next: typeof view) => { setSubject(""); setBody(""); setSubmitted(false); setSendFailed(false); setAttachError(null); setView(next); };
   const status = (s: TicketStatus) => <span className={styles.tag} data-tone={TONE[s]}>{t(`support.status.${s}`)}</span>;
+
+  // The typed text stays until the command succeeds, and a second submit waits for the first.
+  async function send(command: () => Promise<unknown>, done: () => void) {
+    if (sending) return;
+    setSending(true);
+    setSendFailed(false);
+    try {
+      await command();
+      done();
+    } catch {
+      setSendFailed(true);
+    } finally {
+      setSending(false);
+    }
+  }
 
   function create(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
     if (!subject.trim() || !body.trim()) return;
-    onCreate(subject.trim(), body.trim());
-    go({ kind: "list" });
+    void send(() => onCreate(subject.trim(), body.trim()), () => go({ kind: "list" }));
   }
 
   function reply(event: FormEvent) {
     event.preventDefault();
     if (!ticket || !body.trim()) return;
-    onReply(ticket.id, body.trim());
-    setBody("");
+    void send(() => onReply(ticket.id, body.trim()), () => setBody(""));
   }
 
   function reopen(event: FormEvent) {
     event.preventDefault();
     if (!ticket || !body.trim()) return;
-    onReopen(ticket.id, body.trim());
-    setBody("");
+    void send(() => onReopen(ticket.id, body.trim()), () => setBody(""));
   }
 
   async function attach(input: HTMLInputElement) {
@@ -80,7 +94,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
         {view.kind === "list" ? (
           readOnly ? null : <Button onClick={() => go({ kind: "new" })}>{t("support.newAction")}</Button>
         ) : (
-          <Button variant="tertiary" onClick={() => go({ kind: "list" })}>{t("support.back")}</Button>
+          <Button variant="tertiary" disabled={sending} onClick={() => go({ kind: "list" })}>{t("support.back")}</Button>
         )}
       </header>
       {state === "loading" ? <p className={styles.muted} role="status">{t("loading")}</p> : null}
@@ -88,6 +102,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
         <Alert tone="error" title={t("errorTitle")}><p>{t("errorBody")}</p><Button variant="tertiary" onClick={onRetry}>{t("retry")}</Button></Alert>
       ) : null}
 
+      {sendFailed ? <p className={styles.error} role="alert">{t("support.sendFailed")}</p> : null}
       {state === "ready" && view.kind === "list" ? (
         tickets.length ? (
           <ul className={styles.list}>
@@ -119,7 +134,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
           </label>
           {submitted && (!subject.trim() || !body.trim()) ? <p className={styles.error} role="alert">{t("support.required")}</p> : null}
           <p className={styles.muted}>{t("support.async")}</p>
-          <div className={styles.actions}><Button type="submit">{t("support.send")}</Button></div>
+          <div className={styles.actions}><Button type="submit" disabled={sending}>{t("support.send")}</Button></div>
         </form>
       ) : null}
 
@@ -161,7 +176,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
                   <textarea value={body} rows={3} maxLength={500} onChange={(e) => setBody(e.target.value)} />
                 </label>
                 <p className={styles.muted}>{t("support.reopenHint")}</p>
-                <div className={styles.actions}><Button type="submit" disabled={!body.trim()}>{t("support.reopen")}</Button></div>
+                <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.reopen")}</Button></div>
               </form>
             ) : (
               <div className={`${styles.card} ${styles.form}`}>
@@ -174,7 +189,7 @@ export function SupportDesk({ tickets, state, readOnly, onCreate, onReply, onReo
               <label className={styles.field}>{t("support.reply")}
                 <textarea value={body} rows={4} maxLength={4000} onChange={(e) => setBody(e.target.value)} />
               </label>
-              <div className={styles.actions}><Button type="submit" disabled={!body.trim()}>{t("support.send")}</Button></div>
+              <div className={styles.actions}><Button type="submit" disabled={sending || !body.trim()}>{t("support.send")}</Button></div>
             </form>
           )}
         </>

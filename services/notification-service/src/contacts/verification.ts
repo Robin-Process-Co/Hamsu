@@ -1,3 +1,4 @@
+import { latinDigits } from "./normalize";
 /**
  * Proof that a team phone or mailbox receives messages (D-178): a one-time code sent to the
  * channel and entered in Admin. It is not the authentication OTP, shares nothing with it,
@@ -100,6 +101,7 @@ export async function requestVerification(
 export async function confirmVerification(
   operatorId: string, contactId: string, verificationId: string, code: string,
 ): Promise<void> {
+  code = latinDigits(code).trim();
   const outcome = await withTransaction(async (db) => {
     const row = (await query<{
       channel: VerificationChannel; code_hash: string; failed_attempts: number; address_index: string;

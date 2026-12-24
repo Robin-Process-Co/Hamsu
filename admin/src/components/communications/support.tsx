@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea } from "../ui/Field";
 import { Panel } from "../ui/Panel";
+import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
@@ -28,7 +29,7 @@ const tag = (status: TicketStatus) => <Tag tone={TICKET_STATUS[status][1]}>{TICK
 export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, onStatus }: {
   can: Can; me: string; operators: Operator[]; tickets: Ticket[];
   onAssign: (ticketId: string, operatorId: string) => void;
-  onReply: (ticketId: string, body: string, internal: boolean) => void;
+  onReply: (ticketId: string, body: string, internal: boolean) => Promise<unknown>;
   onStatus: (ticketId: string, status: TicketStatus) => void;
 }) {
   const view = can("support:view");
@@ -37,16 +38,39 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [internal, setInternal] = useState(false);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
   const mine = view ? tickets.filter((t) => t.assigneeId === me) : [];
   const unassigned = tickets.filter((t) => !t.assigneeId && t.status !== "closed");
   const open = mine.find((t) => t.id === openId) ?? null;
 
-  const assignSelect = (t: Ticket) => (
-    <SelectInput label={`ارجاع ${t.reference}`} value={t.assigneeId ?? ""} onChange={(e) => e.target.value && onAssign(t.id, e.target.value)}>
-      <option value="">انتخاب کارشناس</option>
-      {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-    </SelectInput>
-  );
+  // Choosing is not assigning: a keyboard walks through options without acting on them.
+  const assignSelect = (t: Ticket) => {
+    const value = chosen[t.id] ?? t.assigneeId ?? "";
+    return (
+      <div className={styles.row}>
+        <SelectInput label={`کارشناس ${t.reference}`} value={value} onChange={(e) => setChosen({ ...chosen, [t.id]: e.target.value })}>
+          <option value="">انتخاب کارشناس</option>
+          {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </SelectInput>
+        <Button variant="secondary" aria-label={`ارجاع ${t.reference}`} disabled={!value || value === t.assigneeId} onClick={() => onAssign(t.id, value)}>ارجاع</Button>
+      </div>
+    );
+  };
+
+  async function send(ticketId: string) {
+    setSending(true);
+    setSendFailed(false);
+    try {
+      await onReply(ticketId, draft.trim(), internal);
+      setDraft("");
+    } catch {
+      setSendFailed(true);
+    } finally {
+      setSending(false);
+    }
+  }
 
   return (
     <Gate allowed={view || assign} permission="support:view">
@@ -64,7 +88,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   { label: "وضعیت", cell: (t) => tag(t.status) },
                   { label: "خوانده‌نشده", cell: (t) => num(t.unread ?? 0) },
                   { label: "آخرین تغییر", cell: (t) => when(t.updatedAt) },
-                  { label: "گفتگو", cell: (t) => <Button variant="secondary" aria-expanded={openId === t.id} onClick={() => { setOpenId(t.id); setDraft(""); }}>باز کردن</Button> },
+                  { label: "گفتگو", cell: (t) => <Button variant="secondary" aria-expanded={openId === t.id} aria-label={`باز کردن ${t.reference}`} onClick={() => { setOpenId(openId === t.id ? null : t.id); setDraft(""); setSendFailed(false); }}>باز کردن</Button> },
                 ]}
               />
             </Panel>
@@ -77,7 +101,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                       <Button key={s} variant="secondary" onClick={() => onStatus(open.id, s)}>تغییر به «{TICKET_STATUS[s][0]}»</Button>
                     )) : null}
                   </div>
-                  {assign ? <div className={styles.row}>{assignSelect(open)}</div> : null}
+                  {assign ? assignSelect(open) : null}
                   {open.assignments?.length ? (
                     <ul className={styles.muted} aria-label="تاریخچه ارجاع">
                       {open.assignments.map((a, i) => <li key={`${a.at}-${i}`}>{when(a.at)} — ارجاع به {operators.find((o) => o.id === a.assigneeId)?.name ?? "کارشناس"}</li>)}
@@ -93,10 +117,11 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
                   </ol>
                   {can("support:handle") && open.status !== "closed" ? (
                     <>
+                      {sendFailed ? <StatusBanner tone="error">ثبت نشد. متن شما نگه داشته شده است؛ دوباره تلاش کنید.</StatusBanner> : null}
                       <TextArea label={internal ? "یادداشت داخلی (مشتری نمی‌بیند)" : "پاسخ به مشتری"} rows={4} maxLength={4000} value={draft} onChange={(e) => setDraft(e.target.value)} />
                       <div className={styles.row}>
                         <label className={styles.check}><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />یادداشت داخلی</label>
-                        <Button disabled={!draft.trim()} onClick={() => { onReply(open.id, draft.trim(), internal); setDraft(""); }}>{internal ? "ثبت یادداشت" : "ارسال پاسخ"}</Button>
+                        <Button disabled={sending || !draft.trim()} onClick={() => void send(open.id)}>{internal ? "ثبت یادداشت" : "ارسال پاسخ"}</Button>
                       </div>
                     </>
                   ) : null}

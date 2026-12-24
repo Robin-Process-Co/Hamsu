@@ -6,6 +6,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StatusBanner } from "../ui/StatusBanner";
+import { formatAdminDateTime } from "../../lib/admin-date";
 import styles from "./comms.module.css";
 
 export type Can = (key: string) => boolean;
@@ -32,11 +33,19 @@ export function SectionLinks({ current }: { current: SectionId }) {
   );
 }
 
+const CAPABILITY: Record<string, string> = {
+  "communications:view": "دیدن ارتباطات", "communications:recipients_manage": "مدیریت گیرندگان",
+  "communications:templates_manage": "نگارش قالب‌ها", "communications:templates_publish": "انتشار قالب‌ها",
+  "communications:channels_manage": "مدیریت مسیر کانال‌ها", "communications:delivery_view": "دیدن پایش تحویل",
+  "communications:delivery_retry": "ارسال دوباره", "support:view": "دیدن تیکت‌ها", "support:handle": "رسیدگی به تیکت‌ها",
+  "support:assign": "ارجاع تیکت‌ها", "support:manage": "مدیریت پشتیبانی", "support:reports_view": "دیدن گزارش پشتیبانی",
+};
+
 export function Gate({ allowed, permission, children }: { allowed: boolean; permission: string; children: ReactNode }) {
   if (allowed) return <>{children}</>;
   return (
     <StatusBanner tone="warning">
-      برای دیدن این بخش مجوز صریح <bdi dir="ltr">{permission}</bdi> لازم است.
+      برای دیدن این بخش مجوز صریح «{CAPABILITY[permission] ?? permission}» لازم است.
     </StatusBanner>
   );
 }
@@ -68,6 +77,5 @@ export function DataTable<T>({ label, rows, columns, rowKey, empty }: {
 }
 
 const number = new Intl.NumberFormat("fa-IR");
-const time = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
 export const num = (value: number) => number.format(value);
-export const when = (iso: string | null) => (iso ? time.format(new Date(iso)) : "—");
+export const when = (iso: string | null) => formatAdminDateTime(iso);

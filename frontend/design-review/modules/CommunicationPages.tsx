@@ -51,9 +51,9 @@ export function SupportReview({ lang, data, readOnly, onRetry }: Props) {
 
   return (
     <SupportDesk onAttach={attach} onOpen={(id) => change(id, () => ({ unread: 0 }))}
-      onReopen={(id) => change(id, () => ({ status: "in_progress", canReopen: false, updatedAt: at(0) }))}
+      onReopen={async (id) => change(id, () => ({ status: "in_progress", canReopen: false, updatedAt: at(0) }))}
       tickets={tickets} state={viewState(data)} readOnly={readOnly} onRetry={onRetry}
-      onCreate={(subject, body) => setTickets((all) => [{ id: `t${all.length + 3}`, reference: `T-${1002 + all.length}`, status: "new", updatedAt: at(0), subject, messages: [{ seq: 1, from: "customer", createdAt: at(0), body }] }, ...all])}
-      onReply={(id, body) => setTickets((all) => all.map((t) => (t.id === id ? { ...t, status: "in_progress", updatedAt: at(0), messages: [...t.messages, { seq: t.messages.length + 1, from: "customer", createdAt: at(0), body }] } : t)))} />
+      onCreate={async (subject, body) => setTickets((all) => [{ id: `t${all.length + 3}`, reference: `T-${1002 + all.length}`, status: "new", updatedAt: at(0), subject, messages: [{ seq: 1, from: "customer", createdAt: at(0), body }] }, ...all])}
+      onReply={async (id, body) => setTickets((all) => all.map((t) => (t.id === id ? { ...t, status: "in_progress", updatedAt: at(0), messages: [...t.messages, { seq: t.messages.length + 1, from: "customer", createdAt: at(0), body }] } : t)))} />
   );
 }

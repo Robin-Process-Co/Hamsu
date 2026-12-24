@@ -89,7 +89,7 @@ export default function CommunicationsReview() {
             }} />
         ) : null}
         {section === "templates" ? (
-          <Templates can={can} templates={templates}
+          <Templates can={can} templates={templates} publicationOpen={false}
             onSaveDraft={(templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
             onPublish={(chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
         ) : null}
@@ -104,7 +104,7 @@ export default function CommunicationsReview() {
           <SupportInbox can={can} me="me" operators={OPERATORS} tickets={tickets}
             onAssign={(id, assigneeId) => patch(id, (t) => ({ assigneeId, assignments: [...(t.assignments ?? []), { at: at(0), assigneeId }] }))}
             onStatus={(id, status) => patch(id, () => ({ status }))}
-            onReply={(id, body, internal) => patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }))} />
+            onReply={async (id, body, internal) => patch(id, (t) => ({ messages: [...t.messages, { seq: t.messages.length + 1, from: "operator", internal, body, createdAt: at(0) }] }))} />
         ) : null}
         {section === "reports" ? <SupportReports can={can} tickets={tickets} /> : null}
         <details data-review-keys>

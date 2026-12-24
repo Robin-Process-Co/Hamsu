@@ -100,7 +100,14 @@ for (const width of WIDTHS) {
       await page.goto(`${admin}/communications/${section}`, { waitUntil: "networkidle" });
       await must(page.locator('nav[aria-label="بخش‌های ارتباطات"] a[aria-current="page"]'));
       if (section === "support") {
-        await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: "باز کردن", exact: true }).first().click();
+        await page.getByRole("tab", { name: /بدون مسئول/ }).click();
+        const unassigned = page.locator('[aria-label="تیکت‌های بدون مسئول"]');
+        await unassigned.getByRole("combobox").first().selectOption("o2");
+        await must(unassigned.getByText("T-1002"));
+        await unassigned.getByRole("button", { name: "ارجاع T-1002" }).click();
+        await unassigned.waitFor({ state: "detached" });
+        await page.getByRole("tab", { name: /ارجاع‌شده به من/ }).click();
+        await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: /^باز کردن/ }).first().click();
         await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));

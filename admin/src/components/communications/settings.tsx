@@ -1,5 +1,6 @@
 /** Organizational contacts, templates with two-person publication, and channel routes. */
 import { useState, type FormEvent } from "react";
+import { normalizeOtpInput } from "../../lib/otp-digits";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
@@ -69,7 +70,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
             <form className={styles.stack} onSubmit={confirm} noValidate>
               <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به مخاطب را وارد کنید. کد ده دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
               <div className={styles.row}>
-                <TextInput label="کد تأیید" ltr inputMode="numeric" maxLength={6} autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: e.target.value, wrong: false })} />
+                <TextInput label="کد تأیید" ltr inputMode="numeric" autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: normalizeOtpInput(e.target.value), wrong: false })} />
                 <Button type="submit" disabled={pending.code.trim().length !== 6}>تأیید</Button>
                 <Button variant="ghost" onClick={() => setPending(null)}>انصراف</Button>
               </div>
@@ -106,8 +107,8 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   );
 }
 
-export function Templates({ can, templates, onSaveDraft, onPublish }: {
-  can: Can; templates: Template[];
+export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish }: {
+  can: Can; templates: Template[]; publicationOpen: boolean;
   onSaveDraft: (templateKey: string, channel: Template["channel"], body: string) => void;
   onPublish: (template: Template) => void;
 }) {
@@ -129,10 +130,10 @@ export function Templates({ can, templates, onSaveDraft, onPublish }: {
                   </p>
                   {t.subject ? <strong>{t.subject}</strong> : null}
                   <p>{t.body}</p>
-                  {editing?.key === t.templateKey ? (
+                  {editing?.key === `${t.templateKey}-${t.version}` ? (
                     <>
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body}
-                        onChange={(e) => setEditing({ key: t.templateKey, body: e.target.value })} />
+                        onChange={(e) => setEditing({ key: editing.key, body: e.target.value })} />
                       <div className={styles.row}>
                         <Button disabled={!editing.body.trim()} onClick={() => { onSaveDraft(t.templateKey, channel, editing.body); setEditing(null); }}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => setEditing(null)}>انصراف</Button>
@@ -140,11 +141,11 @@ export function Templates({ can, templates, onSaveDraft, onPublish }: {
                     </>
                   ) : (
                     <div className={styles.row}>
-                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => setEditing({ key: t.templateKey, body: t.body })}>ویرایش در پیش‌نویس</Button> : null}
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => setEditing({ key: `${t.templateKey}-${t.version}`, body: t.body })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={t.ownDraft} onClick={() => onPublish(t)}>انتشار</Button>
+                        <Button disabled={!publicationOpen || t.ownDraft} onClick={() => onPublish(t)}>انتشار</Button>
                       ) : null}
-                      {t.status === "draft" && t.ownDraft && can("communications:templates_publish") ? <p className={styles.muted}>این پیش‌نویس را خودتان نوشته‌اید.</p> : null}
+                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
                     </div>
                   )}
                 </div>
