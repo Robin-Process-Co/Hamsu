@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Public hostname, CORS and framing rules (D-135, D-143 amendment 2026-12-24) on the real edge
+# image, the real templates and the deployed Kong image. CI or an isolated Linux host.
+# The applications behind them are stand-ins, certificates are self-signed, nothing is public.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+MAIN=app-hamsu.com
+ADMIN=norvex407.site
+RETIRED=admin.149-33-57-212.sslip.io
+TRANSITION=app.149-33-57-212.sslip.io
+P="hamsu-edge-$$"
+WORK="$(mktemp -d)"
+chmod 0755 "$WORK"
+KONG_IMAGE="$(grep -oE 'kong:[0-9.]+@sha256:[0-9a-f]{64}' "$ROOT_DIR/docker-compose.dev.yml" | head -n 1)"
+cleanup() {
+  docker rm -f "$P-edge" "$P-kong" "$P-apps" >/dev/null 2>&1 || true
+  docker network rm "$P" >/dev/null 2>&1 || true
+  rm -rf "$WORK" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'echo "setup failed at line $LINENO" >&2; docker logs --tail 20 "$P-edge" >&2 || true' ERR
+
+PASS=0
+FAIL=0
+check() { # description, expected, actual
+  if [[ "$2" == "$3" ]]; then PASS=$((PASS + 1)); echo "PASS $1"
+  else FAIL=$((FAIL + 1)); echo "FAIL $1: expected [$2], got [$3]"; fi
+}
+
+mkdir -p "$WORK/infra/nginx" "$WORK/var/nginx/hamsu" "$WORK/var/certbot/www/.well-known/acme-challenge" "$WORK/var/certbot/conf"
+cp "$ROOT_DIR"/infra/nginx/*.template "$ROOT_DIR"/infra/nginx/*.conf "$ROOT_DIR"/infra/nginx/*-public.env "$WORK/infra/nginx/"
+printf 'proxy_set_header X-Edge-Stand-In 1;\n' > "$WORK/var/nginx/hamsu/edge-auth-header.conf"
+printf 'acme-ok' > "$WORK/var/certbot/www/.well-known/acme-challenge/probe"
+for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
+  mkdir -p "$WORK/var/certbot/conf/live/$h"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$h" -addext "subjectAltName=DNS:$h" \
+    -keyout "$WORK/var/certbot/conf/live/$h/privkey.pem" -out "$WORK/var/certbot/conf/live/$h/fullchain.pem" 2>/dev/null
+  # The edge as an earlier release left it: every name, retired ones included, has servers.
+  case "$h" in "$MAIN"|"$TRANSITION") plane=main ;; *) plane=admin ;; esac
+  # The Main map is defined once per file, so the retired copy is a plain server.
+  printf 'server { listen 80; server_name %s; return 301 https://%s/; }\n' "$h" "$h" >> "$WORK/var/nginx/hamsu/$plane-http.conf"
+  printf 'server { listen 443 ssl; server_name %s; ssl_certificate /etc/letsencrypt/live/%s/fullchain.pem; ssl_certificate_key /etc/letsencrypt/live/%s/privkey.pem; return 200 "OLD"; }\n' \
+    "$h" "$h" "$h" >> "$WORK/var/nginx/hamsu/$plane-https.conf"
+done
+
+cat > "$WORK/apps.conf" <<'EOF'
+server { listen 3000; default_type text/plain; location / { return 200 "MAIN-APP"; } }
+server { listen 3100; default_type text/plain; location / { return 200 "ADMIN-APP"; } }
+server { listen 3001; default_type text/plain; location / { return 200 "IDENTITY"; } }
+server { listen 8080; default_type text/plain; location / { return 200 "IDP"; } }
+EOF
+
+docker build -q -t "$P-image" "$ROOT_DIR/infra/docker/nginx-edge" >/dev/null
+docker network create "$P" >/dev/null
+docker run -d --name "$P-apps" --network "$P" --network-alias frontend --network-alias admin-panel \
+  --network-alias identity-service --network-alias keycloak \
+  -v "$WORK/apps.conf:/etc/nginx/conf.d/default.conf:ro" "$P-image" >/dev/null
+docker run -d --name "$P-kong" --network "$P" --network-alias kong -e KONG_DATABASE=off \
+  -e KONG_DECLARATIVE_CONFIG=/kong/kong.yml -e KONG_PLUGINS=bundled,cors,correlation-id -e KONG_NGINX_WORKER_PROCESSES=1 \
+  -v "$ROOT_DIR/infra/kong/kong.yml:/kong/kong.yml:ro" "$KONG_IMAGE" >/dev/null
+for _ in $(seq 1 60); do docker exec "$P-kong" kong health >/dev/null 2>&1 && break; sleep 1; done
+docker run -d --name "$P-edge" --network "$P" -p 127.0.0.1:18080:80 -p 127.0.0.1:18443:443 \
+  -v "$WORK/infra/nginx/edge.conf:/etc/nginx/conf.d/default.conf:ro" -v "$WORK/var/nginx/hamsu:/etc/nginx/hamsu:ro" \
+  -v "$WORK/var/certbot/www:/var/www/certbot:ro" -v "$WORK/var/certbot/conf:/etc/letsencrypt:ro" "$P-image" >/dev/null
+
+# Every request goes to this edge, whatever name it carries. No request leaves the host.
+req() { curl -sk -m 10 --connect-to "::127.0.0.1:18080" "$@"; }
+reqs() { curl -sk -m 10 --connect-to "::127.0.0.1:18443" "$@"; }
+# HTTP status, or the curl error: 52 is a connection closed without an answer, 35 a refused handshake.
+code() { local out rc=0; out="$("$@" -o /dev/null -w '%{http_code}')" || rc=$?; [[ $rc -eq 0 ]] && echo "$out" || echo "curl$rc"; }
+header() { local name="$1"; shift; "$@" -o /dev/null -D - | tr -d '\r' | awk -v n="${name,,}:" 'tolower($1)==n {sub(/^[^ ]+ /,""); print}'; }
+body() { "$@"; }
+
+for _ in $(seq 1 30); do [[ "$(code reqs "https://$MAIN/")" == 200 ]] && break; sleep 1; done
+check "before: a retired name still answers from the earlier rendering" 200 "$(code reqs "https://$RETIRED/")"
+
+# The deployment step: the same refresh command, for both planes.
+for plane in main admin; do
+  (
+    export HAMSU_ROOT="$WORK" HAMSU_TLS_UNDER_TEST=1 TLS_PROFILE="$plane"
+    # shellcheck disable=SC1091
+    source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
+    nginx_test() { docker exec "$P-edge" nginx -t; }
+    nginx_reload() { docker exec "$P-edge" nginx -s reload; }
+    refresh_https
+  )
+done
+for _ in $(seq 1 30); do [[ "$(body reqs "https://$ADMIN/")" == ADMIN-APP ]] && break; sleep 1; done
+sleep 1
+
+echo "== approved names"
+check "Main answers over HTTPS" MAIN-APP "$(body reqs "https://$MAIN/")"
+check "Admin answers over HTTPS" ADMIN-APP "$(body reqs "https://$ADMIN/login")"
+check "Main HTTP redirects to its own HTTPS, path and query kept" "https://$MAIN/a?b=1" "$(header location req "http://$MAIN/a?b=1")"
+check "Admin HTTP redirects to its own HTTPS" "https://$ADMIN/login" "$(header location req "http://$ADMIN/login")"
+check "Admin HTTP refuses a body" 403 "$(code req -X POST "http://$ADMIN/api/auth/login")"
+check "Main identity provider paths still answer" IDP "$(body reqs "https://$MAIN/realms/hamsu-main/x")"
+
+echo "== every other name"
+for h in "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
+  check "HTTP $h gets no answer" curl52 "$(code req "http://$h/")"
+  check "HTTPS $h is refused at the handshake" curl35 "$(code reqs "https://$h/")"
+done
+check "HTTP $RETIRED/login has no redirect" curl52 "$(code req "http://$RETIRED/login")"
+check "HTTP without a Host is not served" curl52 "$(code req -0 -H 'Host:' "http://$MAIN/")"
+for v in --http1.1 --http2; do
+  # Refused: closed inside TLS (curl 52, 56 or 92 by protocol) or 421. Never content or a redirect.
+  got="$(code reqs $v -H "Host: $RETIRED" "https://$MAIN/")"
+  check "a retired Host inside the Main connection is refused ($v, $got)" refused "$([[ "$got" =~ ^(curl(52|56|92)|421)$ ]] && echo refused || echo "$got")"
+  check "Admin Host inside the Main connection is refused ($v)" 421 "$(code reqs $v -H "Host: $ADMIN" "https://$MAIN/login")"
+  check "Main Host inside the Admin connection is refused ($v)" 421 "$(code reqs $v -H "Host: $MAIN" "https://$ADMIN/")"
+done
+check "Main does not serve the Admin plane" main "$(header x-hamsu-plane reqs "https://$MAIN/login")"
+
+echo "== certificate renewal path"
+check "Main HTTP-01 file" acme-ok "$(body req "http://$MAIN/.well-known/acme-challenge/probe")"
+check "Admin HTTP-01 file" acme-ok "$(body req "http://$ADMIN/.well-known/acme-challenge/probe")"
+check "no HTTP-01 for the retired name" curl52 "$(code req "http://$RETIRED/.well-known/acme-challenge/probe")"
+check "the retired certificate file is kept" 1 "$([[ -s "$WORK/var/certbot/conf/live/$RETIRED/fullchain.pem" ]] && echo 1)"
+
+echo "== CORS"
+API="https://$MAIN/api/v1/auth/session"
+START="https://$MAIN/api/v1/auth/login/start"
+preflight=(-X OPTIONS -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
+check "a call without Origin passes" 200 "$(code reqs "$API")"
+check "a same-origin POST passes" 200 "$(code reqs -X POST -H "Origin: https://$MAIN" "$START")"
+check "Main origin is named exactly" "https://$MAIN" "$(header access-control-allow-origin reqs -H "Origin: https://$MAIN" "$API")"
+check "Main origin may send credentials" true "$(header access-control-allow-credentials reqs -H "Origin: https://$MAIN" "$API")"
+check "Main preflight passes" "https://$MAIN" "$(header access-control-allow-origin reqs "${preflight[@]}" -H "Origin: https://$MAIN" "$START")"
+for o in https://example.com "https://$ADMIN" "http://$MAIN" "https://$MAIN.example.com" "https://$RETIRED" null; do
+  check "origin $o is refused" 403 "$(code reqs -H "Origin: $o" "$API")"
+  check "preflight from $o is refused" 403 "$(code reqs "${preflight[@]}" -H "Origin: $o" "$START")"
+  check "origin $o gets no CORS permission" "" "$(header access-control-allow-origin reqs -H "Origin: $o" "$API")"
+done
+CALLBACK="https://$MAIN/api/v1/auth/oidc/callback?code=x&state=y"
+check "sign-in return without Origin passes" 200 "$(code reqs "$CALLBACK")"
+check "sign-in return with Origin null passes" 200 "$(code reqs -H 'Origin: null' "$CALLBACK")"
+check "sign-in return with Origin null gets no CORS permission for it" 1 "$([[ "$(header access-control-allow-origin reqs -H 'Origin: null' "$CALLBACK")" != null ]] && echo 1)"
+check "a POST to the callback with Origin null is refused" 403 "$(code reqs -X POST -H 'Origin: null' "$CALLBACK")"
+check "the callback refuses a foreign origin" 403 "$(code reqs -H 'Origin: https://example.com' "$CALLBACK")"
+check "another path below the callback is not exempt" 403 "$(code reqs -H 'Origin: null' "https://$MAIN/api/v1/auth/oidc/callback/x")"
+direct="$(docker exec "$P-apps" curl -s -o /dev/null -D - -H 'Origin: https://example.com' http://kong:8000/api/v1/auth/session | tr -d '\r' | awk 'tolower($1)=="access-control-allow-origin:" {print $2}')"
+check "Kong itself does not echo a foreign origin" 1 "$([[ "$direct" != "*" && "$direct" != "https://example.com" ]] && echo 1)"
+
+echo "== framing"
+for path in /login / /health /robots.txt; do
+  check "Admin $path: frame-ancestors none" 1 "$(header content-security-policy reqs "https://$ADMIN$path" | grep -c "frame-ancestors 'none'")"
+  check "Admin $path: X-Frame-Options" DENY "$(header x-frame-options reqs "https://$ADMIN$path")"
+done
+
+echo "== published ports"
+check "the break-glass listener is not on the container interface" 1 "$(docker exec "$P-apps" curl -s -m 3 "http://$P-edge:3100/" >/dev/null || echo 1)"
+
+echo "results pass=$PASS fail=$FAIL"
+[[ "$FAIL" -eq 0 ]]

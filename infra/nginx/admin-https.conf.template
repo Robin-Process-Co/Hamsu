@@ -12,6 +12,16 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
 
+    # One TLS connection serves one plane: a Host that differs from the negotiated name is refused.
+    if ($ssl_server_name !~* "^__ADMIN_PUBLIC_HOST__$") {
+        return 421;
+    }
+
+    # Admin is never framed. These directives restrict no script or style; they add to any policy
+    # that the application sends itself.
+    add_header Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    add_header X-Frame-Options DENY always;
+
     # HSTS for the Admin hostname only (development public access).
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Hamsu-Plane admin always;

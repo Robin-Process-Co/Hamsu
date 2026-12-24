@@ -273,6 +273,9 @@ jobs:
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
             bash infra/scripts/admin-public-tls-dev.sh
+            # Render both public hostnames from this SHA; a retired name disappears here (D-143).
+            bash infra/scripts/main-public-tls-dev.sh refresh
+            bash infra/scripts/admin-public-tls-dev.sh refresh
             # Ephemeral Mailpit synthetic delivery smoke (removes temporary overlay afterward).
             bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh || echo "MAILPIT_SMOKE=SKIPPED_OR_FAILED"
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity

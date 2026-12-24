@@ -5,7 +5,7 @@
 # authoritative DNS and CAA checks, the shared certbot lock, --cert-name issuance with
 # the hardened certbot image, nginx -t before every reload, and rollback on failure.
 # It never recreates edge-proxy or admin-panel and never touches the Main certificate.
-#   check | prepare | issue | legacy-redirect
+#   check | prepare | issue | refresh
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export TLS_PROFILE=admin
