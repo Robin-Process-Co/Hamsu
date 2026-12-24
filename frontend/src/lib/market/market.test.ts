@@ -11,6 +11,7 @@ import {
   allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
 } from "./catalog.ts";
 import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
+import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
 import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
@@ -308,4 +309,13 @@ test("documents: only an accepted type is sent, and submission waits for require
   assert.deepEqual(documentGaps(required, [doc({}), doc({ documentId: "e", requirementKey: null, scanStatus: "infected" })]), { missing: [], unclean: 1 });
   // A participant's own evidence never counts towards the organizer's documents.
   assert.deepEqual(documentGaps(required, [doc({ kind: "offer" })]), { missing: ["coa"], unclean: 0 });
+});
+
+test("errors: a gateway 413 on an upload shows the localized size message (D-156)", () => {
+  assert.equal(marketErrorCode(413, null, "DOCUMENT_TOO_LARGE"), "DOCUMENT_TOO_LARGE");
+  assert.equal(marketErrorCode(413, null), "UNEXPECTED");
+  assert.equal(marketErrorCode(422, { code: "DOCUMENT_TOO_LARGE" }, "DOCUMENT_TOO_LARGE"), "DOCUMENT_TOO_LARGE");
+  assert.equal(marketErrorCode(413, { code: "PAYLOAD_TOO_LARGE" }, "DOCUMENT_TOO_LARGE"), "PAYLOAD_TOO_LARGE");
+  assert.equal(marketErrorCode(401, null, "DOCUMENT_TOO_LARGE"), "UNAUTHORIZED");
+  assert.equal(marketErrorCode(503, { code: "DOCUMENT_STORAGE_UNAVAILABLE" }), "DOCUMENT_STORAGE_UNAVAILABLE");
 });
