@@ -170,7 +170,7 @@ export function PageHeader({ title, intro, action }: { title: string; intro?: st
   return (
     <header className={styles.header}>
       <div className={styles.headerCopy}>
-        <h1 className={styles.title}>{title}</h1>
+        <h2 className={styles.title}>{title}</h2>
         {intro ? <p className={styles.intro}>{intro}</p> : null}
       </div>
       {action}
@@ -478,7 +478,7 @@ export function ReviewForm({ spec, lang, onCancel, onDone }: { spec: FormSpec; l
   return (
     <form className={`${styles.card} ${styles.form}`} noValidate onSubmit={submit} aria-labelledby={`${spec.id}-title`}>
       <div className={styles.headerCopy}>
-        <h1 id={`${spec.id}-title`} className={styles.title}>{spec.title[lang]}</h1>
+        <h2 id={`${spec.id}-title`} className={styles.title}>{spec.title[lang]}</h2>
         {spec.intro ? <p className={styles.intro}>{spec.intro[lang]}</p> : null}
       </div>
       {submitted && failed.length > 0 ? (

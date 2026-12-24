@@ -368,24 +368,28 @@ export const CONTRACTS: CollectionSpec = {
   emptyBody: L("تعهدات پس از اعلام نتیجه معامله اینجا نمایش داده می‌شوند.", "Commitments appear here after a transaction result."),
 };
 
-/* M07 Financial affairs */
+/*
+ * M07 Financial affairs. Numbers follow the approved format and are invented here: the finance
+ * service is their only source. An invoice from before numbering shows its identifier, named as one.
+ */
 
 function inv(id: string, tab: string, amount: number, hours: number, status: Row["status"], pay = false): Row {
+  const numbered = id.startsWith("INV-");
   return {
     id,
     tab,
-    title: L(`صورتحساب کارمزد · ${id}`, `Platform-fee invoice · ${id}`),
-    cells: { id: { ltr: id }, amount: rial(amount), issued: { date: at(-72) }, due: { date: at(hours) } },
+    title: numbered ? L(`صورتحساب کارمزد · \u2066${id}\u2069`, `Platform-fee invoice · ${id}`) : L("صورتحساب کارمزد", "Platform-fee invoice"),
+    cells: { id: numbered ? { ltr: id } : L("بدون شماره", "No number"), amount: rial(amount), issued: { date: at(-72) }, due: { date: at(hours) } },
     status,
     facts: [
-      { label: L("شماره صورتحساب", "Invoice number"), value: { ltr: id } },
+      { label: numbered ? L("شماره صورتحساب", "Invoice number") : L("شناسه صورتحساب", "Invoice identifier"), value: { ltr: id } },
       { label: L("مبلغ", "Amount"), value: rial(amount) },
       { label: L("تاریخ صدور", "Issued"), value: { date: at(-72) } },
       { label: L("مهلت پرداخت", "Due"), value: { date: at(hours) } },
       { label: L("معامله مرتبط", "Related transaction"), value: { ltr: "TRX-SYN-403" } },
       { label: L("روش پرداخت", "Payment method"), value: L("واریز بانکی و ارسال رسید", "Bank transfer and receipt") },
     ],
-    documents: [L("صورتحساب رسمی (PDF)", "Official invoice (PDF)")],
+    documents: [L("صورتحساب کارمزد (PDF)", "Platform-fee invoice (PDF)")],
     timeline: [{ date: at(-72), text: L("صورتحساب صادر شد", "Invoice issued") }],
     actions: pay ? [{ label: L("ارسال رسید پرداخت", "Send payment receipt"), primary: true, form: RECEIPT_FORM }] : [],
   };
@@ -408,10 +412,12 @@ export const FINANCE: CollectionSpec = {
     { id: "due", label: L("مهلت", "Due"), numeric: true },
   ],
   rows: [
-    inv("INV-SYN-601", "pending", 186_000_000, 96, T("warning", "در انتظار پرداخت", "Awaiting payment"), true),
-    inv("INV-SYN-602", "review", 74_500_000, 30, T("info", "رسید در بررسی", "Receipt in review")),
-    inv("INV-SYN-603", "history", 120_000_000, -200, T("success", "پرداخت‌شده", "Paid")),
-    inv("INV-SYN-604", "history", 52_000_000, -400, T("success", "پرداخت‌شده", "Paid")),
+    inv("INV-1405-000001", "pending", 186_000_000, 96, T("info", "صادرشده", "Issued"), true),
+    inv("INV-1405-000002", "pending", 91_000_000, 60, T("warning", "تأیید پرداخت لغوشده", "Payment confirmation withdrawn"), true),
+    inv("INV-1405-000003", "review", 74_500_000, 30, T("warning", "بدهی ثبت‌شده", "Debt recorded")),
+    inv("INV-1405-1000000", "history", 120_000_000, -200, T("success", "تسویه‌شده", "Settled")),
+    inv("INV-1404-000417", "history", 52_000_000, -400, T("neutral", "ابطال‌شده", "Voided")),
+    inv("00000000-0000-4000-8000-000000000a01", "history", 38_000_000, -900, T("success", "تسویه‌شده", "Settled")),
   ],
   emptyTitle: L("صورتحسابی ندارید", "You have no invoices"),
   emptyBody: L("صورتحساب‌ها پس از معامله اینجا نمایش داده می‌شوند.", "Invoices appear here after a transaction."),
@@ -448,7 +454,7 @@ export const NOTIFICATIONS: CollectionSpec = {
   rows: [
     note("N1", "unread", L("فرصت تازه‌ای مطابق محصولات شما منتشر شد.", "A new opportunity for your products was published."), -1, true, "OPP-SYN-105"),
     note("N2", "unread", L("نتیجه پیشنهاد OFR-SYN-303 اعلام شد.", "The result of offer OFR-SYN-303 was announced."), -5, true, "OFR-SYN-303"),
-    note("N3", "activity", L("صورتحساب INV-SYN-601 صادر شد.", "Invoice INV-SYN-601 was issued."), -26, false, "INV-SYN-601"),
+    note("N3", "activity", L("صورتحساب INV-1405-000001 صادر شد.", "Invoice INV-1405-000001 was issued."), -26, false, "INV-1405-000001"),
     note("N4", "activity", L("تعهدنامه CMT-SYN-501 منتظر امضای شماست.", "Commitment CMT-SYN-501 awaits your signature."), -30, false, "CMT-SYN-501"),
   ],
   emptyTitle: L("اعلان تازه‌ای ندارید", "No new notifications"),
