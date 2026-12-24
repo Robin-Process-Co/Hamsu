@@ -759,6 +759,10 @@ export async function loadSession(
   };
 }
 
+/** Policy of the Admin realm (D-164); Keycloak enforces it, this check only answers earlier. */
+const PASSWORD_POLICY_MESSAGE =
+  "رمز عبور جدید باید حداقل ۱۴ نویسه باشد، با نام کاربری یکسان نباشد و از پنج رمز آخر نباشد.";
+
 export async function changePassword(input: {
   session: AdminSession;
   currentPassword: string;
@@ -767,11 +771,11 @@ export async function changePassword(input: {
   if (input.session.state !== "setup_password") {
     return { ok: false, code: "INVALID_STATE", message: "Password setup is not the current step" };
   }
-  if (input.newPassword.length < 8) {
+  if (input.newPassword.length < 14) {
     return {
       ok: false,
       code: "VALIDATION",
-      message: "New password must be at least 8 characters",
+      message: PASSWORD_POLICY_MESSAGE,
     };
   }
   if (input.newPassword === input.currentPassword) {
@@ -797,7 +801,12 @@ export async function changePassword(input: {
     return { ok: false, code: "INVALID_CREDENTIALS", message: "Current password is incorrect" };
   }
 
-  await resetUserPassword(input.session.keycloakUserId, input.newPassword);
+  try {
+    await resetUserPassword(input.session.keycloakUserId, input.newPassword);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "PASSWORD_POLICY") throw err;
+    return { ok: false, code: "VALIDATION", message: PASSWORD_POLICY_MESSAGE };
+  }
   await logoutAllUserSessions(input.session.keycloakUserId);
 
   await query(

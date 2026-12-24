@@ -29,9 +29,9 @@ async function mintOperatorSessionForTests(db, input) {
   await db.query(
     `INSERT INTO admin_auth_session (
        session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,$3,NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$4)`,
-    [sessionId, keycloakUserId, state, username],
+       absolute_expires_at, revoked_at, username, access_token_ciphertext
+     ) VALUES ($1,$2,$3,NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$4,$5)`,
+    [sessionId, keycloakUserId, state, username, input.accessTokenCiphertext || null],
   );
   return sessionId;
 }

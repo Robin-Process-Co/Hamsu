@@ -16,6 +16,7 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
   }
   await query(`
     DROP TABLE IF EXISTS schema_bootstrap CASCADE;
+    DROP TABLE IF EXISTS operator_token_use CASCADE;
     DROP TABLE IF EXISTS registration_email_delivery_attempt CASCADE;
     DROP TABLE IF EXISTS registration_password_continuation CASCADE;
     DROP TABLE IF EXISTS verification_decision_audit CASCADE;

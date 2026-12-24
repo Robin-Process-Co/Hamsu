@@ -78,15 +78,15 @@ NestJS `identity-service` exposes Swagger UI / OpenAPI 3 at `/docs` per `archite
 | (Visual KYC) | `POST /api/v1/auth/verification/iranian/visual-kyc` | multipart `video` (≤ 5 MB), `birthDate`, `serialNumber`. HTTPS edge only. Result routes the case to human review (D-119); provider failure is temporary unavailability (D-120) |
 | (non-Iranian passport) | `POST /api/v1/auth/verification/non-iranian/passport` | Records country + number (unique among current passports) and opens support review cases |
 | (company verification) | `POST /api/v1/auth/verification/company/submit` | JSON `companyNationalId` (11 digits), `ceoNationalCode` (10 digits). Legal-entity operators only. Runs Finnotech company info, board members, member match, and authorized signatories as separate checks on `company_kyb`, `ceo_kyc`, `authority`; returns each case status and `temporarilyUnavailable` (D-140 / D-144 amendments). |
-| (internal final decide) | `POST /internal/identity/kyc/final-decision` | Not on the gateway. D-141 client token only |
-| (internal preliminary review) | `POST /internal/identity/kyc/request-missing-information` | Not on the gateway. D-141 client token only. `verificationCaseId`, `reason`, `operatorId`; basis `kyc:preliminary:review` (D-144 amendment) |
-| `support.deactivateIncompleteRegistration` | `POST /api/v1/identity/support/registration/deactivate-incomplete` | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
+| (internal final decide) | `POST /internal/identity/kyc/final-decision` | Not on the gateway. D-141 client token and operator token (D-161); the operator is the token's subject |
+| (internal preliminary review) | `POST /internal/identity/kyc/request-missing-information` | Not on the gateway. D-141 client token and operator token (D-161). `verificationCaseId`, `reason`; basis `kyc:preliminary:review` (D-144 amendment) |
+| `support.deactivateIncompleteRegistration` | `POST /internal/identity/support/registration/deactivate-incomplete` (not on the gateway, D-161) | Always unavailable (`DEACTIVATION_UNAVAILABLE`) until §10 eligibility + D-124 enforceable |
 
 **Duplicate identifiers (§3):** `registration.start` returns HTTP 409 `DUPLICATE_IDENTIFIER` with `recovery.passwordRecoveryPath` / `recovery.usernameRecoveryPath` (PWA routes). No merge/transfer.
 
 **Passport:** Not collected on initial registration start for non-Iranian individuals (§2.3); passport uniqueness applies at verification-case collection.
 
-**§10 / Admin auth:** Deactivation does not run. Admin bearer APIs fail closed without issuer/JWKS and without cryptographic verify. Do not treat Admin operator scenarios as approved.
+**§10 / Admin auth:** Deactivation does not run. Admin commands fail closed without the Vault-delivered signing keys and without cryptographic verification of both tokens (D-161, D-163). Do not treat Admin operator scenarios as approved.
 
 Unlisted draft operations remain unimplemented. Live `/docs` annotations describe implemented fields for engineering; ratification still requires closing §3 outstanding items.
 

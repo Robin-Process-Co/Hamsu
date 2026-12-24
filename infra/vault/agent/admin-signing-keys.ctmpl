@@ -1,0 +1,3 @@
+{{ with secret "secret/data/hamsu/admin-idp/signing-keys" -}}
+{{ .Data.data | toJSON }}
+{{- end }}
