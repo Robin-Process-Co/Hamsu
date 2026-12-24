@@ -1,3 +1,5 @@
+import { PANEL_OUTCOME_UNKNOWN } from "./panel-write";
+
 /**
  * Persian Admin labels for stored account, organization and support values.
  *
@@ -163,6 +165,8 @@ export const GRANT_ERROR_MESSAGES: LabelMap = {
   UNAUTHORIZED: "نشست ادمین معتبر نیست. دوباره وارد شوید.",
   GRANT_ID_REQUIRED: "مجوز موردنظر برای لغو مشخص نشده است.",
   GRANT_NOT_FOUND: "این مجوز پیدا نشد یا پیش‌تر لغو شده است.",
+  IDENTITY_UNAVAILABLE: "سامانهٔ هویت پاسخ نداد و درخواست اجرا نشد. کمی بعد دوباره تلاش کنید.",
+  COMMAND_OUTCOME_UNKNOWN: PANEL_OUTCOME_UNKNOWN,
 };
 
 /** Persian message for a grants API error; unknown codes fall back to the given generic text. */

@@ -6,8 +6,10 @@ import { Button } from "../../../components/ui/Button";
 import { FieldGrid, SecretInput, TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../../lib/panel-write";
 import styles from "./smtp.module.css";
 
+const TEST_OUTCOME_UNKNOWN = "پاسخ قطعی نرسید و ممکن است پیام آزمایشی ارسال شده باشد. پیش از تکرار، صندوق گیرنده را بررسی کنید.";
 const SMTP_TEST_TIMEOUT_MS = 45_000;
 
 type SmtpSettings = {
@@ -116,11 +118,7 @@ export default function SmtpSettingsPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(
-          typeof body.message === "string"
-            ? body.message
-            : `ذخیره ناموفق بود (${res.status})`,
-        );
+        setError(panelWriteError(res.status, body.message, `ذخیره پذیرفته نشد (${res.status}).`));
         return;
       }
       const smtp = body as SmtpSettings;
@@ -138,7 +136,7 @@ export default function SmtpSettingsPage() {
       setPassword("");
       setSuccess("تنظیمات SMTP ذخیره شد. رمز عبور هرگز نمایش داده نمی‌شود.");
     } catch {
-      setError("ذخیره تنظیمات SMTP ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setSaving(false);
     }
@@ -287,9 +285,7 @@ export default function SmtpSettingsPage() {
                     if (!res.ok) {
                       setTestFeedbackTone("error");
                       setTestFeedback(
-                        typeof body.message === "string"
-                          ? body.message
-                          : `ارسال آزمایشی ناموفق بود (${res.status}).`,
+                        panelWriteError(res.status, body.message, `ارسال آزمایشی پذیرفته نشد (${res.status}).`, TEST_OUTCOME_UNKNOWN),
                       );
                       return;
                     }
@@ -308,17 +304,9 @@ export default function SmtpSettingsPage() {
                         ? body.message
                         : "سرور ایمیل پیام آزمایشی را پذیرفت. این به‌معنای رسیدن آن به صندوق ورودی نیست.",
                     );
-                  } catch (err) {
+                  } catch {
                     setTestFeedbackTone("error");
-                    if (err instanceof DOMException && err.name === "AbortError") {
-                      setTestFeedback(
-                        "مهلت پاسخ ارسال آزمایشی به پایان رسید. می‌توانید دوباره تلاش کنید.",
-                      );
-                    } else {
-                      setTestFeedback(
-                        "ارسال ایمیل آزمایشی ممکن نشد. اتصال شبکه یا سامانه را بررسی کنید.",
-                      );
-                    }
+                    setTestFeedback(TEST_OUTCOME_UNKNOWN);
                   } finally {
                     window.clearTimeout(timer);
                     setTesting(false);

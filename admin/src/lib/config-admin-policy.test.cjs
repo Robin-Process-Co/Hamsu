@@ -195,7 +195,8 @@ assert.ok(/OperatorTokenRefused[\s\S]{0,400}logoutSession\(access\.session\)[\s\
 const exchange = lib("operator-token.ts");
 assert.ok(/urn:ietf:params:oauth:grant-type:token-exchange/.test(exchange) && /audience: request\.audience/.test(exchange) && /scope: request\.scope/.test(exchange));
 assert.ok(!/console\.|logger|localStorage|setHeader|res\.json/.test(exchange), "tokens are never logged or returned");
-assert.ok(!/config/i.test(exchange.replace(/hamsu-config-command(-aud)?/g, "")), "the helper is generic: no configuration specifics");
+// "configuration" as an ordinary word (the panel's own client configuration) is not a configuration-platform specific.
+assert.ok(!/config-service|config-command-client|config-admin|admin_config|CONFIG_|config:/.test(exchange.replace(/hamsu-config-command(-aud)?/g, "")), "the helper is generic: nothing of the configuration platform");
 assert.ok(/ADMIN_OIDC_CLIENT_ID/.test(exchange) && /ADMIN_OIDC_CLIENT_SECRET/.test(exchange) && !/process\.env\.(?!ADMIN_OIDC_CLIENT_ID|ADMIN_OIDC_CLIENT_SECRET)/.test(exchange), "no new environment name");
 for (const code of ["OPERATOR_TOKEN_INVALID", "OPERATOR_MISMATCH", "OPERATOR_TOKEN_REPLAYED", "SIGNING_KEYS_STALE", "COMMAND_CLIENT_REJECTED"]) {
   assert.ok(i18n.CONFIG_TEXT.fa[`err_${code}`] && i18n.configErrorText("fa", code) !== i18n.CONFIG_TEXT.fa.err_default, code);

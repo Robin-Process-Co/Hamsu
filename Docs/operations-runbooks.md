@@ -389,6 +389,13 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 - It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
 - Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
 - Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- While an operator uses the panel, the Admin backend renews the identity provider's session at most once a minute, so both 30-minute idle limits count the same activity. The limits themselves are unchanged. A session the identity provider has ended also ends in the panel, at the next page read.
+- **Identity provider without an answer (proposed values, for owner review):** one call waits at most 10 s, and 5 s at sign-out. Page reads renew at most four sessions at a time, on database connections of their own; after one attempt without an answer, page reads leave the provider alone for one minute. They extend no session lifetime. An answer that arrives after the limit is lost; if it carried a renewed token, the next renewal is refused and the operator signs in again.
+  - The Super Admin keeps reading. Other operators are refused, because their account cannot be checked, but their session is not ended.
+  - No command is sent, and the panel refuses its own writes (grants, SMTP, Finnotech) with `IDENTITY_UNAVAILABLE`.
+  - Sign-out ends the panel session at once. `POST /api/auth/logout` answers `identityProviderSignedOut: false`, and the audit record says `unconfirmed`, when the provider did not confirm the end of its own session. That one then ends by its idle limit.
+- **Unknown outcome:** when a command may have been executed but no usable answer arrived, the page says so, and nothing is sent a second time by itself. The KYC and marketplace pages read the present state again before a repeat is possible. The settings and grants pages report an unconfirmed save as such: grants are read again at once, and for SMTP and Finnotech the operator reloads the page. A Finnotech save against an older version is refused.
+- **Audit of panel writes:** a grant or revocation and its audit record are written in one transaction. For settings kept in Vault, a lost audit record is logged as `admin_audit_write_failed` and does not turn a stored change into a reported failure.
 - The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
 
 **Key rotation.** Never activate a key that has not been delivered.
@@ -574,7 +581,7 @@ This resets **application access** for the existing singleton Super Admin. It do
 ### 5.1 Prerequisites
 
 1. Privileged shell on the target Linux host (Compose project root, typically `/opt/hamsu`).
-2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured.
+2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured. The realm administrator's password is in the operator's shell as `KEYCLOAK_ADMIN_ADMIN_PASSWORD`; `admin-panel` no longer holds it (D-164).
 3. Explicit confirmation of **target environment** (`development` | `stage` | `production` label required by the script).
 4. Do **not** run destructive recovery against an active production administrator solely as a smoke test—use an isolated environment.
 
@@ -588,7 +595,7 @@ chmod +x scripts/admin-super-admin-recover.sh
 
 The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
 
-In **development**, the temporary password is the known development bootstrap value so the mandatory setup journey (password change → TOTP QR enrollment) can be exercised without an out-of-band handoff. In **stage/production**, the temporary password is cryptographically random and must be read only from the operator file (D-131). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
+The temporary password is cryptographically random in every environment, development included, and must be read only from the operator file (D-131). It is never the development bootstrap value, which the realm policy refuses as well (D-164). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
 
 ### 5.3 Secure handling of temporary credentials
 

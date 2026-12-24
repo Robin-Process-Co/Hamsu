@@ -431,6 +431,45 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "failure"), failuresBefore + 1);
   }
 
+  // What identity-service did decides the answer: a lost audit write, a server error without a
+  // code and a timeout never read as "nothing was changed", and nothing is sent a second time.
+  {
+    const decide = async () => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await decisionHandler(
+        mockReq({ sessionId: saSession, method: "POST", query: { caseId: cases.ir }, body: { outcome: "approved", reason: "outcome" } }),
+        res,
+      );
+      assert.equal(identityCalls.filter((c) => c.url.includes("/internal/")).length, 1, "sent once");
+      assert.equal(identityCalls.at(-1).init.redirect, "manual");
+      return [res.statusCode, res.body.code];
+    };
+    identityReply = { status: 200, body: { decided: true } };
+    await query(`ALTER TABLE admin_panel_audit ADD CONSTRAINT refuse_success CHECK (status <> 'success') NOT VALID`);
+    try {
+      assert.deepEqual(await decide(), [200, undefined], "the decision was made, although its audit row was lost");
+    } finally {
+      await query(`ALTER TABLE admin_panel_audit DROP CONSTRAINT refuse_success`);
+    }
+    identityReply = { status: 500, body: { statusCode: 500, message: "Internal server error" } };
+    assert.deepEqual(await decide(), [504, "COMMAND_OUTCOME_UNKNOWN"]);
+    identityReply = { status: 503, body: { code: "SIGNING_KEYS_STALE" } };
+    assert.deepEqual(await decide(), [503, "SIGNING_KEYS_STALE"]);
+    const mocked = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const answer = await mocked(url, init);
+      if (String(url).includes("/internal/")) throw new DOMException("timed out", "TimeoutError");
+      return answer;
+    };
+    try {
+      assert.deepEqual(await decide(), [504, "COMMAND_OUTCOME_UNKNOWN"]);
+    } finally {
+      globalThis.fetch = mocked;
+    }
+    assert.equal(await adminAuditCount("admin.kyc.case.final_decision", "incomplete"), 2);
+  }
+
   // Support: Super Admin only, on the internal route, with the exchanged operator token.
   {
     identityCalls.length = 0;

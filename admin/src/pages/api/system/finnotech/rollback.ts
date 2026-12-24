@@ -22,13 +22,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       expectedVersion: Number(body.configVersion),
     });
     clearFinnotechTokenCache();
-    res.status(200).json(await withFinnotechReadiness(restored));
+    // The change is stored; a failed read afterwards must not deny it.
+    const view = await withFinnotechReadiness(restored).catch(() => {
+      throw new Error("VAULT_WRITE_UNCONFIRMED");
+    });
+    res.status(200).json(view);
   } catch (err) {
     const pub = publicFinnotechError(err);
     await writeAdminAudit({
       adminActorId: actor.actorId,
       action: "admin.finnotech.rollback",
-      status: "failure",
+      status: pub.code === "VAULT_WRITE_UNCONFIRMED" || pub.code === "FINNOTECH_UPDATE_FAILED" ? "incomplete" : "failure",
       targetResourceId: "finnotech:default",
       ipAddress: actor.ipAddress,
       detail: { reason: pub.code },

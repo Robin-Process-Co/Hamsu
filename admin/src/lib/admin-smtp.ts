@@ -3,7 +3,8 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname } from "path";
 import nodemailer from "nodemailer";
 import { query } from "./admin-db";
-import { writeAdminAudit } from "./admin-audit";
+import { reportLostRecord, writeAdminAudit } from "./admin-audit";
+import { PANEL_OUTCOME_UNKNOWN } from "./panel-write";
 import {
   isVaultSmtpBackend,
   smtpSecureStorageReady,
@@ -173,39 +174,45 @@ export async function updateSmtpSettings(input: {
     throw new Error("SMTP_PASSWORD_SECRET_PATH_UNCONFIGURED");
   }
 
-  await query(
-    `INSERT INTO admin_smtp_settings (
-       settings_key, host, port, username, from_address, updated_at, updated_by
-     ) VALUES ('default', $1, $2, $3, $4, NOW(), $5)
-     ON CONFLICT (settings_key) DO UPDATE SET
-       host = EXCLUDED.host,
-       port = EXCLUDED.port,
-       username = EXCLUDED.username,
-       from_address = EXCLUDED.from_address,
-       updated_at = NOW(),
-       updated_by = EXCLUDED.updated_by`,
-    [host, port, user, from, input.actorId],
-  );
+  try {
+    await query(
+      `INSERT INTO admin_smtp_settings (
+         settings_key, host, port, username, from_address, updated_at, updated_by
+       ) VALUES ('default', $1, $2, $3, $4, NOW(), $5)
+       ON CONFLICT (settings_key) DO UPDATE SET
+         host = EXCLUDED.host,
+         port = EXCLUDED.port,
+         username = EXCLUDED.username,
+         from_address = EXCLUDED.from_address,
+         updated_at = NOW(),
+         updated_by = EXCLUDED.updated_by`,
+      [host, port, user, from, input.actorId],
+    );
 
-  await publishSettingsOverlay({ host, port, user, from });
+    await publishSettingsOverlay({ host, port, user, from });
 
-  await writeAdminAudit({
-    adminActorId: input.actorId,
-    action: "admin.smtp.update",
-    status: "success",
-    targetResourceId: "smtp:default",
-    ipAddress: input.ipAddress,
-    detail: {
-      host,
-      port,
-      user,
-      from,
-      // Key must not match audit redaction /password|secret|.../i (value is boolean only).
-      authMaterialUpdated: replacePassword,
-    },
-  });
+    await writeAdminAudit({
+      adminActorId: input.actorId,
+      action: "admin.smtp.update",
+      status: "success",
+      targetResourceId: "smtp:default",
+      ipAddress: input.ipAddress,
+      detail: {
+        host,
+        port,
+        user,
+        from,
+        // Key must not match audit redaction /password|secret|.../i (value is boolean only).
+        authMaterialUpdated: replacePassword,
+      },
+    }).catch(reportLostRecord("admin.smtp.update"));
 
-  return getSmtpPublicSettings();
+    return await getSmtpPublicSettings();
+  } catch (err) {
+    // Part of the change, such as a new password, may already be stored.
+    console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "smtp_save_unconfirmed", reason: (err as { code?: string }).code ?? "unknown" }));
+    throw new Error("SMTP_SAVE_UNCONFIRMED");
+  }
 }
 
 async function readPasswordForTransport(): Promise<string | undefined> {
@@ -264,6 +271,8 @@ export function classifySmtpTransportFailure(err: unknown): string {
   ) {
     return "SMTP_TIMEOUT";
   }
+  // A connection that broke after it was open may have carried the message.
+  if (/closed|reset|hang up/.test(msg) || code === "ECONNRESET" || code === "EPIPE" || /epipe/.test(msg)) return "SMTP_TIMEOUT";
   if (
     code === "ECONNECTION" ||
     code === "ECONNREFUSED" ||
@@ -360,7 +369,7 @@ export async function sendSmtpTestEmail(input: {
         port: settings.port,
         referenceId,
       },
-    });
+    }).catch(reportLostRecord("admin.smtp.test"));
     return { accepted: true, referenceId };
   } catch (err) {
     const reason = classifySmtpTransportFailure(err);
@@ -371,7 +380,7 @@ export async function sendSmtpTestEmail(input: {
       targetResourceId: "smtp:default",
       ipAddress: input.ipAddress,
       detail: { reason, referenceId },
-    });
+    }).catch(reportLostRecord("admin.smtp.test"));
     return { accepted: false, reason, referenceId };
   }
 }
@@ -442,7 +451,7 @@ export function publicSmtpError(err: unknown): {
     return {
       code,
       message:
-        "پاسخ سرور SMTP به‌موقع نرسید. بعداً دوباره تلاش کنید یا میزبان/فایروال را بررسی کنید.",
+        "پاسخ قطعی سرور SMTP نرسید و ممکن است پیام آزمایشی ارسال شده باشد. پیش از تکرار، صندوق گیرنده و دسترسی به میزبان را بررسی کنید.",
       status: 504,
     };
   }
@@ -467,8 +476,8 @@ export function publicSmtpError(err: unknown): {
     };
   }
   return {
-    code: "SMTP_UPDATE_FAILED",
-    message: "به‌روزرسانی تنظیمات SMTP ممکن نشد.",
+    code: "SMTP_SAVE_UNCONFIRMED",
+    message: PANEL_OUTCOME_UNKNOWN,
     status: 500,
   };
 }

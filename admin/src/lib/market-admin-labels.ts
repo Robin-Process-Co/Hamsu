@@ -63,6 +63,7 @@ const ERROR_LABELS: Record<string, string> = {
   SIGNING_KEYS_STALE: "انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.",
   COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   MARKET_COMMAND_UNAVAILABLE: "ارتباط با سرویس بازار برقرار نیست. تغییری انجام نشد.",
+  COMMAND_OUTCOME_UNKNOWN: "پاسخ سرویس دریافت نشد و ممکن است عملیات انجام شده باشد. پیش از تکرار، وضعیت فعلی را بررسی کنید.",
   MARKET_COMMAND_UNCONFIGURED: "سرویس بازار برای دریافت فرمان مدیریتی پیکربندی نشده است. تغییری انجام نشد.",
   ADMIN_COMMAND_UNCONFIGURED: "سرویس مقصد برای دریافت فرمان مدیریتی پیکربندی نشده است. تغییری انجام نشد.",
   REASON_REQUIRED: "ثبت دلیل (۳ تا ۲۰۰۰ نویسه) الزامی است.",
@@ -90,7 +91,19 @@ const ERROR_LABELS: Record<string, string> = {
 /** Message for a failed request: a known stable code in Persian, otherwise a general line with the status. */
 export function marketErrorLabel(code: unknown, status: number): string {
   if (typeof code === "string" && ERROR_LABELS[code]) return ERROR_LABELS[code];
-  return `انجام درخواست ممکن نشد (${status}). تغییری انجام نشد.`;
+  if (status === 0 || status >= 500) return ERROR_LABELS.COMMAND_OUTCOME_UNKNOWN;
+  return `درخواست پذیرفته نشد (${status}).`;
+}
+
+/** Whether a failed command may have been executed. A refusal with a known code was not. */
+export function isOutcomeUnknown(code: string | null, status: number): boolean {
+  return code === "COMMAND_OUTCOME_UNKNOWN" || ((status === 0 || status >= 500) && !(code && ERROR_LABELS[code]));
+}
+
+/** Message for a failed read. It never says anything about a change: a read makes none. */
+export function marketReadErrorLabel(code: string | null, status: number): string {
+  if (status === 0 || status >= 500 || !(code && ERROR_LABELS[code])) return `خواندن اطلاعات ممکن نشد${status ? ` (${status})` : ""}. صفحه را دوباره بارگذاری کنید.`;
+  return ERROR_LABELS[code];
 }
 
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {
