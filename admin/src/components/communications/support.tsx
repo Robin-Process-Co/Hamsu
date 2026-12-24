@@ -51,7 +51,7 @@ export function SupportInbox({ can, me, operators, tickets, onAssign, onReply, o
     <Gate allowed={view || assign} permission="support:view">
       <div className={styles.stack}>
         <Tabs label="صف تیکت‌ها" idBase="inbox" value={tab} onChange={setTab}
-          items={[{ id: "mine", label: "ارجاع‌شده به من", count: num(mine.length) }, { id: "unassigned", label: "بدون مسئول", count: assign ? num(unassigned.length) : null }]} />
+          items={[{ id: "mine", label: "ارجاع‌شده به من", count: mine.length }, { id: "unassigned", label: "بدون مسئول", count: assign ? unassigned.length : null }]} />
         <TabPanel idBase="inbox" id="mine" active={tab === "mine"}>
           <div className={styles.stack}>
             <Panel>
