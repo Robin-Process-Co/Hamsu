@@ -21,7 +21,7 @@ const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
-// ONLY=<page> REPEAT=<n> runs one scenario n times per width, without the measurements, to show that it is repeatable.
+// ONLY=<page>,<page> REPEAT=<n> runs these scenarios n times per width, without the measurements, to show that it is repeatable.
 const ONLY = process.env.ONLY || null;
 const REPEAT = Number(process.env.REPEAT || 1);
 // The policy PR 48 adds at the Admin edge. Applying it here shows whether a page breaks on it.
@@ -199,6 +199,24 @@ const refused = (form) => async (page) => {
   check(server.sent === 1, "no replay of the command");
 };
 
+/**
+ * Opens the market form again from a page that may still be loading. `networkidle` cannot be used
+ * here: a prefetch of the page being left can be reported after the new page has committed. It then
+ * never ends and is counted for the new page, which has long been ready (run 51684214943). The form
+ * itself says when it is ready: it appears only after the account, its rights and the record are read.
+ */
+const reopenForm = async (page, server) => {
+  const account = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/me");
+  const reads = server.reads;
+  await page.goto(BASE + MARKET_FORM.route, { waitUntil: "load" });
+  check((await account).ok(), "a signed-in account on the reopened page");
+  const reason = page.getByLabel(/^دلیل/);
+  await reason.waitFor();
+  check(server.reads > reads, "the record to be read for the reopened page");
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  return reason;
+};
+
 /** Signs in again as the same operator and returns to the page, as a new tab would cause. */
 const signInAgain = async (page, server) => {
   server.signedIn = true;
@@ -311,8 +329,9 @@ const signedOutElsewhere = async (page) => {
   await page.waitForURL(/\/login$/);
   await other.close();
   server.signedIn = true;
-  await admin(MARKET_FORM.route)(page);
-  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && server.sent === 0, "no text after a sign-out in another tab");
+  await page.request.get(`${BASE}/api/auth/review-enter`, { maxRedirects: 0 }); // the synthetic sign-in, in the same cookie store
+  const reason = await reopenForm(page, server);
+  check((await reason.inputValue()) === "" && server.sent === 0, "no text after a sign-out in another tab");
 };
 
 /** The right was withdrawn: its own message, no hold, and the text goes with the right. */
@@ -343,8 +362,9 @@ const switchedAccount = async (page) => {
   await signInAgain(page, server);
   await left;
   check(!(await page.evaluate(() => window.firstOperatorPage)), "a full load that drops the first operator's memory");
-  await admin(MARKET_FORM.route)(page);
-  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && server.sent === 1, "an empty form for the other account");
+  const reason = await reopenForm(page, server);
+  check((await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username)) === server.username, "the other account to be signed in");
+  check((await reason.inputValue()) === "" && server.sent === 1, "an empty form for the other account");
 };
 
 /** Explicit sign-out from a held page drops the text and the hold. */
@@ -907,7 +927,7 @@ async function scrolledTargets() {
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
-const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || name === ONLY)).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
+const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
 const total = queue.length;
 if (!total) throw new Error(`no scenario named ${ONLY}`);
 const results = [];
@@ -998,6 +1018,7 @@ for (const r of results) {
   if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
+  if (REPEAT > 1) continue; // nothing was measured
   if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.focusCovered?.length || r.scrolledTargets?.defects.length || r.pageErrors.length || r.cspViolations.length)
     lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.focusCovered?.length ?? ""} | ${r.scrolledTargets?.defects.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }

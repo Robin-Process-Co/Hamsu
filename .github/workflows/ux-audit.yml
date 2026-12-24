@@ -71,10 +71,10 @@ jobs:
         only: [""]
         repeat: [1]
         include:
-          # This scenario timed out once in run 51681915793; it must hold every time.
+          # The first timed out once in run 51681915793, the second opens a page the same way; both must hold every time.
           - surface: admin-review
-            only: command-switched-account
-            repeat: 80
+            only: command-switched-account,signed-out-elsewhere
+            repeat: 100
     env:
       SURFACE: ${{ matrix.surface }}
       ONLY: ${{ matrix.only }}
