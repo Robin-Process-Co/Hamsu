@@ -2215,3 +2215,19 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the wording and channel of the notification (notifications.md); the identity participation-context contract itself, which is still a DRAFT owned by TASK 13 — until it exists every automatic check is held as "eligibility unverified".
 - **Affected documents:** `data-models.md` §4.8; `competition-rules.md` §6 (reference); `proposals/T14-marketplace-integration-contracts.md`; this Decision Log.
 - **Effect:** Removes the difference between the manual and the automatic path. Adds no new eligibility rule.
+
+### D-173 — Communications and support architecture; organizational operational contacts
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 15 instructions: "Option A — Organizational Operational Contacts" and "Plan approval and implementation authorization" §1, §3, §5, §6, §7)
+- **Decision:**
+  1. `notification-service` is the one notification implementation. General customer support and its conversations are logically separate modules and tables inside it. No new service is added. The identity verification support cases of `identity-service` are unchanged.
+  2. Operational alert recipients are organizational contacts in a registry of `notification-service`, independent of Admin operator identities. They are grouped, and routed per event and channel. Nobody is hardcoded or enrolled automatically, and no personal contact data is copied from the Admin identity database. Main services do not read the Admin database.
+  3. Contact values are encrypted at rest with keys from the approved secret store, masked in ordinary responses, and left out of logs and audit records. Administration is an authorized, audited Admin command under D-161.
+  4. Configuration synchronization incidents (D-157, D-171) are delivered in-app (Admin), by SMS and by organizational email. `notification-service` enforces no marketplace restriction.
+  5. An SMS or email whose outcome is unknown is not resent and not moved to another provider automatically. Acceptance by a provider is not delivery.
+  6. Secure attachments reuse the existing storage and scanner adapters. Marketplace limits (D-148, D-156) do not become support limits.
+- **Explicitly unresolved (not settled here):** the permission keys; the contact verification mechanism; repeat and escalation policy; primary SMS provider and provider failover; support policies; the recipient list (`proposals/T15-communications.md`).
+- **Affected documents:** `architecture.md` §2.5; `data-models.md` §7; `proposals/T15-communications.md`; this Decision Log.
+- **Effect:** Gives general support and operational contacts an owner. Adds no permission, recipient or provider contract.

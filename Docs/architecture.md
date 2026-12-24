@@ -103,6 +103,8 @@ Responsibilities:
 - In-app, email, and SMS communication.
 - Transactional, security, and informational messages.
 - Asynchronous processing under the notification policy.
+- General customer support tickets and conversations, as a separate module and tables (Decision D-173). Identity verification support cases stay in `identity-service`.
+- The organizational operational contact registry and the delivery of operational alerts (Decision D-173).
 
 Database: `PG-notification`.
 

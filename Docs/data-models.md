@@ -1153,6 +1153,19 @@ Non-critical only (D-096/D-116). Critical ignores this table.
 
 UNIQUE (`recipient_account_id`, `channel`).
 
+### 7.5 Operational alerts and contacts (Decision D-173)
+
+Physical schema: `services/notification-service/flyway/sql`. Implemented first for configuration synchronization alerts.
+
+- `event_inbox`: processed event ids (idempotent consumption).
+- `incident`: one outage of one service, keyed by the publisher's `incident_id`; stale, blocked and recovered times.
+- `notification_record` (§7.1) additionally: `dedupe_key`, `incident_id`, `recipient_kind` (`account` | `operational_contact` | `admin_feed` | `none`), `contact_id`, `locale`, `template_version`, retry fields. `recipient_account_id` is set only for accounts.
+- `notification_record.status`: `pending` | `sending` | `accepted` | `delivered` | `failed` | `expired` | `unknown`. `accepted` means a provider took the message; `delivered` needs delivery evidence; `unknown` is never resent automatically.
+- `delivery_attempt.outcome` (replaces `status` of §7.2): `accepted` | `refused` | `unknown` | `unavailable`.
+- `operational_contact`, `recipient_group`, `recipient_group_member`, `alert_route`: encrypted phone and email, masked form, verification time per channel. An unverified channel is not sent to.
+- `notification_template`: versioned by key, channel and locale; one active version.
+- `communication_audit`: append-only operational audit of this service, without contact values.
+
 Template/class authoritative published values live in `PG-config`; optional local read-model allowed.
 
 Also: `outbox_message` if emitting; Redis idempotency for inbound consumers (D-062).
