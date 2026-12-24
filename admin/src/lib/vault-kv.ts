@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 
 /**
  * Admin copy of `packages/shared/src/vault-kv.ts` (the Admin image is built without the shared
- * package). Keep both in step.
+ * package). Keep both in step, except that this copy tells an unconfirmed write from an outage.
  *
  * Minimal HashiCorp Vault KV v2 client authenticated by AppRole (TASK 11B, D-139 amendment).
  * Role and secret IDs are read from files on each login; tokens are cached only in memory until
@@ -17,6 +17,7 @@ export class VaultKvError extends Error {
       | "VAULT_FORBIDDEN"
       | "VAULT_CAS_CONFLICT"
       | "VAULT_RESPONSE_INVALID"
+      | "VAULT_WRITE_UNCONFIRMED"
       | "VAULT_VERSION_UNAVAILABLE",
   ) {
     super(code);
