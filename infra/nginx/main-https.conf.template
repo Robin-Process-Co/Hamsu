@@ -5,10 +5,18 @@
 
 # Browser calls to the API come from the Main origin only. Clients that are not browsers send no
 # Origin and are unaffected.
-map $http_origin $main_foreign_origin {
+map $http_origin $main_origin_class {
+    default foreign;
+    "" own;
+    "https://__MAIN_PUBLIC_HOST__" own;
+    "null" opaque;
+}
+# A browser may name the origin "null" on the redirect that follows the sign-in form. The OIDC
+# callback accepts that on GET only; state, nonce and PKCE decide there, and CORS grants nothing.
+map "$main_origin_class $request_method $uri" $main_foreign_origin {
     default 1;
-    "" 0;
-    "https://__MAIN_PUBLIC_HOST__" 0;
+    "~^own " 0;
+    "opaque GET /api/v1/auth/oidc/callback" 0;
 }
 
 server {

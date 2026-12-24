@@ -133,6 +133,13 @@ for o in https://example.com "https://$ADMIN" "http://$MAIN" "https://$MAIN.exam
   check "preflight from $o is refused" 403 "$(code reqs "${preflight[@]}" -H "Origin: $o" "$START")"
   check "origin $o gets no CORS permission" "" "$(header access-control-allow-origin reqs -H "Origin: $o" "$API")"
 done
+CALLBACK="https://$MAIN/api/v1/auth/oidc/callback?code=x&state=y"
+check "sign-in return without Origin passes" 200 "$(code reqs "$CALLBACK")"
+check "sign-in return with Origin null passes" 200 "$(code reqs -H 'Origin: null' "$CALLBACK")"
+check "sign-in return with Origin null gets no CORS permission for it" 1 "$([[ "$(header access-control-allow-origin reqs -H 'Origin: null' "$CALLBACK")" != null ]] && echo 1)"
+check "a POST to the callback with Origin null is refused" 403 "$(code reqs -X POST -H 'Origin: null' "$CALLBACK")"
+check "the callback refuses a foreign origin" 403 "$(code reqs -H 'Origin: https://example.com' "$CALLBACK")"
+check "another path below the callback is not exempt" 403 "$(code reqs -H 'Origin: null' "https://$MAIN/api/v1/auth/oidc/callback/x")"
 direct="$(docker exec "$P-apps" curl -s -o /dev/null -D - -H 'Origin: https://example.com' http://kong:8000/api/v1/auth/session | tr -d '\r' | awk 'tolower($1)=="access-control-allow-origin:" {print $2}')"
 check "Kong itself does not echo a foreign origin" 1 "$([[ "$direct" != "*" && "$direct" != "https://example.com" ]] && echo 1)"
 
