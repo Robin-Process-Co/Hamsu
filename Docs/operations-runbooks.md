@@ -322,7 +322,15 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
-The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes per scope, enforced in `opportunity-service`. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
+**Status 2026-12-24.**
+
+| Aspect | State |
+|---|---|
+| Implementation | Merged to `main` as `0e5417d` (PR #41); CI and security checks passed |
+| Development deployment | **Not deployed.** Run 51553839334 stopped before its first VPS step: SSH (port 22) did not answer. Nothing was changed on the host |
+| End-to-end acceptance | **Not possible yet.** No object storage and no antivirus scanner are provisioned; uploads answer `DOCUMENT_STORAGE_UNAVAILABLE` |
+
+The only file-carrying marketplace route is `POST /api/v1/opportunities/{uuid}/documents`. Its body is the raw file, not multipart. The file limit is the published `documents.max_file_bytes` (10,485,760 bytes); totals are 52,428,800 bytes within each approved scope, both enforced in `opportunity-service`. A signed download URL is valid for 300 seconds. The transport limit below does not raise the permitted file size. The transport layers carry at most 12 MiB (12,582,912 bytes) on this route only:
 
 | Layer | Setting | Other routes |
 |---|---|---|
@@ -336,7 +344,12 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 **Buffering.** The raw parser holds a body in memory, at most 12 MiB per request. Edge nginx and Kong buffer request bodies in unlinked temporary files.
 - In the laboratory, 20 concurrent 10 MiB uploads held 200 MiB of Kong temporary files until the upstream answered; all were released afterwards.
 - Disk use is therefore bounded by concurrent uploads × 12 MiB.
-- No per-client concurrency cap exists. Choosing one is an owner decision; no numeric cap is invented here.
+- No per-client concurrency cap, upload rate limit or body timeout is configured. Choosing the numbers is an owner decision; none is invented here.
+- Proposal, not approved and not applied. Measure free disk under the Docker data root and free memory on the host first, then derive:
+  - global concurrency: the smaller of (free temporary space reserved for uploads ÷ 12 MiB per buffering layer) and (free service memory ÷ 12 MiB)
+  - per client: a small fraction of the global number, so one account cannot hold all slots
+  - enforcement: edge `limit_conn` and `limit_req` on this location only, `client_body_timeout` for stalled bodies, and a bounded in-process upload counter in `opportunity-service`, because the edge cannot see accounts
+  - answers: 429 for a client limit and 503 for the global limit, each with `Retry-After` and a localized message
 
 **Apply on the development VPS** (separate owner authorization; not part of `deploy-vps`):
 1. Deploy the commit through `deploy-vps`. That rebuilds `opportunity-service` and the frontend. Kong is only recreated when its image changes.

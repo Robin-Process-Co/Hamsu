@@ -222,7 +222,6 @@ test("http internal: the operator comes from the token only, and a sensitive com
   account("org");
   const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
   const id = created.body.opportunityId;
-  await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", headers: { "if-match": "1" } });
   const path = `/internal/marketplace/opportunities/${id}/cancel`;
   const body = { reason: "Regulatory hold on the product" };
   const send = (headers: Record<string, string>, payload: unknown = body) => call(path, { method: "POST", body: payload, headers });
@@ -235,10 +234,11 @@ test("http internal: the operator comes from the token only, and a sensitive com
 
   // The token is spent by a command that fails, too.
   const headers = admin("opportunity:cancel");
-  assert.equal((await send(headers, {})).status, 400);
+  const failed = await send(headers);
+  assert.deepEqual([failed.status, failed.body.code], [409, "NOT_CANCELLABLE"]);
   const again = await send(headers);
   assert.deepEqual([again.status, again.body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
-  assert.equal(await state(id), "Pending approval");
+  assert.equal(await state(id), "Draft");
 
   // Parallel use of one token runs the command at most once.
   const shared = admin("opportunity:cancel");
@@ -311,5 +311,4 @@ test("http upload: D-156 file limit and 12 MiB transport ceiling; session, CSRF 
 
 test("http: shutdown", async () => {
   await app?.close();
-  await new Promise<void>((resolve) => jwks?.close(() => resolve()) ?? resolve());
 });
