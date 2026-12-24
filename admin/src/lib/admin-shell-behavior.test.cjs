@@ -213,7 +213,10 @@ const buttonCss = fs.readFileSync(path.join(__dirname, "../components/ui/Button.
 assert.match(buttonCss, /\.ghost \{[^}]*color: var\(--action-primary\)/);
 assert.ok(contrastRatio("#006b64", "#eef2f5") >= 4.5 && contrastRatio("#004d48", "#e8f5f2") >= 4.5);
 // Canonical invoice terms (Decision D-179).
-const { INVOICE_STATUS_LABELS } = require("./market-admin-labels.ts");
+const { INVOICE_STATUS_LABELS, marketErrorLabel } = require("./market-admin-labels.ts");
+// The exact codes opportunity-service sends when it refuses an approval (review.ts).
+assert.match(marketErrorLabel("START_TIME_NO_LONGER_VALID", 409), /زمان شروع/);
+assert.match(marketErrorLabel("DAILY_PUBLICATION_LIMIT_REACHED", 409), /سقف انتشار روزانه/);
 assert.deepEqual(["issued", "debt_posted", "settled", "voided"].map((s) => INVOICE_STATUS_LABELS[s]), ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]);
 
 console.log("admin-shell-behavior.test.cjs: ok");
