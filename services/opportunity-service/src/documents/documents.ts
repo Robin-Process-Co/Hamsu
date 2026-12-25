@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import type { PoolClient } from "pg";
 import { checkValues, type AttributeDefinition, type Problem } from "../catalog/attributes";
-import { CONFIG_KEYS, requireNumber } from "../infra/config";
+import { readConfig, CONFIG_KEYS, requireNumber } from "../infra/config";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound, unavailable, unprocessable } from "../infra/errors";
 import type { Actor } from "../infra/identity";
@@ -221,7 +221,18 @@ export async function listDocuments(opportunityId: string, viewerPartyId: string
     items: rows
       .filter((r) => r.owner_party_id === viewerPartyId || partyMayRead(r, opportunity, viewerPartyId))
       .map((r) => documentView(r, r.owner_party_id === viewerPartyId)),
+    // Decision D-156: the published limits in bytes (1024-based), so the form checks a file
+    // against the same numbers as this service. A null value means it is not published.
+    limits: {
+      maxFileBytes: await publishedBytes(CONFIG_KEYS.documentMaxFileBytes),
+      maxTotalBytes: await publishedBytes(owner ? CONFIG_KEYS.documentMaxTotalBytes : CONFIG_KEYS.documentMaxParticipantTotalBytes),
+    },
   };
+}
+
+async function publishedBytes(key: string): Promise<number | null> {
+  const n = Number((await readConfig<unknown>(key))?.value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 function signingKey(): Buffer {

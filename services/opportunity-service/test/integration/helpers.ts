@@ -24,6 +24,12 @@ let baseOilsCategoryId: string | null = null;
 /** The seeded example category every default draft uses; set by `resetDb`. */
 export const defaultCategoryId = () => baseOilsCategoryId!;
 
+/** Returns the synchronization state to "nothing applied". */
+export async function resetConfigSync(): Promise<void> {
+  await query("DELETE FROM config_local_read_model");
+  await query("UPDATE config_sync_state SET applied_version_no = 0, applied_config_version_id = NULL, last_synced_at = NULL, last_attempt_at = NULL, last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
+}
+
 export async function setConfig(values: Record<string, unknown>): Promise<void> {
   for (const [key, value] of Object.entries(values)) {
     await query(
@@ -33,6 +39,8 @@ export async function setConfig(values: Record<string, unknown>): Promise<void> 
       [key, randomUUID(), JSON.stringify(value)],
     );
   }
+  // Supplying configuration stands for a successful synchronization (Decision D-157).
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
 }
 
 /** Documented defaults, supplied as published configuration. */
@@ -48,6 +56,14 @@ export const DEFAULT_CONFIG = {
   "documents.max_total_bytes": 50 * 1024 * 1024,
   "documents.max_participant_total_bytes": 50 * 1024 * 1024,
   "documents.download_url_ttl_seconds": 300,
+  // A wide range so that schedule tests can use short competitions; the D-158 values (240 and
+  // 1440) are exercised by their own test.
+  "policy.min_duration_minutes": 30,
+  "policy.max_duration_minutes": 1440,
+  "fees.tariff_model": "fixed",
+  "fees.fixed_percent": "1.0",
+  "allocation.response_deadline_hours": "24",
+  "allocation.signature_deadline_hours": "24",
 };
 
 const HOUR = 3_600_000;

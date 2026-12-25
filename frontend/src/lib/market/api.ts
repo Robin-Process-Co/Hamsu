@@ -9,7 +9,7 @@ import { fetchBrowserSession } from "@/lib/auth/api";
 import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { marketErrorCode } from "./error-code";
-import type {
+import type { DocumentLimits,
   AllocationList, AutomaticBidding, Catalog, CompetitionState, DraftInput, MarketDocument, MyOffer, MyOfferRow, OfferAck,
   OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot,
 } from "./types";
@@ -145,7 +145,7 @@ export const marketApi = {
     }),
 
   getCatalog: () => request<Catalog>("/api/v1/opportunities/catalog"),
-  listDocuments: (id: string) => request<{ items: MarketDocument[] }>(`/api/v1/opportunities/${id}/documents`),
+  listDocuments: (id: string) => request<{ items: MarketDocument[]; limits?: DocumentLimits }>(`/api/v1/opportunities/${id}/documents`),
   /**
    * Sends one file as the request body. The name travels percent-encoded in a header, never in
    * the address, so it does not reach access logs.

@@ -16,7 +16,7 @@ import {
 } from "@/lib/market/draft";
 import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
 import { formatInstant } from "@/lib/market/time";
-import type { Catalog, MarketDocument, Opportunity, OpportunityDocumentRequirement } from "@/lib/market/types";
+import type { DocumentLimits, Catalog, MarketDocument, Opportunity, OpportunityDocumentRequirement } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { DocumentManager } from "./DocumentManager";
 import { Check, DateTimeField, DayField, SelectField } from "./MarketFields";
@@ -77,7 +77,7 @@ export function OpportunityForm({ draft }: Props) {
 
   const catalogLoad = useLoad<Catalog>(() => marketApi.getCatalog(), []);
   const catalog = catalogLoad.data;
-  const documentLoad = useLoad<{ items: MarketDocument[] }>(draftId ? () => marketApi.listDocuments(draftId) : null, [draftId]);
+  const documentLoad = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(draftId ? () => marketApi.listDocuments(draftId) : null, [draftId]);
   const documents = documentLoad.data?.items ?? [];
   const category = findCategory(catalog, values.categoryId);
   const template = category?.template ?? null;
@@ -643,7 +643,7 @@ export function OpportunityForm({ draft }: Props) {
                 <h3 id="review-documents">{t("market:documents.title")}</h3>
               </header>
               {draftId ? (
-                <DocumentManager opportunityId={draftId} kind="opportunity" requirements={organizerDocuments} documents={documents} editable onChanged={() => void documentLoad.reload()} />
+                <DocumentManager limits={documentLoad.data?.limits} opportunityId={draftId} kind="opportunity" requirements={organizerDocuments} documents={documents} editable onChanged={() => void documentLoad.reload()} />
               ) : (
                 <p className={styles.note}>{t("market:documents.needsDraft")}</p>
               )}

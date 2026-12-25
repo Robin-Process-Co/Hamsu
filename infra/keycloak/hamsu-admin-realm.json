@@ -52,8 +52,7 @@
       "serviceAccountsEnabled": false,
       "redirectUris": [
         "http://localhost:3100/*",
-        "http://127.0.0.1:3100/*",
-        "http://149.33.57.212:3100/*"
+        "http://127.0.0.1:3100/*"
       ],
       "webOrigins": ["+"],
       "attributes": {

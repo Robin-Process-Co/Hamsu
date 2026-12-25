@@ -5,10 +5,11 @@ import { CsrfGuard } from "./infra/csrf";
 import { pingDb } from "./infra/db";
 import { InternalCompetitionsController } from "./http/internal.controller";
 import { CompetitionsController, InvoicesController, OffersController } from "./http/public.controller";
+import { ConfigSyncController } from "./http/config-sync.controller";
 
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
-  controllers: [OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController],
+  controllers: [ConfigSyncController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}

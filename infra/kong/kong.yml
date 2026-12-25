@@ -26,8 +26,9 @@ services:
     plugins:
       - name: cors
         config:
+          # Credentialed calls: the Main origin only, never a wildcard (D-135).
           origins:
-            - "*"
+            - "https://app-hamsu.com"
           methods:
             - GET
             - POST

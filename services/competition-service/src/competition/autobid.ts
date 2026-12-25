@@ -4,7 +4,7 @@ import { decideAutoBid } from "../domain/autobid";
 import { validateOffer, type OfferTerms } from "../domain/validation";
 import { readConfig } from "../infra/config";
 import { query, withTransaction } from "../infra/db";
-import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
+import { badRequest, conflict, DomainError, forbidden, notFound, unavailable } from "../infra/errors";
 import { identityPort, type Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
@@ -79,13 +79,18 @@ export async function configureAutoBid(actor: Actor, input: AutoBidInput, clockF
       }
     } else {
       interval = Number(input.intervalSeconds);
-      if (!Number.isInteger(interval) || interval <= 0 || interval > 86400) {
+      if (!Number.isInteger(interval) || interval <= 0) {
         throw badRequest("VALIDATION_FAILED", "intervalSeconds must be a positive whole number of seconds");
       }
     }
+    // Decision D-158: the published minimum is required; without it the instruction is refused.
     const minimum = await readConfig<number>("autobid.min_interval_seconds", db);
-    if (minimum && interval < Number(minimum.value)) {
-      throw badRequest("VALIDATION_FAILED", "intervalSeconds is below the configured minimum");
+    const floor = Number(minimum?.value);
+    if (!minimum || !Number.isInteger(floor) || floor < 1) {
+      throw unavailable("CONFIGURATION_UNAVAILABLE", "The minimum automatic-bid interval is not published");
+    }
+    if (interval < floor) {
+      throw new DomainError("INTERVAL_BELOW_MINIMUM", "intervalSeconds is below the published minimum", 400, { minimumSeconds: floor });
     }
 
     const head = await loadOfferHead(db, competition.opportunityId, actor.partyId);

@@ -9,6 +9,7 @@ on:
     paths:
       - infra/vault/**
       - docker-compose.vault.yml
+      - infra/scripts/notification-vault-provision.sh
       - services/identity-service/src/mail.ts
       - admin/src/lib/vault-smtp.ts
       - admin/src/lib/admin-smtp.ts
@@ -49,3 +50,12 @@ jobs:
           name: vault-smtp-lab-evidence
           path: /tmp/vault-smtp-lab.out
           if-no-files-found: ignore
+
+  # Real overlay, provisioning script, policy and Agent for notification-service, file-backed Vault.
+  notification-secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision, rotate, renew, outage and disclosure checks (synthetic)
+        run: bash infra/vault/lab/notification-vault.integration.sh

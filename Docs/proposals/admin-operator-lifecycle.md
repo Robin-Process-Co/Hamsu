@@ -953,7 +953,7 @@ No existing account is disabled or changed.
 | Forged or stale signing keys | Vault ACL, serial ordering, private-key filter, 24 h stale rule | Vault compromise affects both planes' secrets anyway |
 | Identity-support routes on the public gateway | Moved to internal routes with D-161 tokens (§15.9) | Present until cutover |
 | Provisioner deletes operators | No deletion in the Admin application. Admin events plus reconciliation plus an alert marker. | No external alert channel exists yet. |
-| Setup client misuse | FGAP limited to the singleton. Used only during the Super Admin's own setup. Secret in Vault. Recovery is a server-side procedure with another credential. | Can disable or delete the singleton (`manage`). |
+| Setup client misuse | FGAP limited to the singleton. Used only during the Super Admin's own setup. Secret in Vault. Recovery is a server-side procedure with another credential. | Can disable or delete the singleton (`manage`), but only while it is open. Since 2026-12-25 provisioning closes it once the Super Admin has an authenticator; it is open during first setup and recovery. |
 | Reconciliation reader leakage | Read-only (RC02) | `view-realm` exposes realm configuration (no client secrets) |
 | HMAC dictionary attack | Planned for P5: only identity-service may call `hmac` (§5.6) | A holder of that Vault token can test candidates |
 
@@ -1002,7 +1002,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
 | new | An external alert channel (none exists on the VPS) | Real alerting for O-3d and key staleness |
 | new | Marketplace keys still unresolved (approve, reject, competition, invalidate) | Those commands stay refused |
-| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Not accepted by the owner (2026-12-25).** Each needs its own assessment and decision. `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them |
+| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Not accepted by the owner (2026-12-25).** Each needs its own assessment and decision. `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them. The setup client is now closed outside setup (§15.8); that is a reduction, not an acceptance |
 
 Agent3's areas (support and notification) were not reachable from this session for coordination. §15.5 is based on the code on `main`.
 
@@ -1039,7 +1039,7 @@ Agent3's areas (support and notification) were not reachable from this session f
 | Phase | Status | Evidence or remaining work |
 |---|---|---|
 | P1 Admin IdP hardening | Implemented, except the provisioner | `admin-panel` holds no realm administrator. The reader and the singleton-setup client replace it, with secrets from Vault. Lockout, single-use TOTP and password policy are set by provisioning. Real Keycloak 26.8.4 and Vault 2.2.2: 12 of 12 isolation checks passed (CI run 51565917894). The provisioner is created with P6, so that no unused credential with write rights exists. |
-| P2 Key delivery | Implemented; `hamsu-services` realm not started | Publisher, Vault, Agent and shared key reader. The realm for service-to-service credentials follows with its first consumer. |
+| P2 Key delivery | Implemented; `hamsu-services` realm implemented, not deployed | Publisher, Vault, Agent and shared key reader. The realm and the first two clients (`svc-opportunity-service`, `svc-competition-service`, scope `hamsu-config-read`) come from `infra/scripts/service-identity-provision.sh`, tested against real Keycloak and Vault. |
 | P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
 | P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
 | P5 D-056 claims | Not started | Claim mechanism approved (D-165). The trading side is blocked until the owner approves its check point (§15.6). |

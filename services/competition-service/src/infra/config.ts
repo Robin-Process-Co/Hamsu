@@ -39,12 +39,8 @@ export async function requirePositiveNumber(key: string, db?: Db): Promise<Confi
 
 /** Setting keys read by competition-service. Values and versions live in PG-config. */
 export const CONFIG_KEYS = {
-  /** Decision D-038: hours to respond after selection. */
-  responseDeadlineHours: "allocation.response_deadline_hours",
-  /** Decision D-038: hours to complete signature after confirmation. */
-  signatureDeadlineHours: "allocation.signature_deadline_hours",
-  /** Decision D-027: `fixed` or `tiered`. */
-  tariffModel: "fees.tariff_model",
-  /** Decision D-042 / D-046: fixed percentage of the allocation fee basis, as a decimal string. */
-  fixedFeePercent: "fees.fixed_percent",
+  /** competition-rules.md §6: interval used when the participant states none. */
+  autobidDefaultIntervalSeconds: "autobid.default_interval_seconds",
+  /** Decision D-158: smallest interval a participant may choose. */
+  autobidMinIntervalSeconds: "autobid.min_interval_seconds",
 } as const;

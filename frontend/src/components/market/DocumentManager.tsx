@@ -5,7 +5,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { marketApi, marketApiBase } from "@/lib/market/api";
 import { ACCEPT_ATTRIBUTE, formatBytes, labelOf, uploadContentType } from "@/lib/market/catalog";
-import type { MarketDocument, OpportunityDocumentRequirement } from "@/lib/market/types";
+import type { DocumentLimits, MarketDocument, OpportunityDocumentRequirement } from "@/lib/market/types";
 import { ErrorText } from "./MarketParts";
 import styles from "./market.module.css";
 
@@ -122,6 +122,8 @@ type Props = {
   /** False once the draft was submitted, or once offers are closed. */
   editable: boolean;
   onChanged: () => void;
+  /** Published byte limits from the document list; absent or null values skip the early check. */
+  limits?: DocumentLimits;
 };
 
 /**
@@ -130,7 +132,7 @@ type Props = {
  * and size before it is sent, held in quarantine until scanned, and never shown by its public
  * address.
  */
-export function DocumentManager({ opportunityId, kind, requirements, documents, editable, onChanged }: Props) {
+export function DocumentManager({ opportunityId, kind, requirements, documents, editable, onChanged, limits }: Props) {
   const { t } = useTranslation("market");
   const { locale = "fa" } = useRouter();
   const [error, setError] = useState<unknown>(null);
@@ -146,6 +148,16 @@ export function DocumentManager({ opportunityId, kind, requirements, documents, 
       setNotice(t("market:errors.DOCUMENT_TYPE_NOT_ALLOWED"));
       return;
     }
+    // The same byte limits the service enforces; the service still decides.
+    if (limits?.maxFileBytes && file.size > limits.maxFileBytes) {
+      setNotice(t("market:documents.fileTooLarge", { size: formatBytes(limits.maxFileBytes, locale) }));
+      return;
+    }
+    const used = mine.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
+    if (limits?.maxTotalBytes && used + file.size > limits.maxTotalBytes) {
+      setNotice(t("market:documents.totalTooLarge", { size: formatBytes(limits.maxTotalBytes, locale) }));
+      return;
+    }
     try {
       await marketApi.uploadDocument(opportunityId, kind, file, contentType, requirementKey);
       onChanged();
@@ -158,7 +170,11 @@ export function DocumentManager({ opportunityId, kind, requirements, documents, 
     <div className={styles.stack}>
       {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
       {notice ? <Alert tone="error">{notice}</Alert> : null}
-      <p className={styles.note}>{t("market:documents.limits")}</p>
+      <p className={styles.note}>
+        {limits?.maxFileBytes && limits.maxTotalBytes
+          ? t("market:documents.limitsPublished", { file: formatBytes(limits.maxFileBytes, locale), total: formatBytes(limits.maxTotalBytes, locale) })
+          : t("market:documents.types")}
+      </p>
       {mine.some((d) => d.scanStatus === "pending" || d.scanStatus === "failed") ? (
         <Alert tone="info">
           {t("market:documents.scanning")}{" "}

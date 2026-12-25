@@ -30,7 +30,31 @@ export type Competition = {
   outcomeReason: string | null;
   finalizationHoldReason: string | null;
   remainderRequestedQuantity: Frac | null;
+  /** Decision D-155: fee conditions bound at publication; null only for a record without them. */
+  feeConditions: FeeConditions | null;
 };
+
+export type FeeConditions = {
+  tariffModel: "fixed" | "tiered";
+  fixedPercent: string | null;
+  responseDeadlineHours: string;
+  signatureDeadlineHours: string;
+  configVersionId: string;
+};
+
+/** Reads the bound conditions as stored. Anything unreadable counts as not bound, so the allocation is held. */
+function feeConditionsOf(value: unknown, versionId: unknown): FeeConditions | null {
+  const c = value as Partial<FeeConditions> | null;
+  if (!c || typeof versionId !== "string" || (c.tariffModel !== "fixed" && c.tariffModel !== "tiered")) return null;
+  if (typeof c.responseDeadlineHours !== "string" || typeof c.signatureDeadlineHours !== "string") return null;
+  return {
+    tariffModel: c.tariffModel,
+    fixedPercent: typeof c.fixedPercent === "string" ? c.fixedPercent : null,
+    responseDeadlineHours: c.responseDeadlineHours,
+    signatureDeadlineHours: c.signatureDeadlineHours,
+    configVersionId: versionId,
+  };
+}
 
 export type Clock = { ms: bigint; iso: string };
 
@@ -149,6 +173,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     outcomeReason: (r.outcome_reason as string | null) ?? null,
     finalizationHoldReason: (r.finalization_hold_reason as string | null) ?? null,
     remainderRequestedQuantity: optional("remainder_requested_quantity"),
+    feeConditions: feeConditionsOf(r.fee_conditions, r.fee_config_version_id),
   };
 }
 

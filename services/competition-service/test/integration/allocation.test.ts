@@ -6,11 +6,12 @@ import {
 import { onOpportunityCancelled } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
 import { listAllocations, listMyInvoices } from "../../src/competition/queries";
+import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, BOUND_VERSION_ID, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -156,47 +157,81 @@ test("indivisible: the whole quantity goes to rank one; tender ranks the lowest 
   assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[1].partyId, "100"]]);
 });
 
-test("Tiered tariff without inputs holds the allocation; Fixed is never substituted", async () => {
-  const c = await competition({}, [["1300", "60"]], { ...DEFAULT_CONFIG, "fees.tariff_model": "tiered" });
+test("bound Tiered tariff holds the allocation; Fixed is never substituted, even after configuration changes (D-155, D-159)", async () => {
+  const c = await competition({ fee_conditions: feeConditions({ tariffModel: "tiered", fixedPercent: null, tieredWindowDays: 30, tieredSchedule: [{ upTo: "1000", percent: "1.0" }, { upTo: null, percent: "0.5" }] }) }, [["1300", "60"]]);
   await end(c.opportunityId);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_tariff_inputs_unavailable"]);
   assert.equal(await count("competition_closure_record"), 1); // results are preserved
 
-  process.env.ALLOCATION_HOLD_RETRY_SECONDS = "60";
+  // A later Fixed configuration does not release an opportunity whose bound model is Tiered.
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" });
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, c.opportunityId), "w1", at(END + 60_000));
   assert.equal(await count("allocation"), 0);
-  await setConfig({ "fees.tariff_model": "fixed" });
-  await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, c.opportunityId), "w1", at(END + 120_000));
-  assert.equal(await count("allocation"), 1);
-  assert.equal(await count("invoice"), 2);
-  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, null);
-  assert.equal((await events("competition.allocation_started")).length, 1);
+  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_tariff_inputs_unavailable");
 });
 
-test("missing fee or deadline configuration and a non-IRR fee basis hold instead of guessing", async () => {
-  process.env.ALLOCATION_HOLD_RETRY_SECONDS = "60";
-  const noFee = await competition({}, [["1300", "60"]], { "allocation.response_deadline_hours": 24, "fees.tariff_model": "fixed" });
-  await end(noFee.opportunityId);
-  assert.equal((await outcome(noFee.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");
+test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead of guessing", async () => {
+  const unbound = await competition({ fee_conditions: null }, [["1300", "60"]]);
+  // Current configuration is never read in place of missing bound conditions.
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "allocation.response_deadline_hours": "24" });
+  await end(unbound.opportunityId);
+  assert.equal((await outcome(unbound.opportunityId)).finalization_hold_reason, "fee_conditions_not_bound");
+  const noRate = await competition({ fee_conditions: feeConditions({ fixedPercent: null }) }, [["1300", "60"]]);
+  await end(noRate.opportunityId);
+  assert.equal((await outcome(noRate.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");
   const usd = await competition({ transaction_currency: "USD" }, [["1300", "60"]]);
   await end(usd.opportunityId);
   assert.equal((await outcome(usd.opportunityId)).finalization_hold_reason, "fee_fx_rate_unavailable");
   assert.equal(await count("invoice"), 0);
 });
 
-test("configured fee rate and deadlines are used and recorded with their configuration version", async () => {
-  const c = await competition({}, [["1300", "60"]], { ...DEFAULT_CONFIG, "fees.fixed_percent": "2.5", "allocation.response_deadline_hours": 6 });
+test("bound fee rate and deadlines are used and recorded with their configuration version (D-155)", async () => {
+  const c = await competition({ fee_conditions: feeConditions({ fixedPercent: "2.5", responseDeadlineHours: "6" }) }, [["1300", "60"]]);
   await end(c.opportunityId);
   const invoice = await query<{ fee_amount_irr: string; fee_rate_percent: string; tariff_config_version_id: string }>(
     "SELECT fee_amount_irr::text, fee_rate_percent::text, tariff_config_version_id FROM invoice LIMIT 1",
   );
-  assert.deepEqual([invoice[0].fee_amount_irr, invoice[0].fee_rate_percent], ["1950", "2.5"]);
-  const version = await query<{ config_version_id: string }>("SELECT config_version_id FROM config_local_read_model WHERE setting_key = 'fees.fixed_percent'");
-  assert.equal(invoice[0].tariff_config_version_id, version[0].config_version_id);
-  const row = await query<{ reservation_expires_at: Date }>("SELECT reservation_expires_at FROM allocation");
+  assert.deepEqual([invoice[0].fee_amount_irr, invoice[0].fee_rate_percent, invoice[0].tariff_config_version_id], ["1950", "2.5", BOUND_VERSION_ID]);
+  const row = await query<{ reservation_expires_at: Date; deadline_config_version_id: string }>("SELECT reservation_expires_at, deadline_config_version_id FROM allocation");
   assert.equal(row[0].reservation_expires_at.getTime(), END + 6 * HOUR);
+  assert.equal(row[0].deadline_config_version_id, BOUND_VERSION_ID);
+});
+
+test("configuration published later changes neither allocation, reserve replacement nor the signature deadline (D-155)", async () => {
+  const c = await competition({ fee_conditions: feeConditions({ fixedPercent: "1.0", responseDeadlineHours: "24", signatureDeadlineHours: "12" }) },
+    [["1400", "100"], ["1300", "100"]]);
+  // Active competition: a new configuration version arrives with other fee conditions.
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "9", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1" });
+  await end(c.opportunityId);
+  let rows = await allocations(c.opportunityId);
+  const rates = () => query<{ fee_rate_percent: string; tariff_config_version_id: string }>("SELECT DISTINCT fee_rate_percent::text, tariff_config_version_id FROM invoice");
+  assert.deepEqual(await rates(), [{ fee_rate_percent: "1", tariff_config_version_id: BOUND_VERSION_ID }]);
+  const invoicesBefore = await query("SELECT invoice_id, fee_amount_irr::text, fee_rate_percent::text FROM invoice ORDER BY invoice_id");
+
+  // After allocation: another change. The reserve replacement still uses the bound conditions.
+  await setConfig({ "fees.fixed_percent": "5", "allocation.response_deadline_hours": "2" });
+  await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[0].allocation_id }), "w1", at(END + 24 * HOUR));
+  rows = await allocations(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status, r.is_reserve_invitation]), [[1, "released", false], [2, "provisional", true]]);
+  assert.deepEqual(await rates(), [{ fee_rate_percent: "1", tariff_config_version_id: BOUND_VERSION_ID }]);
+  const reserve = await query<{ reservation_expires_at: Date }>("SELECT reservation_expires_at FROM allocation WHERE allocation_id = $1", [rows[1].allocation_id]);
+  assert.equal(reserve[0].reservation_expires_at.getTime(), END + 48 * HOUR); // bound 24 h, not the later 2 h
+  // Existing invoices are not recalculated.
+  const invoicesAfter = await query("SELECT invoice_id, fee_amount_irr::text, fee_rate_percent::text FROM invoice WHERE allocation_id = $1 ORDER BY invoice_id", [rows[0].allocation_id]);
+  assert.deepEqual(invoicesAfter, invoicesBefore);
+
+  const confirmed = await confirmAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + 25 * HOUR));
+  assert.equal(confirmed.signatureDeadline, new Date(END + 37 * HOUR).toISOString()); // bound 12 h, not the later 1 h
+});
+
+test("the bound fee conditions of a competition cannot be rewritten", async () => {
+  const c = await competition({}, [["1300", "60"]]);
+  await assert.rejects(
+    query("UPDATE competition_opportunity SET fee_conditions = jsonb_set(fee_conditions, '{fixedPercent}', '\"9\"') WHERE opportunity_id = $1", [c.opportunityId]),
+    /bound and cannot change/,
+  );
 });
 
 test("reservation: confirm starts the signature deadline; finalization closes the competition (D-038, D-006)", async () => {
@@ -309,4 +344,59 @@ test("cancellation stops the competition and keeps the offer history", async () 
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [END_JOB]), 0);
   const late = await submitOffer(actor(), offerBody(c.opportunityId, "1500", "20"), at(MID + 100));
   assert.equal((late.body as { reason: string }).reason, "WINDOW_CLOSED");
+});
+
+test("outage D-157: a stale configuration copy stops nothing here; the competition ends, allocates and invoices on its frozen conditions, before and after recovery", async () => {
+  const c = await competition({ fee_conditions: feeConditions({ fixedPercent: "1.0", responseDeadlineHours: "24", signatureDeadlineHours: "12" }) },
+    [["1400", "100"], ["1300", "100"]]);
+  // The copy was last confirmed two hours ago and holds other, unfrozen values.
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp() - interval '7200 seconds'");
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "9", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1" });
+  assert.equal(stalenessOf(await syncAgeSeconds()), "blocked");
+
+  // An offer is still accepted and the competition still ends, on the parameters locked at activation.
+  const late = actor();
+  assert.equal(((await submitOffer(late, offerBody(c.opportunityId, "1200", "100"), at(MID + 10))).body as { status?: string }).status, "accepted");
+  await end(c.opportunityId);
+  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.phase, o.outcome, o.finalization_hold_reason]), ["closed", "allocating", null]);
+  let rows = await allocations(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status]), [[1, "provisional"]]);
+  const invoices = () => query<{ invoice_id: string; allocation_id: string; liable_side: string; fee_amount_irr: string; fee_rate_percent: string; tariff_model: string; tariff_config_version_id: string }>(
+    "SELECT invoice_id, allocation_id, liable_side, fee_amount_irr::text, fee_rate_percent::text, tariff_model, tariff_config_version_id FROM invoice ORDER BY issued_at, liable_side");
+  const issued = await invoices();
+  // 1.0 % of 1400 x 100, the announced rate with its configuration version; never the 9 % of the outdated copy.
+  assert.deepEqual(issued.map((i) => [i.liable_side, i.fee_amount_irr, i.fee_rate_percent, i.tariff_model, i.tariff_config_version_id]),
+    [["organizer", "1400", "1", "fixed", BOUND_VERSION_ID], ["winning_participant", "1400", "1", "fixed", BOUND_VERSION_ID]]);
+
+  // The outage is reported, once per level, and claims no restriction of this service.
+  const seen: StalenessAlert[] = [];
+  const evaluate = () => evaluateStaleness(async (_db, alert) => { seen.push(alert); });
+  await evaluate();
+  await evaluate(); // a restarted process has only the database: nothing is sent again
+  assert.deepEqual(seen.map((a) => a.event), ["config.sync_stale", "config.sync_blocked"]);
+  assert.deepEqual(seen.map((a) => (syncAlertPayload(a) as Record<string, unknown>).restriction_active), [false, false]);
+
+  // A second invoice for the same allocation and side cannot be stored, and the end job cannot run twice.
+  await assert.rejects(query(
+    `INSERT INTO invoice (invoice_id, allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
+                          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+     SELECT gen_random_uuid(), allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
+            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', clock_timestamp(), clock_timestamp()
+       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id]), /duplicate key/);
+  await assert.rejects(lease(END_JOB, c.opportunityId), /no pending/);
+
+  // Recovery brings a newer version with other fee conditions. Nothing issued is recalculated,
+  // the allocation stands, and the reserve replacement is still invoiced on the frozen conditions.
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp()");
+  await setConfig({ "fees.fixed_percent": "5", "allocation.response_deadline_hours": "2" });
+  await evaluate();
+  assert.equal(seen[2]?.event, "config.sync_recovered");
+  assert.deepEqual(await invoices(), issued);
+  assert.deepEqual((await allocations(c.opportunityId)).map((r) => [r.allocation_id, r.status]), [[rows[0].allocation_id, "provisional"]]);
+  await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[0].allocation_id }), "w1", at(END + 24 * HOUR));
+  rows = await allocations(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status, r.is_reserve_invitation]), [[1, "released", false], [2, "provisional", true]]);
+  const reserve = (await invoices()).filter((i) => i.allocation_id === rows[1].allocation_id);
+  assert.deepEqual(reserve.map((i) => [i.fee_amount_irr, i.fee_rate_percent, i.tariff_config_version_id]), [["1300", "1", BOUND_VERSION_ID], ["1300", "1", BOUND_VERSION_ID]]);
+  assert.equal((await outcome(c.opportunityId)).outcome, "allocating");
 });

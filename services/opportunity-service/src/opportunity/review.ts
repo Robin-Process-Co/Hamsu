@@ -1,3 +1,5 @@
+import { requireSynchronizedConfig } from "../infra/config-sync";
+import { currentFeeConditions, feeConditionColumns } from "./fee-conditions";
 import { unapprovedDocumentCount } from "../documents/documents";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
@@ -120,7 +122,11 @@ export async function approveOpportunity(id: string, operatorId: string, correla
       return { state: row.state, approvals, requiredApprovals: required.value };
     }
 
+    // Decision D-157: no new publication on configuration that was not confirmed recently.
+    await requireSynchronizedConfig(db);
     await consumeDailyQuota(db, row.organizer_party_id);
+    // Decision D-155: the announced fee conditions are bound here and never change afterwards.
+    const fees = await currentFeeConditions(db, now);
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
     if (typeof rules.value !== "string" || !rules.value) {
       throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
@@ -128,6 +134,7 @@ export async function approveOpportunity(id: string, operatorId: string, correla
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),
       rule_version: rules.value,
+      ...feeConditionColumns(fees),
     });
     await announcePublished(db, published, actor);
     return { state: published.state, approvals, requiredApprovals: required.value };
