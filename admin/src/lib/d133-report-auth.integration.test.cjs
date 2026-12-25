@@ -477,6 +477,23 @@ async function run() {
     assert.deepEqual(await send({ method: "DELETE", body: { grantId } }), [404, "GRANT_NOT_FOUND"]);
     assert.deepEqual(await send({ method: "DELETE", body: { grantId: "not-an-id" } }), [404, "GRANT_NOT_FOUND"]);
 
+    const last = async () =>
+      (await query(`SELECT action, status, detail FROM admin_panel_audit WHERE action LIKE 'admin.permission.%' ORDER BY timestamp DESC LIMIT 1`)).rows[0];
+    const gone = randomUUID();
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId: gone } }), [404, "GRANT_NOT_FOUND"]);
+    assert.deepEqual(await last(), { action: "admin.permission.revoke", status: "denied", detail: { reason: "GRANT_NOT_FOUND", grantId: gone } });
+    const { rows: revoked } = await query(
+      `SELECT detail FROM admin_panel_audit WHERE action = 'admin.permission.revoke' AND status = 'success' ORDER BY timestamp DESC LIMIT 1`);
+    assert.equal(revoked[0].detail.revokedGrantIds.length, 2);
+    // An operator whom the identity provider does not confirm changes nothing, and the attempt is recorded.
+    const auth = require("./admin-auth-service.ts");
+    const standing = auth.operatorStanding;
+    auth.operatorStanding = async () => "unknown";
+    assert.deepEqual(await send({ body }), [503, "IDENTITY_UNAVAILABLE"]);
+    auth.operatorStanding = standing;
+    assert.equal((await last()).detail.reason, "OPERATOR_NOT_CONFIRMED");
+    assert.equal((await active(target)).length, 0);
+
     // The list hides nothing: a grant that is not shown cannot be revoked.
     await query(
       `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key, granted_by_keycloak_user_id, granted_at)

@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { writeAdminAudit } from "../../../lib/admin-audit";
+import { reportLostRecord, writeAdminAudit } from "../../../lib/admin-audit";
 import { findUserById, findUserByUsername } from "../../../lib/admin-idp";
 import {
   GRANTABLE_PERMISSION_KEYS,
@@ -20,6 +20,10 @@ import { refuseUnconfirmedOperator } from "../../../lib/operator-refusal";
 /** Refusals decided before anything is written. Any other failure may have come after the commit. */
 const GRANT_REFUSALS = new Set(["FORBIDDEN_GRANT_ADMIN", "PERMISSION_NOT_GRANTABLE", "GRANTEE_REQUIRED", "CANNOT_GRANT_SELF", "GRANT_ALREADY_ACTIVE"]);
 
+/** Only an identifier is copied into the record of a refusal, never other text of the caller. */
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const idOnly = (name: string, value: string) => (UUID.test(value) ? { [name]: value } : {});
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await requireSession(req);
   if (!session) {
@@ -31,20 +35,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   const write = req.method === "POST" || req.method === "DELETE";
-  /** Answers a refused change and records it. A lost record never turns the refusal into anything else. */
+  /** Records a refused change. A lost record never turns the refusal into anything else. */
+  const record = async (reason: string, detail: Record<string, unknown> = {}) => {
+    const action = req.method === "POST" ? "admin.permission.grant" : "admin.permission.revoke";
+    await writeAdminAudit({
+      adminActorId: session.keycloakUserId,
+      action,
+      status: "denied",
+      ipAddress: clientIp(req),
+      detail: { reason, ...detail },
+    }).catch(reportLostRecord(action));
+  };
   const refuse = async (status: number, code: string, message: string, detail: Record<string, unknown> = {}) => {
-    if (write) {
-      const action = req.method === "POST" ? "admin.permission.grant" : "admin.permission.revoke";
-      await writeAdminAudit({
-        adminActorId: session.keycloakUserId,
-        action,
-        status: "denied",
-        ipAddress: clientIp(req),
-        detail: { reason: code, ...detail },
-      }).catch(() =>
-        console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action })),
-      );
-    }
+    if (write) await record(code, detail);
     res.status(status).json({ code, message });
   };
   if (write && !adminMutationOriginAllowed(req)) {
@@ -65,7 +68,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  if (write && (await refuseUnconfirmedOperator(session, res))) return;
+  if (write && (await refuseUnconfirmedOperator(session, res))) {
+    await record("OPERATOR_NOT_CONFIRMED");
+    return;
+  }
 
   if (req.method === "POST") {
     const body = (req.body || {}) as Record<string, unknown>;
@@ -73,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let granteeId = String(body.granteeKeycloakUserId ?? "").trim();
     const granteeUsername = String(body.granteeUsername ?? "").trim();
     // The stated key is free text: only a known key is copied into the record of a refusal.
-    const about = isApprovedPermission(permissionKey) ? { permissionKey } : {};
+    const about = { ...(isApprovedPermission(permissionKey) ? { permissionKey } : {}), ...idOnly("granteeKeycloakUserId", granteeId) };
 
     try {
       if (granteeId || granteeUsername) {
@@ -136,7 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "DELETE") {
     const grantId = String(req.query.grantId ?? req.body?.grantId ?? "").trim();
     if (!grantId) {
-      res.status(400).json({ code: "GRANT_ID_REQUIRED", message: "grantId is required" });
+      await refuse(400, "GRANT_ID_REQUIRED", "grantId is required");
       return;
     }
     try {
@@ -148,7 +154,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       res.status(200).json({ revoked: true });
     } catch (err) {
       if (err instanceof Error && err.message === "GRANT_NOT_FOUND") {
-        await refuse(404, "GRANT_NOT_FOUND", "Grant not found");
+        await refuse(404, "GRANT_NOT_FOUND", "Grant not found", idOnly("grantId", grantId));
         return;
       }
       res.status(500).json({ code: "COMMAND_OUTCOME_UNKNOWN", message: PANEL_OUTCOME_UNKNOWN });
