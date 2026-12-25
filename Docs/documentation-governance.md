@@ -2651,6 +2651,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. A restore requires integrity and version compatibility checks, explicit scope, impact assessment, operator confirmation, pre-restore checks, maintenance and concurrency control, post-restore validation and audit. No destructive restore of the active environment without specific authorization. A recovery procedure works without the Admin Panel or application.
   5. Development-stage testing is done now on existing and isolated infrastructure with synthetic data where appropriate; simulated, isolated and real acceptance are reported apart.
   6. The owner provides an independent backup server before production; it is not required or requested during development. The production gate is in `implementation-readiness.md` §6.6.
+- **Amendment (2026-12-25, owner decision "OD-012: Backup Management and Off-Server Recovery Protection"):** completed by D-194.
 - **Affected documents:** `operations-runbooks.md`; `rbac.md`; `implementation-readiness.md` §6.5 and §6.6; TASK 17; this Decision Log.
 - **Effect:** Approves policy. Production recovery readiness is not claimed.
 
@@ -2739,3 +2740,17 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** whether item 1 also covers catalog template publication (D-150) and message template and support policy approval; the number of approvers for opportunity publication (`admin-panel.md` and `rbac.md` disagree).
 - **Affected documents:** `rbac.md`; `admin-panel.md`; configuration specifications (`proposals/CFG-operational-configuration.md`, `proposals/CFG-first-publication.md`); `proposals/permission-matrix.md`; API and security documentation; this Decision Log.
 - **Effect:** Approves policy. Behaviour changes only when implemented, reviewed and released.
+
+### D-194 — Backup management and off-server recovery protection
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-012: Backup Management and Off-Server Recovery Protection")
+- **Decision:**
+  1. Recovery material, including the backup passphrase and the Vault recovery material, is kept in two independent encrypted locations outside the application server, their copies verified, transferred by an authorized secure method without unencrypted temporary copies, and the originals on the server left unchanged. Only completion, date and general storage categories are reported. This does not wait for the Production backup server.
+  2. The Admin Panel shows last successful backup, next scheduled backup, history, integrity verification, last restore test and its result, sanitized failures and authorized restore management, under central role-based access with full audit. Keys, passwords, recovery material and sensitive infrastructure configuration are never shown there, in GitHub or in agent conversations.
+  3. Failed, missed or corrupted backups, failed verification or restore tests, unavailable destinations and missing recovery prerequisites raise sanitized notifications through the approved monitoring and communications architecture. No unapproved external channel or paid service.
+  4. Coverage and dependencies on recovery material are documented. A successful backup is not proof of recoverability; restore tests run in an authorized isolated environment and never overwrite the live one.
+  5. Retention periods, custody details and live restore approval stay open until presented.
+- **Affected documents:** `operations-runbooks.md`; `proposals/backup-restore-design.md`; `rbac.md`; TASK 17; this Decision Log.
+- **Effect:** Approves policy. No off-server copy and no disaster recovery readiness is claimed without evidence.
