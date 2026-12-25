@@ -269,6 +269,10 @@ jobs:
             # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
             # has run once, Admin commands are refused (fail closed); nothing else depends on it.
             bash infra/scripts/admin-operator-contract-provision.sh
+            # notification-service secrets: read-only AppRole, contact keyring (created once), Agent. The
+            # bootstrap above removes every vault container, so the Agent is started again here.
+            # After the Admin secrets: a failure here must not leave Admin sign-in closed.
+            bash infra/scripts/notification-vault-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
