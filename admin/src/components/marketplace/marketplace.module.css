@@ -229,6 +229,15 @@
     font-size: 13px;
   }
 
+  /* Every part of a value stays in the value column, and a tag keeps its own width. */
+  .cards td > * {
+    grid-column: 2;
+  }
+
+  .cards td > span {
+    justify-self: start;
+  }
+
   /* A left-to-right identifier must not turn its card row around: the label stays at the start. */
   .cards td.mono {
     direction: inherit;

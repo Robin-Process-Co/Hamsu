@@ -41,6 +41,11 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Secondary text is never below 12px, also inside text that is already small. */
+small {
+  font-size: max(12px, 0.8333em);
+}
+
 a {
   color: var(--action-primary);
   text-decoration-thickness: 1px;
