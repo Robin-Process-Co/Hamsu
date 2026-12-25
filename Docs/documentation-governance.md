@@ -1646,7 +1646,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 114 Option 1)
 - **Decision:** Durable MVP identity entities in `PG-identity` are: **`user_account`** (authentication / login principal, synced with main-app Keycloak as architecture requires); **`organization`** (legal-entity trading party); **`organization_membership`** (links `user_account` to `organization`); **`representative_authority`** (authorized representative verification and change-request state for a legal entity—**one active verified representative per company in v1** per `kyc-eligibility.md`). **Natural-person trading party** = the `user_account` acting as party. **Legal-entity trading party** = the `organization` (opaque `organization_id` used as `participant_party_id` / organizer party id in other services). Downstream services continue to store **opaque party ids only** (no FK to `PG-identity`). KYC/verification records attach to the appropriate party. Does not weaken D-056 mutual exclusion with Admin IdP. Exact natural-person party id exposure settled by Decision D-115 (`user_account_id`).
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116.
+- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116. **Party-id value superseded by D-172.**
 
 ### D-115 — Natural-person party id is `user_account_id`
 
@@ -1655,7 +1655,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 115 Option 1, affirmed in batch authorization for data-model completion)
 - **Decision:** For natural-person trading parties, downstream opaque `participant_party_id` / organizer party id values **are the `user_account_id`**. No separate person-party table is required in MVP. Legal-entity parties continue to use `organization_id` (D-114). Other services store opaque UUIDs only—no FK to `PG-identity`.
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the D-114 physical party-id choice for natural persons.
+- **Effect:** Closes the D-114 physical party-id choice for natural persons. **Superseded by D-172:** the party id is the generated `trading_party_id`.
 
 ### D-116 — Adopt Cursor proposals for remaining `data-models.md` durable-shape gaps
 
@@ -2584,6 +2584,54 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+
+### D-172 — Canonical trading-party identity and participation context
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (policy). Reconciliation of existing records is not authorized.
+- **Approver:** Product owner (explicit instruction "Canonical Trading Party Identity and Security Continuation", 2026-12-24)
+- **Decision:**
+  1. One verified natural person or independent legal entity, Iranian or foreign, maps to one stable trading party. For Iranian parties the national identification number and the national company identifier decide.
+  2. Accounts, representatives, memberships and marketplace roles are independent of that identity and never regenerate it. Organizer and participant activity use the same identifier.
+  3. `identity-service` is the only owner. Names, email addresses, telephone numbers and unverified identifiers are never identity keys.
+  4. A matching national identifier never grants membership or access, and a duplicate registration discloses nothing to the applicant.
+  5. The participation context separates user, organization, trading party, representative authority, verification and eligibility. The identifier is not a permission. Everything that cannot be established is refused.
+  6. Existing duplicates are never merged automatically and history is never rewritten.
+  7. The canonical id is internally generated, unique, immutable and never reassigned. It is independent of nationality, documents, accounts, representatives, memberships and roles, and no document or registration number is used as a downstream id.
+  8. Foreign evidence is unique by kind, issuing country, jurisdiction, issuing authority and normalized value together. A document number alone is not unique and a passport is not the identity. Several documents, nationalities and registrations of one verified party resolve to that party, and their history is kept.
+  9. Similar names, birth dates or nationality never merge anyone; that needs verified evidence and an authorized process.
+- **Amendment (2026-12-24, owner decision "Global Canonical Trading Party Identity"):** items 1 and 7 to 9 replace the first version, which covered Iranian parties only and left foreign parties for later.
+- **Continuation (2026-12-24, owner instruction "Global Trading Party Identity", sections 5 to 17):** further identifiers are supporting evidence and none is mandatory. Accepted evidence is a versioned policy, and an unapproved version is inactive. Identity resolution is append-only, needs evidence and a second person, and moves no access, funds or rights; financial reconciliation is separate. The owner asked for this to be prepared, not activated: foreign verification, joins and mappings stay unauthorized.
+- **Amendment (2026-12-25, owner final approval of OD-019, recorded as D-209 and D-210):** foreign individuals (passport) and companies are part of the MVP, with manual review in the Admin Panel, an Iranian mobile number and mandatory SMS verification. Manual foreign verification is therefore approved policy and no longer unauthorized; it is not built in this change, and no evidence policy version is active. Joins and mappings stay unauthorized.
+- **Financial policy (2026-12-24, owner instruction "Owner Financial Policy Coordination"), identity part:**
+  - Duplicate parties are prevented. They are not a normal business case, and a join is an exception for a mistake.
+  - Historical identity migration is not authorized. Only a read-only assessment of real legacy records is, together with the owner of the financial services. If no real record needs a mapping, the requirement is closed.
+  - Revoking a payment confirmation is limited to the Super Admin, whose current authority is verified for the command. Contract: `proposals/financial-services-identity-contract.md`.
+  - The financial rules of the same instruction (correction records, future-dated payments, the `payment.confirmed` producer) are recorded by Agent2 under their own ids.
+- **Implementation choices:** the party is established when the reviewer approves the company or person case; its evidence is kept in an append-only table; country codes have two letters; market services authenticate with the `hamsu-services` realm (D-163).
+- **Explicitly unresolved (not settled here):** representative activation; several companies per account; the effect of passport expiry after approval and the sanctions and country screening of foreign parties (the review procedure, permissions and accepted documents were settled on 2026-12-25 by D-209 and D-210); the procedure and permissions for joining two parties found to be one; the items that `proposals/international-identity.md` §10 still marks open; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
+- **Affected documents:** `proposals/trading-party-identity.md`; `proposals/international-identity.md`; `proposals/financial-services-identity-contract.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E to §2.2H, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
+- **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
+
+### D-181 — Typed form input after a session ends
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "TASK16 revised plan approval", §2: "I approve D-181 as the authoritative decision identifier for secure form-input preservation after session expiration")
+- **Decision:** applies to the Admin Panel and the Main PWA.
+  1. Eligible, non-sensitive input that was not sent may stay in volatile page or application memory after the session ended.
+  2. It is never written to browser storage: no localStorage, sessionStorage, IndexedDB, cookies or URL.
+  3. Passwords, OTP codes, tokens, sensitive identity information and document attachments are never kept.
+  4. An expired session never appears authenticated. Signing in again is explicit.
+  5. Before the input may be sent again, the same user or operator, the current permissions and the current state of the resource are verified.
+  6. Kept input is cleared on explicit sign-out, a change of account, closing the page or a failed authorization.
+  7. No command is ever repeated automatically. An unknown outcome is reconciled with the authoritative state before the user may repeat the command.
+  8. Where a full navigation destroys the memory, the input is lost. That is a known limit, not a reason for persistent storage or another sign-in flow.
+- **Implementation notes (not part of the decision):** a form opts in with `useKeepsTypedText`; the pages are held by `admin/src/lib/admin-command.ts` and `frontend/src/lib/auth/sessionHold.ts`. Signing in happens in a new tab, because a navigation in the same tab would destroy the memory. In Main only the opportunity form, the offer form and the automatic-bidding form opt in. Identity verification, registration, sign-in and recovery do not, on purpose (item 3).
+- **Known limits of the implementation (not part of the decision):** the hold after an unknown outcome is memory of one browser tab. A reload, or another tab of the same operator, does not have it. In the Admin Panel it covers the marketplace, KYC and configuration commands; permission grants and the SMTP and Finnotech settings are sent outside it.
+- **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
+- **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
+- **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.
 
 - **Amendment 2026-12-25:** The release conditions and cooling-off of the D-056 amendment of this date are the approved release policy. The clearance step it requires supersedes item 3 of the 2026-12-24 amendment only as far as a clearance action and its permission are needed; the permission itself is not registered or granted by this text. Still unresolved: the retention period of offboarding records. `D056_UNDETERMINED` applies until enforcement is built and accepted.
 

@@ -8,7 +8,6 @@ import {
   NAV_GROUPS,
   NAV_REGISTRY,
   PROTOTYPE_CONCEPT_PARENT,
-  navRegistry,
   breadcrumbsFor,
   filterNavigation,
   flattenNavigation,
@@ -26,33 +25,34 @@ function snapshot(mode: "H" | "R" | "F", overrides: Partial<Record<CapabilityId,
 
 const hrefs = (groups: ReturnType<typeof filterNavigation>) => flattenNavigation(groups).map((i) => i.href);
 
-test("live navigation is the D-137 baseline tree plus account security", () => {
+const LIVE = ["/dashboard", "/market", "/opportunities", "/offers", "/verification", "/account/security"];
+
+test("live navigation is the D-137 tree with the read-only marketplace (D-195) and account security", () => {
   const groups = filterNavigation({ access: existingPolicySnapshot(), mode: "live", workspace: "personal" });
-  assert.deepEqual(groups.map((g) => g.id), ["home", "account"]);
-  assert.deepEqual(hrefs(groups).filter(Boolean), ["/dashboard", "/verification", "/account/security"]);
+  assert.deepEqual(groups.map((g) => g.id), ["home", "commercial", "account"]);
+  assert.deepEqual(hrefs(groups).filter(Boolean), LIVE);
+  assert.deepEqual(groups[1].items.map((i) => i.id), ["M02", "M03", "M04"]);
   // With two implemented children the account root groups them.
-  assert.equal(groups[1].items[0].id, "M09");
-  assert.deepEqual(groups[1].items[0].children.map((c) => c.id), ["M09.verification", "M09.security"]);
+  assert.equal(groups[2].items[0].id, "M09");
+  assert.deepEqual(groups[2].items[0].children.map((c) => c.id), ["M09.verification", "M09.security"]);
 });
 
 test("full access never adds a production link to a deferred destination", () => {
   for (const workspace of ["personal", "organization"] as const) {
     const groups = filterNavigation({ access: snapshot("F"), mode: "live", workspace });
-    assert.deepEqual(hrefs(groups).filter(Boolean), ["/dashboard", "/verification", "/account/security"]);
+    assert.deepEqual(hrefs(groups).filter(Boolean), LIVE);
   }
 });
 
-test("the marketplace destinations link only in a build with the marketplace preview flag", () => {
-  const off = filterNavigation({ access: existingPolicySnapshot(false), mode: "live", workspace: "personal" }, navRegistry(false));
-  assert.equal(hrefs(off).some((href) => href === "/market" || href === "/opportunities" || href === "/offers"), false);
-  // The flag alone is not enough: without the capability the routed nodes stay hidden.
-  const routedOnly = filterNavigation({ access: existingPolicySnapshot(false), mode: "live", workspace: "personal" }, navRegistry(true));
-  assert.deepEqual(hrefs(routedOnly), hrefs(off));
-  const on = filterNavigation({ access: existingPolicySnapshot(true), mode: "live", workspace: "personal" }, navRegistry(true));
-  assert.deepEqual(on.map((g) => g.id), ["home", "commercial", "account"]);
-  assert.deepEqual(on[1].items.map((i) => [i.id, i.href]), [["M02", "/market"], ["M03", "/opportunities"], ["M04", "/offers"]]);
-  // M05 onward have no page in any build.
-  assert.equal(flattenNavigation(on).some((i) => i.id === "M05"), false);
+test("the marketplace destinations need their capability and allow no command", () => {
+  const access = existingPolicySnapshot();
+  for (const id of ["view_marketplace", "my_opportunities", "my_offers"] as const) {
+    const decision = decisionFor(access, id);
+    assert.deepEqual([decision.read, decision.create, decision.mutate, decision.sensitiveFields], [true, false, false, false], id);
+  }
+  const { view_marketplace: _a, my_opportunities: _b, my_offers: _c, ...decisions } = access.decisions;
+  const without = filterNavigation({ access: { ...access, decisions }, mode: "live", workspace: "personal" });
+  assert.deepEqual(without.map((g) => g.id), ["home", "account"]);
 });
 
 test("review mode shows every M01–M10 place in its documented group without live routes", () => {
@@ -111,7 +111,7 @@ test("breadcrumbs and search use the same filtered tree", () => {
   }
   const label = (key: string) => ({ "item.dashboard": "Dashboard", "item.verification": "Verification status" })[key] ?? key;
   assert.deepEqual(searchDestinations(groups, "verif", label).map((i) => i.href), ["/verification"]);
-  assert.deepEqual(searchDestinations(groups, "market", label), []);
+  assert.deepEqual(searchDestinations(groups, "no such place", label), []);
 });
 
 test("registry is complete, unique, Main-only and localized in both languages", () => {

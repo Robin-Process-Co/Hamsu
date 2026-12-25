@@ -1,0 +1,134 @@
+name: ux-audit
+
+# TASK 16: rendered-page audit of Main and Admin at seven widths. It uses a backend-less production
+# build and the synthetic design reviews on loopback, with no secrets and read-only access. It
+# describes the audited commit, not what is deployed, and it never merges, deploys or comments.
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "admin/**"
+      - "infra/scripts/ux-audit.mjs"
+      - ".github/workflows/ux-audit.yml"
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact 40-character commit SHA to audit (default is the selected branch)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ux-audit-${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # The synthetic reviews must not exist in what production builds and serves.
+  production-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [frontend, admin]
+    env:
+      TESTED_SHA: ${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ${{ matrix.app }}
+      - name: Search the production output for review fixtures, routes and axe-core
+        working-directory: ${{ matrix.app }}
+        run: |
+          test -s .next/BUILD_ID && test -d .next/server/pages
+          markers='synthetic-review|review-enter|reviewer\.synthetic|OPP-SYN|00000000-0000-4000-8000-0000000005|بازبینی طراحی|axe-core'
+          # The markers do exist in the review sources, so an empty search below means something.
+          grep -rqE "$markers" design-review
+          if grep -rlE "$markers" .next/server .next/static --include='*.js' --include='*.json' --include='*.html'; then
+            echo "FAIL: review content in the production build"; exit 1
+          fi
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        surface: [main-public, main-forms, main-review, admin-review]
+        only: [""]
+        repeat: [1]
+        include:
+          # The first timed out once in run 51681915793, the second opens a page the same way; both must hold every time.
+          - surface: admin-review
+            only: command-switched-account,signed-out-elsewhere
+            repeat: 100
+    env:
+      SURFACE: ${{ matrix.surface }}
+      ONLY: ${{ matrix.only }}
+      REPEAT: ${{ matrix.repeat }}
+      BASE_URL: http://127.0.0.1:3000
+      TESTED_SHA: ${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Require an exact commit SHA
+        run: |
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: commit_sha must be 40 lowercase hexadecimal characters"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            admin/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Build and serve the surface on loopback
+        run: |
+          case "$SURFACE" in
+            main-public)
+              (cd frontend && npm run build)
+              (cd frontend && nohup npx next start -p 3000 -H 127.0.0.1 > /tmp/surface.log 2>&1 &)
+              ;;
+            main-forms)
+              # The marketplace commands exist only in a build with this flag; main-public has the read-only pages.
+              (cd frontend && NEXT_PUBLIC_MARKET_PREVIEW=1 NEXT_PUBLIC_API_BASE_URL="$BASE_URL" npm run build)
+              (cd frontend && nohup npx next start -p 3000 -H 127.0.0.1 > /tmp/surface.log 2>&1 &)
+              ;;
+            main-review)
+              bash frontend/design-review/build.sh frontend "$RUNNER_TEMP/review"
+              (cd "$RUNNER_TEMP/review" && nohup python3 -m http.server 3000 --bind 127.0.0.1 > /tmp/surface.log 2>&1 &)
+              ;;
+            admin-review)
+              bash admin/design-review/build.sh admin "$RUNNER_TEMP/review"
+              (cd "$RUNNER_TEMP/review" && nohup npx next start -p 3000 -H 127.0.0.1 > /tmp/surface.log 2>&1 &)
+              ;;
+          esac
+          path=/; [[ "$SURFACE" == admin-review ]] && path=/login
+          for i in $(seq 1 60); do curl -fsS -o /dev/null "$BASE_URL$path" && exit 0; sleep 1; done
+          tail -20 /tmp/surface.log; exit 1
+      - name: Audit rendered pages
+        run: node infra/scripts/ux-audit.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ux-audit-${{ matrix.surface }}${{ matrix.only && '-repeated' || '' }}
+          path: ux-audit-evidence
+          retention-days: 14

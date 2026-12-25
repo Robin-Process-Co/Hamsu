@@ -39,7 +39,7 @@ DOCX, PDF, and ZIP files—including historical references to `Final v4.9.docx`,
 
 **Decision D-102:** `Docs/data-models.md` and `Docs/user-journeys.md` are required gate artifacts—**satisfied**.
 
-**Decisions D-115 / D-116:** Natural-person party id is `user_account_id`; durable-shape gaps for `data-models.md` closed by ratified Cursor proposals.
+**Decisions D-115 / D-116:** The natural-person party id was `user_account_id`, since replaced by the generated `trading_party_id` (D-172); durable-shape gaps for `data-models.md` closed by ratified Cursor proposals.
 
 **Decision D-127 — Documentation gate cleared:** Finalized gate requirements are met. Minor provider scopes and remaining channel enablement are **non-blocking** for infrastructure preparation and coding setup. Historical D-121 left outbound SMS unselected; Decision D-139 later selected Finnotech Finnotext delivery. Remaining credential, scope, and enablement work is resolved **dynamically during implementation** when needed. D-118–D-126 remain recorded. See §2.3 for readiness steps.
 

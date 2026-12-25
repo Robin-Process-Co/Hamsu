@@ -308,6 +308,8 @@ No default numeric values for `Qmin` or `quantity_step` are invented here. Where
 
 Where the opportunity structure is indivisible and requires offering the entire `Qcap`, `Qcap` must itself be a valid grid point under this rule or the opportunity configuration is invalid for submission.
 
+The Section 3.3 allocation conditions (minimum quantity for one allocation, minimum total, winner limit, full completion) belong to a divisible opportunity. A draft of an indivisible opportunity that carries any of them is refused at submission (`DIVISIBLE_ONLY`).
+
 ### 5.6 Revision Time and Ranking Time
 
 Revision history must retain each accepted version's system-recorded submission time, at millisecond precision, and its system-assigned unique sequential registration number.
