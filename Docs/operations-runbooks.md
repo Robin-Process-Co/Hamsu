@@ -195,6 +195,7 @@ No Keycloak realm or client change is needed, because Admin sign-in is a server-
 | `norvex407.site` as `Host` on a TLS connection opened for `app-hamsu.com` | `421` |
 | `/api/v1/auth/session` with `Origin: https://example.com` | `403`, no `Access-Control-Allow-Origin` |
 | `https://norvex407.site/login` headers | CSP with `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| `https://app-hamsu.com/` headers | The same two; paths under `/realms/` and `/resources/` keep the rules of the identity provider |
 | Scoped renewal dry-run for both names | Pass |
 
 CI runs the same rules on the real edge and Kong images: `infra/scripts/edge-hostname.integration.sh`. To roll back, restore `edge.conf` and `var/nginx/hamsu` from the backup that `refresh` wrote, run `nginx -t`, and reload.
