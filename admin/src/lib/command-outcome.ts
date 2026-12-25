@@ -21,15 +21,21 @@ const NOT_EXECUTED = new Set([
   "ADMIN_COMMAND_UNCONFIGURED",
   "SIGNING_KEYS_STALE",
   "CONFIG_UNAVAILABLE",
+  // Configuration (lib/config-admin.ts): no lock, so the publication never began; no connection to
+  // config-service. A publication that was already claimed answers PUBLICATION_OUTCOME_UNKNOWN instead.
+  "PUBLICATION_LOCK_UNAVAILABLE",
+  "CONFIG_COMMAND_UNAVAILABLE",
+  "CONFIG_COMMAND_UNCONFIGURED",
   "IDENTITY_READ_UNAVAILABLE",
   "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing
 ]);
 
 /**
  * Unknown with any status. `OPERATOR_TOKEN_REPLAYED`: a request with this one-time token had arrived
- * before, and that one may have run.
+ * before, and that one may have run. `PUBLICATION_STATE_INCONSISTENT`: a version was published, and its
+ * drafts do not show it.
  */
-const UNKNOWN = new Set(["COMMAND_OUTCOME_UNKNOWN", "OPERATOR_TOKEN_REPLAYED"]);
+const UNKNOWN = new Set(["COMMAND_OUTCOME_UNKNOWN", "OPERATOR_TOKEN_REPLAYED", "PUBLICATION_OUTCOME_UNKNOWN", "PUBLICATION_STATE_INCONSISTENT"]);
 
 /** A server failure that is not listed above is unknown. Status 0 is a broken connection or a redirect. */
 export function commandOutcome(status: number, code: string | null): CommandOutcome {

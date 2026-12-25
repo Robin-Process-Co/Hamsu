@@ -172,6 +172,74 @@ await scenario("marketplace: after a successful read the warning stays and a rep
     expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat, once per decision");
   });
 
+const CONFIG = "/api/config/overview";
+const PUBLISH = "/api/config/publications";
+const draft = {
+  draftId: ID, settingKey: "publishing.daily_limit", value: 7, note: null, status: "approved", revision: 2, createdBy: "author", authorIds: ["author"],
+  createdAt: "2026-12-01T08:00:00Z", updatedAt: "2026-12-01T08:00:00Z", baseVersionNo: 0, publishedConfigVersionId: null, approvalValid: true,
+  decision: { approverId: "approver", decision: "approved", justification: null, decidedAt: "2026-12-01T09:00:00Z", draftRevision: 2 },
+};
+const configuration = [200, {
+  settings: [{ key: "publishing.daily_limit", category: "publishing", type: "integer", unit: "count", labelEn: "Synthetic limit", labelFa: "سقف نمونه", min: 0, consumers: [], decisions: [], status: "approved" }],
+  current: { configVersionId: null, versionNo: 0, publishedAt: null, publishedBy: null, entries: [] },
+  consumers: [], drafts: [draft], actors: {}, me: { id: "publisher", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
+}];
+const publishDraft = async ({ page }) => {
+  const box = page.getByRole("checkbox", { name: "انتخاب برای انتشار" });
+  if (!(await box.isChecked())) await box.check();
+  await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).click();
+  await page.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
+};
+for (const [name, answer, own] of [
+  ["not confirmed", [503, { code: "PUBLICATION_OUTCOME_UNKNOWN" }], "نتیجهٔ انتشار تأیید نشد"],
+  ["published without its drafts", [500, { code: "PUBLICATION_STATE_INCONSISTENT" }], "دوباره منتشر نکنید"],
+  ["no answer", "lost", "نتیجه تأیید نشد"],
+]) {
+  await scenario(`configuration: ${name}, held until it is read and confirmed`, "/system/configuration?tab=drafts",
+    { [`GET ${CONFIG}`]: [configuration, [503, {}], configuration], [`POST ${PUBLISH}`]: [answer, [200, { versionNo: 1 }]] },
+    async (t) => {
+      await publishDraft(t);
+      await t.sees(own);
+      await t.sees("وضعیت تازه خوانده نشد");
+      expect(!NOTHING_CHANGED.test(await t.text()), "no claim that nothing changed");
+      await publishDraft(t);
+      await t.sees("این درخواست ارسال نشد");
+      // Neither another tab of the page nor another form lifts the hold.
+      await t.page.getByRole("tab", { name: "تنظیمات" }).click();
+      await t.page.getByRole("tab", { name: /^پیش‌نویس‌ها/ }).click();
+      await t.page.getByRole("button", { name: "پس‌گرفتن" }).click();
+      expect(t.sent.filter((k) => k.startsWith("POST")).length === 1, "one command only");
+      await t.page.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+      const confirm = t.page.getByRole("button", { name: "بررسی کردم" });
+      await confirm.waitFor();
+      expect(t.count(`POST ${PUBLISH}`) === 1, "nothing is sent again by itself");
+      await confirm.click();
+      await publishDraft(t);
+      await t.sees("نسخهٔ جدید منتشر شد");
+      expect(t.count(`POST ${PUBLISH}`) === 2, "the operator may publish the same drafts again");
+    });
+}
+await scenario("configuration: a refusal before the publication holds nothing", "/system/configuration?tab=drafts",
+  { [`GET ${CONFIG}`]: [configuration], [`POST ${PUBLISH}`]: [[503, { code: "PUBLICATION_LOCK_UNAVAILABLE" }]] },
+  async (t) => {
+    await publishDraft(t);
+    await t.sees("انتشار آغاز نشد");
+    expect((await t.page.locator("[data-command-hold]").count()) === 0, "no hold");
+  });
+await scenario("configuration: a stale revision reads the draft again and cannot overwrite it", "/system/configuration?tab=drafts",
+  { [`GET ${CONFIG}`]: [configuration], [`POST /api/config/drafts/${ID}/edit`]: [[409, { code: "DRAFT_CHANGED" }]] },
+  async (t) => {
+    await t.page.getByRole("button", { name: "ویرایش" }).click();
+    const reads = t.count(`GET ${CONFIG}`);
+    await t.page.locator("main form").getByRole("textbox").first().fill("9");
+    await t.page.locator("main form button[type=submit]").click();
+    await t.sees("این پیش‌نویس توسط فرد دیگری تغییر کرده است");
+    await t.page.waitForTimeout(300);
+    expect(t.count(`GET ${CONFIG}`) === reads + 1, "the drafts were read again");
+    expect((await t.page.locator("main form").getByRole("textbox").first().inputValue()) === "9", "the typed value is kept");
+    expect((await t.page.locator("[data-command-hold]").count()) === 0, "no hold");
+  });
+
 await browser.close();
 session.close();
 console.log(failed ? `${failed} failed` : "admin-unknown-outcome.e2e.mjs: ok");

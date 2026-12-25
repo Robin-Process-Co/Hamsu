@@ -20,6 +20,7 @@ const PERMISSIONS = [
   "kyc:queue:view",
   "kyc:preliminary:review",
   "kyc:decide",
+  "config:view",
 ];
 
 const USERS = [
@@ -159,8 +160,29 @@ function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
   };
 }
 
+/** Invented settings, one approved draft and one that waits for approval. */
+function configuration() {
+  const setting = (key: string, category: string, labelFa: string, unit: string | null, documented: unknown) => ({
+    key, category, type: "integer", unit, labelFa, labelEn: key, min: 0, consumers: ["opportunity-service"], decisions: ["D-158"], status: "approved", documented: { value: documented, source: "نمونه" },
+  });
+  const draft = (n: number, settingKey: string, value: number, approved: boolean) => ({
+    draftId: `00000000-0000-4000-8000-00000000090${n}`, settingKey, value, note: approved ? null : "یادداشت نمونه برای بازبینی طراحی", status: approved ? "approved" : "pending_approval",
+    revision: 2, createdBy: "author.synthetic", authorIds: ["author.synthetic"], createdAt: at(-30), updatedAt: at(-6), baseVersionNo: 1, publishedConfigVersionId: null, approvalValid: approved,
+    decision: approved ? { approverId: "approver.synthetic", decision: "approved", justification: null, decidedAt: at(-5), draftRevision: 2 } : null,
+  });
+  return {
+    settings: [setting("publishing.daily_limit", "publishing", "سقف انتشار روزانه برای هر برگزارکننده", "count", 5), setting("policy.min_duration_minutes", "publishing", "حداقل مدت رقابت", "minutes", 240)],
+    current: { configVersionId: "00000000-0000-4000-8000-000000000911", versionNo: 1, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }] },
+    consumers: [{ consumer: "opportunity-service", appliedVersionNo: 1, reportedAt: at(-1) }],
+    drafts: [draft(1, "publishing.daily_limit", 7, true), draft(2, "policy.min_duration_minutes", 240, false)],
+    actors: { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" },
+    me: { id: "reviewer.synthetic", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
+  };
+}
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
+  ["GET", /^config\/overview$/, () => [200, configuration()]],
   ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
   ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
   ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],

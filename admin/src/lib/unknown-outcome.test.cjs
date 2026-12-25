@@ -13,6 +13,8 @@ const command = require("./admin-command.ts");
 const { commandOutcome } = require("./command-outcome.ts");
 const labels = require("./market-admin-labels.ts");
 const { marketFetch } = require("./use-market-admin.ts");
+const { configFetch } = require("./use-config-admin.ts");
+const { configErrorText } = require("./config-i18n.ts");
 const { panelWriteError, PANEL_OUTCOME_UNKNOWN } = require("./panel-write.ts");
 const { classifySmtpTransportFailure, publicSmtpError } = require("./admin-smtp.ts");
 const { publicFinnotechError } = require("./finnotech-settings.ts");
@@ -133,6 +135,89 @@ const answer = (status, body) => ({ ok: status < 400, status, json: async () => 
   assert.equal(location.replaced.length, 1);
   removeRecord();
   removeList();
+
+  // Readers: the same callback registered twice is two readers, and each is removed alone.
+  const unknown = answer(504, { code: "COMMAND_OUTCOME_UNKNOWN" });
+  next = unknown;
+  const removeOne = command.addRefresher(reader);
+  const removeTwo = command.addRefresher(reader);
+  removeOne();
+  removeOne();
+  await post();
+  assert.equal(reads.length, 1, "removing one registration, even twice, leaves the other");
+  await answerReads(false);
+  assert.equal(phase(), "unknown");
+  // The reader is unmounted: a page on which nothing is read proves nothing.
+  removeTwo();
+  await command.refreshHeldPage();
+  assert.equal(phase(), "unknown", "no reader, no evidence");
+  assert.equal(command.currentHold().failed, true);
+  // Mounted again: its own read counts, and a read that throws is a failed read.
+  const removeBroken = command.addRefresher(async () => { throw new Error("broken"); });
+  await command.refreshHeldPage();
+  assert.equal(phase(), "unknown");
+  removeBroken();
+  const removeAgain = command.addRefresher(reader);
+  // The page is left while it is being read: that answer no longer ends the hold.
+  const abandoned = command.refreshHeldPage();
+  command.leaveHeldPage();
+  location.pathname = "/other";
+  await answerReads(true);
+  await abandoned;
+  assert.equal(phase(), "unknown", "an answer that arrives after the page was left ends nothing");
+  location.pathname = "/x";
+  command.clearHold();
+
+  // Configuration uses the same path: one hold for the whole panel, with the texts of the page.
+  const publish = () => configFetch("/publications", { body: { draftIds: ["d1"] } });
+  let posted = 0;
+  global.fetch = async (url, init) => {
+    if (url === "/api/auth/me") return answer(session, {});
+    if (init?.method === "POST") posted += 1;
+    return next;
+  };
+  for (const [status, code] of [[503, "PUBLICATION_OUTCOME_UNKNOWN"], [500, "PUBLICATION_STATE_INCONSISTENT"], [504, "COMMAND_OUTCOME_UNKNOWN"], [502, null]]) {
+    posted = 0;
+    next = answer(status, code ? { code } : undefined);
+    const [one, two] = await Promise.all([publish(), publish()]);
+    assert.equal(one.code, code ?? "COMMAND_OUTCOME_UNKNOWN");
+    assert.doesNotMatch(configErrorText("fa", one.code), NOTHING_CHANGED);
+    assert.equal(two.code, "COMMAND_IN_FLIGHT");
+    assert.equal(phase(), "unknown");
+    next = answer(200, { versionNo: 2 });
+    assert.equal((await publish()).code, "READ_PENDING");
+    assert.equal((await post()).ok, false, "nor a marketplace command");
+    await answerReads(true);
+    assert.equal(phase(), "review");
+    assert.equal((await publish()).code, "READ_PENDING", "not before the operator's confirmation");
+    assert.equal(posted, 1, "nothing was repeated by itself");
+    command.clearHold();
+    assert.equal((await publish()).ok, true, "the operator may publish the same drafts again");
+    assert.equal(posted, 2);
+  }
+  // Certain refusals hold nothing, and keep their own code.
+  for (const [status, code] of [[503, "PUBLICATION_LOCK_UNAVAILABLE"], [409, "DRAFT_CHANGED"], [409, "SELF_APPROVAL_REJECTED"], [403, "FORBIDDEN"]]) {
+    next = answer(status, { code });
+    assert.equal((await publish()).code, code);
+    assert.equal(phase(), "none", code);
+  }
+  await answerReads(true); // 403 reads the rights again
+  // A stale revision during a hold is never even sent.
+  command.holdSignedOut();
+  posted = 0;
+  next = answer(409, { code: "DRAFT_CHANGED" });
+  assert.equal((await publish()).code, "READ_PENDING");
+  assert.equal(posted, 0);
+  command.clearHold();
+  session = 401;
+  next = answer(401, { code: "UNAUTHORIZED" });
+  assert.equal((await publish()).code, "UNAUTHORIZED");
+  assert.equal(phase(), "signed_out");
+  command.clearHold();
+  session = 200;
+  assert.equal((await publish()).code, "COMMAND_AUTH_REQUIRED", "the session is fine, the service refused");
+  assert.equal(phase(), "none");
+  removeAgain();
 
   // Vault: a write that was sent and never answered is not reported as "unavailable".
   global.fetch = realFetch;
