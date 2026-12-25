@@ -117,6 +117,17 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 This delivers secrets only. It does not activate email delivery by `notification-service`.
 
+**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--repair`, `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done, why a step failed and every result of `--verify` stand in `var/backups/runtime-secrets.txt`, which only root can read; the public log has PASS or FAIL. The last lines of that file need a person to judge them: a client counts as known if its name stands in the repository, and only managers who hold a role themselves are counted, not those with rights through a group or another role. After a replacement everybody may have to sign in again, and a release that replaces a database or broker password interrupts the services for the minutes until each is started again.
+
+If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
+
+1. `bash infra/scripts/predeploy-backup.sh`, because a replacement needs a backup of the last three hours; then `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
+2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
+3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
+4. `runtime-secrets.py --finish`, then `--verify`
+
+The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand.
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
@@ -327,7 +338,7 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read, and on six columns of `registration_email_delivery_attempt` for the e-mail delivery report (D-133; not the request identifiers); `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
-   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working.
+   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working. If the password was replaced and the release ended after that, recreate `admin-panel`.
    - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
@@ -472,7 +483,7 @@ No external alert channel exists yet, so these events are visible in container l
 1. CI and dependency checks of that SHA, then the environment policy.
 2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
-   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once on the host and never printed. Its custody follows Decision D-194.
 3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
 4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
    - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
@@ -504,6 +515,7 @@ A return to a revision before the fixed host name starts the broker as a node of
 **Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
 - **Preferred:** a forward fix through a pull request.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **After every return to an older revision:** run `runtime-secrets.py --finish` and then `--verify` (§1.2; the file of the newer release stays on the server), because older releases reset one client secret. The return is not complete before `verify=PASS`. Never take a value back from an encrypted copy of the settings (`var/backups/settings-*.json.enc`); it exists to reach a server that kept an older value.
 - **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
@@ -553,6 +565,30 @@ The drill now restores database-level grants, compares effective privileges (`ac
 - `postgres_upgrade_authorized` (default false) moves PostgreSQL 16 data to the target
 
 Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
+
+### 2.2b Rules for backup and restore work (Decisions D-187, D-194)
+
+These rules hold now. The design is `proposals/backup-restore-design.md`.
+
+- The active environment is not restored without the owner's authorization for that restore. A restore test uses isolated, disposable containers.
+- No backup is deleted while there is no approved retention rule. When space runs short, report it.
+- Recovery keys are kept as Decision D-194 requires. They, and where they are kept, never appear in chat, code, logs, tickets or documents.
+- Before services start after a restore, follow the steps of `proposals/backup-restore-design.md` §5: sending stays off, unfinished messages count as unknown, broker messages and Redis entries are looked at before anything is removed.
+- Plain FTP is not used.
+- A successful backup is not proof that it can be restored. Report the two separately, with the date of the last restore test.
+- The backup before a release stops the release when it fails. Whoever releases reads its result.
+
+### 2.2c Custody of the recovery material (Decision D-194)
+
+Carried out by the owner in the owner's own session. What it covers and where the files are is given to the owner directly and is not written here.
+
+1. Choose a new passphrase of at least six random words. Keep it apart from the copies.
+2. Put the files into one archive that is encrypted while it is written (`tar` piped into `gpg --symmetric`). No unencrypted copy is made at any step.
+3. Compare the encrypted archive with the originals in memory (`gpg --decrypt` piped into `tar --compare`).
+4. Copy the encrypted archive by the secure method and to the storage that Decision D-194 requires.
+5. On each copy, compare the SHA-256 and list the content through `gpg --decrypt` piped into `tar --list`, which writes nothing.
+6. Delete the working copy of the encrypted archive. The originals stay unchanged.
+7. Report only what Decision D-194 allows, to the owner's records and not in this repository. Repeat after every change of the recovery material.
 
 ### 2.3 Restore procedure (meet RTO)
 

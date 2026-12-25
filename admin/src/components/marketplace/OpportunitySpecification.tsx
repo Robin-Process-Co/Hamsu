@@ -171,7 +171,6 @@ type AdminDocument = {
 
 function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged: () => void }) {
   const { item } = props;
-  const signedOut = useCommandHold().phase === "signed_out";
   const [reason, setReason] = useState("");
   useKeepsTypedText(reason !== "");
   const [busy, setBusy] = useState(false);
@@ -196,12 +195,6 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
     else props.onChanged();
   }
 
-  // Without a session only a typed reason is shown, not the document it is about.
-  if (signedOut) {
-    return reason === "" ? null : (
-      <TextArea label="دلیل رد (فقط برای رد)" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} />
-    );
-  }
   return (
     <details className={styles.disclosure}>
       <summary>
@@ -269,13 +262,16 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
   const participant = data.items.filter((d) => d.kind === "offer");
   const open = organizer.filter((d) => d.reviewStatus !== "approved").length;
   return (
+    <>
+    {signedOut ? <p className={styles.muted}>اسناد و دلیلی که نوشته‌اید پس از ورود دوباره نمایش داده می‌شوند.</p> : null}
+    {/* Hidden, not removed: an open card and the reason typed in it come back as they were. */}
+    <div hidden={signedOut}>
     <div className={styles.stack}>
-      {signedOut ? <p className={styles.muted}>فهرست اسناد پس از ورود دوباره نمایش داده می‌شود.</p> : null}
-      {organizer.length === 0 ? (signedOut ? null :
+      {organizer.length === 0 ? (
         <p className={styles.muted}>برگزارکننده سندی پیوست نکرده است.</p>
       ) : (
         <>
-          {props.pending && open > 0 && !signedOut ? (
+          {props.pending && open > 0 ? (
             <StatusBanner tone="warning">
               {marketNumber(open)} سند هنوز تأیید نشده است. تا تأیید همه‌ی اسناد، انتشار فرصت قابل تأیید نیست.
             </StatusBanner>
@@ -287,7 +283,7 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
           </div>
         </>
       )}
-      {participant.length > 0 && !signedOut ? (
+      {participant.length > 0 ? (
         <div>
           <h3 className={styles.sectionTitle}>مدارک شرکت‌کنندگان ({marketNumber(participant.length)})</h3>
           <p className={styles.muted}>این مدارک به برگزارکننده و سایر شرکت‌کنندگان نمایش داده نمی‌شود.</p>
@@ -297,6 +293,8 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
         </div>
       ) : null}
     </div>
+    </div>
+    </>
   );
 }
 

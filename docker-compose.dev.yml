@@ -192,6 +192,8 @@ services:
       KEYCLOAK_ADMIN_ADMIN_USER: admin
       KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
+      # The same value as the panel gets: this container sets it at the identity provider in every release.
+      ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET: ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}
     volumes:
       - ./infra/scripts/admin-idp-bootstrap.sh:/bootstrap.sh:ro
     entrypoint: ["/bin/sh", "/bootstrap.sh"]

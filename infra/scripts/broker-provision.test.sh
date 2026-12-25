@@ -55,7 +55,7 @@ is "so a service is refused" "refused 403" "$(login dev-rabbit-change-me)"
 
 out=$(run)
 [[ "$out" == pass* ]] || { echo "$out"; $COMPOSE logs --tail 40 rabbitmq; }
-is "the login is created" "pass broker: password=created broker: login=created broker: PASS" "$out"
+is "the login is created" "pass broker: PASS" "$out"
 first=$(password)
 is "a random password replaced the placeholder" yes "$([[ "$first" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
 is "other settings and the file mode are kept" "FIRST=1 LAST=2 640" "$(grep -v RABBITMQ "$DIR/.env" | paste -sd' ') $(stat -c %a "$DIR/.env")"
@@ -92,7 +92,7 @@ is "a new container keeps the login" ok "$(login "$first")"
 
 # A password that was changed in .env is taken over.
 sed -i 's/^RABBITMQ_PASSWORD=.*/RABBITMQ_PASSWORD=changed-by-ci/' "$DIR/.env"
-is "a changed password is set" "pass broker: login=password_set broker: PASS" "$(run)"
+is "a changed password is set" "pass broker: PASS" "$(run)"
 is "and works" ok "$(login changed-by-ci)"
 is "a message is kept by all this" 1 "$(waiting)"
 
@@ -107,7 +107,7 @@ is "one with messages may not" "fail broker: FAIL - messages=1 are waiting on th
 is "nor without --check" fail "$(run | cut -d' ' -f1)"
 is "the message is still there" 1 "$(waiting)"
 ctl purge_queue kept >/dev/null
-is "after that the new node gets its login" "pass broker: login=created broker: PASS" "$(run)"
+is "after that the new node gets its login" "pass broker: PASS" "$(run)"
 $COMPOSE stop rabbitmq >/dev/null 2>&1
 is "a stopped broker is not taken for an empty one" "fail broker: FAIL - the broker exists and does not run, so nobody can tell whether messages wait on it" "$(run --check)"
 if grep -qE "$first|changed-by-ci|dev-rabbit" <<<"$out"; then echo "FAIL a password was printed"; FAIL=1; fi
