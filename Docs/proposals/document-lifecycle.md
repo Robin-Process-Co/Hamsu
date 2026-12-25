@@ -37,7 +37,5 @@ Related non-document records keep their own approved rules: registration e-mail 
 
 1. Legal periods for every category without one.
 2. No usable legal-hold function; required before any deletion is switched on.
-3. Audit of denied document access and of views is not confirmed; downloads are recorded for opportunity documents (D-148).
-4. Contract, KYC and financial evidence storage and access need verification by their owners.
-5. Object-storage backup and restore are not verified.
-6. Deletion and anonymization method, including backups.
+3. Access, audit and backup controls of several categories need verification by their owners.
+4. Deletion and anonymization method, including backups.

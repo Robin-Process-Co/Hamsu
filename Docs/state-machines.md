@@ -200,7 +200,7 @@ Rejection is not cancellation or permanent deletion.
 
 No separate scheduled-state identifier is introduced; `Published` covers the source-backed period before activation.
 
-**Decision D-204:** this transition does not run while Maintenance Mode is active or its state cannot be determined.
+**Decision D-204:** this transition does not run while Maintenance Mode is active or its state cannot be determined. Not implemented yet.
 
 **Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 117–120.
 

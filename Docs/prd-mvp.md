@@ -89,7 +89,7 @@ Basic access is free. Permitted viewing, basic verification, matching, competiti
 
 Registration, verification, and participation are distinct gates. Visibility of a permitted opportunity does not by itself authorize an offer or transaction.
 
-Foreign (non-Iranian) users remain within MVP scope through the registration and authorized-support review path in `user-registration-authentication.md`. Until the required identity, legal-document, mobile (as applicable), and compliance checks are complete, they may use limited registered access / view permitted material or remain under review but cannot compete or transact. No blanket video-call or Iranian-mobile requirement is approved for that path.
+Foreign (non-Iranian) users remain within MVP scope through the registration and authorized-support review path in `user-registration-authentication.md`. Until the required identity, legal-document, mobile (as applicable), and compliance checks are complete, they may use limited registered access / view permitted material or remain under review but cannot compete or transact. No blanket video-call requirement is approved for that path; the mobile requirement is in D-210.
 
 ### Company representation in the MVP and what is deferred (D-201)
 
