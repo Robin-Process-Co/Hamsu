@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { useKeepsTypedText } from "@/lib/auth/sessionHold";
-import { marketApi, newIdempotencyKey } from "@/lib/market/api";
+import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import { compareDecimal, formatDecimal, formatInteger, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
@@ -126,6 +126,9 @@ type OfferFormProps = {
   onAck: (ack: OfferAck | null) => void;
 };
 
+/** The competition is read again, so that the new rules are shown and can be accepted. */
+const rulesChanged = (err: unknown) => isMarketApiError(err) && err.code === "RULES_NOT_ACCEPTED";
+
 function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFormProps) {
   const { t } = useTranslation("market");
   const current = mine.versions.find((v) => v.effective) ?? null;
@@ -133,7 +136,9 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
   const [quantity, setQuantity] = useState(current?.quantity ?? (competition.divisible ? "" : competition.quantityCap));
   const [allOrNothing, setAllOrNothing] = useState(current?.allOrNothing ?? false);
   const [minAcceptable, setMinAcceptable] = useState(current?.minAcceptableQuantity ?? "");
-  const [accepted, setAccepted] = useState(false);
+  /** The rule version that was ticked: a change of the rules needs a new consent. */
+  const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
+  const accepted = acceptedVersion !== null && acceptedVersion === competition.ruleVersion;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useKeepsTypedText(price !== "" || (competition.divisible && quantity !== (current?.quantity ?? "")) || minAcceptable !== (current?.minAcceptableQuantity ?? ""));
@@ -177,7 +182,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
     } catch (err) {
       // The key is kept: pressing submit again with the same values asks for the same answer.
       setError(err);
-      if (isOutcomeUnknown(err)) await onChanged();
+      if (isOutcomeUnknown(err) || rulesChanged(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -273,7 +278,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
         </p>
       ) : null}
 
-      <Check id="offer-rules" label={t("market:offer.acceptRules")} checked={accepted} required onChange={setAccepted} />
+      <Check id="offer-rules" label={t("market:offer.acceptRules")} checked={accepted} required onChange={(on) => setAcceptedVersion(on ? competition.ruleVersion : null)} />
       <p className={styles.note}>
         <a href="#conditions">{t("market:offer.readRules")}</a> {t("market:offer.serverDecides")}
       </p>

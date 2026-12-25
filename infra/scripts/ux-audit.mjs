@@ -188,6 +188,12 @@ async function commandForm(page, form, answer) {
 
 const endSession = (server, json) => { server.signedIn = false; return json(401, { code: "UNAUTHORIZED" }); };
 
+/** Without a session a held page shows the typed text, but no record it is about. */
+const RECORDS = "main dl, main table, main details";
+const recordsHidden = async (page) => {
+  check((await page.locator(RECORDS).count()) === 0, "no records on an ended session");
+};
+
 /** Session ended: held page, sign-in path, and no command leaves while it is held. */
 const refused = (form) => async (page) => {
   const { server, send, notice } = await commandForm(page, form, endSession);
@@ -195,6 +201,7 @@ const refused = (form) => async (page) => {
   await send();
   const box = await notice("signed_out", 1);
   check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
+  await recordsHidden(page);
   const signIn = box.getByRole("link", { name: "ورود دوباره در برگه‌ی تازه" });
   check((await signIn.getAttribute("href")) === "/login" && (await signIn.getAttribute("target")) === "_blank", "a sign-in link in a new tab");
   await signIn.hover();
@@ -355,6 +362,7 @@ const awayTooLong = async (page, form) => {
   tools.server.signedIn = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await tools.notice("signed_out", 0);
+  await recordsHidden(page);
   check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
   await tools.send();
   await tools.notice("signed_out", 0);
@@ -367,6 +375,7 @@ const idleResumed = (form) => async (page) => {
   await signInAgain(page, server);
   const box = await notice("review", 0);
   check(server.reads > reads, "the state to be read again");
+  check((await page.locator(RECORDS).count()) > 0, "the records to be shown again");
   await box.getByRole("button", { name: "بررسی کردم" }).press("Enter");
   await box.waitFor({ state: "detached" });
   check(server.sent === 0 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
@@ -538,12 +547,12 @@ const words = {
   fa: { signIn: "ورود در برگهٔ تازه", resume: "وارد شدم، ادامه", confirm: "بررسی کردم", offer: "ثبت پیشنهاد" },
   en: { signIn: "Sign in in a new tab", resume: "I have signed in, continue", confirm: "I have checked it", offer: "Submit offer" },
 };
-const simulatedCompetition = () => ({
+const simulatedCompetition = (ruleVersion) => ({
   opportunityId: OPPORTUNITY, title: "Synthetic competition", priceUnit: "USD/t", quantityUnit: "t", mode: "auction", divisible: true,
   transactionCurrency: "USD", basePrice: "100", priceStep: "1", maxPriceStep: null, quantityCap: "500", minimumQuantity: "10", quantityStep: "10",
   priceWeight: "70", quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null, fullCompletionRequired: false,
   startTime: new Date(Date.now() - 3_600_000).toISOString(), endTime: new Date(Date.now() + 86_400_000).toISOString(), withdrawalDeadline: null,
-  ruleVersion: "1", status: "open", outcomeReason: null, activeOfferCount: 0, viewerIsOrganizer: false, viewerCanParticipate: true,
+  ruleVersion, status: "open", outcomeReason: null, activeOfferCount: 0, viewerIsOrganizer: false, viewerCanParticipate: true,
   complianceRequired: false, viewerComplianceComplete: null, serverTime: new Date().toISOString(),
 });
 const simulatedAccount = (id) => ({
@@ -555,7 +564,7 @@ const simulatedAccount = (id) => ({
 });
 
 async function mainForm(page, lang, route) {
-  const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", offer: null, commands: [] };
+  const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -566,7 +575,7 @@ async function mainForm(page, lang, route) {
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
       server.commands.push({ ...body, key: r.request().headers()["idempotency-key"] });
-      if (server.answer === "rules") return json(422, { code: "RULES_NOT_ACCEPTED", message: "synthetic", details: { ruleVersion: "2" } });
+      if (server.answer === "rules") return json(422, { code: "RULES_NOT_ACCEPTED", message: "synthetic", details: { ruleVersion: server.ruleVersion } });
       if (server.answer !== "lost") {
         server.offer = {
           versionId: "00000000-0000-4000-8000-0000000007d1", versionNo: 1, unitPrice: body.unitPrice, quantity: body.quantity, allOrNothing: false,
@@ -584,7 +593,7 @@ async function mainForm(page, lang, route) {
       const mine = server.offer && { offerId: "00000000-0000-4000-8000-0000000007e1", status: "active", alias: "P-1", rank: 1, exitReason: null, exitedAt: null, currentVersionId: server.offer.versionId };
       return json(200, { offer: mine, automaticBidding: null, versions: server.offer ? [server.offer] : [], rejections: [] });
     }
-    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return json(200, simulatedCompetition());
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return json(200, simulatedCompetition(server.ruleVersion));
     return json(503, { code: "UNAVAILABLE" });
   });
   await page.goto(`${BASE}${lang === "en" ? "/en" : ""}${route}`, { waitUntil: "load" });
@@ -718,10 +727,19 @@ const offerRevoked = async (page) => {
 /** The rules changed meanwhile: said as such, not as an offer that was judged and refused. */
 const offerRulesChanged = (lang) => async (page) => {
   const f = await filledOffer(page, lang);
-  f.server.answer = "rules";
+  Object.assign(f.server, { answer: "rules", ruleVersion: "2" });
   await f.send.click();
   await page.locator("form").getByRole("alert").getByText(lang === "fa" ? "قواعد رقابت تغییر کرده است." : "The competition rules changed.").waitFor();
   check((await f.price.inputValue()) === "123" && f.server.commands.length === 1, "the text kept and one command");
+  // The page reads the new version by itself; the consent to the old one must not count for it.
+  await page.waitForFunction(() => !document.querySelector("#offer-rules").checked);
+  check((await f.price.inputValue()) === "123" && (await f.send.isDisabled()), "no offer before a consent to the new rules");
+  await page.locator("#offer-rules").check();
+  f.server.answer = "accept";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  const versions = f.server.commands.map((c) => c.acceptedRuleVersion);
+  check(versions.join() === "1,2", `each offer to carry the version that was ticked, got ${versions}`);
 };
 /** No answer and nothing recorded: the state is read, the text stays, and a repeat carries the same key. */
 const offerLost = async (page) => {
