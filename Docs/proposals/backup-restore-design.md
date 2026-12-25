@@ -26,12 +26,14 @@
 
 **What a recovery depends on.** Without these a set is worthless, however often it succeeded:
 
-| Needed | For | Kept by |
-|---|---|---|
-| Private recovery key and its passphrase | Opening a complete set | Owner, off the server |
-| Backup passphrase | Opening the dumps made before each release | Owner, off the server; also on the host |
-| Vault unseal key | Opening the restored Vault, and with it the provider credentials and the contact and signing keys | Owner, off the server; also on the host |
-| Repository at the recorded commit, and the images | Starting the platform | GitHub and the registry |
+| Needed | For |
+|---|---|
+| Private recovery key and its passphrase | Opening a complete set |
+| Backup passphrase | Opening the dumps made before each release |
+| Vault unseal key | Opening the restored Vault, and with it the provider credentials and the contact and signing keys |
+| Repository at the recorded commit, and the images | Starting the platform |
+
+Custody of the first three follows Decision D-194. Its state is reported to the owner and is not recorded in this repository.
 
 ## 3. One backup set
 
@@ -99,7 +101,7 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 
 - **Inside the platform** the job reports `backup.problem` and `backup.recovered` with the kind, job, set and time. One notice per case and one on recovery. Routes, contacts and texts are managed like the other operator alerts. The names are proposed; nothing is built.
 - **Outside the platform** the independent monitor of D-178 expects a success report by a due time. It is not provisioned.
-- Until both work, **nobody is notified**. The runbook names a check by hand (§2.2b). No other sending path is added as a stopgap.
+- Until both work, the result is checked by hand (runbook §2.2b). No other sending path is added as a stopgap.
 
 ## 7. Data and interfaces
 
