@@ -81,6 +81,15 @@ for service in "${SERVICES[@]}"; do
     [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
     before=0
   fi
+  # competition V10 numbers no existing invoice and stops on one (D-180). Checked here, so that it
+  # stops before any database is migrated, not after the others were.
+  if [[ "$service" == "competition" && "$before" -lt 10 && -f "$ROOT/services/competition-service/flyway/sql/V10__invoice_number.sql" ]]; then
+    if [[ "$(psql_main -d competition -c "SELECT to_regclass('public.invoice') IS NOT NULL")" == "t" ]]; then
+      invoices="$(psql_main -d competition -c "SELECT count(*) FROM invoice")"
+      [[ "$invoices" == "0" ]] || fail "competition: ${invoices} invoice(s) exist; V10 numbers no existing invoice. Nothing was migrated; a historical-numbering assessment and owner approval are needed"
+      log "service=competition invoices=0 v10_gate=ok"
+    fi
+  fi
   OWNER[$service]="$owner"
   BEFORE[$service]="$before"
 done

@@ -1,5 +1,5 @@
 import { mustNumeric } from "../domain/decimal";
-import { query } from "../infra/db";
+import { getPool, query, type Db } from "../infra/db";
 import { badRequest, notFound } from "../infra/errors";
 import { decodeCursor, encodeCursor, parseLimit } from "./queries";
 
@@ -115,19 +115,34 @@ export async function listMyInvoices(partyId: string, opts: InvoiceListOptions) 
  * party and an invoice that does not exist give the same answer.
  */
 export async function getMyInvoice(partyId: string, invoiceId: string) {
-  const rows = await query<Row>(`${SELECT} WHERE i.invoice_id = $1 AND i.liable_party_id = $2`, [invoiceId, partyId]);
+  // One snapshot for the invoice, its confirmations and its history: a withdrawal that commits
+  // between the reads cannot produce a record that never existed.
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    return await readMyInvoice(client, partyId, invoiceId);
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.release();
+  }
+}
+
+async function readMyInvoice(db: Db, partyId: string, invoiceId: string) {
+  const rows = await query<Row>(`${SELECT} WHERE i.invoice_id = $1 AND i.liable_party_id = $2`, [invoiceId, partyId], db);
   if (!rows[0]) throw notFound("Invoice not found");
   const confirmations = await query<{ payment_confirmation_id: string; paid_at: Date | null; confirmed_at: Date; withdrawn_at: Date | null }>(
     `SELECT s.payment_confirmation_id, s.paid_at, s.confirmed_at, c.withdrawn_at
        FROM invoice_settlement s LEFT JOIN volume_correction c ON c.payment_confirmation_id = s.payment_confirmation_id
       WHERE s.invoice_id = $1 ORDER BY s.confirmed_at, s.recorded_at, s.payment_confirmation_id`,
     [invoiceId],
+    db,
   );
   const sequenceOf = new Map(confirmations.map((c, i) => [c.payment_confirmation_id, i + 1]));
   const history = await query<{ previous_status: string; resulting_status: string; cause: string; payment_confirmation_id: string; recorded_at: Date }>(
     `SELECT previous_status, resulting_status, cause, payment_confirmation_id, recorded_at
        FROM invoice_status_transition WHERE invoice_id = $1 ORDER BY transition_seq`,
     [invoiceId],
+    db,
   );
   return {
     ...view(rows[0]),

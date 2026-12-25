@@ -1,4 +1,5 @@
 import { parseDecimal } from "../domain/decimal";
+import { paymentEventsEnabled } from "../infra/financial-switches";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
 import type { EventHandler } from "../infra/amqp";
@@ -171,14 +172,28 @@ export const onParticipantComplianceChanged: EventHandler = async (envelope) => 
   );
 };
 
-export const EVENT_HANDLERS: Record<string, EventHandler> = {
+const MARKET_HANDLERS: Record<string, EventHandler> = {
   "opportunity.participant_compliance_changed": onParticipantComplianceChanged,
   "opportunity.published": onOpportunityPublished,
   "opportunity.activated": onOpportunityActivated,
   "opportunity.cancelled": onOpportunityCancelled,
   "commitment.signed": onCommitmentSigned,
-  "payment.confirmed": onPaymentConfirmed,
-  "payment.confirmation_withdrawn": onPaymentConfirmationWithdrawn,
 };
 
-export const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
+/** A payment event that reaches a service whose switch is off is redelivered, never applied and never dropped. */
+const whenEnabled = (handler: EventHandler): EventHandler => async (envelope) => {
+  if (!paymentEventsEnabled()) throw new Error("Payment events are not enabled");
+  await handler(envelope);
+};
+const PAYMENT_HANDLERS: Record<string, EventHandler> = {
+  "payment.confirmed": whenEnabled(onPaymentConfirmed),
+  "payment.confirmation_withdrawn": whenEnabled(onPaymentConfirmationWithdrawn),
+};
+
+/**
+ * The events this service consumes now. The two payment events are in it only while their
+ * switch is on (`financial-switches.ts`); while it is off the queue is not bound to their keys.
+ */
+export function eventHandlers(): Record<string, EventHandler> {
+  return paymentEventsEnabled() ? { ...MARKET_HANDLERS, ...PAYMENT_HANDLERS } : { ...MARKET_HANDLERS };
+}

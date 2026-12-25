@@ -6,7 +6,7 @@ import {
 import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
 import { submitOffer } from "../../src/competition/offers";
 import {
-  executeHistoricalImport, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
+  executeHistoricalImport, historyComplete, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
   recordConfirmationWithdrawal, recordPaymentConfirmation, type ConfirmationWithdrawalInput,
 } from "../../src/competition/volume-ledger";
 import { planIdentityMapping, type PartyResolution } from "../../src/competition/identity-mapping-plan";
@@ -227,11 +227,15 @@ test("ledger: duplicate, conflicting and premature payment events never write a 
   // The same event again, also much later.
   assert.equal((await settle(organizerInvoice.invoice_id, when)).outcome, "duplicate");
   assert.equal((await settle(organizerInvoice.invoice_id, when, when + 48 * HOUR)).outcome, "duplicate");
-  // A second confirmation of a settled invoice (D-110 allows one): refused and reported, never added.
-  assert.equal((await settle(organizerInvoice.invoice_id, when + HOUR, when + HOUR, "pc-second")).outcome, "conflict");
+  // A second confirmation of a settled invoice (D-110 allows one in force): reported, kept as a record, and it
+  // changes no status and credits nothing while the first one stands.
+  assert.equal((await settle(organizerInvoice.invoice_id, when + HOUR, when + HOUR, "pc-second")).outcome, "kept_second_confirmation");
+  assert.equal((await settle(organizerInvoice.invoice_id, when + HOUR, when + 2 * HOUR, "pc-second")).outcome, "duplicate");
+  assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["settled", iso(when)]);
+  assert.deepEqual((await reconcileLedger(getPool())).invoicesWithSeveralConfirmations, [organizerInvoice.invoice_id]);
   // A confirmation id that already belongs to another invoice.
   assert.equal((await settle(participantInvoice.invoice_id, when, when, `pc-${organizerInvoice.invoice_id}`)).outcome, "conflict");
-  assert.equal(await count("invoice_settlement"), 1);
+  assert.equal(await count("invoice_settlement"), 2);
   assert.equal(await count("party_volume_entry"), 1);
   assert.equal((await events("fee.settlement_conflict")).length, 1);
   assert.equal((await invoicesOf(opportunityId))[1].status, "issued");
@@ -1369,5 +1373,95 @@ test("invoice read D-179: a payer reads only its own invoices, with number, titl
   assert.equal(await refusal(getMyInvoice(payer.partyId, (await invoicesOf(titled))[0].invoice_id)), foreignAnswer);
   // The other party sees its own invoice and none of the payer's.
   assert.deepEqual((await listMyInvoices(other.partyId, { limit: 10, cursor: undefined })).items.map((i) => i.invoiceId), [others.invoice_id]);
+});
+
+test("reconfirmation out of order D-177: a new confirmation that overtakes the withdrawal of the old one is kept and counts once the withdrawal is applied", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 80_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const invoice = (await invoicesOf(opportunityId))[1];
+  const first = `pc-${invoice.invoice_id}`;
+
+  // C1 settles and credits. Its withdrawal W1 is delayed; the reconfirmation C2 arrives first.
+  assert.equal((await settle(invoice.invoice_id, when)).outcome, "credited");
+  assert.equal((await settle(invoice.invoice_id, when + 2 * HOUR, when + 2 * HOUR, "pc-reconfirmed")).outcome, "kept_second_confirmation");
+  assert.deepEqual(await settledAt(invoice.invoice_id), ["settled", iso(when)]);
+  assert.equal((await entries(bidder.partyId)).length, 1, "the kept confirmation credits nothing while the first stands");
+  assert.deepEqual((await reconcileLedger(getPool())).invoicesWithSeveralConfirmations, [invoice.invoice_id]);
+
+  // W1 is applied late. The invoice stays settled, now by C2, and the volume is credited again by C2.
+  const withdrawal = await withdraw(first, invoice.invoice_id, when + HOUR, {}, when + 3 * HOUR);
+  assert.equal(withdrawal.outcome, "reversed");
+  assert.deepEqual(await settledAt(invoice.invoice_id), ["settled", iso(when + 2 * HOUR)]);
+  const ledger = await entries(bidder.partyId);
+  assert.deepEqual(ledger.map((e) => [e.entry_type, e.amount, e.payment_confirmation_id]), [
+    ["credit", "80000", first], ["reversal", "-80000", first], ["credit", "80000", "pc-reconfirmed"],
+  ]);
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual([report.invoicesWithSeveralConfirmations, report.settledWithoutConfirmation, report.unsettledWithConfirmation, report.missingCredits, report.creditsOfWithdrawnConfirmations], [[], [], [], [], []]);
+  // Repeats of all three events change nothing more.
+  assert.equal((await settle(invoice.invoice_id, when + 2 * HOUR, when + 4 * HOUR, "pc-reconfirmed")).outcome, "duplicate");
+  assert.equal((await entries(bidder.partyId)).length, 3);
+
+  // Before the competition closes: two confirmations in force give one credit at closing, by the earliest.
+  const other = actor();
+  const open = await runToEnd({ organizer: randomUUID(), bidder: other, amount: 40_000, endMs: when - 2 * HOUR });
+  const unpaid = (await invoicesOf(open))[1];
+  assert.equal((await settle(unpaid.invoice_id, when)).outcome, "recorded");
+  assert.equal((await settle(unpaid.invoice_id, when + HOUR, when + HOUR, "pc-other-second")).outcome, "kept_second_confirmation");
+  await close(open, other, when + 5 * HOUR);
+  assert.deepEqual((await entries(other.partyId)).map((e) => [e.entry_type, e.payment_confirmation_id]), [["credit", `pc-${unpaid.invoice_id}`]]);
+});
+
+test("history D-169: a withdrawal that commits while the import is starting stops the import; nothing is credited that nobody would reverse", async () => {
+  await fresh(null);
+  const bidder = actor();
+  const when = tehran("2027-02-10", "10:00:00.000");
+  const deal = await settledDeal(randomUUID(), bidder, 50_000, when);
+  // The history is made importable: the credits written by the events are set aside as if they had never been written.
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("DELETE FROM party_volume_entry");
+  });
+  const plan = await planHistoricalImport(getPool());
+  assert.equal(plan.rows.length, 2);
+  const approval = { approvedReportSha256: plan.reportSha256, approvalReference: "TEST-OWNER-APPROVAL-RACE" };
+  // Between the first plan and the party locks, the participant's confirmation is withdrawn and committed.
+  const racing = executeHistoricalImport(approval, at(when + 2 * HOUR), async () => {
+    await withdraw(`pc-${deal.participantInvoice.invoice_id}`, deal.participantInvoice.invoice_id, when + HOUR);
+  });
+  assert.equal(await code(racing), "IMPORT_REPORT_CHANGED");
+  assert.equal(await count("party_volume_entry"), 0, "nothing was imported");
+  assert.equal(await historyComplete(getPool()), false);
+  // A new dry run after the withdrawal imports only what still stands.
+  const again = await planHistoricalImport(getPool());
+  assert.deepEqual(again.rows.map((r) => r.invoiceId), [deal.organizerInvoice.invoice_id]);
+  assert.equal((await executeHistoricalImport({ approvedReportSha256: again.reportSha256, approvalReference: "TEST-OWNER-APPROVAL-RACE-2" }, at(when + 3 * HOUR))).imported, 1);
+  assert.deepEqual((await reconcileLedger(getPool())).creditsOfWithdrawnConfirmations, []);
+});
+
+test("financial records V11: an issued invoice cannot be removed or have its party, amounts, rate or tariff changed, and no financial table can be truncated", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const deal = await settledDeal(randomUUID(), bidder, 50_000, when);
+  const id = deal.participantInvoice.invoice_id;
+  await assert.rejects(query("DELETE FROM invoice WHERE invoice_id = $1", [id]), /cannot be removed/);
+  for (const change of [
+    "fee_amount_irr = fee_amount_irr + 1", "fee_basis_amount = 1", "fee_rate_percent = 0", "liable_party_id = gen_random_uuid()",
+    "liable_side = 'organizer'", "tariff_model = 'tiered'", "issued_at = issued_at - interval '1 day'", "opportunity_id = gen_random_uuid()",
+    "tariff_config_version_id = gen_random_uuid()", "fx_rate = 1",
+  ]) {
+    await assert.rejects(query(`UPDATE invoice SET ${change} WHERE invoice_id = $1`, [id]), /cannot change|violates/, change);
+  }
+  // What the service itself changes stays possible.
+  await query("UPDATE invoice SET updated_at = updated_at WHERE invoice_id = $1", [id]);
+  for (const table of ["invoice", "invoice_settlement", "invoice_status_transition", "volume_correction", "party_volume_entry", "party_tier_determination", "volume_ledger_milestone"]) {
+    await assert.rejects(query(`TRUNCATE ${table} CASCADE`), /cannot be truncated|cannot be removed/, table);
+  }
+  assert.equal(await count("invoice"), 2);
+  assert.equal(await count("party_volume_entry"), 2);
 });
 

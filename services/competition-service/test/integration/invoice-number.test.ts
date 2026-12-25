@@ -102,7 +102,11 @@ test("invoice number D-180: concurrent issuers on independent connection pools n
   await end(seed, at(IN_1405));
   const slots = await query<Slot>("SELECT allocation_id, liable_side FROM invoice ORDER BY number_seq");
   assert.equal(slots.length, 60);
-  await query("DELETE FROM invoice");
+  // Fixture only: an issued invoice cannot be removed (V11), so the test database's superuser sets triggers aside.
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("DELETE FROM invoice");
+  });
   const before = await counterOf(1405);
   const clock: Clock = await at(IN_1405)(undefined as never);
 
@@ -215,7 +219,9 @@ test("invoice number D-180: the database refuses to change, duplicate or invent 
   const reinsert = (year: number | null, seq: string | null, takeFirst = false) =>
     withTransaction(async (db) => {
       const row = (await db.query("SELECT * FROM invoice WHERE invoice_id = $1", [a1.invoice_id])).rows[0];
+      await db.query("SET LOCAL session_replication_role = replica");
       await db.query("DELETE FROM invoice WHERE invoice_id = $1", [a1.invoice_id]);
+      await db.query("SET LOCAL session_replication_role = origin");
       if (takeFirst) await takeInvoiceNumber(db, { ms: BigInt(IN_1405), iso: iso(IN_1405) });
       await db.query(
         `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr,

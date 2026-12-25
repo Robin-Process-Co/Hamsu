@@ -37,3 +37,42 @@ test("financial routes D-168, D-177: the only handler goes through the closed ga
   assert.equal(/requireCommandPermission|requireOperatorId|x-admin-operator-id/.test(source), false);
   assert.ok(source.includes('@Controller("internal/marketplace/fees")'));
 });
+
+test("financial switches: payment events and the invoice detail read are off unless switched on exactly; off binds nothing and refuses before reading", async () => {
+  const { eventHandlers } = await import("../../src/competition/events");
+  const switches = await import("../../src/infra/financial-switches");
+  const PAYMENT = ["payment.confirmed", "payment.confirmation_withdrawn"];
+  const saved = { events: process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED, read: process.env.FINANCIAL_INVOICE_DETAIL_READ_ENABLED };
+  const envelope = { event_id: "e", event_type: "payment.confirmed", timestamp: "", aggregate_id: "a", actor_id: null, anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {} };
+  try {
+    for (const value of [undefined, "", "false", "1", "TRUE", "yes", " true"]) {
+      if (value === undefined) { delete process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED; delete process.env.FINANCIAL_INVOICE_DETAIL_READ_ENABLED; }
+      else { process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = value; process.env.FINANCIAL_INVOICE_DETAIL_READ_ENABLED = value; }
+      assert.equal(switches.paymentEventsEnabled(), false, String(value));
+      assert.deepEqual(Object.keys(eventHandlers()).filter((k) => PAYMENT.includes(k)), [], String(value));
+      assert.throws(() => switches.requireInvoiceDetailRead(), (e: DomainError) => e.code === "FINANCIAL_READ_DISABLED" && e.getStatus() === 503);
+    }
+    // On: both payment events are bound; the other events are the same in both positions.
+    const off = Object.keys(eventHandlers()).sort();
+    process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = "true";
+    process.env.FINANCIAL_INVOICE_DETAIL_READ_ENABLED = "true";
+    assert.equal(switches.paymentEventsEnabled(), true);
+    const handlers = eventHandlers();
+    assert.deepEqual(Object.keys(handlers).sort(), [...off, ...PAYMENT].sort());
+    assert.doesNotThrow(() => switches.requireInvoiceDetailRead());
+    // A handler taken while on, called after the switch went off (an old binding): redelivered, never applied.
+    process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = "false";
+    await assert.rejects(handlers["payment.confirmed"](envelope as never), /not enabled/);
+  } finally {
+    for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.events], ["FINANCIAL_INVOICE_DETAIL_READ_ENABLED", saved.read]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+  // The route refuses before it resolves a session, and the workers take their bindings from the switch.
+  const controller = read("http/public.controller.ts");
+  assert.match(controller, /async one\(@Headers\(\) headers: HeaderBag, @Param\("invoiceId"\) invoiceId: string\) \{\n    requireInvoiceDetailRead\(\);\n    const \{ actor \} = await requireParty\(headers\);/);
+  const workers = read("workers.ts");
+  assert.ok(/const handlers = eventHandlers\(\);/.test(workers) && /bindings: \[\.\.\.Object\.keys\(handlers\), CONFIG_PUBLISHED\]/.test(workers));
+  assert.equal(/payment\.confirm/.test(workers), false);
+});
+

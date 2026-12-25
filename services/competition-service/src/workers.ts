@@ -3,7 +3,7 @@ import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "./competition/closure";
-import { EVENT_BINDINGS, EVENT_HANDLERS } from "./competition/events";
+import { eventHandlers } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
@@ -78,10 +78,13 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   let closeConsumer: (() => Promise<void>) | null = null;
   const connectConsumer = async () => {
-    closeConsumer ??= await startConsumer({
+    if (closeConsumer) return;
+    // Read once per connection: the payment events are bound only while their switch is on.
+    const handlers = eventHandlers();
+    closeConsumer = await startConsumer({
       queue: "competition-service.inbox",
-      bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
-      handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
+      bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
+      handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });

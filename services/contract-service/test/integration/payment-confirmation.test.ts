@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { query } from "../../src/infra/db";
+import { query, withTransaction } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import { publishPending, type Envelope } from "../../src/infra/outbox";
 import {
@@ -30,7 +30,11 @@ const command = (invoiceId: string, extra: Partial<ConfirmPaymentInput> = {}): C
   requestId: randomUUID(), invoiceId, paidAt: iso(NOW - 3_600_000), actorId: "operator-1", correlationId: "corr-1", ...extra,
 });
 async function fresh(): Promise<void> {
-  await query("TRUNCATE payment_confirmation_withdrawal, payment_confirmation, outbox_message");
+  // The payment tables refuse TRUNCATE (V4). Only the test database is emptied, by its superuser.
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("TRUNCATE payment_confirmation_withdrawal, payment_confirmation, outbox_message");
+  });
   invoices.clear();
   setInvoiceReadPort({ invoice: async (id) => invoices.get(id) ?? null });
 }
@@ -386,6 +390,7 @@ test("correction D-175: a withdrawal is a new audited record; the confirmation a
   // Neither record can be edited or removed.
   await assert.rejects(query("UPDATE payment_confirmation_withdrawal SET reason = 'other'"), /append-only/);
   await assert.rejects(query("DELETE FROM payment_confirmation_withdrawal"), /append-only/);
+  await assert.rejects(query("TRUNCATE payment_confirmation_withdrawal, payment_confirmation"), /cannot be truncated/);
   await assert.rejects(query("DELETE FROM payment_confirmation"), /append-only|violates foreign key/);
 });
 

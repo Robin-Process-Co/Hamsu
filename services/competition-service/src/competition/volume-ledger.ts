@@ -46,6 +46,11 @@ const RECORDED_AT = (clockParam: string, partyParam: string) =>
   `GREATEST(${clockParam}::timestamptz, COALESCE((SELECT max(d.determined_at) FROM party_tier_determination d WHERE d.trading_party_id = ${partyParam}), ${clockParam}::timestamptz))`;
 
 const UNWITHDRAWN = "NOT EXISTS (SELECT 1 FROM volume_correction c WHERE c.payment_confirmation_id = s.payment_confirmation_id)";
+/** One confirmation counts per invoice: the earliest in force, the one that decides its settlement time. */
+const EARLIEST_IN_FORCE = `NOT EXISTS (SELECT 1 FROM invoice_settlement s2
+   WHERE s2.invoice_id = s.invoice_id AND s2.payment_confirmation_id <> s.payment_confirmation_id
+     AND NOT EXISTS (SELECT 1 FROM volume_correction c2 WHERE c2.payment_confirmation_id = s2.payment_confirmation_id)
+     AND (s2.confirmed_at, s2.payment_confirmation_id) < (s.confirmed_at, s.payment_confirmation_id))`;
 const LIVE_CREDIT = `e.entry_type <> 'reversal' AND NOT EXISTS (SELECT 1 FROM party_volume_entry r WHERE r.reverses_entry_id = e.entry_id)`;
 
 type Qualifying = {
@@ -68,6 +73,7 @@ async function qualifyingInvoices(db: Db, where: string, params: unknown[]): Pro
         AND co.outcome = 'closed_allocated' AND co.closed_allocated_at IS NOT NULL AND co.transaction_currency = 'IRR'
        JOIN invoice_settlement s ON s.invoice_id = i.invoice_id AND ${UNWITHDRAWN}
       WHERE i.status <> 'voided' AND ${where}
+        AND ${EARLIEST_IN_FORCE}
         AND NOT EXISTS (SELECT 1 FROM party_volume_entry e
                          WHERE e.allocation_id = i.allocation_id AND e.trading_party_id = i.liable_party_id AND ${LIVE_CREDIT})
       ORDER BY i.invoice_id`,
@@ -222,6 +228,8 @@ export type PaymentConfirmationInput = {
 };
 export type PaymentOutcome =
   | "credited" | "recorded" | "ignored_partial" | "duplicate" | "conflict"
+  /** A confirmation of an invoice that already has one in force: kept and reported, counted only once the other is withdrawn. */
+  | "kept_second_confirmation"
   /** The confirmation was withdrawn before it arrived here. It is kept as evidence and never counts (D-177, I8). */
   | "withdrawn_before_arrival"
   /** Decision D-174: a confirmation or payment dated after this service's clock is refused. No tolerance, no override. */
@@ -305,9 +313,21 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
       );
       return refuse(db, input, "fee.settlement_rejected", "confirmation_already_withdrawn", "withdrawn_before_arrival", { correction_id: withdrawn.correction_id });
     }
-    // Decision D-110: at most one confirmation in force per invoice. A second one is evidence of a fault upstream.
+    // Decision D-110: at most one confirmation in force per invoice. A second one is reported. It is
+    // also kept: it may be a valid reconfirmation that overtook the withdrawal of the first one. Kept,
+    // it changes no status and credits nothing now; when that withdrawal is applied, the status is
+    // computed from the confirmations that remain and this one counts. If no withdrawal ever comes,
+    // the reconciliation lists the invoice among those with several confirmations in force.
     const other = await query(`SELECT 1 FROM invoice_settlement s WHERE s.invoice_id = $1 AND ${UNWITHDRAWN}`, [input.invoiceId], db);
-    if (other.length > 0) return refuse(db, input, "fee.settlement_conflict", "second_confirmation_for_invoice", "conflict");
+    if (other.length > 0) {
+      await query(
+        `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, paid_at, source_event_id, source, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, 'event', $6)`,
+        [input.paymentConfirmationId, input.invoiceId, new Date(confirmedMs).toISOString(), paidMs === null ? null : new Date(paidMs).toISOString(), input.eventId, clock.iso],
+        db,
+      );
+      return refuse(db, input, "fee.settlement_conflict", "second_confirmation_for_invoice", "kept_second_confirmation", { kept: true });
+    }
 
     await query(
       `INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, paid_at, source_event_id, source, recorded_at)
@@ -602,6 +622,8 @@ export async function recordConfirmationWithdrawal(input: ConfirmationWithdrawal
       );
     }
     const settlementChange = await recomputeInvoiceSettlement(db, invoiceId, clock, { cause: "confirmation_withdrawn", paymentConfirmationId: confirmationId, correctionId, eventId: input.eventId });
+    // A reconfirmation that arrived before this withdrawal is in force now: it earns the credit the reversal took away.
+    await creditQualifying(db, "i.invoice_id = $1", [invoiceId], clock);
     await enqueueEvent(db, {
       eventType: "fee.payment_confirmation_withdrawn",
       aggregateId: invoiceId,
@@ -773,7 +795,7 @@ export async function planHistoricalImport(db: Db, excludeOpportunityIds: string
        FROM invoice i
        JOIN allocation a ON a.allocation_id = i.allocation_id AND a.status = 'finalized'
        JOIN competition_opportunity co ON co.opportunity_id = i.opportunity_id AND co.outcome = 'closed_allocated'
-       LEFT JOIN invoice_settlement s ON s.invoice_id = i.invoice_id AND ${UNWITHDRAWN}
+       LEFT JOIN invoice_settlement s ON s.invoice_id = i.invoice_id AND ${UNWITHDRAWN} AND ${EARLIEST_IN_FORCE}
       WHERE i.status = 'settled' OR s.payment_confirmation_id IS NOT NULL
       ORDER BY i.invoice_id`,
     [],
@@ -813,17 +835,26 @@ export async function planHistoricalImport(db: Db, excludeOpportunityIds: string
 export async function executeHistoricalImport(
   input: { approvedReportSha256: string; approvalReference: string; excludeOpportunityIds?: string[] },
   clockFn: ClockFn = dbClock,
+  /** For tests only: runs after the first plan and before the party locks, where a concurrent change could slip in. */
+  beforeLocks: () => Promise<void> = async () => undefined,
 ): Promise<{ imported: number; historyComplete: boolean; reportSha256: string }> {
   const reference = typeof input.approvalReference === "string" ? input.approvalReference.trim() : "";
   if (reference.length < 3 || reference.length > 500) throw badRequest("APPROVAL_REFERENCE_REQUIRED", "The owner's approval reference is required");
   return withTransaction(async (db) => {
     const clock = await clockFn(db);
     await db.query("SELECT pg_advisory_xact_lock(169)");
+    // The first plan only says which parties to lock. A withdrawal or a credit that commits before the
+    // locks are held would leave it stale, so the plan that is executed is computed again under them.
+    const early = await planHistoricalImport(db, input.excludeOpportunityIds ?? []);
+    if (early.reportSha256 !== input.approvedReportSha256) {
+      throw conflict("IMPORT_REPORT_CHANGED", "The data no longer matches the approved dry-run report", { reportSha256: early.reportSha256 });
+    }
+    await beforeLocks();
+    await lockParties(db, early.rows.map((r) => r.tradingPartyId));
     const plan = await planHistoricalImport(db, input.excludeOpportunityIds ?? []);
     if (plan.reportSha256 !== input.approvedReportSha256) {
-      throw conflict("IMPORT_REPORT_CHANGED", "The data no longer matches the approved dry-run report", { reportSha256: plan.reportSha256 });
+      throw conflict("IMPORT_REPORT_CHANGED", "The data changed while the import was starting; nothing was imported", { reportSha256: plan.reportSha256 });
     }
-    await lockParties(db, plan.rows.map((r) => r.tradingPartyId));
     let imported = 0;
     for (const row of plan.rows) {
       await query(

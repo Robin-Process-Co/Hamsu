@@ -13,6 +13,7 @@ import {
 import { getMyInvoice, listMyInvoices } from "../competition/invoice-reads";
 import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
+import { requireInvoiceDetailRead } from "../infra/financial-switches";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
 import { requireParticipant, requireParty } from "../infra/identity";
 import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
@@ -231,7 +232,7 @@ export class InvoicesController {
     summary: "The caller's own platform-fee invoices (D-179)",
     description: "Owned by the caller's trading party as identity states it; a party barred from new trading still reads its own invoices. "
       + "Filters: status (issued, debt_posted, settled, voided), outstanding (true, false), invoiceNumber (exact). Keyset cursor, newest first. "
-      + "Audience: Main. Authentication: participant session cookie. Lifecycle: implemented, not deployed; menu item M07 inactive. Amounts are decimal strings.",
+      + "Audience: Main. Authentication: participant session cookie. Lifecycle: active as before for the list; the added fields are subject to contract validation (TASK 17). Amounts are decimal strings.",
   })
   @ApiResponse({ status: 200, description: "items[] of the payer's invoice fields and nextCursor" })
   @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: limit, cursor, status, outstanding or invoiceNumber is not valid" })
@@ -253,13 +254,15 @@ export class InvoicesController {
     operationId: "getMyInvoice",
     summary: "One of the caller's own invoices with its payment confirmations and status history (D-179)",
     description: "An invoice of another party and an unknown invoice both answer 404. No confirmation identifier, operator, reason or evidence is returned. "
-      + "Audience: Main. Authentication: participant session cookie. Lifecycle: implemented, not deployed. Amounts are decimal strings.",
+      + "Audience: Main. Authentication: participant session cookie. Lifecycle: implemented but disabled (503 FINANCIAL_READ_DISABLED unless switched on at deployment). Amounts are decimal strings.",
   })
   @ApiResponse({ status: 200, description: "The payer's invoice fields with confirmations[] and history[]" })
   @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: invoiceId is not a UUID" })
   @ApiResponse({ status: 401, type: ErrorDto, description: "No valid session" })
   @ApiResponse({ status: 404, type: ErrorDto, description: "NOT_FOUND: no such invoice of the caller (the same answer for another party's invoice)" })
+  @ApiResponse({ status: 503, type: ErrorDto, description: "FINANCIAL_READ_DISABLED: the read is switched off (the default)" })
   async one(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+    requireInvoiceDetailRead();
     const { actor } = await requireParty(headers);
     return getMyInvoice(actor.partyId, requireUuid(invoiceId, "invoiceId"));
   }
