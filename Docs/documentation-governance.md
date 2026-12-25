@@ -691,6 +691,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
 - **Amendment (2026-12-25, D-203):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions; other applicable conditions are inherited.
+- **Amendment (2026-12-26, owner approvals of OD-033):** when an automatic remainder is not published and which conditions it inherits: D-224 to D-226.
 - **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
 
@@ -2297,6 +2298,7 @@ This section records explicit product-owner decisions that amend documentation a
   6. **Not an FX rule.** This binds tariff policy and deadlines. The fee FX rate is still fixed at competition end, and its fallback, hold, pinning and correction rules are unchanged (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`).
 - **Explicitly unresolved (not settled here):** per-category overrides of D-038 deadlines; the exceptional post-lock amendment procedure (IR-02).
 - **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
+- **Amendment (2026-12-26, OD-033):** for an automatic remainder, item 5 is replaced by D-225: it inherits the parent's fee conditions and financial rule versions.
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §3.4; `fees-invoices-payment.md` §3; `data-models.md` §3, §4; `architecture.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Closes finding F1 of the configuration release-gate review. Reconciles with D-069 by naming two lock points.
 
@@ -2946,6 +2948,7 @@ This section records explicit product-owner decisions that amend documentation a
   8. No trading or financial operation is activated.
 - **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
 - **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
+- **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
@@ -2964,6 +2967,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-014 (MasterAgent, as delegated):** the only commencement path is the scheduled activation in `opportunity-service`; it keeps the authoritative state and its history and checks it in the same database transaction that activates (row lock), so activation and maintenance serialize. The Admin Panel changes it through an internal Super Admin call; announcement text is versioned through the configuration mechanism; dashboards read the state from the backend. A missing or unreadable state counts as active for commencement. Permission: `system:maintenance`, held only by the Super Admin (D-189), never assignable.
 - **TD-014 refinement (2026-12-25):** `competition-service` currently opens admission by its own clock from `opportunity.published`. It shall admit offers and run automatic bidding only after receiving `opportunity.activated` (the admission effect of `state-machines.md` §4.5), making scheduled activation the single commencement path; no maintenance state is copied there. A record whose end time has passed is never activated.
 - **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
+- **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
 - **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
 - **Effect:** Approves Maintenance Mode. Invoice issuance control (OD-015 part 2) stays open. Activates no trading or financial operation.
 
@@ -3142,7 +3146,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** release records; this Decision Log.
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
-**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-223 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-227 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
 
 ### D-218 — Default approver count for opportunity publication
 
@@ -3219,3 +3223,61 @@ This section records explicit product-owner decisions that amend documentation a
 - **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
 - **Affected documents:** `user-registration-authentication.md`; `kyc-eligibility.md`; `data-models.md`; `state-machines.md`; `proposals/trading-party-identity.md`; `proposals/international-identity.md`; this Decision Log.
 - **Effect:** Approves policy. Recovery of an existing account is approved; joining two existing parties stays unauthorized (D-172). Names alone merge nothing (D-209); D-056 and D-165 are unchanged.
+
+### D-224 — Remainder that no valid offer can satisfy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, first approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 1: Ineligible Remainder Quantity")
+- **Decision:**
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  2. The one-time Automatic Extension of that opportunity chain counts as consumed.
+  3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
+  4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
+  5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
+- **Effect:** Approves policy. Implements and activates nothing.
+
+### D-225 — Fee conditions of an automatic remainder
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, second approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 2: Remainder Opportunity Fee Inheritance")
+- **Decision:**
+  1. An automatic remainder inherits the original opportunity's fee conditions and financial rule versions; tariff changes in the Admin Panel do not affect an existing opportunity chain or its Automatic Extension.
+  2. New tariffs apply only to independent new opportunities according to their effective dates, including a remainder opportunity that the organizer creates, at its publication.
+  3. Tariff versions and financial calculation references stay auditable; no existing invoice, contract or obligation is changed retroactively.
+- **Technical determination TD-021 (MasterAgent, reading D-203 item 3):** the automatic remainder also inherits the parent's competition rule version. Under a tiered tariff the tariff and schedule version are inherited; the rate is computed as D-006 and D-155 state.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; financial documents under D-155; this Decision Log.
+- **Effect:** Approves policy. The current implementation binds the tariff in force at creation and is to be corrected.
+
+### D-226 — Remainder that would run past the delivery start
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, third approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 3: Remainder Delivery Schedule Validation")
+- **Decision:**
+  1. Before automatic publication the remainder competition schedule is validated against the original delivery start date; it is not published if the competition cannot finish before delivery starts.
+  2. Delivery dates are never changed and the competition is never shortened to resolve the conflict.
+  3. The one-time Automatic Extension counts as consumed; the reason is recorded in the Audit Log and the organizer is notified; a new independent opportunity is allowed.
+  4. Existing contracts, allocations and delivery schedules are preserved; no penalty solely for this non-publication.
+- **Technical determination TD-022 (MasterAgent):** the offer window must end at or before 00:00 Asia/Tehran of the delivery start date. Response, signature and reserve deadlines are not counted; that they may pass the delivery start is a known limit. Without a delivery start date there is nothing to compare.
+- **Open:** whether a delivery start date becomes required at publication (it is optional today).
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; this Decision Log.
+- **Effect:** Approves policy. Implements nothing.
+
+### D-227 — Maintenance and scheduled opportunities
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-034)
+- **Approver:** Product owner (explicit instruction "OD-034 — Maintenance and Scheduled Opportunities")
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when its start time is reached while maintenance is confirmed active. If the state cannot be read, the competition does not start, is not cancelled and is not started late; an alert is raised.
+- **Open:** whether such an unreadable-state record is cancelled as platform-caused; whether the daily publication quota (D-020) is returned.
+- **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Approves policy. Implements and activates nothing.
