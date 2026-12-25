@@ -1,6 +1,6 @@
 # TASK 15 — Communication and support contracts (TASK 17 input)
 
-**Status:** inventory of what the code does. It approves nothing, and nothing here is deployed. Standards and published API documentation belong to Agent1. Owning behavior: `notifications.md` §10a, `proposals/T15-communications.md`.
+**Status:** inventory of what the code does, on the unmerged branch of TASK 15. §1–§7 and §9 list implemented contracts only, whether or not switched on; §8 lists what is not built. Proposals (`T15-communications.md` §2A, §3E, §3F, §3A.6 and every value marked proposed) are **not** contracts. It approves nothing, and nothing here is deployed. Standards and published API documentation belong to Agent1. Owning behavior: `notifications.md` §10a, `proposals/T15-communications.md`.
 
 **Test evidence:** REAL = run in CI against PostgreSQL and RabbitMQ; SIMULATED = synthetic providers, identity, storage, scanner or preview screens; NOT TESTED = no live run.
 
@@ -90,11 +90,11 @@ Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 M
 
 ## 7. Delivery and escalation states
 
-Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS: Magfa adapter off by default, no Finnotech adapter (provider contracts: `T15-communications.md` §3A), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent.
+Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS: Magfa adapter off by default, no Finnotech adapter (provider contracts: `T15-communications.md` §3A), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent. The message states `pending`, `delivered` and `failed` are reserved names, not implemented.
 
 ## 8. Not built
 
-Live Admin screens calling §3, upload and download routes, escalation messages, identity and financial notifications, held-allocation messages, SMS adapters.
+Live Admin screens calling §3, upload and download routes, escalation messages, identity and financial notifications, held-allocation messages, the Finnotech operational SMS adapter, the SMS delivery-report poller (the adapter's `report` is called by nothing), Vault delivery of the Magfa settings.
 
 ## 9. Database access of the service (input for least privilege)
 

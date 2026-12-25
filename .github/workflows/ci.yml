@@ -378,6 +378,7 @@ jobs:
           node src/lib/market-admin-policy.test.cjs
           node src/lib/config-admin-policy.test.cjs
           node src/lib/communications-command.test.cjs
+          node src/lib/support-policy-form.test.cjs
 
   # The migration script of deploy-vps, from the versions of the release before.
   marketplace-flyway:

@@ -1,5 +1,9 @@
 /** Working calendar, response targets, categories and escalation: draft, then a second operator publishes. */
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import {
+  DAY_KEYS, PRIORITY_KEYS, readCategory, readPolicyForm, toForm,
+  type Category, type PolicyErrors, type PolicyForm, type Priority, type SupportPolicy,
+} from "../../lib/support-policy-form";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea, TextInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
@@ -8,53 +12,12 @@ import { CommandState, Gate, num, useCommand, type Can } from "./kit";
 import type { Group } from "./settings";
 import styles from "./comms.module.css";
 
-export const PRIORITY = { critical: "بحرانی", high: "بالا", normal: "عادی", low: "کم" } as const;
-export type Priority = keyof typeof PRIORITY;
-export const PRIORITY_KEYS = Object.keys(PRIORITY) as Priority[];
-
-export type Category = { key: string; nameFa: string; nameEn: string; active: boolean };
-export type SupportPolicy = {
-  timezone: string; week: Record<string, [string, string][]>; holidays: string[];
-  targets: Record<Priority, { firstResponseMinutes: number; resolutionMinutes: number | null; clock: "business" | "elapsed" }>;
-  categories: Category[]; escalation: { atPercent: number; groupId: string | null };
-};
+export const PRIORITY: Record<Priority, string> = { critical: "بحرانی", high: "بالا", normal: "عادی", low: "کم" };
+export { PRIORITY_KEYS, type Category, type Priority, type SupportPolicy };
 export type PolicyVersion = { version: number; own: boolean; document: SupportPolicy };
 
 // Saturday first, as the Iranian week runs; the keys are the service's (0 is Sunday).
-const DAYS: [string, string][] = [["6", "شنبه"], ["0", "یکشنبه"], ["1", "دوشنبه"], ["2", "سه‌شنبه"], ["3", "چهارشنبه"], ["4", "پنج‌شنبه"], ["5", "جمعه"]];
-
-type Form = {
-  timezone: string; week: Record<string, string>; holidays: string;
-  targets: Record<Priority, { first: string; resolution: string; clock: "business" | "elapsed" }>;
-  categories: Category[]; atPercent: string; groupId: string;
-};
-
-const toForm = (p: SupportPolicy): Form => ({
-  timezone: p.timezone,
-  week: Object.fromEntries(DAYS.map(([d]) => [d, (p.week[d] ?? []).map((i) => i.join("-")).join(", ")])),
-  holidays: p.holidays.join("\n"),
-  targets: Object.fromEntries(PRIORITY_KEYS.map((k) => [k, {
-    first: String(p.targets[k].firstResponseMinutes),
-    resolution: p.targets[k].resolutionMinutes === null ? "" : String(p.targets[k].resolutionMinutes),
-    clock: p.targets[k].clock,
-  }])) as Form["targets"],
-  categories: p.categories, atPercent: String(p.escalation.atPercent), groupId: p.escalation.groupId ?? "",
-});
-
-/** The service validates the policy; the form only changes its shape. */
-const toPolicy = (f: Form): SupportPolicy => ({
-  timezone: f.timezone.trim(),
-  week: Object.fromEntries(Object.entries(f.week).filter(([, v]) => v.trim())
-    .map(([d, v]) => [d, v.split(/[,،]/).map((i) => i.trim().split("-").map((t) => t.trim()) as [string, string])])),
-  holidays: f.holidays.split(/\s+/).filter(Boolean),
-  targets: Object.fromEntries(PRIORITY_KEYS.map((k) => [k, {
-    firstResponseMinutes: Number(f.targets[k].first),
-    resolutionMinutes: f.targets[k].resolution.trim() ? Number(f.targets[k].resolution) : null,
-    clock: f.targets[k].clock,
-  }])) as SupportPolicy["targets"],
-  categories: f.categories,
-  escalation: { atPercent: Number(f.atPercent), groupId: f.groupId || null },
-});
+const DAY_NAMES: Record<string, string> = { "6": "شنبه", "0": "یکشنبه", "1": "دوشنبه", "2": "سه‌شنبه", "3": "چهارشنبه", "4": "پنج‌شنبه", "5": "جمعه" };
 
 export function ServiceLevels({ can, active, draft, initial, groups, onSave, onPublish }: {
   can: Can; active: PolicyVersion | null; draft: PolicyVersion | null;
@@ -63,42 +26,66 @@ export function ServiceLevels({ can, active, draft, initial, groups, onSave, onP
   onSave: (document: SupportPolicy, expectedVersion: number) => Promise<unknown>;
   onPublish: (version: number) => Promise<unknown>;
 }) {
-  const [form, setForm] = useState<Form>(() => toForm((draft ?? active)?.document ?? initial));
+  const [form, setForm] = useState<PolicyForm>(() => toForm((draft ?? active)?.document ?? initial));
   const [category, setCategory] = useState({ key: "", nameFa: "", nameEn: "" });
   const [dirty, setDirty] = useState(false);
+  const [errors, setErrors] = useState<PolicyErrors>({});
+  const [categoryErrors, setCategoryErrors] = useState<PolicyErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
   const command = useCommand();
-  const change = (next: Partial<Form>) => { setForm({ ...form, ...next }); setDirty(true); };
-  const target = (k: Priority, next: Partial<Form["targets"][Priority]>) =>
+  const change = (next: Partial<PolicyForm>) => { setForm({ ...form, ...next }); setDirty(true); };
+  const target = (k: Priority, next: Partial<PolicyForm["targets"][Priority]>) =>
     change({ targets: { ...form.targets, [k]: { ...form.targets[k], ...next } } });
 
   function save(event: FormEvent) {
     event.preventDefault();
-    void command.run(() => onSave(toPolicy(form), draft?.version ?? 0), () => setDirty(false));
+    const read = readPolicyForm(form);
+    setErrors(read.errors ?? {});
+    if (!read.policy) {
+      // After the errors are rendered: focus goes to the first invalid field.
+      setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+      return;
+    }
+    void command.run(() => onSave(read.policy, draft?.version ?? 0), () => setDirty(false));
   }
   function addCategory() {
-    if (!category.key.trim() || !category.nameFa.trim() || !category.nameEn.trim()) return;
-    change({ categories: [...form.categories.filter((c) => c.key !== category.key.trim()), { key: category.key.trim(), nameFa: category.nameFa.trim(), nameEn: category.nameEn.trim(), active: true }] });
+    const read = readCategory(category, form.categories);
+    setCategoryErrors(read.errors ?? {});
+    if (!read.category) return;
+    change({ categories: [...form.categories, read.category] });
     setCategory({ key: "", nameFa: "", nameEn: "" });
   }
 
+  const chosen = groups.find((g) => g.groupId === form.groupId);
+  const shown = dirty
+    ? "فرم تغییر ذخیره‌نشده دارد؛ هنوز بخشی از هیچ نسخه‌ای نیست."
+    : draft
+      ? `فرم، پیش‌نویس نسخهٔ ${num(draft.version)} را نشان می‌دهد؛ تا انتشار اثری ندارد.`
+      : active
+        ? `فرم، نسخهٔ فعال ${num(active.version)} را نشان می‌دهد.`
+        : "فرم مقادیر آغازین را نشان می‌دهد و ذخیره نشده است.";
+
   return (
     <Gate allowed={can("support:manage")} permission="support:manage">
-      <form className={styles.stack} onSubmit={save} noValidate>
+      <form ref={formRef} className={styles.stack} onSubmit={save} noValidate>
         <CommandState busy={command.busy} unknown={command.unknown} hasText />
         <StatusBanner tone={active ? "info" : "warning"}>
           {active
             ? `نسخهٔ ${num(active.version)} فعال است. تغییر تنها بر تیکت‌های تازه اثر دارد.`
             : "هنوز نسخه‌ای منتشر نشده؛ برای تیکت‌ها زمان پاسخ محاسبه نمی‌شود."}
         </StatusBanner>
+        <p className={styles.muted} data-policy-source>{shown}</p>
+        {Object.keys(errors).length ? <StatusBanner tone="error">ذخیره نشد؛ خانه‌های مشخص‌شده را اصلاح کنید.</StatusBanner> : null}
         <Panel title="تقویم کاری">
           <p className={styles.muted}>هر روز به‌صورت <bdi dir="ltr">09:00-17:00</bdi>؛ چند بازه با ویرگول. خانهٔ خالی یعنی تعطیل.</p>
           <div className={styles.row}>
-            {DAYS.map(([d, name]) => (
-              <TextInput key={d} label={name} ltr value={form.week[d]} onChange={(e) => change({ week: { ...form.week, [d]: e.target.value } })} />
+            {DAY_KEYS.map((d) => (
+              <TextInput key={d} label={DAY_NAMES[d]} ltr value={form.week[d]} error={errors[`week.${d}`]} onChange={(e) => change({ week: { ...form.week, [d]: e.target.value } })} />
             ))}
           </div>
-          <TextInput label="منطقهٔ زمانی" ltr value={form.timezone} onChange={(e) => change({ timezone: e.target.value })} />
-          <TextArea label="تعطیلات (هر خط یک تاریخ میلادی، مانند 2027-03-21)" rows={4} value={form.holidays} onChange={(e) => change({ holidays: e.target.value })} />
+          {errors.week ? <p className={styles.muted} role="alert">{errors.week}</p> : null}
+          <TextInput label="منطقهٔ زمانی" ltr value={form.timezone} error={errors.timezone} onChange={(e) => change({ timezone: e.target.value })} />
+          <TextArea label="تعطیلات (هر خط یک تاریخ میلادی)" hint="قالب سال-ماه-روز، مانند 2027-03-21" dir="ltr" rows={4} value={form.holidays} error={errors.holidays} onChange={(e) => change({ holidays: e.target.value })} />
         </Panel>
         <Panel title="زمان پاسخ و رفع (دقیقه)">
           <p className={styles.muted}>«ساعت کاری» بیرون از تقویم متوقف می‌شود؛ مورد بحرانی هم تا گشایش بعدی منتظر می‌ماند. «شبانه‌روزی» فقط با انتخاب صریح است و تعهد حضور دائمی می‌سازد.</p>
@@ -106,9 +93,9 @@ export function ServiceLevels({ can, active, draft, initial, groups, onSave, onP
             <fieldset key={k} className={styles.channel}>
               <legend>{PRIORITY[k]}</legend>
               <div className={styles.row}>
-                <TextInput label={`اولین پاسخ ${PRIORITY[k]}`} ltr inputMode="numeric" value={form.targets[k].first} onChange={(e) => target(k, { first: e.target.value })} />
-                <TextInput label={`رفع ${PRIORITY[k]}`} requirement="optional" ltr inputMode="numeric" value={form.targets[k].resolution} onChange={(e) => target(k, { resolution: e.target.value })} />
-                <SelectInput label={`شمارش زمان ${PRIORITY[k]}`} value={form.targets[k].clock} onChange={(e) => target(k, { clock: e.target.value as "business" | "elapsed" })}>
+                <TextInput label="اولین پاسخ" ltr inputMode="numeric" value={form.targets[k].first} error={errors[`first.${k}`]} onChange={(e) => target(k, { first: e.target.value })} />
+                <TextInput label="رفع" requirement="optional" ltr inputMode="numeric" value={form.targets[k].resolution} error={errors[`resolution.${k}`]} onChange={(e) => target(k, { resolution: e.target.value })} />
+                <SelectInput label="شمارش زمان" value={form.targets[k].clock} onChange={(e) => target(k, { clock: e.target.value as "business" | "elapsed" })}>
                   <option value="business">ساعت کاری</option>
                   <option value="elapsed">شبانه‌روزی</option>
                 </SelectInput>
@@ -124,18 +111,24 @@ export function ServiceLevels({ can, active, draft, initial, groups, onSave, onP
             </label>
           ))}
           <div className={styles.row}>
-            <TextInput label="شناسهٔ دسته" ltr value={category.key} onChange={(e) => setCategory({ ...category, key: e.target.value })} />
-            <TextInput label="نام فارسی" value={category.nameFa} onChange={(e) => setCategory({ ...category, nameFa: e.target.value })} />
-            <TextInput label="نام انگلیسی" ltr value={category.nameEn} onChange={(e) => setCategory({ ...category, nameEn: e.target.value })} />
+            <TextInput label="شناسهٔ دسته" ltr value={category.key} error={categoryErrors.key} onChange={(e) => setCategory({ ...category, key: e.target.value })} />
+            <TextInput label="نام فارسی" value={category.nameFa} error={categoryErrors.nameFa} onChange={(e) => setCategory({ ...category, nameFa: e.target.value })} />
+            <TextInput label="نام انگلیسی" ltr value={category.nameEn} error={categoryErrors.nameEn} onChange={(e) => setCategory({ ...category, nameEn: e.target.value })} />
             <Button variant="secondary" onClick={addCategory}>افزودن دسته</Button>
           </div>
         </Panel>
         <Panel title="تشدید">
           <div className={styles.row}>
-            <TextInput label="آستانهٔ نزدیک به سررسید (درصد)" ltr inputMode="numeric" value={form.atPercent} onChange={(e) => change({ atPercent: e.target.value })} />
-            <SelectInput label="گروه تشدید" value={form.groupId} onChange={(e) => change({ groupId: e.target.value })}>
+            <TextInput label="آستانهٔ نزدیک به سررسید (درصد)" ltr inputMode="numeric" value={form.atPercent} error={errors.atPercent} onChange={(e) => change({ atPercent: e.target.value })} />
+            <SelectInput label="گروه تشدید" value={form.groupId} onChange={(e) => change({ groupId: e.target.value })}
+              hint={form.groupId && (!chosen || chosen.active === false) ? "این گروه در دسترس نیست؛ انتشار با آن رد می‌شود." : undefined}>
               <option value="">بدون گروه</option>
-              {groups.filter((g) => g.active !== false).map((g) => <option key={g.groupId} value={g.groupId}>{g.name}</option>)}
+              {groups.map((g) => (
+                <option key={g.groupId} value={g.groupId} disabled={g.active === false && g.groupId !== form.groupId}>
+                  {g.active === false ? `${g.name} (غیرفعال)` : g.name}
+                </option>
+              ))}
+              {form.groupId && !chosen ? <option value={form.groupId}>گروه ناشناخته</option> : null}
             </SelectInput>
           </div>
           <p className={styles.muted}>عضویت در گروه هیچ مجوزی نمی‌دهد. ارسال پیام تشدید هنوز فعال نیست.</p>

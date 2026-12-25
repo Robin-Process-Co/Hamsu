@@ -162,7 +162,14 @@ for (const width of WIDTHS) {
         await must(page.getByText("هنوز نسخه‌ای منتشر نشده"));
         await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).click();
         await must(page.getByText("فعال است"));
-        await page.getByLabel("اولین پاسخ بحرانی").fill("20");
+        const critical = page.getByRole("group", { name: "بحرانی" });
+        // An unreadable value is an error on its field, never a silent "no target".
+        await critical.getByLabel("رفع").fill("abc");
+        await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+        await must(page.getByText("ذخیره نشد"));
+        if (!(await critical.getByLabel("رفع").evaluate((e) => e === document.activeElement))) throw new Error("invalid field not focused");
+        await critical.getByLabel("رفع").fill("");
+        await critical.getByLabel("اولین پاسخ").fill("۲۰");
         await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
         await must(page.getByText("کاربر دیگری باید منتشر کند"));
         if (!(await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).isDisabled())) throw new Error("own draft publishable");

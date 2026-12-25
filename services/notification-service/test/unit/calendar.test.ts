@@ -61,3 +61,14 @@ test("calendar: state of one target", () => {
   assert.equal(slaState(due, risk, due, at("2026-12-27T00:00:00Z")), "met");
   assert.equal(slaState(due, risk, at("2026-12-26T08:00:00Z"), due), "breached");
 });
+
+test("calendar: numbers sent as text, NaN turned to null or a missing value are refused", () => {
+  const valid = policy();
+  const critical = (change: object) => ({ ...valid, targets: { ...valid.targets, critical: { ...valid.targets.critical, ...change } } });
+  for (const change of [
+    { firstResponseMinutes: "30" }, { firstResponseMinutes: "۳۰" }, { firstResponseMinutes: null },
+    { resolutionMinutes: "" }, { resolutionMinutes: "abc" }, { resolutionMinutes: undefined },
+  ]) assert.throws(() => parsePolicy(critical(change)), JSON.stringify(change));
+  assert.throws(() => parsePolicy({ ...valid, escalation: { atPercent: null, groupId: null } }));
+  assert.equal(parsePolicy(critical({ resolutionMinutes: null })).targets.critical.resolutionMinutes, null);
+});
