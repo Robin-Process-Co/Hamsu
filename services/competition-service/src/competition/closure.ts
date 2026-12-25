@@ -216,6 +216,12 @@ async function closeNoWinner(db: PoolClient, competition: Competition, reason: s
 async function allocateInitial(db: PoolClient, competition: Competition, clock: Clock): Promise<void> {
   const existing = await query("SELECT 1 FROM allocation WHERE opportunity_id = $1 LIMIT 1", [competition.opportunityId], db);
   if (existing.length > 0) return;
+  // Without bound fee conditions nothing is decided, not even "no winner": the competition is held.
+  if (!competition.feeConditions) {
+    await setHold(db, competition, "fee_conditions_not_bound");
+    await scheduleResume(db, competition, clock);
+    return;
+  }
 
   const offers = await loadEffectiveOffers(db, competition.opportunityId);
   const ranked = toRankedOffers(evaluate(competition.scoring, offers), offers);

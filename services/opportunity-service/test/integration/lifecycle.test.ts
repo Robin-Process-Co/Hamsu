@@ -4,7 +4,7 @@ import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
 import {
-  cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
+  ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
   REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
 import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
@@ -178,6 +178,41 @@ test("activation: parameters lock and the configuration version binds at Active 
   await assert.rejects(query("DELETE FROM opportunity WHERE opportunity_id = $1", [id]), /never deleted/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Draft' WHERE opportunity_id = $1", [id]), /not allowed/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Closed, allocated' WHERE opportunity_id = $1", [id]), /not allowed/);
+});
+
+test("activation: an opportunity without bound fee conditions is not activated and stays Published (D-155)", async () => {
+  await fresh();
+  const id = await published();
+  await shiftSchedule(id, -1000, 3_600_000);
+  // A record published before the binding existed: the guard allows no such change today.
+  await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [id]);
+  } finally {
+    await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+  }
+  const job = await lease(ACTIVATE_JOB, id);
+  await runActivation(job, "w1");
+  assert.equal(await state(id), "Published");
+  assert.equal((await events("opportunity.activated", id)).length, 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = $2", [id, ACTIVATION_REFUSED_NO_FEE_CONDITIONS]), 1);
+  // The refusal is final for this job: nothing retries, and no fee conditions were invented.
+  assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND fee_conditions IS NULL AND bound_config_version_id IS NULL", [id]), 1);
+});
+
+test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {
+  await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput({
+    divisible: false, minAllocationQuantity: "20", minTotalAllocation: "50", maxWinnerCount: 2, fullCompletionRequired: true,
+  }));
+  const failure = await submitDraft(organizer, draft.opportunityId, draft.rowVersion).catch((e: DomainError) => e) as DomainError;
+  assert.equal(failure.code, "DRAFT_INCOMPLETE");
+  const refused = (failure.details!.problems as Array<{ field: string; code: string }>).filter((p) => p.code === "DIVISIBLE_ONLY");
+  assert.deepEqual(refused.map((p) => p.field).sort(), ["fullCompletionRequired", "maxWinnerCount", "minAllocationQuantity", "minTotalAllocation"]);
+  const whole = await pendingOpportunity(organizer, { divisible: false });
+  assert.equal(await state(whole), "Pending approval");
 });
 
 test("lifecycle: Active → Ended → Allocating → Closed, allocated, driven by the end job and competition events", async () => {

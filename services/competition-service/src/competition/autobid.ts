@@ -61,6 +61,11 @@ export async function configureAutoBid(actor: Actor, input: AutoBidInput, clockF
   return withTransaction(async (db) => {
     if (!(await lockCompetition(db, input.opportunityId))) throw notFound("Competition not found");
     const competition = (await loadCompetition(db, input.opportunityId))!;
+    // Decision D-155: without bound fee conditions no allocation can ever be formed, so the
+    // competition takes no offers. Nothing is recorded against the participant.
+    if (!competition.feeConditions) {
+      throw conflict("FEE_CONDITIONS_NOT_BOUND", "This competition is restricted and does not accept offers");
+    }
     if (actor.partyId === competition.organizerPartyId) {
       throw forbidden("ORGANIZER_CANNOT_PARTICIPATE", "The organizer cannot bid on its own opportunity");
     }

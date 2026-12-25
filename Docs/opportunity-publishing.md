@@ -259,6 +259,8 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 **Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. A configuration version published later applies only to opportunities published after it. A remainder opportunity is a new publication and binds the conditions in force when it is created. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
 
+**Record without bound fee conditions.** Publication is refused when the fee conditions cannot be read, so an opportunity published under D-155 always carries them. A record published before this binding existed may have none. Such a record is restricted: it is not moved to `Active` at its start (the refusal is recorded once in its state history as `activation_refused:fee_conditions_not_bound`), its competition accepts no offer and no automatic-bidding instruction (`FEE_CONDITIONS_NOT_BOUND`), and the end of its window decides nothing, neither an allocation nor a no-winner closure (hold reason `fee_conditions_not_bound`). No fee conditions are invented or applied afterwards, and no new state is introduced: the record stays `Published` until an authorized resolution, which is not defined here.
+
 ### Published limits used at submission and publication (Decisions D-157, D-158)
 
 - **Currency:** only `IRR` is enabled in this phase (D-158).
@@ -276,6 +278,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 - If remaining quantity is not taken by subsequent eligible participants or reserves and Automatic Extension is enabled, the system automatically publishes one new opportunity exclusively for that remaining quantity under Decisions D-008, D-009, and D-010 / `competition-rules.md` Section 13.5. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain.
 - Actor for that publication: System.
 - If Automatic Extension is not enabled, the remaining quantity closes under the standard remainder rules in that section.
+- A remainder opportunity inherits the parent's quantity rules, so it is published only when a valid offer on it is possible. When the remaining quantity is smaller than the inherited minimum offer quantity, minimum quantity for one allocation or minimum total, or is not on the inherited quantity grid, no remainder opportunity is published: the remaining quantity closes as it does without Automatic Extension, and the reason is recorded in the parent's state history (`remainder_not_published:…`). As implemented; no inherited value is changed to make the remainder fit.
 - Publication of the remainder opportunity does not rewrite locked selected allocations on the parent opportunity.
 
 ### Automatic Extension remainder publication path (Decision D-010)

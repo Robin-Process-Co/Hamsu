@@ -3,8 +3,9 @@ import {
   ALLOCATION_RESUME_JOB, confirmAllocation, declineAllocation, END_JOB, finalizeAllocation, RESERVATION_JOB,
   runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "../../src/competition/closure";
+import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { onOpportunityCancelled } from "../../src/competition/events";
-import { submitOffer } from "../../src/competition/offers";
+import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
 import { listAllocations, listMyInvoices } from "../../src/competition/queries";
 import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
 import { query } from "../../src/infra/db";
@@ -172,12 +173,46 @@ test("bound Tiered tariff holds the allocation; Fixed is never substituted, even
   assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_tariff_inputs_unavailable");
 });
 
+test("indivisible: automatic bidding changes the price only and a reserve is invited for the whole quantity (§2.3, §5.5A, D-039)", async () => {
+  const c = await competition({ divisible: false }, [["1100", "100"], ["1300", "100"], ["1200", "100"]]);
+  const partial = await submitOffer(actor(), offerBody(c.opportunityId, "1400", "50"), at(MID + 10));
+  assert.equal((partial.body as { status?: string }).status, "rejected");
+  await configureAutoBid(c.bidders[0], { opportunityId: c.opportunityId, limitPrice: "2000" }, at(MID + 1000));
+  await runAutoBidCheck(await lease(AUTOBID_JOB, c.opportunityId), "w1", at(MID + 121_000));
+  const versions = await query<{ unit_price: string; quantity: string }>(
+    `SELECT v.unit_price::text, v.quantity::text FROM offer_version v JOIN offer o ON o.offer_id = v.offer_id
+      WHERE o.participant_party_id = $1 ORDER BY v.version_no`,
+    [c.bidders[0].partyId],
+  );
+  assert.deepEqual(versions.map((v) => [v.unit_price, v.quantity]), [["1100", "100"], ["1350", "100"]]);
+
+  await end(c.opportunityId);
+  let rows = await allocations(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[0].partyId, "100"]]);
+  await declineAllocation(c.bidders[0], c.opportunityId, rows[0].allocation_id, at(END + HOUR));
+  rows = await allocations(c.opportunityId);
+  assert.deepEqual(
+    rows.map((r) => [r.participant_party_id, r.accepted_quantity, r.status, r.is_reserve_invitation]),
+    [[c.bidders[0].partyId, "100", "released", false], [c.bidders[1].partyId, "100", "provisional", true]],
+  );
+});
+
 test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead of guessing", async () => {
-  const unbound = await competition({ fee_conditions: null }, [["1300", "60"]]);
+  // Published without bound fee conditions (before D-155): restricted. No offer is taken, and
+  // the end decides nothing, not even "no winner".
+  await resetDb();
+  const unbound = await publish({ fee_conditions: null });
+  const refused = (p: Promise<unknown>) => p.then(() => "ok", (e: DomainError) => e.code);
+  assert.equal(await refused(submitOffer(actor(), offerBody(unbound.opportunityId, "1300", "60"), at(MID))), "FEE_CONDITIONS_NOT_BOUND");
+  assert.equal(await refused(configureAutoBid(actor(), { opportunityId: unbound.opportunityId, limitPrice: "2000" }, at(MID))), "FEE_CONDITIONS_NOT_BOUND");
+  assert.equal(await count("offer_version"), 0);
   // Current configuration is never read in place of missing bound conditions.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "allocation.response_deadline_hours": "24" });
   await end(unbound.opportunityId);
-  assert.equal((await outcome(unbound.opportunityId)).finalization_hold_reason, "fee_conditions_not_bound");
+  const held = await outcome(unbound.opportunityId);
+  assert.deepEqual([held.outcome, held.outcome_reason, held.finalization_hold_reason], ["allocating", null, "fee_conditions_not_bound"]);
+  assert.equal((await events("competition.closed_no_winner")).length, 0);
+  assert.equal(await count("allocation"), 0);
   const noRate = await competition({ fee_conditions: feeConditions({ fixedPercent: null }) }, [["1300", "60"]]);
   await end(noRate.opportunityId);
   assert.equal((await outcome(noRate.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");
