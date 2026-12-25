@@ -432,3 +432,19 @@ No SMS provider setting is read: the Magfa adapter (§3A.3) is off unless `MAGFA
 
 Evidence: the `communications-review` CI artifact (screenshots at 320, 390, 768, 1024, 1280, 1440, 1920 and `results.json`). Disabled: uploads, retry, publication, verification sending, every activation. Known limits: synthetic data; no automated accessibility audit; Persian only in Admin; full-page screenshots show the sticky header mid-page.
 
+## Before retention cleanup is ever switched on (D-197)
+
+`RETENTION_CLEANUP_ENABLED` stays `false`. It may be enabled only when both hold: a hold route exists, and records in the D-197 categories, including tickets and access history about administrative offboarding, are excluded or held. The periods are D-178 (delivery records 180 days, closed tickets two years).
+
+## Dependency record (D-132, checked 2026-12-25)
+
+Sources: the npm registry and the OSV database. The notification service pins the versions the repository already uses; the lockfile and the dependency-security workflow cover them.
+
+| Package | Selected | Latest upstream | OSV advisories for the selected version |
+|---|---|---|---|
+| nodemailer | 10.6.6 (same as identity-service) | 11.2.0 | none listed |
+| amqplib | 2.4.4 (same as the other services) | 2.4.5 | none listed |
+| @nestjs/swagger | 12.1.3 (same as the other services) | 12.2.0 | none listed |
+
+Staying behind the latest release needs the owner's approval under agent.md §9.1; it is not recorded. Upgrading is a repository-wide change for all services together.
+
