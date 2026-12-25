@@ -170,9 +170,11 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         </Panel>
       ) : null}
 
-      {owner || documents.some((d) => d.kind === "opportunity") ? (
+      {owner || documentLoad.error || documents.some((d) => d.kind === "opportunity") ? (
         <Panel id="documents" title={t("market:documents.title")}>
-          {owner ? (
+          {documentLoad.error && !documentLoad.data ? (
+            <ErrorBlock error={documentLoad.error} onRetry={() => void documentLoad.reload()} />
+          ) : owner ? (
             <DocumentManager limits={documentLoad.data?.limits}
               opportunityId={item.opportunityId}
               kind="opportunity"

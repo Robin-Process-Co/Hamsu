@@ -843,9 +843,10 @@ const OFFERED = [offered(1), offered(2, {
   endTime: at(-0.5), competitionPhase: "closed",
   allocation: { allocationId: "00000000-0000-4000-8000-0000000008f1", status: "provisional", quantity: "20", reserveInvitation: false, reservationExpiresAt: at(12), confirmedAt: null },
 })];
-const readOnlyMarket = (lang, route, empty = false) => async (page) => {
+const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page) => {
   const pageOf = (items) => ({ items: empty ? [] : items, nextCursor: null, serverTime: at(0) });
   const { server } = await mainForm(page, lang, route, (pathname) => {
+    if (failed && pathname.endsWith(failed)) return null; // answered with 503
     if (pathname === "/api/v1/opportunities") return pageOf(LISTED);
     if (pathname === "/api/v1/opportunities/mine") return pageOf(MINE);
     if (pathname === "/api/v1/offers") return pageOf(OFFERED);
@@ -855,6 +856,7 @@ const readOnlyMarket = (lang, route, empty = false) => async (page) => {
   await page.getByText(lang === "fa" ? "بازار فعلاً فقط برای مشاهده است" : "The marketplace is view-only for now").waitFor();
   await page.waitForFunction(() => !document.querySelector('main [class*="skeleton"]'));
   check((await page.locator("main").first().innerText()).includes("Synthetic opportunity") !== empty, "the records, or an empty state");
+  if (failed) await page.locator("#documents").getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
   const links = await page.locator("main a[href]").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
   check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
@@ -881,6 +883,7 @@ const SURFACES = {
     [
       ["market-list-empty", readOnlyMarket("fa", "/market", true), DEEP_WIDTHS], ["market-my-opportunities-empty", readOnlyMarket("fa", "/opportunities", true), DEEP_WIDTHS],
       ["market-my-offers-empty", readOnlyMarket("en", "/offers", true), DEEP_WIDTHS],
+      ["market-documents-failed", readOnlyMarket("fa", `/market/${LISTED[0].opportunityId}`, false, "/documents"), DEEP_WIDTHS],
       ["market-draft-edit", readOnlyMarket("fa", `/opportunities/${MINE[0].opportunityId}?edit=1`), DEEP_WIDTHS],
     ],
     [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],

@@ -85,6 +85,6 @@ test("cards lead to the terms and invite no action", () => {
   for (const html of [...cards, ...offers]) {
     assert.match(html, /market:actions\.viewTerms/);
     assert.equal((html.match(/market:actions\./g) ?? []).length, 1);
-    assert.equal(/compete|answerNote|offerGroup\.active\.note/.test(html), false);
+    assert.equal(/compete|answerNote|timeLeft\.to(Answer|Sign)|offerGroup\.active\.note/.test(html), false);
   }
 });

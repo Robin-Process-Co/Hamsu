@@ -176,7 +176,8 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
       </dl>
       <div className={styles.schedule}>
         {group === "active" ? <TimeLeft targetIso={row.endTime} label={t("market:timeLeft.toEnd")} /> : null}
-        {row.allocation?.status === "provisional" ? (
+        {/* Answering is closed while the marketplace is read-only; the deadline itself stays listed above. */}
+        {MARKET_COMMANDS_ENABLED && row.allocation?.status === "provisional" ? (
           <TimeLeft
             targetIso={row.allocation.reservationExpiresAt}
             label={t(row.allocation.confirmedAt ? "market:timeLeft.toSign" : "market:timeLeft.toAnswer")}

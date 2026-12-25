@@ -132,6 +132,13 @@ test("every text key used by the market components exists in both locales", () =
   assert.deepEqual(missing, []);
 });
 
+test("the refusals that the read-only pages can meet have their own text in both languages", () => {
+  for (const locale of ["fa", "en"]) {
+    const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY"]) assert.ok(errors[code], `${locale} ${code}`);
+  }
+});
+
 test("the pages made for a command are closed without the preview flag, and the shell names no market route", () => {
   const shell = readFileSync(join(root, "src/components/shell/AuthenticatedAppShell.tsx"), "utf8");
   assert.equal(/\/market|\/opportunities|\/offers/.test(shell), false);
