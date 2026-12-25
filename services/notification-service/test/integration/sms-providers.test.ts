@@ -31,14 +31,16 @@ test("sms providers: Magfa is the default, nothing is enabled, and both switches
 
 test("sms providers: refusals, one default, version check and an audit without the sender", async () => {
   await reset();
+  // Its own operator: the audit of the other test is not counted.
+  const other = randomUUID();
   const on = { enabled: true, isDefault: true, sender: "3000000000" };
-  await assert.rejects(updateProvider(operator, "finnotech", { ...on, version: 1 }), code("PROVIDER_NOT_AVAILABLE"));
-  await assert.rejects(updateProvider(operator, "magfa", { ...on, sender: null, version: 1 }), code("SENDER_REQUIRED"));
-  await assert.rejects(updateProvider(operator, "magfa", { ...on, sender: "abc", version: 1 }), code("VALIDATION_FAILED"));
-  await assert.rejects(updateProvider(operator, "magfa", { ...on, isDefault: false, version: 1 }), code("DEFAULT_REQUIRED"));
-  await updateProvider(operator, "magfa", { ...on, version: 1 });
-  await assert.rejects(updateProvider(operator, "magfa", { ...on, version: 1 }), code("VERSION_CONFLICT"));
-  const audits = await query<{ details: unknown }>("SELECT details FROM communication_audit WHERE action = 'sms_provider.update' AND actor_operator_id = $1", [operator]);
+  await assert.rejects(updateProvider(other, "finnotech", { ...on, version: 1 }), code("PROVIDER_NOT_AVAILABLE"));
+  await assert.rejects(updateProvider(other, "magfa", { ...on, sender: null, version: 1 }), code("SENDER_REQUIRED"));
+  await assert.rejects(updateProvider(other, "magfa", { ...on, sender: "abc", version: 1 }), code("VALIDATION_FAILED"));
+  await assert.rejects(updateProvider(other, "magfa", { ...on, isDefault: false, version: 1 }), code("DEFAULT_REQUIRED"));
+  await updateProvider(other, "magfa", { ...on, version: 1 });
+  await assert.rejects(updateProvider(other, "magfa", { ...on, version: 1 }), code("VERSION_CONFLICT"));
+  const audits = await query<{ details: unknown }>("SELECT details FROM communication_audit WHERE action = 'sms_provider.update' AND actor_operator_id = $1", [other]);
   assert.equal(audits.length, 1);
   assert.ok(!JSON.stringify(audits).includes("3000000000"));
 });
