@@ -2584,6 +2584,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+- **Amendment 2026-12-25:** The release conditions and cooling-off of the D-056 amendment of this date are the approved release policy. The clearance step it requires supersedes item 3 of the 2026-12-24 amendment only as far as a clearance action and its permission are needed; the permission itself is not registered or granted by this text. Still unresolved: the retention period of offboarding records. `D056_UNDETERMINED` applies until enforcement is built and accepted.
 
 ### D-172 — Canonical trading-party identity and participation context
 
@@ -2632,8 +2633,6 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
 - **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
 - **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.
-
-- **Amendment 2026-12-25:** The release conditions and cooling-off of the D-056 amendment of this date are the approved release policy. The clearance step it requires supersedes item 3 of the 2026-12-24 amendment only as far as a clearance action and its permission are needed; the permission itself is not registered or granted by this text. Still unresolved: the retention period of offboarding records. `D056_UNDETERMINED` applies until enforcement is built and accepted.
 
 ### D-183 — Repository stays public during development and becomes private before launch
 
