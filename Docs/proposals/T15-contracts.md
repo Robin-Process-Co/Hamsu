@@ -102,7 +102,7 @@ Derived from the code; not yet enforced or tested with a restricted account. `UP
 
 | Table | Access |
 |---|---|
-| `incident` | S, I, U(`failure_started_at`, `reminder_sent_at`, `restricted_operations`, `restriction_unclear`, `updated_at`, plus state columns written by the alert rules) |
+| `incident` | S, I, U(`failure_started_at`, `reminder_sent_at`, `restricted_operations`, `restriction_unclear`, `updated_at`, `stale_at`, `blocked_at`, `recovered_at`) |
 | `notification_record` | S, I, U(`attempt_count`, `claimed_at`, `failure_code`, `status`, `updated_at`), D (retention) |
 | `delivery_attempt`, `in_app_inbox_item` | I, D (retention); inbox also S, U(`read_at`) |
 | `event_inbox`, `communication_audit`, `retention_run` | I only (append only; audit rows are immutable by trigger) |
