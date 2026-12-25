@@ -6,7 +6,7 @@
 
 ## 1. Findings in the repository
 
-These come from the Compose files, scripts and code at `1f7c11b`. They are not statements about a running server; `infra/scripts/access-inventory.sh` collects those before each release.
+These come from the Compose files, scripts and code at `1f7c11b`. They are not statements about a running server; `infra/scripts/access-inventory.sh` collects those before each release, in a file on the server that only root can read. The public deployment log gets only counts of differences.
 
 | No. | Finding | Where | Severity |
 |---|---|---|---|
