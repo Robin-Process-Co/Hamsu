@@ -91,6 +91,10 @@ Registration, verification, and participation are distinct gates. Visibility of 
 
 Foreign (non-Iranian) users remain within MVP scope through the registration and authorized-support review path in `user-registration-authentication.md`. Until the required identity, legal-document, mobile (as applicable), and compliance checks are complete, they may use limited registered access / view permitted material or remain under review but cannot compete or transact. No blanket video-call or Iranian-mobile requirement is approved for that path.
 
+### Company representation in the MVP and what is deferred (D-201)
+
+One verified representative with legal signing authority per company accepts undertakings and acts for it. **Post-MVP backlog:** organization charts, internal hierarchies, departments, several operator levels, employee role management, delegated signing authority, internal approval workflows and permission matrices. Platform administration governance is not affected.
+
 ## 4. Actors, accounts, and authorization
 
 ### 4.1 Business actors

@@ -2845,3 +2845,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** the initial count. `admin-panel.md` §2 states a default of one approver and `rbac.md` states that this default is not adopted; no decision record settles it.
 - **Affected documents:** `admin-panel.md`; `rbac.md`; `opportunity-publishing.md`; configuration inventory (`proposals/CFG-first-publication.md`); API documentation; this Decision Log.
 - **Effect:** Approves configurability (completes D-193's open approver item except the initial value). Implementation and release are separate.
+
+### D-201 — One representative with signing authority per company in the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-014, Part 1: Simplified Corporate Representation for MVP")
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+- **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md` §6; `data-models.md` §2 (authority validity and revocation); `user-registration-authentication.md` §11; `competition-rules.md`; API documentation; this Decision Log.
+- **Effect:** Resolves who accepts for a company. Consistent with D-114 (one active representative).
