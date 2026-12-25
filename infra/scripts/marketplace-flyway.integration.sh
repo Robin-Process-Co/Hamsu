@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # marketplace-flyway-dev.sh and the synchronization check of postdeploy-verify.sh against a real
 # PostgreSQL that starts at the versions of the release before (opportunity 6, competition 6,
-# config 1, contract: an empty database without Flyway history). CI or an isolated Linux host. Everything is disposable.
+# config 1, contract: assumed to be an empty database without Flyway history). CI or an isolated Linux host. Everything is disposable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -54,7 +54,8 @@ for entry in opportunity:6 competition:6 config:1; do
   docker run --rm --network "$P" -e FLYWAY_PASSWORD -v "$ROOT/services/$d-service/flyway/sql:/flyway/sql:ro" "$BASE" \
     -url="jdbc:postgresql://postgres:5432/before_$d" -user=hamsu -locations=filesystem:/flyway/sql -target="${entry#*:}" migrate >/dev/null
 done
-# contract-service was never migrated before this release: its database exists and is empty.
+# Assumed start state, to be confirmed by the read-only check on the host: the contract database exists and is
+# empty, without Flyway history. Not covered here: a contract database already at V1, and a missing one.
 db hamsu -c "CREATE DATABASE before_contract"
 db hamsu -c "CREATE DATABASE identity"
 db identity -c "CREATE TABLE operator_token_use (jti TEXT)"
@@ -84,6 +85,7 @@ reset
 db hamsu -c "DROP DATABASE contract" -c "CREATE DATABASE contract"
 db contract -c "CREATE TABLE unknown_origin (id INT)"
 check "contract: objects without history stop the release" "stop yes" "$(migrate) $(says 'contract: 1 objects without Flyway history')"
+check "contract: objects without history: nothing was migrated" "6 6 1 0" "$(versions)"
 
 reset
 db config -c "UPDATE flyway_schema_history SET checksum = 1 WHERE version = '1'"

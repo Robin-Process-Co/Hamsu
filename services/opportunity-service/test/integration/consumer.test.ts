@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
+import { createServer, connect as connectTcp, type Socket } from "node:net";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, startConsumer } from "../../src/infra/amqp";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
-test("event consumer, real broker: one connection at a time; a connection closed from outside is replaced by one consumer; a closed channel ends no process; stop waits; a failed start leaves no connection", async () => {
+test("event consumer, real broker: one connection at a time; a connection closed from outside is replaced by one consumer; a closed channel ends no process; stop waits; a failed start leaves no connection; a broker that stops answering during declaration or connect holds neither the retry nor the shutdown", async () => {
   // A check that cannot run is a failure, not a pass.
   assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
   assert.ok(process.env.RABBITMQ_MANAGEMENT_URL, "RABBITMQ_MANAGEMENT_URL is required: the test closes a connection from outside");
@@ -77,6 +78,19 @@ test("event consumer, real broker: one connection at a time; a connection closed
     });
   };
   let stop: (() => Promise<void>) | null = null;
+  let frozen = false;
+  const relay = createServer((client: Socket) => {
+    const upstream = connectTcp(Number(broker.port || 5672), broker.hostname);
+    const end = () => { client.destroy(); upstream.destroy(); };
+    client.on("data", (chunk) => { if (!frozen) upstream.write(chunk); });
+    upstream.on("data", (chunk) => { if (!frozen) client.write(chunk); });
+    for (const socket of [client, upstream]) socket.on("close", end).on("error", end);
+  });
+  await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+  const relayed = new URL(process.env.RABBITMQ_URL);
+  relayed.hostname = "127.0.0.1";
+  relayed.port = String((relay.address() as { port: number }).port);
+  const directUrl = process.env.RABBITMQ_URL;
   try {
     // 1. A start slower than the retry interval still gives one attempt and one consumer.
     stop = keepConsumer(start(400), (err) => errors.push(err.message), 100);
@@ -154,9 +168,68 @@ test("event consumer, real broker: one connection at a time; a connection closed
     await admin.deleteQueue(clash).catch(() => undefined);
     await admin.deleteQueue(`${clash}.dlq`).catch(() => undefined);
     assert.deepEqual(rejections, []);
+
+    // The next steps reach the broker through a relay that can stop passing bytes in both directions
+    // while it keeps every socket open: a broker that no longer answers.
+    process.env.RABBITMQ_URL = relayed.toString();
+    const limits = { connectMs: 3000, setupMs: 1500, closeMs: 500 };
+    const viaRelay = (connectionName: string, onChannel?: () => void) => (onClosed: () => void, signal: AbortSignal) =>
+      startConsumer({
+        queue: inbox, connectionName, bindings: [eventType], maxDeliveries: 5, limits, signal, onClosed, onChannel,
+        handlers: { [eventType]: async (envelope) => { handled.push(envelope.event_id); } },
+      });
+
+    // 7. The broker stops answering after the channel is open: the declaration is given up at its deadline, the
+    //    connection is ended without the broker's answer, and the next attempt consumes.
+    const stallName = `test stall ${run}`;
+    const stallErrors: string[] = [];
+    let freezeNext = true;
+    const stopStalled = keepConsumer(
+      viaRelay(stallName, () => { if (freezeNext) { freezeNext = false; frozen = true; } }),
+      (err) => { stallErrors.push(err.message); frozen = false; },
+      200,
+    );
+    await until("the stalled declaration is given up", () => stallErrors.length === 1);
+    assert.match(stallErrors[0], /declaring the queues did not finish within 1500 ms/);
+    await until("a consumer is on the queue after the stall", async () => (await consumers()) === 1);
+    const e = event();
+    await publisher.publish(e);
+    await until("an event after the stall is handled", () => handled.includes(e.event_id));
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    assert.equal((await connectionsNamed(stallName)).length, 1, "the stalled connection is gone and one consumer is connected");
+    assert.deepEqual(stallErrors.length, 1);
+    // Stop may be asked twice; both wait for the same single close.
+    await Promise.all([stopStalled(), stopStalled()]);
+    await until("the consumer has left the queue after the stall", async () => (await consumers()) === 0);
+
+    // 8. Shutdown while the declaration is stalled: stop does not wait for the broker.
+    const lateName = `test late ${run}`;
+    let declaring = false;
+    const lateErrors: string[] = [];
+    const stopDeclaring = keepConsumer(viaRelay(lateName, () => { frozen = true; declaring = true; }), (err) => lateErrors.push(err.message), 60_000);
+    await until("the declaration has begun", () => declaring);
+    let began = Date.now();
+    await stopDeclaring();
+    assert.ok(Date.now() - began < 4000, `stop during a stalled declaration took ${Date.now() - began} ms`);
+    assert.equal(lateErrors.length, 1, "the abandoned start is reported once");
+
+    // 9. Shutdown while the connection itself is being established against a broker that does not answer.
+    const stopConnecting = keepConsumer(viaRelay(lateName), (err) => lateErrors.push(err.message), 60_000);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    began = Date.now();
+    await stopConnecting();
+    assert.ok(Date.now() - began < limits.connectMs + 2000, `stop during connect took ${Date.now() - began} ms`);
+    assert.equal(lateErrors.length, 2);
+    frozen = false;
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    assert.deepEqual([await connectionsNamed(lateName), await consumers()], [[], 0]);
+    assert.deepEqual(rejections, []);
   } finally {
     await stop?.().catch(() => undefined);
     process.off("unhandledRejection", onRejection);
+    process.env.RABBITMQ_URL = directUrl;
+    frozen = false;
+    relay.close();
     await publisher.close();
     for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);

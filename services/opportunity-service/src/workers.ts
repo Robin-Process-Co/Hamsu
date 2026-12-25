@@ -80,8 +80,9 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
   stops.push(keepConsumer(
-    (onClosed) => startConsumer({
+    (onClosed, signal) => startConsumer({
       queue: INBOX,
+      signal,
       connectionName: `${INBOX} consumer`,
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },

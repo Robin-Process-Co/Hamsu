@@ -446,3 +446,24 @@ test("correction D-175: when the event cannot be written the withdrawal does not
   assert.equal((await withdrawPaymentConfirmation(cmd, at(NOW + 1000))).replayed, false);
   assert.deepEqual([await count("payment_confirmation_withdrawal"), await count("outbox_message")], [1, 2]);
 });
+
+test("publisher switch: off unless the environment says exactly \"true\"; while it is off no broker connection is attempted", async () => {
+  const { paymentPublisherEnabled } = await import("../../src/infra/financial-switches");
+  const { startWorkers } = await import("../../src/workers");
+  const saved = { sw: process.env.FINANCIAL_PAYMENT_PUBLISHER_ENABLED, url: process.env.RABBITMQ_URL };
+  try {
+    for (const value of [undefined, "", "TRUE", "1", "yes", " true"]) {
+      if (value === undefined) delete process.env.FINANCIAL_PAYMENT_PUBLISHER_ENABLED; else process.env.FINANCIAL_PAYMENT_PUBLISHER_ENABLED = value;
+      assert.equal(paymentPublisherEnabled(), false, `"${value}" must not switch the publisher on`);
+    }
+    // An address that cannot be reached: with the switch off it is never used, and stop returns at once.
+    process.env.RABBITMQ_URL = "amqp://127.0.0.1:1";
+    await startWorkers()();
+    process.env.FINANCIAL_PAYMENT_PUBLISHER_ENABLED = "true";
+    assert.equal(paymentPublisherEnabled(), true);
+  } finally {
+    for (const [name, value] of [["FINANCIAL_PAYMENT_PUBLISHER_ENABLED", saved.sw], ["RABBITMQ_URL", saved.url]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});

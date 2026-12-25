@@ -837,10 +837,17 @@ export async function executeHistoricalImport(
   clockFn: ClockFn = dbClock,
   /** For tests only: runs after the first plan and before the party locks, where a concurrent change could slip in. */
   beforeLocks: () => Promise<void> = async () => undefined,
+  /**
+   * The transaction the import runs in. The import is the only writer of `volume_ledger_milestone`,
+   * which the service's runtime database role may read but not write: the owner-authorized import
+   * runs on its own connection, under the role that holds that one extra privilege. With the
+   * default, the runtime connection, the import fails at the milestone and changes nothing.
+   */
+  transaction: <T>(fn: (db: PoolClient) => Promise<T>) => Promise<T> = withTransaction,
 ): Promise<{ imported: number; historyComplete: boolean; reportSha256: string }> {
   const reference = typeof input.approvalReference === "string" ? input.approvalReference.trim() : "";
   if (reference.length < 3 || reference.length > 500) throw badRequest("APPROVAL_REFERENCE_REQUIRED", "The owner's approval reference is required");
-  return withTransaction(async (db) => {
+  return transaction(async (db) => {
     const clock = await clockFn(db);
     await db.query("SELECT pg_advisory_xact_lock(169)");
     // The first plan only says which parties to lock. A withdrawal or a credit that commits before the

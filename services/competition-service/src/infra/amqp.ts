@@ -1,63 +1,20 @@
+import { type BrokerAccess, type BrokerLimits, createEventPublisher, type EventConsumerOptions, startEventConsumer } from "@hamsu/shared";
 import type { Envelope, Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
-const CONNECT_TIMEOUT_MS = 10_000;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Channel = any;
-
-async function openChannel(connectionName?: string): Promise<{ channel: Channel; close: () => Promise<void>; onGone: (fn: () => void) => void }> {
+/** Broker access of this service. amqplib is loaded lazily so unit tests never need a broker. */
+function access(): BrokerAccess {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
-  // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const amqp = require("amqplib");
-  // A connect that never answers would otherwise hang its caller, and a shutdown waiting for it.
-  const connection = await amqp.connect(url, {
-    timeout: CONNECT_TIMEOUT_MS,
-    ...(connectionName ? { clientProperties: { connection_name: connectionName } } : {}),
-  });
-  // Without a listener an "error" event of the connection or the channel ends the process.
-  connection.on("error", () => undefined);
-  const close = async () => {
-    await connection.close().catch(() => undefined);
-  };
-  try {
-    const channel = await connection.createConfirmChannel();
-    channel.on("error", () => undefined);
-    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
-    return {
-      channel,
-      close: async () => {
-        await channel.close().catch(() => undefined);
-        await close();
-      },
-      onGone: (fn) => {
-        channel.on("close", fn);
-        connection.on("close", fn);
-      },
-    };
-  } catch (err) {
-    await close();
-    throw err;
-  }
+  return { url, exchange: EXCHANGE, connect: (to, socketOptions) => require("amqplib").connect(to, socketOptions) };
 }
 
-/** Publisher for the outbox poller: persistent messages, broker-confirmed. */
-export async function createPublisher(): Promise<{ publish: Publisher; close: () => Promise<void> }> {
-  const { channel, close } = await openChannel();
-  const publish: Publisher = (envelope) =>
-    new Promise<void>((resolve, reject) => {
-      channel.publish(
-        EXCHANGE,
-        envelope.event_type,
-        Buffer.from(JSON.stringify(envelope)),
-        { persistent: true, contentType: "application/json", messageId: envelope.event_id },
-        (err: Error | null) => (err ? reject(err) : resolve()),
-      );
-    });
-  return { publish, close };
+/** Publisher for the outbox poller: persistent messages, broker-confirmed (shared implementation). */
+export async function createPublisher(limits?: Partial<BrokerLimits>): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+  return createEventPublisher<Envelope>(access(), { limits });
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;
@@ -83,130 +40,26 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 }
 
 /**
- * Durable consumer queue with a dead-letter queue (Decision D-065). A message that keeps
- * failing is dead-lettered after `maxDeliveries` attempts instead of looping forever.
+ * The service's event consumer: the shared implementation (`startEventConsumer`), with this
+ * service's broker access and its "apply once" marker.
  */
-export async function startConsumer(opts: {
-  queue: string;
-  bindings: string[];
-  handlers: Record<string, EventHandler>;
-  maxDeliveries: number;
-  /** Told about every failed delivery: event type and id and the error, never the payload. */
-  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
-  /**
-   * Events that are held, not applied, while their handlers are switched off. They are never
-   * acknowledged away: with `apply` false the parking queue is bound to their keys and this
-   * queue is unbound from them, and a message of theirs still found in this queue is moved to
-   * the parking queue. With `apply` true this queue is bound to their keys (list them in
-   * `bindings`), the parking queue is unbound, and what it holds is applied by `handlers`.
-   */
-  held?: { keys: string[]; queue: string; apply: boolean };
-  /** Told about a message of a type that has no handler and is not held. */
-  onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => void;
-  /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
-  onClosed?: () => void;
-  /** Shown by the broker for this connection. */
-  connectionName?: string;
-  /** Test seam only: hands out the channel, so that a test can make the broker close it. */
-  onChannel?: (channel: Channel) => void;
-}): Promise<() => Promise<void>> {
+export async function startConsumer(
+  opts: EventConsumerOptions<Envelope> & {
+    /**
+     * Event types whose handlers decide by their own PostgreSQL record whether an event was applied,
+     * and are therefore run without the Redis marker. A marker would be wrong for them in one case:
+     * a fact that this service lost while the marker survived could never be delivered again.
+     */
+    appliedByOwnRecord?: string[];
+  },
+): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
-  const { channel, close, onGone } = await openChannel(opts.connectionName);
-  let gone = false;
-  onGone(() => {
-    if (gone) return;
-    gone = true;
-    // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
-    void close();
-    opts.onClosed?.();
-  });
-  opts.onChannel?.(channel);
-  // A failed declaration or binding closes its connection: a retry must not leave one open each time.
-  try {
-  const dlq = `${opts.queue}.dlq`;
-  await channel.assertQueue(dlq, { durable: true });
-  await channel.assertQueue(opts.queue, {
-    durable: true,
-    arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
-  });
-  const held = opts.held;
-  if (held) {
-    // The parking queue is declared in both positions, so that it exists before any publisher does.
-    // Same limit and dead-letter queue as the inbox: a held message that keeps failing once it is applied
-    // is dead-lettered instead of blocking the others. A queue's arguments cannot change after it is declared.
-    await channel.assertQueue(held.queue, {
-      durable: true,
-      arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
-    });
-    // The new binding is made before the old one is removed: a message in between reaches both
-    // queues and is applied once (`handleOnce`), never neither.
-    if (held.apply) {
-      for (const key of held.keys) await channel.bindQueue(opts.queue, EXCHANGE, key);
-      for (const key of held.keys) await channel.unbindQueue(held.queue, EXCHANGE, key);
-    } else {
-      for (const key of held.keys) await channel.bindQueue(held.queue, EXCHANGE, key);
-      for (const key of held.keys) await channel.unbindQueue(opts.queue, EXCHANGE, key);
-    }
-  }
-  for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
-  /** Moves a held message to the parking queue; resolves only when the broker has confirmed it. */
-  const park = (message: { content: Buffer; properties?: { messageId?: string } }) =>
-    new Promise<void>((resolve, reject) => {
-      channel.sendToQueue(
-        held!.queue, message.content,
-        { persistent: true, contentType: "application/json", messageId: message.properties?.messageId },
-        (err: Error | null) => (err ? reject(err) : resolve()),
-      );
-    });
-  await channel.prefetch(1);
-  // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
-  // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
-  const settle = (answer: () => void) => {
-    try {
-      answer();
-    } catch {
-      /* channel closed: the message is redelivered */
-    }
-  };
-  const deliver = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
-    if (!message) {
-      // The broker cancelled the consumer (its queue was removed, for example): the channel is closed so that the caller reconnects.
-      await close();
-      return;
-    }
-    let envelope: Envelope | null = null;
-    try {
-      envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
-      const handler = opts.handlers[envelope.event_type];
-      if (handler) {
-        // One marker per event for both queues, so a message that reached both is applied once.
-        await handleOnce(opts.queue, envelope, handler);
-      } else if (held && held.keys.includes(envelope.event_type)) {
-        // A held event without a handler is never acknowledged away. Only this queue is consumed
-        // while handlers are off, so the message is moved to the parking queue and only then acknowledged.
-        await park(message);
-      } else {
-        // Intended for every other type: this queue receives only the keys it is bound to, so such a
-        // message comes from a binding of an older version. It is reported, then acknowledged.
-        opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null });
-      }
-      settle(() => channel.ack(message));
-    } catch (err) {
-      opts.onFailure?.({
-        eventType: envelope?.event_type ?? null,
-        eventId: envelope?.event_id ?? null,
-        error: String((err as Error)?.message ?? err).slice(0, 300),
-      });
-      settle(() => channel.nack(message, false, true));
-    }
-  };
-  await channel.consume(opts.queue, deliver);
-  if (held?.apply) await channel.consume(held.queue, deliver);
-  } catch (err) {
-    await close();
-    throw err;
-  }
-  return close;
+  const own = new Set(opts.appliedByOwnRecord ?? []);
+  return startEventConsumer<Envelope>(
+    access(),
+    (consumer, envelope, handler) => (own.has(envelope.event_type) ? handler(envelope) : handleOnce(consumer, envelope, handler)),
+    opts,
+  );
 }

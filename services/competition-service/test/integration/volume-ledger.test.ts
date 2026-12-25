@@ -4,7 +4,14 @@ import {
   ALLOCATION_RESUME_JOB, confirmAllocation, END_JOB, finalizeAllocation, runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
 import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
-import { eventHandlers, heldPaymentEvents } from "../../src/competition/events";
+import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "../../src/competition/events";
+import { reconcilePaymentRecords, setPaymentRecordSource } from "../../src/competition/payment-reconciliation";
+// The producer itself, from its own package: the test below runs both services against their own databases.
+import * as contractAmqp from "../../../contract-service/src/infra/amqp";
+import * as contractDb from "../../../contract-service/src/infra/db";
+import { confirmPayment, setInvoiceReadPort, withdrawPaymentConfirmation } from "../../../contract-service/src/payment/payment-confirmation";
+import { commandOutcome, listPaymentRecords, resendPaymentEvents } from "../../../contract-service/src/payment/payment-records";
+import { publishOnce } from "../../../contract-service/src/workers";
 import { submitOffer } from "../../src/competition/offers";
 import {
   executeHistoricalImport, historyComplete, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
@@ -1799,3 +1806,167 @@ test("event consumer, real broker: one connection at a time; a connection closed
   }
 });
 
+test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ): contract-service records and publishes from its outbox, competition-service applies once; an unroutable event is not confirmed away; a publisher that dies after the broker's confirmation publishes again; a lost event is found by reconciliation and delivered again; an unknown command outcome is read, not replayed", async () => {
+  // A check that cannot run is a failure, not a pass.
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  assert.ok(process.env.CONTRACT_DATABASE_URL, "CONTRACT_DATABASE_URL is required: this test needs the contract-service database");
+  // contract-service's own pool on its own database; this service keeps its pool on its own.
+  const ownUrl = process.env.DATABASE_URL;
+  getPool();
+  process.env.DATABASE_URL = process.env.CONTRACT_DATABASE_URL;
+  const contractPool = contractDb.getPool();
+  process.env.DATABASE_URL = ownUrl;
+  assert.notEqual((await contractPool.query("SELECT current_database() AS d")).rows[0].d, (await getPool().query("SELECT current_database() AS d")).rows[0].d);
+  {
+    // The payment tables refuse TRUNCATE (V4). Only the test database is emptied, by its superuser.
+    const db = await contractPool.connect();
+    try {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query("TRUNCATE payment_confirmation_withdrawal, payment_confirmation, outbox_message");
+      await db.query("COMMIT");
+    } finally {
+      db.release();
+    }
+  }
+
+  await fresh(tehran("2026-11-01"));
+  const bidder = actor();
+  const when = tehran("2026-11-12", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+
+  // SIMULATED: the two service-to-service reads are direct database reads here. Their HTTP routes and
+  // audiences do not exist yet. Everything else is the real code of both services.
+  setInvoiceReadPort({
+    invoice: async (id) => {
+      const row = (await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string }>(
+        "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status FROM invoice WHERE invoice_id = $1", [id],
+      ))[0];
+      return row ? { invoiceId: row.invoice_id, allocationId: row.allocation_id, liablePartyId: row.liable_party_id, amount: row.amount, currency: row.currency, status: row.status } : null;
+    },
+  });
+  setPaymentRecordSource({ page: (input) => listPaymentRecords(input) });
+  const period = { from: iso(Date.now() - HOUR), before: iso(Date.now() + HOUR) };
+  const outbox = async () => (await contractPool.query("SELECT event_id, event_type, status, attempt_count, last_error FROM outbox_message ORDER BY created_at, outbox_id")).rows as Array<{ event_id: string; event_type: string; status: string; attempt_count: number; last_error: string | null }>;
+
+  const inbox = `competition-service.inbox.test-${randomUUID()}`;
+  const parking = heldPaymentEvents(inbox).queue;
+  const saved = { sw: process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED, ttl: process.env.EVENT_DEDUP_TTL_SECONDS };
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = "true";
+  const failures: unknown[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const until = async (what: string, check: () => Promise<boolean>) => {
+    for (let i = 0; i < 300; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const reports: Array<Record<string, unknown>> = [];
+  let broken = 0;
+  const producer = await contractAmqp.createPublisher();
+  const pass = (publish = producer.publish) => publishOnce(publish, () => { broken++; }, (event, extra) => reports.push({ event, ...extra }));
+  let stopConsumer: (() => Promise<void>) | null = null;
+  try {
+    // 1. An event for which no queue is bound is returned by the broker: the publish fails, nothing is confirmed away.
+    const orphan = { event_id: randomUUID(), event_type: `test.unroutable.${randomUUID()}`, timestamp: iso(Date.now()), aggregate_id: randomUUID(), actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {} };
+    await assert.rejects(producer.publish(orphan), /EVENT_UNROUTABLE/);
+    const probe = `test.unroutable.probe-${randomUUID()}`;
+    await admin.assertQueue(probe, { durable: false, autoDelete: true });
+    await admin.bindQueue(probe, "hamsu.domain", orphan.event_type);
+    await producer.publish(orphan);
+    assert.equal((await admin.checkQueue(probe)).messageCount, 1);
+    await admin.deleteQueue(probe);
+
+    // 2. The consumer of competition-service as workers.ts starts it, switch on: durable queues and bindings exist before anything is published.
+    const handlers = eventHandlers();
+    stopConsumer = await startConsumer({
+      queue: inbox, bindings: Object.keys(handlers), handlers, held: heldPaymentEvents(inbox), appliedByOwnRecord: PAYMENT_EVENT_KEYS, maxDeliveries: 5,
+      onFailure: (failure) => failures.push(failure),
+    });
+    for (const queue of [inbox, parking, `${inbox}.dlq`]) await admin.checkQueue(queue);
+
+    // 3. The real command of contract-service; its event leaves through the outbox and is applied.
+    const firstRequest = randomUUID();
+    const first = await confirmPayment({ requestId: firstRequest, invoiceId: participantInvoice.invoice_id, paidAt: iso(when), actorId: "operator-test" } as never);
+    assert.deepEqual((await outbox()).map((o) => [o.event_type, o.status]), [["payment.confirmed", "pending"]]);
+    assert.equal(await count("invoice_settlement"), 0, "nothing reaches the consumer before the outbox is published");
+    assert.equal(await pass(), 1);
+    await until("the confirmation is applied", async () => (await count("invoice_settlement")) === 1);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["settled", first.confirmedAt]);
+    assert.deepEqual((await outbox()).map((o) => o.status), ["published"]);
+
+    // 4. The publisher dies after the broker confirmed and before the row was marked: the row stays pending and
+    //    is published again with the same event id; the consumer applies it once.
+    const second = await confirmPayment({ requestId: randomUUID(), invoiceId: organizerInvoice.invoice_id, paidAt: iso(when), actorId: "operator-test" } as never);
+    assert.equal(await pass(async (envelope) => { await producer.publish(envelope); throw new Error("the process ended before the row was marked"); }), 0);
+    assert.deepEqual((await outbox()).map((o) => o.status), ["published", "pending"]);
+    await until("the first copy is applied", async () => (await count("invoice_settlement")) === 2);
+    assert.equal(await pass(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual([await count("invoice_settlement"), (await entries()).length], [2, 2]);
+    assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["settled", second.confirmedAt]);
+    assert.equal((await reconcilePaymentRecords(getPool(), period)).consistent, true);
+
+    // 5. A withdrawal whose event is lost after it was marked published. Nothing arrives; the reconciliation
+    //    against the owner's records names it; the owner delivers it again; then both sides agree.
+    const withdrawal = await withdrawPaymentConfirmation({ requestId: randomUUID(), paymentConfirmationId: first.paymentConfirmationId, reason: "test: wrong invoice", actorId: "operator-test" } as never);
+    const lost = (await outbox())[2];
+    assert.equal(lost.event_type, "payment.confirmation_withdrawn");
+    await contractPool.query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE event_id = $1", [lost.event_id]);
+    assert.equal(await pass(), 0);
+    const gap = await reconcilePaymentRecords(getPool(), period);
+    assert.equal(gap.consistent, false);
+    assert.deepEqual(gap.withdrawalsNotApplied, [{
+      paymentConfirmationId: first.paymentConfirmationId, invoiceId: participantInvoice.invoice_id, withdrawalId: withdrawal.withdrawalId,
+      eventId: lost.event_id, eventPublished: true,
+    }]);
+    assert.deepEqual([gap.sourceConfirmations, gap.confirmationsNotApplied, gap.differing, gap.unknownToSource], [2, [], [], []]);
+    assert.equal(await count("volume_correction"), 0, "the reconciliation applied nothing itself");
+    assert.equal(await resendPaymentEvents([lost.event_id]), 1);
+    assert.equal(await pass(), 1);
+    await until("the withdrawal is applied", async () => (await count("volume_correction")) === 1);
+    assert.notEqual((await settledAt(participantInvoice.invoice_id))[0], "settled");
+    assert.equal((await reconcilePaymentRecords(getPool(), period)).consistent, true);
+    // Delivered once more: the consumer has the fact and writes nothing.
+    assert.equal(await resendPaymentEvents([lost.event_id, (await outbox())[0].event_id]), 2);
+    assert.equal(await pass(), 2);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.deepEqual([await count("invoice_settlement"), await count("volume_correction")], [2, 1]);
+
+    // 6. A record this service holds that its owner does not know is reported, not removed.
+    await recordPaymentConfirmation({
+      paymentConfirmationId: randomUUID(), invoiceId: participantInvoice.invoice_id, allocationId: participantInvoice.allocation_id,
+      tradingPartyId: participantInvoice.liable_party_id, amountIrr: participantInvoice.fee, currency: "IRR",
+      confirmedAt: iso(Date.now() - 5000), paidAt: iso(when), fullySettled: true, eventId: randomUUID(),
+    } as never);
+    const foreign = await reconcilePaymentRecords(getPool(), period);
+    assert.deepEqual([foreign.consistent, foreign.unknownToSource.length], [false, 1]);
+
+    // 7. After an unknown outcome the command is not sent again: its request id is read.
+    assert.deepEqual(await commandOutcome(firstRequest), { kind: "confirmation", paymentConfirmationId: first.paymentConfirmationId, invoiceId: participantInvoice.invoice_id, recordedAt: first.confirmedAt });
+    assert.equal(await commandOutcome(randomUUID()), null);
+    assert.equal((await contractPool.query("SELECT count(*)::int AS n FROM payment_confirmation")).rows[0].n, 2);
+
+    // 8. Without the read of the owner's records the reconciliation refuses; it never reports agreement.
+    setPaymentRecordSource(null);
+    await assert.rejects(reconcilePaymentRecords(getPool(), period), (err: unknown) => err instanceof DomainError && err.code === "CONFIRMATION_SOURCE_UNAVAILABLE");
+    assert.deepEqual([failures, broken, reports], [[], 0, []]);
+  } finally {
+    setPaymentRecordSource(null);
+    setInvoiceReadPort(null);
+    await stopConsumer?.().catch(() => undefined);
+    await producer.close();
+    for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    await contractDb.closePool();
+    for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.sw], ["EVENT_DEDUP_TTL_SECONDS", saved.ttl]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});

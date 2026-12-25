@@ -451,6 +451,8 @@ jobs:
         run: npm run test:integration -w @hamsu/competition-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+          # The real producer-to-consumer test runs contract-service's code against its own database.
+          CONTRACT_DATABASE_URL: postgres://hamsu:test@localhost:5432/contract
           RABBITMQ_URL: amqp://hamsu:test@localhost:5672
           RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Contract service integration tests

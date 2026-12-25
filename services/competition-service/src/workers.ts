@@ -3,7 +3,7 @@ import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "./competition/closure";
-import { eventHandlers, heldPaymentEvents } from "./competition/events";
+import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, startConsumer } from "./infra/amqp";
@@ -81,15 +81,18 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
   stops.push(keepConsumer(
-    (onClosed) => {
+    (onClosed, signal) => {
       // Read once per connection: the payment events are applied only while their switch is on, and held otherwise.
       const handlers = eventHandlers();
       return startConsumer({
         queue: INBOX,
+        signal,
         connectionName: `${INBOX} consumer`,
         bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
         handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
         held: heldPaymentEvents(INBOX),
+        // Idempotent by payment_confirmation_id and withdrawal_id in PostgreSQL (volume-ledger.ts).
+        appliedByOwnRecord: PAYMENT_EVENT_KEYS,
         onUnhandled: (message) => log("event_without_handler", message),
         onClosed,
         onFailure: (failure) => log("event_delivery_failed", failure),
