@@ -1,4 +1,4 @@
-import type { Envelope, Publisher } from "./outbox";
+import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
@@ -45,8 +45,8 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
 }
 
 /** Publisher for the outbox poller: persistent messages, broker-confirmed. */
-export async function createPublisher(): Promise<{ publish: Publisher; close: () => Promise<void> }> {
-  const { channel, close } = await openChannel();
+export async function createPublisher(connectionName?: string): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+  const { channel, close } = await openChannel(connectionName);
   const publish: Publisher = (envelope) =>
     new Promise<void>((resolve, reject) => {
       channel.publish(
@@ -58,6 +58,33 @@ export async function createPublisher(): Promise<{ publish: Publisher; close: ()
       );
     });
   return { publish, close };
+}
+
+/**
+ * Sends the pending outbox rows over one kept connection. `publishPending` throws when an event could
+ * not be sent; the connection is then closed and the next pass opens a new one. Kept open after a
+ * failure, a connection the broker has closed would refuse every later event and nothing would be sent
+ * again until a restart.
+ */
+export function outboxSender(connectionName?: string): { tick: () => Promise<void>; close: () => Promise<void> } {
+  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
+  const close = async () => {
+    const last = publisher;
+    publisher = null;
+    await last?.close().catch(() => undefined);
+  };
+  return {
+    tick: async () => {
+      try {
+        publisher ??= await createPublisher(connectionName);
+        await publishPending(publisher.publish);
+      } catch (err) {
+        await close();
+        throw err;
+      }
+    },
+    close,
+  };
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;

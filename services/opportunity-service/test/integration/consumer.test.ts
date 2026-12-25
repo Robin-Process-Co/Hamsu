@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { keepConsumer } from "@hamsu/shared";
-import { createPublisher, redeliveryDelayMs, startConsumer } from "../../src/infra/amqp";
+import { createPublisher, outboxSender, redeliveryDelayMs, startConsumer } from "../../src/infra/amqp";
 import { getPool } from "../../src/infra/db";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
@@ -334,11 +334,83 @@ test("outbox: when sending an event fails, no later event is sent before it; the
     }
     sent.push(envelope.event_type);
   };
-  await publishPending(publish);
+  await assert.rejects(publishPending(publish), /the broker did not confirm/);
   // The pass stops at the failure: the second event has not overtaken the first.
   assert.deepEqual([failed, sent], [true, []]);
   await publishPending(publish);
   assert.deepEqual(sent, [first, second]);
   // One sender only. With two at once the second skips the rows the first holds and can send a newer
   // event first; that is not covered here and nothing prevents it.
+});
+
+test("outbox sender, real broker: after its connection is closed from outside the next event still goes out, once, over a new connection", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  assert.ok(process.env.RABBITMQ_MANAGEMENT_URL, "RABBITMQ_MANAGEMENT_URL is required: the test closes a connection from outside");
+  const broker = new URL(process.env.RABBITMQ_URL);
+  const authorization = `Basic ${Buffer.from(`${decodeURIComponent(broker.username)}:${decodeURIComponent(broker.password)}`).toString("base64")}`;
+  type Listed = { name: string; user_provided_name?: string };
+  const run = randomUUID();
+  const name = `test sender ${run}`;
+  const connectionsNamed = async () => {
+    const res = await fetch(`${process.env.RABBITMQ_MANAGEMENT_URL}/api/connections`, { headers: { authorization } });
+    assert.equal(res.status, 200);
+    return ((await res.json()) as Listed[]).filter((c) => c.user_provided_name === name);
+  };
+  const until = async (what: string, check: () => Promise<boolean> | boolean, tries = 300) => {
+    for (let i = 0; i < tries; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const eventType = `test.sender.${run}`;
+  const handled: string[] = [];
+  const stopConsumer = await startConsumer({
+    queue: inbox, bindings: [eventType], maxDeliveries: 5,
+    handlers: { [eventType]: async (envelope) => { handled.push(String(envelope.payload.n)); } },
+  });
+  const sender = outboxSender(name);
+  const failures: string[] = [];
+  const tick = () => sender.tick().catch((err: Error) => { failures.push(String(err.message)); });
+  const status = async (n: string) =>
+    (await getPool().query("SELECT status FROM outbox_message WHERE event_type = $1 AND payload->>'n' = $2", [eventType, n])).rows[0]?.status;
+  try {
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "first" } });
+    // Rows other tests left pending go out first, a batch a pass.
+    await until("the first event arrives", async () => {
+      await tick();
+      return handled.includes("first");
+    }, 100);
+    assert.deepEqual([failures, await status("first")], [[], "published"]);
+
+    // The broker closes the sender's connection, as after a restart of the broker or a forced close.
+    let listed: Listed[] = [];
+    await until("the broker lists the sender's connection", async () => (listed = await connectionsNamed()).length === 1);
+    const removed = await fetch(`${process.env.RABBITMQ_MANAGEMENT_URL}/api/connections/${encodeURIComponent(listed[0].name)}`, { method: "DELETE", headers: { authorization } });
+    assert.equal(removed.status, 204);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "second" } });
+    // The passes of the worker loop: the first one meets the closed connection and fails, a later one sends.
+    await until("the second event arrives", async () => {
+      await tick();
+      return handled.includes("second");
+    }, 100);
+    assert.ok(failures.length >= 1, "the pass that met the closed connection reported its failure");
+    assert.equal(await status("second"), "published");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual(handled.filter((n) => n === "first" || n === "second").sort(), ["first", "second"]);
+  } finally {
+    await sender.close();
+    await stopConsumer().catch(() => undefined);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+    const admin = await connection.createChannel();
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
 });

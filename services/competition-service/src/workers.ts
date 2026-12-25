@@ -1,14 +1,17 @@
 import { randomUUID } from "crypto";
+import { keepConsumer } from "@hamsu/shared";
 import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "./competition/closure";
 import { EVENT_BINDINGS, EVENT_HANDLERS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
-import { createPublisher, startConsumer } from "./infra/amqp";
+import { outboxSender, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
-import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
+import { enqueueEvent } from "./infra/outbox";
+
+const INBOX = "competition-service.inbox";
 
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
 const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
@@ -46,8 +49,9 @@ function loop(name: string, pauseMs: number, tick: () => Promise<unknown>): () =
 
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event
- * consumer (D-065). Several instances may run; leases and row locks keep each job and
- * each outbox row with one worker at a time.
+ * consumer (D-065). Leases and row locks keep each job and each outbox row with one worker
+ * at a time, but the order of events is kept for one sender only: two instances can send a
+ * newer event before an older one, so the service runs as one instance (runbook 3.4).
  */
 export async function startWorkers(): Promise<() => Promise<void>> {
   const workerId = `competition-${randomUUID()}`;
@@ -58,49 +62,27 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   stops.push(loop("jobs", pollMs, () => runDueJobs(workerId, JOB_HANDLERS, leaseSeconds, retrySeconds)));
 
-  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
-  stops.push(
-    loop("outbox", pollMs, async () => {
-      try {
-        publisher ??= await createPublisher();
-        await publishPending(publisher.publish);
-      } catch (err) {
-        // Drop the channel so the next tick reconnects; pending rows stay pending.
-        await publisher?.close().catch(() => undefined);
-        publisher = null;
-        throw err;
-      }
-    }),
-  );
-  stops.push(async () => {
-    await publisher?.close().catch(() => undefined);
-  });
+  // A pass that could not send an event closes its connection; the next pass opens a new one.
+  const sender = outboxSender(`${INBOX} sender`);
+  stops.push(loop("outbox", pollMs, sender.tick));
+  stops.push(sender.close);
 
-  let closeConsumer: (() => Promise<void>) | null = null;
-  const connectConsumer = async () => {
-    if (closeConsumer) return;
-    let closed = false;
-    const stop = await startConsumer({
-      queue: "competition-service.inbox",
+  // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
+  stops.push(keepConsumer(
+    (onClosed) => startConsumer({
+      queue: INBOX,
+      connectionName: `${INBOX} consumer`,
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
+      onClosed: () => {
+        log("event_consumer_closed");
+        onClosed();
+      },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
-      // The loop below starts a consumer again on its next tick.
-      onClosed: (reason) => {
-        closed = true;
-        closeConsumer = null;
-        log("event_consumer_closed", { reason });
-      },
-    });
-    // A channel lost before this line must not be kept as the running consumer.
-    if (!closed) closeConsumer = stop;
-  };
-  stops.push(loop("consumer", 5000, connectConsumer));
-  stops.push(async () => {
-    await closeConsumer?.();
-  });
-  await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
+    }),
+    (err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }),
+  ));
 
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
