@@ -10,6 +10,7 @@
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { confidential } from "./ux-evidence-check.mjs";
 
 const require = createRequire(path.resolve("frontend/package.json"));
 const { chromium } = require("playwright");
@@ -1069,12 +1070,22 @@ const results = [];
 /** Keyboard focus kept as a picture, for a person to judge: dark and light sections, and controls near a bottom bar. */
 const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=1', walkthrough: '[role="tab"][aria-selected="true"]', question: "summary >> nth=0", footer: "footer a >> nth=1" };
 const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
-async function focusPictures(page, name, width) {
+async function focusPictures(page, result, name, width) {
   for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
     await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
     await painted(page);
-    await page.screenshot({ path: `${OUT}/${name}-${width}-focus-${part}.png` });
+    await picture(page, result, `${name}-${width}-focus-${part}.png`);
   }
+}
+
+/** Takes a picture only when the text on the page is synthetic (Decision D-212); ux-evidence-check.mjs refuses any other file. */
+async function picture(page, result, file, options = {}) {
+  const text = await page.evaluate(() => [document.title, document.body.innerText,
+    ...[...document.querySelectorAll("input:not([type=password]), textarea")].flatMap((el) => [el.value, el.placeholder])].join("\n"));
+  const kinds = confidential(text);
+  if (kinds.length) throw new Error(`no picture, the page shows what looks like real data: ${kinds.join(", ")}`);
+  await page.screenshot({ path: `${OUT}/${file}`, ...options });
+  result.pictures.push(file);
 }
 
 /** What the page asked for and where it went, so that a failure in CI can be explained afterwards. */
@@ -1096,8 +1107,14 @@ function follow(page) {
 async function capture({ name, go, width }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
   await context.addInitScript(`window.textContrast = ${textContrast}`);
+  // Nothing outside this machine answers a page, so no real record can reach a picture.
+  const outside = new Set();
+  await context.route((url) => /^https?:$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname), (route) => {
+    outside.add(new URL(route.request().url()).hostname);
+    return route.abort();
+  });
   const page = await context.newPage();
-  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
+  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [], pictures: [] };
   const trail = follow(page);
   page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
@@ -1119,9 +1136,9 @@ async function capture({ name, go, width }) {
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
     await painted(page);
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    await picture(page, result, `${name}-${width}.png`, { fullPage: true });
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
-      await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
+      await picture(page, result, `${name}-${width}-scrolled.png`);
     }
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
@@ -1144,8 +1161,9 @@ async function capture({ name, go, width }) {
       result.axeContrastUnsure = axe.unsure;
       result.scrolledTargets = await page.evaluate(scrolledTargets);
       Object.assign(result, await focusStops(page));
-      await focusPictures(page, name, width);
+      await focusPictures(page, result, name, width);
     }
+    check(outside.size === 0, `no request to another machine, got ${[...outside].join(", ")}`);
     result.captured = true;
   } catch (error) {
     result.error = String(error.message || error).split("\n")[0];
