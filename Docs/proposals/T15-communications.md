@@ -491,3 +491,19 @@ has no notification centre. The `account` recipient exists only in the schema.
 
 **Open.** Which channels; language for foreign parties (delivery is Persian,
 D-097); the effect of an expired passport on participation is not part of D-221.
+
+## Identity status change notices (D-222) — proposal, nothing built
+
+Affected users are told when their identity status changes (revocation,
+re-verification required). The text carries no evidence detail and no
+identifier, as D-178 item 18 already requires for verification notices.
+
+It uses the same path as the passport notices: identity-service publishes the
+account id, the kind of change and an event id; notification-service sends once
+per event to the affected account only, with contact details resolved at send
+time. Unlike the passport notices there is no schedule: the notice follows the
+change. The text says that the status changed and asks the user to sign in.
+
+**Needs.** The identity event and contact resolution (Agent1), approved fa-IR
+texts, and the channel choice (OD-037 covers channels for D-221; whether it
+also covers these notices is to be confirmed).
