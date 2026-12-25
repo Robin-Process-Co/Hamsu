@@ -3021,3 +3021,15 @@ This section records explicit product-owner decisions that amend documentation a
   3. The work is Agent4's under TASK 16, without a separate project or cost. Actual coverage is reported with unavailable and untested environments named; full accessibility compliance is not claimed without evidence.
 - **Affected documents:** TASK 16; `design-system.md`; this Decision Log.
 - **Effect:** Sets the MVP test scope. Accepts nothing by itself.
+
+### D-212 — Screenshots in CI artifacts
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-023 — CI Screenshot Confidentiality")
+- **Decision:**
+  1. UI test screenshots may be kept as GitHub Actions artifacts with synthetic data only: no real user information, identity documents, financial or confidential corporate data, credentials, tokens, secrets or confidential security configuration.
+  2. A confidentiality check runs before publication; retention is at most 2 days; sensitive screenshots go only to private storage.
+  3. Applies to existing and future screenshot-producing workflows. The repository visibility decision is unchanged.
+- **Affected documents:** `.github/workflows/ux-audit.yml` and the communications review workflow; this Decision Log.
+- **Effect:** Resolves the open question on screenshot artifacts. Workflow changes are separate work.
