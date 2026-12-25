@@ -10,7 +10,7 @@ trap '$COMPOSE down -v >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 FAIL=0
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
 run() { local out rc=pass; out=$(bash "$ROOT/infra/scripts/broker-provision.sh" "$@" 2>&1) || rc=fail; echo "$rc" "$(paste -sd' ' <<<"$out")"; }
-ctl() { $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@" </dev/null; }
+ctl() { timeout 90 $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@" </dev/null; }
 address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$($COMPOSE ps -q rabbitmq)"; }
 # Argument: password. Prints "ok" after the broker has opened the virtual host, else its reply code.
 login() { python3 - "$(address)" "$1" <<'P'
@@ -53,6 +53,7 @@ is "with the committed configuration the broker has no user" "" "$(ctl list_user
 is "so a service is refused" "refused 403" "$(login dev-rabbit-change-me)"
 
 out=$(run)
+[[ "$out" == pass* ]] || { echo "$out"; $COMPOSE logs --tail 40 rabbitmq; }
 is "the login is created" "pass broker: password=created broker: login=created broker: PASS" "$out"
 first=$(password)
 is "a random password replaced the placeholder" yes "$([[ "$first" =~ ^[0-9a-f]{48}$ ]] && echo yes)"

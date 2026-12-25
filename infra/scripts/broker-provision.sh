@@ -10,6 +10,7 @@
 # survive a new container; the first start under the fixed name begins with an empty node.
 # Overridable for tests: HAMSU_ROOT, COMPOSE.
 set -euo pipefail
+umask 077
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
@@ -17,7 +18,13 @@ ENV_FILE="$ROOT/.env"
 NAME=hamsu
 NODE_NAME=rabbit@rabbitmq
 fail() { echo "broker: FAIL - $*" >&2; exit 1; }
-ctl() { $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@"; }
+# Every call has a limit: a release must stop with a message, never wait for ever.
+ctl() { timeout 90 $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@"; }
+# A command that takes a password. The container holds the value of .env already, so it is neither sent
+# there nor shown in a process list.
+ctl_password() {
+  timeout 90 $COMPOSE exec -T rabbitmq sh -c 'printf "%s\n" "$RABBITMQ_DEFAULT_PASS" | rabbitmqctl -q "$@"' sh "$@" </dev/null
+}
 
 # A node of another name is left behind with everything in it.
 if [[ -n "$($COMPOSE ps -q --status running rabbitmq)" ]]; then
@@ -44,17 +51,17 @@ if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
   echo "broker: password=created"
 fi
 
-$COMPOSE up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1 || fail "the broker did not start"
-ctl await_startup --timeout 120 </dev/null >/dev/null 2>&1 || fail "the broker did not finish its start"
+# Also gives the container the password above, if it has another one.
+timeout 240 $COMPOSE up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1 </dev/null || fail "the broker did not start"
+ctl await_startup --timeout 60 </dev/null >/dev/null 2>&1 || fail "the broker did not finish its start"
 users=$(ctl list_users --no-table-headers </dev/null) || fail "the users cannot be read"
-# Passwords go through standard input, so no process list shows them.
 if ! awk '{ print $1 }' <<<"$users" | grep -qx "$NAME"; then
-  ctl add_user "$NAME" <<<"$password" >/dev/null 2>&1 || fail "the login could not be created"
+  ctl_password add_user "$NAME" >/dev/null 2>&1 || fail "the login could not be created"
   echo "broker: login=created"
-elif ! ctl authenticate_user "$NAME" <<<"$password" >/dev/null 2>&1; then
-  ctl change_password "$NAME" <<<"$password" >/dev/null 2>&1 || fail "the password could not be set"
+elif ! ctl_password authenticate_user "$NAME" >/dev/null 2>&1; then
+  ctl_password change_password "$NAME" >/dev/null 2>&1 || fail "the password could not be set"
   echo "broker: login=password_set"
 fi
 ctl set_permissions -p / "$NAME" '.*' '.*' '.*' </dev/null >/dev/null || fail "the permissions could not be set"
-ctl authenticate_user "$NAME" <<<"$password" >/dev/null 2>&1 || fail "the login does not work"
+ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does not work"
 echo "broker: PASS"

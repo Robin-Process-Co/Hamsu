@@ -173,9 +173,10 @@ for database in opportunity competition config contract; do
 done
 if [[ "${exists[opportunity]}" == 1 ]]; then
   published=$(rows opportunity opportunity "published_at IS NOT NULL")
+  opportunities=$(rows opportunity opportunity true)
   settings=$(rows opportunity config_local_read_model true)
   unsent=$(rows opportunity outbox_message "published_at IS NULL")
-  echo "readiness: rows published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
+  echo "readiness: rows opportunities=$opportunities published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
   if [[ "$unsent" != no_table ]]; then unsent_types opportunity; fi
 fi
 if [[ "${exists[competition]}" == 1 ]]; then
