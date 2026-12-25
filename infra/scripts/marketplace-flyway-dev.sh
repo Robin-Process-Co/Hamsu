@@ -14,6 +14,7 @@
 #   - clean is disabled; no baseline, repair or out-of-order run is ever issued
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
+# Option --check: the first phase only; nothing is migrated.
 # COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
 set -euo pipefail
 
@@ -85,6 +86,7 @@ for service in "${SERVICES[@]}"; do
   BEFORE[$service]="$before"
 done
 log "precheck=ok databases=${#SERVICES[@]}"
+if [[ "${1:-}" == --check ]]; then exit 0; fi
 
 # Phase 2: migrate, one database at a time. Flyway runs each migration in its own transaction.
 for service in "${SERVICES[@]}"; do

@@ -364,6 +364,30 @@ jobs:
   # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
   # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
   # users; every credential is generated in the job and never printed.
+  service-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - run: npm install
+      - run: npm run build:shared
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - name: Service identities with real Keycloak and Vault
+        run: bash infra/scripts/service-identity.integration.sh
+
   admin-operator-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 20

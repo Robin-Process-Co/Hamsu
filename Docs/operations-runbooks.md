@@ -459,7 +459,7 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
 1. CI and dependency checks of that SHA, then the environment policy.
-2. File sync, a read-only check that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+2. File sync, read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
 3. Identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
 4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist.

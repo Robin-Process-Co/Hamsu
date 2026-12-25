@@ -176,7 +176,8 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
-            # Stop here, with nothing changed, if the Admin realm cannot take the clients of this release.
+            # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
+            bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
 
@@ -269,6 +270,8 @@ jobs:
             # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
             # has run once, Admin commands are refused (fail closed); nothing else depends on it.
             bash infra/scripts/admin-operator-contract-provision.sh
+            # D-163: realm, clients and Agents of the main-plane services (configuration reads first).
+            bash infra/scripts/service-identity-provision.sh
             # notification-service secrets: read-only AppRole, contact keyring (created once), Agent. The
             # bootstrap above removes every vault container, so the Agent is started again here.
             # After the Admin secrets: a failure here must not leave Admin sign-in closed.
