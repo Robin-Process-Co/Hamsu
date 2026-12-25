@@ -6,7 +6,7 @@ import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/t
 import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
-import { unconfiguredSms } from "../delivery/providers";
+import { magfaSms } from "../delivery/magfa";
 import { conflict } from "../infra/errors";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
@@ -70,7 +70,7 @@ export class AdminController {
   @ApiOperation({ summary: "Send a one-time code (off until CONTACT_VERIFICATION_ENABLED)" })
   async verification(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
     const id = await operator(req, "communications:recipients_manage");
-    return requestVerification(id, contactId, body?.channel, { sms: unconfiguredSms, email: smtpEmail });
+    return requestVerification(id, contactId, body?.channel, { sms: magfaSms, email: smtpEmail });
   }
 
   @Post("contacts/:id/verification/:verificationId")

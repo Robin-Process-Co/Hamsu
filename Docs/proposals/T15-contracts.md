@@ -90,7 +90,7 @@ Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 M
 
 ## 7. Delivery and escalation states
 
-Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS has no adapter yet (provider contracts: `T15-communications.md` §3A), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent.
+Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS: Magfa adapter off by default, no Finnotech adapter (provider contracts: `T15-communications.md` §3A), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent.
 
 ## 8. Not built
 

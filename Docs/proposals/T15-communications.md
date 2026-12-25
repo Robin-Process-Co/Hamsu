@@ -196,7 +196,7 @@ This section is the canonical reference for both providers. Do not ask the owner
 | documentation received | yes | yes | yes |
 | reviewed | yes | yes | earlier under D-139/D-140 (identity owner); rechecked here |
 | integration designed | §3A.3 (proposed) | OTP only; no operational design possible | D-140 |
-| implemented | no | authentication OTP in identity-service only | identity-service, D-140 |
+| implemented | adapter, off by default (§3A.3); no delivery poller | authentication OTP in identity-service only | identity-service, D-140 |
 | tested against the provider | no | no | no |
 | live integration activated | no | no | no |
 
@@ -262,32 +262,32 @@ KYC, KYB and authentication belong to identity-service; D-139 and D-140, with th
 
 **Finnotech and operational SMS.** The only SMS operation supplied is for verification codes, it is not in the contracted scopes, and it returns neither a message id nor a delivery status. The contract lists `messaging:chapar:post`, which the public specification does not contain. Operational alerts therefore cannot be built on Finnotech yet (D-171 keeps both providers).
 
-### 3A.3 Integration design (Magfa adapter; proposed, not built)
+### 3A.3 Magfa adapter (built against a local fake; off by default; never called live)
 
-One adapter behind `ChannelProvider` in notification-service (`delivery/providers.ts`), plain HTTPS with the runtime's `fetch`: no new dependency. The OTP path of identity-service is not touched.
+`delivery/magfa.ts`, behind `ChannelProvider` of notification-service, plain HTTPS with the runtime's `fetch`: no new dependency. The OTP path of identity-service is not touched.
 
 | Topic | Rule |
 |---|---|
-| configuration | `domain`, `username`, service password, sender line: in Vault under a path of notification-service; enabled flag off by default; missing value → `unavailable` |
-| caller id | one numeric `uid` (signed 64-bit) per notification and recipient, unique, **stored before the request**; our UUID does not fit |
+| configuration | `MAGFA_SMS_ENABLED=true` and `MAGFA_SETTINGS_FILE`: JSON `domain`, `username`, `password` (service password), `sender`, delivered from Vault (path and delivery not provisioned); anything missing → `unavailable` |
+| caller id | numeric `uid` derived from the message key (first 52 bits of SHA-256): the same after a restart, nothing to store |
 | accepted | request and message `status` 0 with an `id`; keep the id. Acceptance is not delivery |
-| refused | a well-formed non-zero `status` without an id. 23 is reported as not sent and retried within the 5 attempts of D-077 |
+| refused | a well-formed non-zero `status`, or no connection made (name not resolved, refused). Like every refusal, retried within the 5 attempts of D-077 |
 | unknown | timeout, broken connection, unreadable answer, and code 15 (its wording does not say the message was not taken). Never resent |
 | reconciliation | `GET /mid/{uid}`: a positive `mid` with `status` 0 → accepted. `-1` or an error leaves it `unknown`: the guide does not say `-1` proves the message was never taken. No automatic resend and no provider switch |
 | delivery reports | poll `statuses` within 24 hours of sending: 1 → delivered; 2, 16 → not delivered; 8 → in transit; 0 → no change; -1 → no more polling, stays unreported |
 | logs | provider code and our ids only; never number, text, credentials or `Authorization` |
 
-The migration and the poller this needs are not built. Failover between providers stays off until a policy is approved.
+The adapter `report` maps lookup and delivery status; nothing calls it yet: the poller and its migration are not built. Failover between providers stays off until a policy is approved.
 
 ### 3A.4 Acceptance and testing
 
-Tests with a local fake of the documented answers: accepted with id; each error class; 23 retried; 15 and timeout → `unknown`, never resent; reconciliation found and not found; every delivery status; duplicate `uid`, restart and redelivery send once; no number, text or credential in logs. Then, with owner authorization, credentials in Vault and one consented test number: balance, one send, its delivery report, and one forced timeout with `mid`. Mock results are not provider acceptance.
+Tests with a local fake of the documented answers: accepted with id; each error class; 23 retried; 15 and timeout → `unknown`, never resent; reconciliation found and not found; every delivery status; duplicate `uid`, restart and redelivery send once; no number, text or credential in logs (the adapter logs nothing). Then, with owner authorization, credentials in Vault and one consented test number: balance, one send, its delivery report, and one forced timeout with `mid`. Mock results are not provider acceptance.
 
 ### 3A.5 Open provider questions
 
 | Provider | Missing or undocumented |
 |---|---|
-| Magfa | whether `uid` must be unique and what a repeated `uid` does (the guide calls it unique but states no rejection); its range; how long `mid` finds it; when `-1` can be trusted; rate and connection limits; timeouts; a test facility; callbacks (none documented); time zone of `date` |
+| Magfa | whether a repeated `uid` is accepted after a refused send; whether `uid` must be unique and what a repeated `uid` does (the guide calls it unique but states no rejection); its range; how long `mid` finds it; when `-1` can be trusted; rate and connection limits; timeouts; a test facility; callbacks (none documented); time zone of `date` |
 | Magfa, account | which sender line is a service (not advertising) line, so codes 8, 27 and 33 do not stop operational alerts |
 | Finnotech | specification of `messaging:chapar:post`; specification of `finnotextInquiry` (named by the OTP page, not supplied); the response-code catalogue (console download); rate limits; whether an OTP line may carry operational text; unblocking the server's address |
 
@@ -396,7 +396,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `NOTIFICATION_COMMAND_BASE_URL`, `NOTIFICATION_COMMAND_CLIENT_SECRET_FILE`, optional `NOTIFICATION_COMMAND_TOKEN_URL` (Admin Panel) | relay to the service | the Panel answers unavailable |
 | `PORT`, `DB_POOL_MAX` | runtime | defaults |
 
-No SMS provider setting is read: no adapter is built yet (§3A), so SMS fails as not configured.
+No SMS provider setting is read: the Magfa adapter (§3A.3) is off unless `MAGFA_SMS_ENABLED` and `MAGFA_SETTINGS_FILE` are set, so SMS fails as not configured.
 
 **`CONTACT_KEYS_FILE` format:** JSON `{"active":"<key id>","keys":{"<key id>":"<base64 of 32 random bytes>"},"index":"<base64 of 32 random bytes>"}`. Rotation: add a key and move `active`. Nothing re-encrypts old values, so earlier keys stay in the file. `index` does not rotate; changing it breaks duplicate detection. The 90-day baseline is approved; the tools of §3B are not built.
 

@@ -587,7 +587,7 @@ Because the variables have no default, ordinary Compose commands with an older o
 
 ### 3.3 Notification provider outage (Decisions D-077 / D-094 / D-095)
 
-**SMS providers** (`proposals/T15-communications.md` §3A): no operational SMS adapter is deployed. For Magfa, once one is: codes 14, 16–20, 22, 29 and 34 are account or configuration faults (credit, account, password, sender, source address) and retrying does not help; an `unknown` send is looked up by `mid/{uid}` and is never sent again by hand without an approved procedure; delivery reports exist for 24 hours only.
+**SMS providers** (`proposals/T15-communications.md` §3A): no operational SMS adapter is deployed or enabled. For Magfa, once enabled: codes 14, 16–20, 22, 29 and 34 are account or configuration faults (credit, account, password, sender, source address) and retrying does not help; an `unknown` send is looked up by `mid/{uid}` and is never sent again by hand without an approved procedure; delivery reports exist for 24 hours only.
 
 **Symptom:** Provider errors; deliveries marked failed after retries; DLQ growth; critical notices delayed.
 

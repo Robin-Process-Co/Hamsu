@@ -34,13 +34,3 @@ export type ChannelProvider = {
 };
 
 export type Providers = { sms: ChannelProvider; email: ChannelProvider };
-
-/**
- * Stands in until an SMS adapter is built. Finnotech and Magfa are both required; their
- * documented contracts are in proposals/T15-communications.md §3A, and nothing is guessed.
- * The authentication OTP path of identity-service is not used for operational messages.
- */
-export const unconfiguredSms: ChannelProvider = {
-  name: "none",
-  send: async () => ({ outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" }),
-};

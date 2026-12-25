@@ -61,7 +61,7 @@ These steps prepare progression after gate clearance. They are the authorized wo
 4. **Backend implementation** — Implement services per `architecture.md` and logical models in `data-models.md`; enforce RBAC capability boundaries; provider adapters for Finnotech KYC/KYB as selected; SMTP email per D-122; outbound SMS adapter **when** SMS capability is built. Decision D-139 selected Finnotech Finnotext for that delivery and recorded Admin credential management under `finnotech:manage`. Historical D-121 is not rewritten. Provider selection is not live service availability.
 5. **Deferred mapping during implementation** — Do not stall scaffolding or infra because credential provisioning, contracted scopes, service enablement, sandbox verification, production approval, OpenAPI draft fields, exact catalog key strings, or minor provider scopes are unverified. Resolve those when the feature is in scope; escalate product-policy changes via the Decision Log. Outbound SMS provider selection is no longer the open item recorded by historical D-121.
 
-**SMS providers (2026-12-25):** the Finnotech and Magfa documents are received and reviewed (`proposals/T15-communications.md` §3A). Neither an operational SMS adapter nor a live integration exists.
+**SMS providers (2026-12-25):** the Finnotech and Magfa documents are received and reviewed (`proposals/T15-communications.md` §3A). The Magfa adapter is built (off by default, never called live); there is no Finnotech operational adapter and no live integration.
 6. **Evidence** — Treat §6 evidence package as the demonstration bar after implementation; gate clearance ≠ production readiness.
 
 ### 2.2 Rule ownership

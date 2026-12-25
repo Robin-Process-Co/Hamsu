@@ -4,7 +4,7 @@ import { parseSyncAlert } from "./alerts/contract";
 import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
-import { unconfiguredSms } from "./delivery/providers";
+import { magfaSms } from "./delivery/magfa";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
 import { beat } from "./ops/status";
@@ -25,7 +25,7 @@ export function startWorkers(): void {
     logInfo("notification-service", "alert_applied", { eventType: alert.eventType, incidentId: alert.incidentId, result });
   });
 
-  const providers = { sms: unconfiguredSms, email: smtpEmail };
+  const providers = { sms: magfaSms, email: smtpEmail };
   let cleanedAt = 0;
   const tick = async () => {
     try {

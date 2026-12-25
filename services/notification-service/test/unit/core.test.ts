@@ -9,11 +9,11 @@ import { contactIndex, ContactKeysUnavailable, openContact, sealContact } from "
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "../../src/contacts/normalize";
 import { classifySmtpError } from "../../src/delivery/email";
 import { substitute } from "../../src/delivery/templates";
-import { unconfiguredSms } from "../../src/delivery/providers";
+import { createMagfaSms } from "../../src/delivery/magfa";
 import { syncEnvelope } from "../fixtures";
 import { smsContract, syntheticSms } from "../sms-contract";
 
-smsContract("not configured", () => unconfiguredSms);
+smsContract("magfa, not configured", () => createMagfaSms());
 for (const behavior of ["accept", "refuse", "timeout"] as const) smsContract(`synthetic ${behavior}`, () => syntheticSms(behavior));
 
 test("sms reconciliation: a timed-out send can be resolved by its message key, without resending", async () => {
