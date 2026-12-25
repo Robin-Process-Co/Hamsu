@@ -33,6 +33,8 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.environ.get("HAMSU_ROOT", "/opt/hamsu")
 COMPOSE = shlex.split(os.environ.get(
@@ -65,6 +67,7 @@ PANEL = ("ADMIN_OIDC_CLIENT_SECRET", "ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET", 
 # Empty means switched off, and the services refuse what depends on it. That stays as it is.
 MAY_BE_EMPTY = {"LOGIN_TRANSACTION_SECRET", "EDGE_CHANNEL_SECRET", "AUTH_TOKEN_ENCRYPTION_KEY"}
 BROKER_USER = "hamsu"
+PROVIDER_REALMS = (("keycloak", "hamsu-main"), ("keycloak-admin", "hamsu-admin"))
 FIRST_PASSWORD = "first password of the Super Admin"
 # What Keycloak creates in every realm.
 BUILT_IN_CLIENTS = r"account|account-console|admin-cli|broker|realm-management|security-admin-console|admin-permissions|.*-realm"
@@ -228,9 +231,9 @@ KCADM = "/opt/keycloak/bin/kcadm.sh"
 
 
 def keycloak_accepts(service, password):
-    return container(service, f'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; {KCADM} config credentials --config /tmp/rs.kc '
+    return container(service, f'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; C=$(mktemp); {KCADM} config credentials --config "$C" '
                      '--server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN" </dev/null; code=$?; '
-                     'rm -f /tmp/rs.kc; exit $code', password + "\n", ok=False)[0] == 0
+                     'rm -f "$C"; exit $code', password + "\n", ok=False)[0] == 0
 
 
 def keycloak(service, password, script, data="", args=()):
@@ -487,11 +490,14 @@ def first_password_of_super_admin(values):
                        args=[realm]).split()
     if not first or len(holders) != 1:
         return "unknown"
-    code, out = container(service, 'read -r KC_CLI_CLIENT_SECRET; read -r KC_CLI_PASSWORD; export KC_CLI_CLIENT_SECRET KC_CLI_PASSWORD; '
-                          f'C=$(mktemp); {KCADM} config credentials --config "$C" --server http://localhost:8080 --realm "$1" --client "$2" '
-                          '--user "$3" </dev/null 2>&1; code=$?; rm -f "$C"; exit $code',
-                          f"{values['ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET']}\n{first[1]}\n", ok=False, args=[realm, client_id, holders[0]])
-    if code == 0 or "not fully set up" in out:
+    # Asked as the panel asks it: kcadm takes no client secret together with a user, except as an argument.
+    # Body and answer stay in the pipes.
+    form = urllib.parse.urlencode({"grant_type": "password", "client_id": client_id, "username": holders[0], "password": first[1],
+                                   "client_secret": values["ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET"]})
+    out = run([*COMPOSE, "--profile", "admin-bootstrap", "run", "--rm", "--no-deps", "-T", "--entrypoint", "curl", "admin-idp-bootstrap",
+               "-sS", "--max-time", "30", "--data-binary", "@-", f"http://{service}:8080/realms/{realm}/protocol/openid-connect/token"],
+              form, ok=False)[1]
+    if '"access_token"' in out or "not fully set up" in out:
         return "accepted"
     return "refused" if "Invalid user credentials" in out else "unknown"
 
@@ -528,46 +534,67 @@ def verify():
         except Failed:
             results[name] = False
 
-    for name in values:
-        results[f"{name} meets the rule"] = name not in bad
-    results["no replacement is unfinished"] = not any(stored(n + NEXT) for n in KEYCLOAKS)
-    # What runs was started with these settings: the environment of each container, compared here.
-    held = [v for v in values.values() if v]
-    for service, definition in resolved.items():
-        wanted = {k: (v or "").replace("$$", "$") for k, v in (definition.get("environment") or {}).items()}
-        wanted = {k: v for k, v in wanted.items() if any(h in v for h in held)}
-        if wanted and running(service):
-            present = settings_of(service)[0]
-            results[f"{service} runs with these settings"] = all(present.get(k) == v for k, v in wanted.items())
-    check("the edge sends the value", lambda: (edge_header(values["EDGE_CHANNEL_SECRET"]) or read(EDGE_HEADER)) == read(EDGE_HEADER)
-          if os.path.exists(EDGE_HEADER) else True)
-
-    def login(name, accepts, others=public):
+    def login(name, accepts, others):
         check(f"{name} works", lambda: accepts(values[name]))
         check(f"{name} published values refused", lambda: not any(accepts(v) for v in others))
 
-    for name, (service, role, _) in DATABASES.items():
-        login(name, lambda v: database_accepts(service, role, v))
-    login("REDIS_PASSWORD", redis_accepts)
-    # The password of this container is an argument, not a setting, and a second one could have been added.
-    check("redis has this password and no other", lambda: redis_started_with() == values["REDIS_PASSWORD"]
-          and redis_passwords(values["REDIS_PASSWORD"]) == 1)
-    login("RABBITMQ_PASSWORD", broker_accepts, [v for v in public if "rabbit" in v])
-    for name, service in KEYCLOAKS.items():
-        login(name, lambda v: keycloak_accepts(service, v), [v for v in public if "keycloak" in v])
-    for name, (service, realm, client_id) in CLIENTS.items():
-        check(f"{name} works", lambda: (client(service, administrator(values, service), realm, client_id) or {}).get("secret") == values[name])
-    check("the unused client is off", lambda: not (client("keycloak-admin", administrator(values, "keycloak-admin"),
-                                                          "hamsu-admin", "admin-bootstrap") or {}).get("enabled"))
+    def settings(service, wanted):
+        if running(service):
+            present = settings_of(service)[0]
+            results[f"{service} runs with these settings"] = all(present.get(k) == v for k, v in wanted.items())
 
-    lines = [f"{n}={'yes' if r else 'NO'}" for n, r in results.items()]
+    def database(name, service, role, _):
+        login(name, lambda v: database_accepts(service, role, v), public)
+
+    def provider(name, service):
+        login(name, lambda v: keycloak_accepts(service, v), [v for v in public if "keycloak" in v])
+
+    def client_secret(name, service, realm, client_id):
+        check(f"{name} works", lambda: (client(service, administrator(values, service), realm, client_id) or {}).get("secret") == values[name])
+
+    def redis():
+        login("REDIS_PASSWORD", redis_accepts, public)
+        # The password of this container is an argument, not a setting, and a second one could have been added.
+        check("redis has this password and no other", lambda: redis_started_with() == values["REDIS_PASSWORD"]
+              and redis_passwords(values["REDIS_PASSWORD"]) == 1)
+
     # For the owner to judge: nothing here is changed or refused by a program.
-    try:
-        lines.append(f"{FIRST_PASSWORD}={first_password_of_super_admin(values)}")
-        for service, realm in (("keycloak", "hamsu-main"), ("keycloak-admin", "hamsu-admin")):
-            lines += [f"{n}={c}" for n, c in strangers(values, service, realm).items()]
-    except (Failed, KeyError, ValueError, StopIteration):
-        lines.append("accounts of the identity providers=unknown")
+    def told(what, ask):
+        try:
+            return ask()
+        except (Failed, KeyError, ValueError, StopIteration):
+            return [f"{what}=unknown"]
+
+    for name in values:
+        results[f"{name} meets the rule"] = name not in bad
+    results["no replacement is unfinished"] = not any(stored(n + NEXT) for n in KEYCLOAKS)
+    check("the edge sends the value", lambda: not os.path.exists(EDGE_HEADER)
+          or (edge_header(values["EDGE_CHANNEL_SECRET"]) or read(EDGE_HEADER)) == read(EDGE_HEADER))
+    held = [v for v in values.values() if v]
+    # Side by side, because every question starts a program in a container. One server at a time is asked
+    # for one login only, so that a refused value cannot disturb the good one.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # What runs was started with these settings: the environment of each container, compared here.
+        jobs = []
+        for service, definition in resolved.items():
+            wanted = {k: (v or "").replace("$$", "$") for k, v in (definition.get("environment") or {}).items()}
+            wanted = {k: v for k, v in wanted.items() if any(h in v for h in held)}
+            if wanted:
+                jobs.append(pool.submit(settings, service, wanted))
+        jobs += [pool.submit(provider, name, service) for name, service in KEYCLOAKS.items()]
+        jobs += [pool.submit(database, name, *where) for name, where in DATABASES.items()]
+        jobs += [pool.submit(client_secret, name, *where) for name, where in CLIENTS.items()]
+        jobs.append(pool.submit(redis))
+        jobs.append(pool.submit(login, "RABBITMQ_PASSWORD", broker_accepts, [v for v in public if "rabbit" in v]))
+        jobs.append(pool.submit(check, "the unused client is off", lambda: not (client(
+            "keycloak-admin", administrator(values, "keycloak-admin"), "hamsu-admin", "admin-bootstrap") or {}).get("enabled")))
+        open_points = [pool.submit(told, FIRST_PASSWORD, lambda: [f"{FIRST_PASSWORD}={first_password_of_super_admin(values)}"])]
+        open_points += [pool.submit(told, f"{service} others", lambda service=service, realm=realm: [
+            f"{n}={c}" for n, c in strangers(values, service, realm).items()]) for service, realm in PROVIDER_REALMS]
+        for job in jobs:
+            job.result()
+    lines = [f"{n}={'yes' if r else 'NO'}" for n, r in sorted(results.items())]
+    lines += [line for told_lines in open_points for line in told_lines.result()]
     note("verify", lines)
     if not all(results.values()):
         raise Failed("not every result of the last list is yes")

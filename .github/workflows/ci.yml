@@ -142,6 +142,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven # Maven Central limits repeated downloads.
       - run: mvn -f infra/keycloak/hamsu-login-otp/pom.xml -B -DskipTests package
       # The deploy workflow ships exactly this jar, built from the deployed SHA, into
       # infra/keycloak/providers on the host; the repository tracks no binary provider.
@@ -433,7 +434,7 @@ jobs:
 
   runtime-secrets:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: read
