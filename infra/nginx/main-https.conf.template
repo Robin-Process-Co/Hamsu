@@ -19,6 +19,17 @@ map "$main_origin_class $request_method $uri" $main_foreign_origin {
     "opaque GET /api/v1/auth/oidc/callback" 0;
 }
 
+# No page of the application is framed, by itself or by another site. The identity provider sends its
+# own framing rules, so its paths get none from here: an empty value adds no header.
+map $uri $main_frame_policy {
+    default "frame-ancestors 'none'";
+    "~^/(realms|resources)/" "";
+}
+map $uri $main_frame_options {
+    default DENY;
+    "~^/(realms|resources)/" "";
+}
+
 server {
     listen 443 ssl;
     http2 on;
@@ -36,6 +47,9 @@ server {
 
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Hamsu-Plane main always;
+    # Restricts framing only; no script, style or form is affected.
+    add_header Content-Security-Policy $main_frame_policy always;
+    add_header X-Frame-Options $main_frame_options always;
     add_header X-Robots-Tag "noindex, nofollow" always;
 
     location ^~ /.well-known/acme-challenge/ {
