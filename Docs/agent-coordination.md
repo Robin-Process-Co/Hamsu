@@ -72,7 +72,7 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | E | #44 | financial switches off |
 | F | #46, #68, #69 | sending off |
 
-Deployed: `76a0db2` (deploy-vps run of 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
+Deployed: `6252e51` (deploy-vps run 51815695400, 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
 
 **Release A (2026-12-25):** #58, #64, #70, #49 merged (main 6252e51), main CI and dependency scan green, deployed by run 51815695400 and runtime-checked; feature switches off, no migration. Signed-in live acceptance not yet complete.
 
@@ -80,10 +80,10 @@ Deployed: `76a0db2` (deploy-vps run of 2026-12-25). Public home and verification
 
 | PR | Release | State |
 |---|---|---|
-| #58 | A | MERGED (d9873f1), not yet deployed |
-| #64 | A | latest main brought in, checks running |
-| #49 | A | last commits in independent review |
-| #70 | A | last commits in independent review |
+| #58 | A | DEPLOYED (d9873f1) |
+| #64 | A | DEPLOYED (3c68d79) |
+| #49 | A | DEPLOYED (6252e51) |
+| #70 | A | DEPLOYED (9af04ff) |
 | #66, #67, #63 | B | release A is deployed; in preparation |
 | #73 | B | in review |
 | #62 | B | change after #66 |
