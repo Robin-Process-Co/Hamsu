@@ -468,6 +468,7 @@
     "SPECIFICATION_INVALID": "Some technical specifications are not valid. Check them and try again.",
     "DECLARATION_INVALID": "Some declarations are not valid. Check them and try again.",
     "NOT_OPEN_FOR_OFFERS": "This opportunity is not open for offers.",
+    "FEE_CONDITIONS_NOT_BOUND": "This competition is restricted and does not accept offers.",
     "CONFIGURATION_UNAVAILABLE": "A required platform setting is not available, so this action is paused.",
     "CURRENCY_NOT_ALLOWED": "This currency is not on the allowed list.",
     "DRAFT_INCOMPLETE": "The draft is not complete. Fix the listed items and send it again.",
