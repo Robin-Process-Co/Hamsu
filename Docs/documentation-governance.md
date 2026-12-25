@@ -2974,3 +2974,21 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
 - **Affected documents:** `operations-runbooks.md`; `architecture.md`; TASK 17 event contracts; this Decision Log.
 - **Effect:** Resolves the policy question on queues without consumers. Runtime inventory and changes are separate work.
+
+### D-209 — Foreign individuals and companies are in the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; the items under Open remain
+- **Approver:** Product owner (explicit instruction "OD-019: Foreign Individual and Corporate Participation in MVP")
+- **Decision:**
+  1. Foreign individuals and companies are MVP users; Afghan customers are a primary target group. Nationality alone excludes no one.
+  2. They use the same account, identity, verification, eligibility, participation, undertaking, restriction and audit architecture; no separate platform or parallel workflow.
+  3. A passport is the individual's primary identity document (nationality, issuing country, number, legal name, birth date, validity, image). A company supplies registered name, country, registration number and authority, registration documents, verified representative and signing-authority evidence (D-201 applies); no Iranian identifiers are required.
+  4. Verification is manual and explicit in the Admin Panel, with approval, rejection, reasons, correction requests and history; no generic bypass; no new permission outside the registry.
+  5. Automated international verification providers are deferred; none is bought or activated without approval.
+  6. Canonical identity (D-172) is kept: identifiers are read with their jurisdiction; a renewed passport creates no new person; names alone merge nothing.
+  7. Documents follow D-207. Mobile verification and undertaking OTP stay mandatory. No new currency, international payment or cross-border settlement, and no new country restriction.
+- **Technical determination TD-018 (MasterAgent, as delegated)** on the seventeen questions of `proposals/international-identity.md` §10: documents of any country are reviewed manually, with no country list (1, 3); passport only (2); registration certificate or extract plus signing-authority evidence (4); tax number and LEI optional (5); existing KYC view and decide keys cover foreign cases (6); the reviewer confirms a renewed document against the earlier one (7); joins, corrections of joins, branches, mergers and succession are not supported in the MVP and nothing is merged automatically (9, 10, 11); forged or withdrawn evidence revokes the approval with a recorded reason and stops participation (12); beneficial owners are not collected pending legal advice (13); retention follows D-207 (15); a returning closed account keeps its party after a new review (16); existing records are counted read-only before any mapping (17).
+- **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
+- **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md` (PR #45); Admin Panel and API documentation; this Decision Log.
+- **Effect:** Adds manual foreign verification to the MVP. Delivery follows the existing release order; nothing is activated.

@@ -95,6 +95,10 @@ Foreign (non-Iranian) users remain within MVP scope through the registration and
 
 One verified representative with legal signing authority per company accepts undertakings and acts for it. **Post-MVP backlog:** organization charts, internal hierarchies, departments, several operator levels, employee role management, delegated signing authority, internal approval workflows and permission matrices. Platform administration governance is not affected.
 
+### Foreign individuals and companies (D-209)
+
+In the MVP, with passport or foreign company documents reviewed manually in the Admin Panel. Automated international verification is deferred. Foreign mobile numbers and international SMS are a separate open decision.
+
 ## 4. Actors, accounts, and authorization
 
 ### 4.1 Business actors
