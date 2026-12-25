@@ -564,7 +564,8 @@ jobs:
         with:
           name: communications-review
           path: review-evidence
-          retention-days: 14
+          # D-212: at most two days; the script checks each screenshot before writing it.
+          retention-days: 2
 
   notification:
     runs-on: ubuntu-latest

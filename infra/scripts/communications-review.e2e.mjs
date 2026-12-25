@@ -15,8 +15,32 @@ const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 const results = [];
 const browser = await chromium.launch();
 
+// D-212: screenshots are published as a CI artifact, so each one passes a check first.
+// Only loopback pages are loaded, and a page showing a value that is not visibly synthetic
+// is not captured. A failed check fails the run.
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const PRIVATE = [
+  ["e-mail address", /[a-z0-9._%+-]+@(?!(?:[a-z0-9-]+\.)*(?:example\.(?:test|com|org)|[a-z0-9-]+\.test)\b)[a-z0-9-]+(?:\.[a-z0-9-]+)+/i],
+  // Sample numbers carry 000 after the operator code, for example 09120000001.
+  ["mobile number", /(?<![0-9a-f-])(?:\+98|0098|0)9\d{2}(?!000)\d{7}(?!\d)/i],
+  ["token", /eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY|\bhvs\.[\w-]{16,}/],
+];
+const latin = (text) => text.replace(/[۰-۹٠-٩]/g, (d) => String((d.charCodeAt(0) - (d >= "۰" ? 0x06f0 : 0x0660))));
+async function confidential(page) {
+  const text = await page.evaluate(() => [document.body.innerText,
+    ...[...document.querySelectorAll("input:not([type=password]), textarea")].map((e) => e.value)].join("\n"));
+  return PRIVATE.find(([, pattern]) => pattern.test(latin(text)))?.[0] ?? null;
+}
+
 async function step(name, width, run) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const outside = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.protocol === "data:" || url.protocol === "blob:" || LOOPBACK.has(url.hostname)) return route.continue();
+    outside.push(url.hostname);
+    return route.abort();
+  });
   const page = await context.newPage();
   const errors = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -34,7 +58,13 @@ async function step(name, width, run) {
     failure = String(error.message || error).split("\n")[0];
   }
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
-  await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true }).catch(() => {});
+  // The value found is never printed: only its kind.
+  const found = await confidential(page).catch(() => "unreadable page");
+  if (outside.length) failure = "confidentiality: a request left the loopback preview";
+  else if (found) failure = `confidentiality: ${found}; no screenshot`;
+  if (!outside.length && !found) {
+    await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true }).catch(() => {});
+  }
   results.push({ name, width, ok: !failure, failure });
   await context.close();
 }
