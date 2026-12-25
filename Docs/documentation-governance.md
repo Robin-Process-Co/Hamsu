@@ -2641,6 +2641,37 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
 - **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.
 
+### D-182 — MasterAgent delegation and multi-agent coordination
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instructions "Hamsu — Master Agent Framework Approval" and "Master Agent — Final Owner Approval", 2026-12-25)
+- **Decision:**
+  1. One MasterAgent coordinates Agent1 to Agent4 and may make routine technical decisions inside already approved business, architecture and security policy. `agent.md` §12 lists the delegated and the reserved authority.
+  2. §9 step 5 of this document: a recorded MasterAgent decision is sufficient for a delegated technical matter. Product, business and reserved decisions still need the owner.
+  3. Merge, deployment, independent-review and security gates are unchanged.
+  4. `Docs/agent-coordination.md` is the coordination record. It does not replace this Decision Log or any domain document.
+- **Affected documents:** `agent.md` §12; `agent-coordination.md`; this Decision Log.
+- **Effect:** coordination only. No product behavior, permission, capability or deployed system changes. D-181 is not reused.
+
+- **Owner confirmation (2026-12-25, "OD-009: SLA Ownership and Support Policy Management"):** the product owner confirms TD-001: `notification-service` executes support policies and SLA rules. All support policies (first-response and resolution targets, business hours, working days, holidays and exceptional calendars, breach warnings, escalation rules and recipients, automatic closure and reopening periods) are managed in the existing Admin Panel on the existing support configuration, under role-based access, validation, version history, independent approval and publication, effective dates and audit. Approved first-response defaults: Critical 30 minutes; High 2, Normal 8, Low 24 business hours. Automatic closure 72 hours after resolution without a requester response; reopening up to 7 days after closure. No resolution target, staffing commitment, escalation threshold or other default is invented. Live notification delivery restrictions are unchanged.
+
+#### Technical decisions under D-182
+
+- **TD-001 (2026-12-25), support SLA ownership:** `notification-service` owns versioned support policy; `config-service` stays authoritative for marketplace settings only. Revisit if a second domain needs versioned documents. Business values of the policy are not decided here.
+- **TD-002 (2026-12-25), names for the notification command path:** audience `hamsu-notification-command`, client `hamsu-admin-notification-command`, scope `hamsu-notification-command-aud`. Names only: creating the client, keys and grants remains with the owner.
+- **TD-003 (2026-12-25), event consumer setting:** no value of `EVENT_DEDUP_TTL_SECONDS` is approved; 604800 stays proposed. Order: a release reads whether a value is set and the queue counts; MasterAgent then decides; a separate reviewed release declares the value. It also depends on evidence for event ordering and repetition. Starting consumption of accumulated events and stopping services inside open competition or reservation windows remain owner questions.
+- **TD-004 (2026-12-25), event consumer replay marker** (follows TD-003; the owner delegated this decision):
+  1. `EVENT_DEDUP_TTL_SECONDS` = 604800 for the consumers of `opportunity-service` and `competition-service`, declared as a literal in the deployment configuration. `notification-service` needs none: its inbox is durable in its database.
+  2. The marker only avoids repeated work. Correctness rests on each service's database: financial idempotency on unique records, other handlers on state conditions, shown by test before the value is declared. The value is not a replay guarantee.
+  3. Declaring it starts both consumers for the first time on a server where it was never set. It is a separate reviewed release, after event ordering and repetition tests, with the server value confirmed unset and queue counts read. A message already in an inbox or dead-letter queue stops the release for review.
+  4. After that release: consumers attached, dead-letter queues empty, configuration synchronized, every financial switch off. Rollback removes the value.
+  5. Stop grace period of 30 s. Before participation opens: in-flight handlers are drained on stop, and dead-letter replay with alerting exists. A release is refused while a competition or reservation is open, so deadlines are not shortened by a release.
+  6. No financial capability is enabled by this decision.
+  7. Replaces TD-003 only as to the value and its declaration. It does not settle the owner questions TD-003 names (starting consumption of accumulated events, stopping services inside open windows); they stay with the owner unless a release the owner approved covers them.
+- **TD-005 (2026-12-25), redelivery pause:** a refused event waits `EVENT_REDELIVERY_DELAY_MS`, default 3000 ms, before redelivery. It helps only when the cause is outside the queue: on a quorum queue the refused event returns to the head, so it does not help an event that waits for a later one in the same queue (measured with a real broker in CI).
+- **TD-006 (2026-12-25), consumers before stored early cancellation:** the two marketplace consumers may be started before early cancellations are stored, only while participation is closed for every account and every financial switch is off; storing them, and settling ordering across service instances, is mandatory before participation opens.
+
 ### D-183 — Repository stays public during development and becomes private before launch
 
 - **Date:** 2026-12-25
@@ -3285,7 +3316,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
   4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
   5. Cancellation reasons and Super Admin actions are audited.
-- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. If the state cannot be read, the competition does not start, is not cancelled and is not started late; an alert is raised. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. Its rule for an unreadable state (hold, no cancellation) is replaced by D-232.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Approves policy. Implements and activates nothing.
@@ -3307,6 +3338,7 @@ This section records explicit product-owner decisions that amend documentation a
 | Existing contracts | Remain valid | Not automatically invalidated; legal review where required |
 
   Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
+- **Open:** whether the ordinary consequence of a missed deadline applies while a pending signature is blocked; what happens to a held opportunity when its start time arrives or its competition is already running. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
