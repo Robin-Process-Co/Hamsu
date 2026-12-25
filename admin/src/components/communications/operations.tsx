@@ -40,7 +40,7 @@ const stopped = (i: Incident) =>
   i.restricted === null ? "نامشخص" : !i.restricted ? "هیچ" : (i.restrictedOperations ?? []).map((o) => OPERATIONS[o] ?? o).join("، ");
 
 const state = (i: Incident) =>
-  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="bad">وضعیت محدودیت نامشخص</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
+  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="bad">وضعیت محدودیت عملیاتی نامشخص است</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
 
 export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
   const open = incidents.filter((i) => !i.recoveredAt);
