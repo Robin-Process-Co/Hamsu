@@ -121,7 +121,7 @@ export type NavItemView = {
   id: string;
   labelKey: string;
   icon: NavIconName;
-  /** Link target. Review mode gives deferred nodes a fragment so nothing reaches a live route. */
+  /** Link target. Review mode gives a fragment to every node that has its own synthetic review page. */
   href: string | null;
   matchPrefixes: readonly string[];
   readOnly: boolean;
@@ -146,7 +146,9 @@ function allowed(n: NavNode, input: NavFilterInput): boolean {
 }
 
 function hrefFor(n: NavNode, mode: NavMode): string | null {
-  if (n.route && n.readiness === "live") return n.route;
+  // The design review shows its own synthetic pages for the commercial destinations.
+  const reviewPage = mode === "review" && n.group === "commercial";
+  if (n.route && n.readiness === "live" && !reviewPage) return n.route;
   return mode === "review" ? `#${n.id}` : null;
 }
 
