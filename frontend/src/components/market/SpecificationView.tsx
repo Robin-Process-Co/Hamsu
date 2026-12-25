@@ -5,7 +5,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { marketApi } from "@/lib/market/api";
 import { attributeProblems, formatBytes, formatDay, labelOf, productName, specificationText } from "@/lib/market/catalog";
-import type { MarketDocument, Opportunity, ParticipantCompliance, SpecificationAttribute } from "@/lib/market/types";
+import type { DocumentLimits, MarketDocument, Opportunity, ParticipantCompliance, SpecificationAttribute } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { DocumentManager, DownloadButton } from "./DocumentManager";
 import { ErrorText, FoldSection, Term } from "./MarketParts";
@@ -144,7 +144,7 @@ export function PublishedDocuments({ documents }: { documents: MarketDocument[] 
 export function ParticipantRequirements({ opportunityId, open }: { opportunityId: string; open: boolean }) {
   const { t } = useTranslation("market");
   const compliance = useLoad<ParticipantCompliance>(() => marketApi.getCompliance(opportunityId), [opportunityId]);
-  const documents = useLoad<{ items: MarketDocument[] }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
+  const documents = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
   const [edits, setEdits] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -207,7 +207,7 @@ export function ParticipantRequirements({ opportunityId, open }: { opportunityId
         )
       ) : null}
       {data.documentRequirements.length > 0 ? (
-        <DocumentManager
+        <DocumentManager limits={documents.data?.limits}
           opportunityId={opportunityId}
           kind="offer"
           requirements={data.documentRequirements}

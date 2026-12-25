@@ -7,7 +7,11 @@ import { EVENT_BINDINGS, EVENT_HANDLERS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
-import { publishPending, type Publisher } from "./infra/outbox";
+import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
+import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
+
+/** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
+const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
 
 export const JOB_HANDLERS: Record<string, JobHandler> = {
   [AUTOBID_JOB]: (job, worker) => runAutoBidCheck(job, worker),
@@ -76,8 +80,8 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   const connectConsumer = async () => {
     closeConsumer ??= await startConsumer({
       queue: "competition-service.inbox",
-      bindings: EVENT_BINDINGS,
-      handlers: EVENT_HANDLERS,
+      bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
+      handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });
@@ -87,6 +91,33 @@ export async function startWorkers(): Promise<() => Promise<void>> {
     await closeConsumer?.();
   });
   await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
+
+  // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
+  // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
+  const everySeconds = reconcileSeconds();
+  let synchronized = false;
+  const syncTick = async () => {
+    const outcome = await synchronizeConfig();
+    if (outcome.ok) {
+      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = true;
+    } else {
+      synchronized = false;
+      log("config_sync_failed", { code: outcome.code });
+    }
+    // Decision D-157: alert at 300 s, block at 900 s, announce recovery. The event is the alert;
+    // the log line is for operators reading the service output.
+    const alerts = await evaluateStaleness((db, alert) => enqueueEvent(db, {
+      eventType: alert.event,
+      aggregateId: SYNC_ALERT_AGGREGATE,
+      actorId: "system",
+      schemaVersion: SYNC_ALERT_SCHEMA_VERSION,
+      payload: syncAlertPayload(alert),
+    }).then(() => undefined));
+    for (const alert of alerts) log("config_sync_alert", { alert: alert.event, ageSeconds: alert.ageSeconds, appliedVersionNo: alert.appliedVersionNo, incidentStartedAt: alert.incidentStartedAt });
+  };
+  await syncTick().catch((err) => log("worker_error", { worker: "config-sync", error: String(err.message).slice(0, 300) }));
+  stops.push(loop("config-sync", everySeconds * 1000, syncTick));
 
   log("workers_started", { workerId });
   return async () => {

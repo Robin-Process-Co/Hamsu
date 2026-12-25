@@ -3,7 +3,6 @@ import type { PoolClient } from "pg";
 import { allocateByRank, nextReserve, type Grant } from "../domain/allocation";
 import { Frac, mustNumeric, parseDecimal } from "../domain/decimal";
 import { evaluate } from "../domain/scoring";
-import { CONFIG_KEYS, readConfig } from "../infra/config";
 import { query, withTransaction } from "../infra/db";
 import { conflict, notFound, unavailable } from "../infra/errors";
 import type { Actor } from "../infra/identity";
@@ -43,36 +42,28 @@ type TermsResult = { ok: true; terms: AllocationTerms } | { ok: false; hold: str
  * Everything needed to create an allocation together with its two fee invoices
  * (architecture.md §4.1; fees-invoices-payment.md §2–§3).
  *
- * When an input is not available the allocation is held. A rate is never invented and the
- * Fixed model is never substituted for a selected Tiered model.
+ * The tariff and the deadlines are the conditions bound to the opportunity when it was
+ * published (Decision D-155), not the configuration in force now, so a later publication
+ * changes neither a first allocation nor a reserve replacement. When an input is not
+ * available the allocation is held. A rate is never invented and the Fixed model is never
+ * substituted for a bound Tiered model.
  */
-async function resolveAllocationTerms(db: PoolClient, competition: Competition): Promise<TermsResult> {
+function resolveAllocationTerms(competition: Competition): TermsResult {
   if (competition.transactionCurrency !== "IRR") {
     // Decision D-016: a non-IRR fee basis needs the opportunity's fixed fee FX rate (fx-rate-policy.md).
     return { ok: false, hold: "fee_fx_rate_unavailable" };
   }
-  const model = await readConfig<string>(CONFIG_KEYS.tariffModel, db);
-  if (!model) return { ok: false, hold: "tariff_configuration_unavailable" };
-  if (model.value === "tiered") return { ok: false, hold: "tiered_tariff_inputs_unavailable" };
-  if (model.value !== "fixed") return { ok: false, hold: "tariff_configuration_invalid" };
-
-  const percent = await readConfig<unknown>(CONFIG_KEYS.fixedFeePercent, db);
-  const feePercent = percent ? parseDecimal(String(percent.value)) : null;
-  if (!percent || !feePercent) return { ok: false, hold: "tariff_configuration_unavailable" };
-
-  const response = await readConfig<unknown>(CONFIG_KEYS.responseDeadlineHours, db);
-  const responseHours = Number(response?.value);
-  if (!response || !Number.isFinite(responseHours) || responseHours <= 0) {
-    return { ok: false, hold: "deadline_configuration_unavailable" };
-  }
+  const bound = competition.feeConditions;
+  if (!bound) return { ok: false, hold: "fee_conditions_not_bound" };
+  // Decisions D-028, D-029: a tier needs the party's settled volume, which no service provides yet.
+  if (bound.tariffModel === "tiered") return { ok: false, hold: "tiered_tariff_inputs_unavailable" };
+  const feePercent = bound.fixedPercent ? parseDecimal(bound.fixedPercent) : null;
+  if (!feePercent) return { ok: false, hold: "tariff_configuration_unavailable" };
+  const responseHours = Number(bound.responseDeadlineHours);
+  if (!Number.isFinite(responseHours) || responseHours <= 0) return { ok: false, hold: "deadline_configuration_unavailable" };
   return {
     ok: true,
-    terms: {
-      feePercent,
-      tariffConfigVersionId: percent.configVersionId,
-      responseHours,
-      deadlineConfigVersionId: response.configVersionId,
-    },
+    terms: { feePercent, tariffConfigVersionId: bound.configVersionId, responseHours, deadlineConfigVersionId: bound.configVersionId },
   };
 }
 
@@ -245,7 +236,7 @@ async function allocateInitial(db: PoolClient, competition: Competition, clock: 
     });
   }
 
-  const resolved = await resolveAllocationTerms(db, competition);
+  const resolved = resolveAllocationTerms(competition);
   if (!resolved.ok) {
     // The closed ranking and the closure record stay as they are; nothing is fabricated.
     await setHold(db, competition, resolved.hold);
@@ -391,7 +382,7 @@ async function fillFreeQuantity(db: PoolClient, competition: Competition, clock:
   while (free.isPositive() && (cap === null || liveCount < cap)) {
     const grant = nextReserve(competition.conditions, ranked, tried, free);
     if (!grant) break;
-    const resolved = await resolveAllocationTerms(db, competition);
+    const resolved = resolveAllocationTerms(competition);
     if (!resolved.ok) {
       held = resolved.hold;
       break;
@@ -559,8 +550,9 @@ export async function confirmAllocation(actor: Actor, opportunityId: string, all
     if (!allocation.reservation_expires_at || clock.ms >= BigInt(allocation.reservation_expires_at.getTime())) {
       throw conflict("RESERVATION_EXPIRED", "The response deadline has passed");
     }
-    const signature = await readConfig<unknown>(CONFIG_KEYS.signatureDeadlineHours, db);
-    const hours = Number(signature?.value);
+    // Decision D-155: the signature deadline announced with the opportunity, not today's configuration.
+    const signature = competition.feeConditions;
+    const hours = Number(signature?.signatureDeadlineHours);
     if (!signature || !Number.isFinite(hours) || hours <= 0) {
       throw unavailable("CONFIGURATION_UNAVAILABLE", "The signature deadline is not configured");
     }

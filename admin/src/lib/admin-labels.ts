@@ -142,6 +142,10 @@ export const PERMISSION_LABELS: LabelMap = {
   "catalog:manage": "مدیریت کاتالوگ محصول",
   "catalog:publish": "انتشار قالب مشخصات فنی",
   "opportunity_document:review": "بررسی اسناد فرصت",
+  "config:view": "مشاهدهٔ پیکربندی عملیاتی",
+  "config:manage": "تهیهٔ پیش‌نویس پیکربندی",
+  "config:approve": "تأیید پیش‌نویس پیکربندی",
+  "config:publish": "انتشار پیکربندی",
 };
 
 /**

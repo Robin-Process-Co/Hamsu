@@ -324,3 +324,24 @@ test("outbox: events publish in order, a broker failure keeps the rest pending, 
   assert.deepEqual(sent, [1, 2, 3, 4]);
   assert.equal(await publishPending(publisher), 0);
 });
+
+test("automatic bidding D-158: default 120 s, minimum 60 s at the exact boundary, no upper cap, refused without a published minimum", async () => {
+  await resetDb();
+  await setConfig({ "autobid.default_interval_seconds": 120, "autobid.min_interval_seconds": 60 });
+  const { opportunityId } = await publish();
+  const me = actor();
+  await submitOffer(me, offerBody(opportunityId, "1100", "40"), at(MID));
+  const code = (interval: unknown) =>
+    configureAutoBid(me, { opportunityId, limitPrice: "2000", intervalSeconds: interval as number }, at(MID + 1000)).then(() => "ok", (e: DomainError) => e.code);
+  assert.equal(await code(59), "INTERVAL_BELOW_MINIMUM");
+  assert.equal(await code(60), "ok");
+  assert.equal(await code(86_401), "ok"); // the undocumented 86,400 s cap is gone
+  assert.equal(await code(0), "VALIDATION_FAILED");
+  assert.equal(await code(60.5), "VALIDATION_FAILED");
+  assert.equal(await code(undefined), "ok");
+  const stored = await query<{ interval_seconds: number }>("SELECT interval_seconds FROM automatic_bid_instruction WHERE opportunity_id = $1", [opportunityId]);
+  assert.equal(stored[0].interval_seconds, 120);
+
+  await query("DELETE FROM config_local_read_model WHERE setting_key = 'autobid.min_interval_seconds'");
+  assert.equal(await code(600), "CONFIGURATION_UNAVAILABLE");
+});
