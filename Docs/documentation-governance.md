@@ -2815,6 +2815,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-25, owner decision "OD-014, Part 2"):** item 7 is completed by D-202: versions are bound at opportunity publication; a newer version applies only to opportunities published on or after its effective date.
 - **Technical determination TD-009 (MasterAgent, as delegated):** `identity-service` owns published immutable undertaking versions, acceptance transactions and evidence, because it holds person, party, representation, verified mobile and one-time codes, and answers the participation check market services already ask on every decision. Drafting, approval and publication use the Admin Panel workflow and an internal publish route; SMS goes through the communications service; market services enforce the answer in the backend and store the acceptance reference. Permission names under D-191: `undertaking:view`, `undertaking:manage`, `undertaking:publish`, `undertaking_acceptance:view`.
 - **Open:** transition policy for running opportunities when a version changes; who may accept for an organization; final wording.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
 - **Affected documents:** `competition-rules.md` (§13.4, §14.4); `state-machines.md` (§6.6); Admin Panel, identity, marketplace, SMS one-time code, configuration governance and API documentation; this Decision Log.
 - **Effect:** Approves policy; resolves the gap of `state-machines.md` §6.6. Nothing changes until implemented and released.
 
@@ -2990,5 +2991,21 @@ This section records explicit product-owner decisions that amend documentation a
   7. Documents follow D-207. Mobile verification and undertaking OTP stay mandatory. No new currency, international payment or cross-border settlement, and no new country restriction.
 - **Technical determination TD-018 (MasterAgent, as delegated)** on the seventeen questions of `proposals/international-identity.md` §10: documents of any country are reviewed manually, with no country list (1, 3); passport only (2); registration certificate or extract plus signing-authority evidence (4); tax number and LEI optional (5); existing KYC view and decide keys cover foreign cases (6); the reviewer confirms a renewed document against the earlier one (7); joins, corrections of joins, branches, mergers and succession are not supported in the MVP and nothing is merged automatically (9, 10, 11); forged or withdrawn evidence revokes the approval with a recorded reason and stops participation (12); beneficial owners are not collected pending legal advice (13); retention follows D-207 (15); a returning closed account keeps its party after a new review (16); existing records are counted read-only before any mapping (17).
 - **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
 - **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md` (PR #45); Admin Panel and API documentation; this Decision Log.
 - **Effect:** Adds manual foreign verification to the MVP. Delivery follows the existing release order; nothing is activated.
+
+### D-210 — Final identity verification policy for Iranian and foreign users
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-019 — Final Owner Approval")
+- **Decision:**
+  1. Iranian and foreign users follow the same registration, authentication, eligibility, undertaking, organizer and competition workflows; differences are mainly identity documents and verification methods.
+  2. Foreign individuals: personal information, nationality, passport information, passport image, manual verification. Foreign companies: corporate information, registration country and number, registration documents and one verified representative with legal signing authority. Approval or rejection is manual in the Admin Panel during the MVP.
+  3. Both groups use Iranian mobile numbers with mandatory SMS verification during the MVP.
+  4. Manual document verification replaces automated international verification, not mandatory security or identity controls.
+  5. Deferred until after the MVP: international mobile numbers, international SMS, automated international identity verification, automated document authenticity checks, corporate organizational hierarchies.
+- **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
+- **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
+- **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.

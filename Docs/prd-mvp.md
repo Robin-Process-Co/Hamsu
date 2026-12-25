@@ -97,7 +97,7 @@ One verified representative with legal signing authority per company accepts und
 
 ### Foreign individuals and companies (D-209)
 
-In the MVP, with passport or foreign company documents reviewed manually in the Admin Panel. Automated international verification is deferred. Foreign mobile numbers and international SMS are a separate open decision.
+In the MVP, with passport or foreign company documents reviewed manually in the Admin Panel. Automated international verification is deferred. Iranian and foreign users both use Iranian mobile numbers with mandatory SMS verification (D-210); international numbers and international SMS are deferred.
 
 ## 4. Actors, accounts, and authorization
 
