@@ -2634,3 +2634,18 @@ This section records explicit product-owner decisions that amend documentation a
   5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
 - **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Records directives. Changes no permission or setting until implemented and released.
+
+### D-187 — Backup, restore and disaster recovery
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-012: Backup, Restore and Disaster Recovery")
+- **Decision:**
+  1. Backup, restore and disaster recovery are managed in the existing Admin Panel: manual and scheduled backups, configurable schedules, retention and remote destination over SFTP or FTPS (never plain FTP), inventory, integrity verification, authorized restore, history, failure alerts, capacity monitoring and recovery readiness reporting. The Super Admin may manage them, under the safety controls. Routine changes need no redeployment.
+  2. Coverage includes all databases, identity and Keycloak data and configuration, marketplace, competition, contract, financial, communication and support data, uploaded files, platform and infrastructure configuration, Vault data and recovery material, and audit records. No coverage is claimed without evidence.
+  3. Sensitive backups are encrypted; the remote server identity is verified; destination credentials are in Vault; destination changes and transfers are access-controlled with least privilege; recovery keys are kept apart from the primary server with an authorized off-server custody procedure; secrets never appear in chat, code, logs or documents.
+  4. A restore requires integrity and version compatibility checks, explicit scope, impact assessment, operator confirmation, pre-restore checks, maintenance and concurrency control, post-restore validation and audit. No destructive restore of the active environment without specific authorization. A recovery procedure works without the Admin Panel or application.
+  5. Development-stage testing is done now on existing and isolated infrastructure with synthetic data where appropriate; simulated, isolated and real acceptance are reported apart.
+  6. The owner provides an independent backup server before production; it is not required or requested during development. The production gate is in `implementation-readiness.md` §6.6.
+- **Affected documents:** `operations-runbooks.md`; `rbac.md`; `implementation-readiness.md` §6.5 and §6.6; TASK 17; this Decision Log.
+- **Effect:** Approves policy. Production recovery readiness is not claimed.

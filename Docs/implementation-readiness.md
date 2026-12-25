@@ -347,6 +347,7 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 | Dependency | State | Blocks | Does not block |
 |---|---|---|---|
 | Server in Iran (IranAccess restrictions) | Not provisioned; owner provisions it when the project is ready | Live Iranian provider calls and live identity acceptance | Implementation, deployment preparation, simulated tests, unrelated releases |
+| Independent backup server (D-187) | Owner provides it before production | Remote backup verification and production recovery acceptance | Backup and restore implementation and isolated tests |
 | Finnotech scopes `facility:shahkar:get`, `facility:finnotext-otp:post`, `kyb:authorized-signatories:get` | Not in the contracted list recorded on 2026-12-21 | Mobile ownership match, Finnotext SMS, company signing authority | As above |
 | Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
 | Magfa live connectivity, delivery acceptance and service-line eligibility (account purchased and funded) | Waits for the Iranian server; line status not confirmed | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off |
@@ -356,6 +357,8 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 ### 6.6 Pre-launch gates
 
 - [ ] **Make the repository private (D-183)** before the official public launch. Evaluate first: subscription need and cost (owner approval), branch protection, CI/CD availability and limits, deployment access and credentials, secret scanning and push protection, collaborators and permissions, and sensitive information already exposed while public.
+
+- [ ] **Disaster recovery (D-187)** before production operation: independent backup server provisioned; secure remote connectivity; off-server recovery-key custody; real remote backup verified; Vault backup and recovery verified; isolated end-to-end recovery exercise completed and documented.
 
 ### 6.7 Recorded release approvals
 
