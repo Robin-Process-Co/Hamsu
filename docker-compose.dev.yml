@@ -438,16 +438,23 @@ services:
       SERVICE_NAME: notification-service
       PORT: "3005"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/notification
-      REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/4
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
+      # Everything user- or recipient-facing is off. A switch is a literal: turning one on is a reviewed change.
+      NOTIFICATION_EMAIL_ENABLED: "false"
+      CONTACT_VERIFICATION_ENABLED: "false"
+      RETENTION_CLEANUP_ENABLED: "false"
+      TEMPLATE_PUBLICATION_ENABLED: "false"
+      CUSTOMER_SUPPORT_ENABLED: "false"
+      MAGFA_SMS_ENABLED: "false"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       # No SMTP password here: it comes only from Vault (docker-compose.vault.yml).
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
-      # SMS provider mapping OPEN (D-121); resolve dynamically when SMS capability is built (D-127)
-      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      # Main session checks; the notification center (M08) stays off until it is activated.
+      IDENTITY_BASE_URL: http://identity-service:3001
+      NOTIFICATION_CENTER_ENABLED: "false"
     volumes:
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     # No host publish. Kong reaches notification-service:3005 on backend-net.

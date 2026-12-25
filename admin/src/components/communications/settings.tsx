@@ -1,0 +1,261 @@
+/** Organizational contacts, templates with two-person publication, and channel routes. */
+import { useState, type FormEvent } from "react";
+import { normalizeOtpInput } from "../../lib/otp-digits";
+import { Button } from "../ui/Button";
+import { TextArea, TextInput } from "../ui/Field";
+import { Panel } from "../ui/Panel";
+import { StatusBanner } from "../ui/StatusBanner";
+import { TabPanel, Tabs } from "../ui/Tabs";
+import { CommandState, Confirm, DataTable, Gate, Tag, num, useCommand, type Can } from "./kit";
+import { CHANNELS, EVENTS } from "./operations";
+import styles from "./comms.module.css";
+
+export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
+export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
+export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
+export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+
+const reach = (value: string | null, verified: boolean) =>
+  value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
+
+export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember }: {
+  can: Can; contacts: Contact[]; groups: Group[];
+  onAddGroup: (name: string) => Promise<unknown>; onGroupActive: (groupId: string, active: boolean) => Promise<unknown>;
+  onMember: (groupId: string, contactId: string, member: boolean) => Promise<unknown>;
+}) {
+  const [name, setName] = useState("");
+  const [disabling, setDisabling] = useState<Group | null>(null);
+  const command = useCommand();
+  const manage = can("communications:recipients_manage");
+  if (!can("communications:view")) return null;
+  return (
+    <div className={styles.stack}>
+      <CommandState busy={command.busy} unknown={command.unknown} hasText />
+      <Panel title="گروه‌های گیرنده">
+        <p className={styles.muted}>عضویت فقط تعیین می‌کند چه کسی پیام می‌گیرد و هیچ مجوزی نمی‌دهد. پیام تنها به نشانی تأییدشدهٔ گیرندهٔ فعال می‌رود.</p>
+        {groups.map((g) => (
+          <fieldset key={g.groupId} className={styles.channel}>
+            <legend>{g.name} {g.active === false ? <Tag>غیرفعال</Tag> : null}</legend>
+            {contacts.map((c) => (
+              <label key={c.contactId} className={styles.check}>
+                <input type="checkbox" checked={g.members.includes(c.contactId)} disabled={!manage || command.busy}
+                  onChange={(e) => void command.run(() => onMember(g.groupId, c.contactId, e.target.checked))} />
+                {c.label}
+              </label>
+            ))}
+            {manage ? (
+              <div>
+                <Button variant="secondary" disabled={command.busy} onClick={() => (g.active === false ? void command.run(() => onGroupActive(g.groupId, true)) : setDisabling(g))}>
+                  {g.active === false ? `فعال‌سازی «${g.name}»` : `غیرفعال‌سازی «${g.name}»`}
+                </Button>
+              </div>
+            ) : null}
+          </fieldset>
+        ))}
+        {disabling ? (
+          <Confirm text={`«${disabling.name}» تا فعال‌سازی دوباره پیامی دریافت نمی‌کند.`} action="غیرفعال‌سازی گروه" keep="گروه فعال بماند" busy={command.busy}
+            onConfirm={() => { const id = disabling.groupId; setDisabling(null); void command.run(() => onGroupActive(id, false)); }} onCancel={() => setDisabling(null)} />
+        ) : null}
+        {manage ? (
+          <form className={styles.row} noValidate onSubmit={(e) => { e.preventDefault(); if (name.trim()) void command.run(() => onAddGroup(name.trim()), () => setName("")); }}>
+            <TextInput label="نام گروه تازه" value={name} readOnly={command.busy} onChange={(e) => setName(e.target.value)} />
+            <Button type="submit" variant="secondary" disabled={command.busy}>ساخت گروه</Button>
+          </form>
+        ) : null}
+      </Panel>
+    </div>
+  );
+}
+
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
+  can: Can; contacts: Contact[]; groups: Group[];
+  onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
+  onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean;
+  onAdd: (input: { label: string; phone: string; email: string }) => Promise<unknown>; onToggle: (contactId: string) => Promise<unknown>;
+}) {
+  const [form, setForm] = useState({ label: "", phone: "", email: "" });
+  const command = useCommand();
+  const [error, setError] = useState<string | null>(null);
+  const manage = can("communications:recipients_manage");
+  const [deactivating, setDeactivating] = useState<Contact | null>(null);
+  const [pending, setPending] = useState<{ id: string; channel: "sms" | "email"; code: string; wrong: boolean } | null>(null);
+  const verify = (c: Contact) => ([["sms", c.phone, c.phoneVerified], ["email", c.email, c.emailVerified]] as const)
+    .filter(([, value, verified]) => value && !verified && c.active)
+    .map(([channel]) => (
+      <Button key={channel} variant="secondary" disabled={command.busy}
+        onClick={() => void command.run(() => onSendCode(c.contactId, channel), () => setPending({ id: c.contactId, channel, code: "", wrong: false }))}>
+        {channel === "sms" ? "ارسال کد به شماره" : "ارسال کد به ایمیل"}
+      </Button>
+    ));
+  function confirm(event: FormEvent) {
+    event.preventDefault();
+    if (!pending) return;
+    setPending(onConfirm(pending.id, pending.channel, pending.code.trim()) ? null : { ...pending, wrong: true });
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form.label.trim() || (!form.phone.trim() && !form.email.trim())) {
+      setError("نام و دست‌کم یکی از شماره یا ایمیل را وارد کنید.");
+      return;
+    }
+    setError(null);
+    void command.run(() => onAdd(form), () => setForm({ label: "", phone: "", email: "" }));
+  }
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <CommandState busy={command.busy} unknown={command.unknown} hasText />
+        <Panel title="گیرندگان">
+          <DataTable
+            label="گیرندگان" rows={contacts} rowKey={(c) => c.contactId} empty="هنوز گیرنده‌ای ثبت نشده؛ پیامک و ایمیل هشدار ارسال نمی‌شود."
+            columns={[
+              { label: "نام", cell: (c) => c.label },
+              { label: "شماره", cell: (c) => reach(c.phone, c.phoneVerified) },
+              { label: "ایمیل", cell: (c) => reach(c.email, c.emailVerified) },
+              { label: "وضعیت", cell: (c) => <Tag tone={c.active ? "good" : "plain"}>{c.active ? "فعال" : "غیرفعال"}</Tag> },
+              ...(manage ? [{ label: "عملیات", cell: (c: Contact) => <div className={styles.row}><Button variant="secondary" disabled={command.busy} onClick={() => (c.active ? setDeactivating(c) : void command.run(() => onToggle(c.contactId)))}>{c.active ? "غیرفعال‌سازی" : "فعال‌سازی"}</Button>{verify(c)}</div> }] : []),
+            ]}
+          />
+        </Panel>
+        {deactivating ? (
+          <Confirm text={`«${deactivating.label}» دیگر هیچ هشداری دریافت نمی‌کند.`} action="غیرفعال‌سازی گیرنده" keep="فعال بماند" busy={command.busy}
+            onConfirm={() => { const id = deactivating.contactId; setDeactivating(null); void command.run(() => onToggle(id)); }} onCancel={() => setDeactivating(null)} />
+        ) : null}
+        {manage && pending ? (
+          <Panel title="تأیید نشانی گیرنده">
+            <form className={styles.stack} onSubmit={confirm} noValidate>
+              <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به گیرنده را وارد کنید. کد ده دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
+              <div className={styles.row}>
+                <TextInput label="کد تأیید" ltr inputMode="numeric" autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: normalizeOtpInput(e.target.value), wrong: false })} />
+                <Button type="submit" disabled={pending.code.trim().length !== 6}>تأیید</Button>
+                <Button variant="ghost" onClick={() => setPending(null)}>انصراف</Button>
+              </div>
+              {pending.wrong ? <StatusBanner tone="error">کد پذیرفته نشد.</StatusBanner> : null}
+            </form>
+          </Panel>
+        ) : null}
+        {manage ? (
+          <Panel title="افزودن گیرنده">
+            <form className={styles.stack} onSubmit={submit} noValidate>
+              <div className={styles.row}>
+                <TextInput label="نام یا سمت" requirement="required" value={form.label} readOnly={command.busy} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+                <TextInput label="شماره همراه" requirement="conditional" ltr inputMode="tel" value={form.phone} readOnly={command.busy} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <TextInput label="ایمیل سازمانی" requirement="conditional" ltr type="email" value={form.email} readOnly={command.busy} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
+              {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+              <p className={styles.muted}>گیرنده تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. ارسال کد تا فعال‌سازی صریح بسته است.</p>
+              <div><Button type="submit" disabled={command.busy}>ثبت گیرنده</Button></div>
+            </form>
+          </Panel>
+        ) : null}
+        <Panel title="گروه‌ها">
+          <DataTable
+            label="گروه‌های گیرنده" rows={groups} rowKey={(g) => g.groupId} empty="گروهی ساخته نشده است."
+            columns={[
+              { label: "گروه", cell: (g) => g.name },
+              { label: "اعضا", cell: (g) => contacts.filter((c) => g.members.includes(c.contactId)).map((c) => c.label).join("، ") || "—" },
+              { label: "تعداد", cell: (g) => num(g.members.length) },
+            ]}
+          />
+        </Panel>
+      </div>
+    </Gate>
+  );
+}
+
+export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish }: {
+  can: Can; templates: Template[]; publicationOpen: boolean;
+  onSaveDraft: (templateKey: string, channel: Template["channel"], body: string) => Promise<unknown>;
+  onPublish: (template: Template) => Promise<unknown>;
+}) {
+  const [channel, setChannel] = useState<Template["channel"]>("sms");
+  const [editing, setEditing] = useState<{ key: string; body: string; saved: string } | null>(null);
+  const command = useCommand();
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
+  // Leaving an edited text asks first.
+  const leave = (next: () => void) => {
+    if (command.busy) return;
+    command.reset();
+    if (editing && editing.body !== editing.saved) setDiscard(() => next);
+    else next();
+  };
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود و انتشار تا فعال‌سازی صریح بسته است.</p>
+        <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
+          items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
+        {discard ? (
+          <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
+            onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />
+        ) : null}
+        <CommandState busy={command.busy} unknown={command.unknown} hasText={!!editing} />
+        <TabPanel idBase="template" id={channel} active>
+          <div className={styles.stack}>
+            {templates.filter((t) => t.channel === channel).map((t) => (
+              <Panel key={`${t.templateKey}-${t.version}`} title={EVENTS[t.templateKey] ?? t.templateKey}>
+                <div className={styles.stack}>
+                  <p className={styles.muted}>
+                    <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
+                  </p>
+                  {t.subject ? <strong>{t.subject}</strong> : null}
+                  <p>{t.body}</p>
+                  {editing?.key === `${t.templateKey}-${t.version}` ? (
+                    <>
+                      <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy}
+                        onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
+                      <div className={styles.row}>
+                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void command.run(() => onSaveDraft(t.templateKey, channel, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
+                        <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className={styles.row}>
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => setEditing({ key: `${t.templateKey}-${t.version}`, body: t.body, saved: t.body }))}>ویرایش در پیش‌نویس</Button> : null}
+                      {t.status === "draft" && can("communications:templates_publish") ? (
+                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => void command.run(() => onPublish(t))}>انتشار</Button>
+                      ) : null}
+                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
+                    </div>
+                  )}
+                </div>
+              </Panel>
+            ))}
+          </div>
+        </TabPanel>
+      </div>
+    </Gate>
+  );
+}
+
+export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: Group[]; routes: Route[]; onToggle: (route: Route) => Promise<unknown> }) {
+  const manage = can("communications:channels_manage");
+  const command = useCommand();
+  return (
+    <Gate allowed={can("communications:view")} permission="communications:view">
+      <div className={styles.stack}>
+        <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
+        <CommandState busy={command.busy} unknown={command.unknown} />
+        {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
+        {Object.entries(EVENTS).filter(([eventType]) => eventType.startsWith("config.") && eventType !== "config.sync_reminder" && eventType !== "config.sync_recovered" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
+          <Panel key={eventType} title={label}>
+            {(["sms", "email"] as const).map((channel) => (
+              <fieldset key={channel} className={styles.channel}>
+                <legend>{CHANNELS[channel]}</legend>
+                {groups.map((g) => {
+                  const on = routes.some((r) => r.eventType === eventType && r.channel === channel && r.groupId === g.groupId);
+                  return (
+                    <label key={g.groupId} className={styles.check}>
+                      <input type="checkbox" checked={on} disabled={!manage || command.busy} onChange={() => void command.run(() => onToggle({ eventType, groupId: g.groupId, channel }))} />
+                      {g.name}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ))}
+          </Panel>
+        ))}
+      </div>
+    </Gate>
+  );
+}

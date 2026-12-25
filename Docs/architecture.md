@@ -103,6 +103,8 @@ Responsibilities:
 - In-app, email, and SMS communication.
 - Transactional, security, and informational messages.
 - Asynchronous processing under the notification policy.
+- General customer support tickets and conversations, as a separate module and tables (Decision D-173). Identity verification support cases stay in `identity-service`.
+- The organizational operational contact registry and the delivery of operational alerts (Decision D-173).
 
 Database: `PG-notification`.
 
@@ -453,6 +455,8 @@ Use Docker secrets or Vault. Do not commit secrets or environment files containi
 The deployment baseline also allows an external `.env` file injected through deployment tooling or an external volume. Choosing among Docker Secrets, Vault, or approved external `.env` injection is an **environment bring-up** choice under Decision **D-127** (non-blocking for the documentation gate). Prefer Docker Secrets for Compose-managed secrets where practical; do not commit secret values to the repository.
 
 **Finnotech credentials (D-139, amended 2026-12-21):** Vault KV v2 is authoritative. Admin writes `secret/<FINNOTECH_VAULT_PATH>/config` with check-and-set through AppRole `finnotech-admin`. `identity-service` reads it and writes only the rotated-token entry `.../tokens` through AppRole `finnotech-identity`. Both read their AppRole files from read-only mounts (`FINNOTECH_VAULT_ROLE_ID_FILE`, `FINNOTECH_VAULT_SECRET_ID_FILE`) and cache the bundle for at most 5 seconds. No credential is kept in process environment, files, or the application database.
+
+**Operational SMS providers (D-171; Finnotech and Magfa):** reached only through the provider adapter of `notification-service`, over outbound HTTPS, with credentials from Vault and off by default. The authentication OTP path of `identity-service` is separate and unchanged. Contracts, design and open points: `proposals/T15-communications.md` §3A. The Magfa adapter is built and off by default; no Finnotech operational adapter exists.
 
 **Decision D-122 — SMTP email credentials:** Authentication/recovery email uses SMTP. SMTP hostname, username, password, and related secret values must be supplied only through the approved secure secret-delivery path chosen for the environment (Docker Secrets, Vault, or approved environment-secret store under this section). Those values must not appear in chat, Decision Log entries, or source control. Selecting SMTP as the email integration does not by itself invent a single secret-delivery product if more than one approved option remains documented here.
 

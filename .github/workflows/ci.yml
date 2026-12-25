@@ -383,6 +383,8 @@ jobs:
           npm ci
           node src/lib/market-admin-policy.test.cjs
           node src/lib/config-admin-policy.test.cjs
+          node src/lib/communications-command.test.cjs
+          node src/lib/support-policy-form.test.cjs
 
   # The migration script of deploy-vps, from the versions of the release before.
   marketplace-flyway:
@@ -543,3 +545,112 @@ jobs:
           ADMIN_DB_OWNER_URL: postgres://hamsu:test@localhost:5432/admin
           IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
           IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity
+
+  # TASK 15: browser acceptance of the communication previews (synthetic data, loopback only).
+  communications-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            admin/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: bash frontend/design-review/build.sh frontend "$RUNNER_TEMP/main-review"
+      - run: bash admin/design-review/build.sh admin "$RUNNER_TEMP/admin-review"
+      - name: Serve on loopback and run
+        env:
+          MAIN_URL: http://127.0.0.1:3000/
+          ADMIN_URL: http://127.0.0.1:3100
+          GITHUB_SHA_TESTED: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          (cd "$RUNNER_TEMP/main-review" && nohup python3 -m http.server 3000 --bind 127.0.0.1 > /tmp/main.log 2>&1 &)
+          (cd "$RUNNER_TEMP/admin-review" && PORT=3100 nohup npx next start -p 3100 -H 127.0.0.1 > /tmp/admin.log 2>&1 &)
+          for url in "$MAIN_URL" "$ADMIN_URL/login"; do
+            for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
+          done
+          node infra/scripts/communications-review.e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: communications-review
+          path: review-evidence
+          # D-212: at most two days; the script checks each screenshot before writing it.
+          retention-days: 2
+
+  notification:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+        env:
+          POSTGRES_USER: hamsu
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: notification
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hamsu -d notification"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
+        ports:
+          - 5672:5672
+          # Management API, used by one test to close a connection from outside.
+          - 15672:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
+    env:
+      FLYWAY_IMAGE: flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Flyway — V1 baseline, upgrade, repeat and validate
+        run: |
+          set -euo pipefail
+          fly() {
+            docker run --rm --network host \
+              -v "$PWD/services/notification-service/flyway/sql:/flyway/sql:ro" \
+              "$FLYWAY_IMAGE" \
+              -url="jdbc:postgresql://localhost:5432/notification" -user=hamsu -password=test \
+              -locations=filesystem:/flyway/sql "$@"
+          }
+          fly -target=1 migrate
+          fly migrate
+          fly migrate | tee /tmp/flyway-repeat.log
+          grep -q "No migration necessary" /tmp/flyway-repeat.log
+          fly validate
+          # No template is active after a fresh or upgraded database: the wording is unapproved.
+          active=$(docker exec -e PGPASSWORD=test "${{ job.services.postgres.id }}" \
+            psql -U hamsu -d notification -At -c "SELECT count(*) FROM notification_template WHERE status = 'active'")
+          test "$active" = "0"
+      - run: npm ci
+      - run: npm run build:shared
+      - run: npm run lint -w @hamsu/notification-service
+      - run: npm test -w @hamsu/notification-service
+      - run: npm run test:integration -w @hamsu/notification-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/notification
+          RABBITMQ_URL: amqp://guest:guest@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
+      - run: npm run build -w @hamsu/notification-service
+      - name: Independent monitor evaluation (synthetic answers)
+        run: node --test infra/scripts/notification-monitor.test.mjs

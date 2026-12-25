@@ -49,6 +49,26 @@ export const CONFIG_APPROVE = "config:approve";
 export const CONFIG_PUBLISH = "config:publish";
 
 /**
+ * TASK 15 communications and support keys (D-173, approved 2026-12-24). No role holds them by
+ * default, `super_admin` included. The permissions page grants them only where
+ * `COMMUNICATION_GRANTS_ENABLED=true`, which stays unset until acceptance (owner decision of 2026-12-25).
+ */
+export const COMMUNICATION_PERMISSIONS: readonly string[] = [
+  "communications:view",
+  "communications:recipients_manage",
+  "communications:templates_manage",
+  "communications:templates_publish",
+  "communications:channels_manage",
+  "communications:delivery_view",
+  "communications:delivery_retry",
+  "support:view",
+  "support:handle",
+  "support:assign",
+  "support:manage",
+  "support:reports_view",
+];
+
+/**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
  */
@@ -70,6 +90,8 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   CONFIG_MANAGE,
   CONFIG_APPROVE,
   CONFIG_PUBLISH,
+  // Canonical grant workflow, closed by default until the acceptance gates pass.
+  ...(process.env.COMMUNICATION_GRANTS_ENABLED === "true" ? COMMUNICATION_PERMISSIONS : []),
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */
@@ -124,6 +146,7 @@ export const DELEGABLE_WITHOUT_GRANT_INTERFACE: readonly string[] = [
   "organizer:clear_under_review", // §15
   "organizer:reset_self_cancel_count", // D-081
   "payment:confirm", // D-005
+  ...COMMUNICATION_PERMISSIONS, // D-173
 ];
 
 export type PermissionCatalog = {

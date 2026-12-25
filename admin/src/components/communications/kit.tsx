@@ -1,0 +1,126 @@
+/**
+ * Presentation pieces of the Admin communication pages (TASK 15). Data and commands arrive as
+ * props; nothing here calls an API. A hidden control is never the authorization: the service
+ * checks the key of every operation again.
+ */
+import Link from "next/link";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Button } from "../ui/Button";
+import { StatusBanner } from "../ui/StatusBanner";
+import { formatAdminDateTime } from "../../lib/admin-date";
+import styles from "./comms.module.css";
+
+export type Can = (key: string) => boolean;
+
+export const SECTIONS = [
+  { id: "overview", note: "رخدادهای باز و ارسال‌های ناموفق", label: "نمای کلی ارتباطات" },
+  { id: "incidents", note: "تاریخچهٔ اختلال همگام‌سازی و یادآوری", label: "رخدادها" },
+  { id: "contacts", note: "گیرندگان هشدار، گروه‌ها و تأیید نشانی", label: "گیرندگان" },
+  { id: "templates", note: "متن پیام‌ها و انتشار دونفره", label: "قالب‌ها" },
+  { id: "routing", note: "تعیین گروه گیرنده برای هر رخداد و کانال", label: "مسیر کانال‌ها" },
+  { id: "delivery", note: "وضعیت هر ارسال و علت آن", label: "پایش تحویل" },
+  { id: "support", note: "تیکت‌های ارجاع‌شده و بدون مسئول", label: "صندوق پشتیبانی" },
+  { id: "service-levels", note: "تقویم کاری، زمان پاسخ، دسته‌ها و تشدید", label: "تقویم و زمان پاسخ" },
+  { id: "reports", note: "شمار تیکت‌ها بر پایهٔ وضعیت", label: "گزارش پشتیبانی" },
+] as const;
+export type SectionId = (typeof SECTIONS)[number]["id"];
+
+export function SectionLinks({ current }: { current: SectionId }) {
+  return (
+    <nav className={styles.links} aria-label="بخش‌های ارتباطات">
+      {SECTIONS.map((s) => (
+        <Link key={s.id} href={`/communications/${s.id}`} aria-current={s.id === current ? "page" : undefined}>{s.label}</Link>
+      ))}
+    </nav>
+  );
+}
+
+const CAPABILITY: Record<string, string> = {
+  "communications:view": "دیدن ارتباطات", "communications:recipients_manage": "مدیریت گیرندگان",
+  "communications:templates_manage": "نگارش قالب‌ها", "communications:templates_publish": "انتشار قالب‌ها",
+  "communications:channels_manage": "مدیریت مسیر کانال‌ها", "communications:delivery_view": "دیدن پایش تحویل",
+  "communications:delivery_retry": "ارسال دوباره", "support:view": "دیدن تیکت‌ها", "support:handle": "رسیدگی به تیکت‌ها",
+  "support:assign": "ارجاع تیکت‌ها", "support:manage": "مدیریت پشتیبانی", "support:reports_view": "دیدن گزارش پشتیبانی",
+};
+
+/** One command at a time; a command that is not confirmed is never reported as not executed. */
+export function useCommand() {
+  const [busy, setBusy] = useState(false);
+  const [unknown, setUnknown] = useState(false);
+  async function run(command: () => Promise<unknown>, done?: () => void) {
+    if (busy) return;
+    setBusy(true);
+    setUnknown(false);
+    try {
+      await command();
+      done?.();
+    } catch {
+      setUnknown(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, unknown, run, reset: () => setUnknown(false) };
+}
+
+export function CommandState({ busy, unknown, hasText = false }: { busy: boolean; unknown: boolean; hasText?: boolean }) {
+  if (busy) return <p className={styles.muted} role="status">در حال ثبت…</p>;
+  return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.{hasText ? " متن شما پاک نشده است." : ""}</StatusBanner> : null;
+}
+
+/** Says what an action does before it is done. */
+export function Confirm({ text, action, keep, busy, onConfirm, onCancel }: { text: string; action: string; keep: string; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+  // Read while rendering: the cancel button takes focus before any effect runs.
+  const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
+  useEffect(() => () => { if (opener?.isConnected) opener.focus(); }, [opener]);
+  const textId = useId();
+  return (
+    <div className={styles.stack} role="alertdialog" aria-label={action} aria-describedby={textId}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      <StatusBanner tone="warning"><span id={textId}>{text}</span></StatusBanner>
+      <div className={styles.row}>
+        <Button disabled={busy} onClick={onConfirm}>{action}</Button>
+        <Button variant="ghost" autoFocus onClick={onCancel}>{keep}</Button>
+      </div>
+    </div>
+  );
+}
+
+export function Gate({ allowed, permission, children }: { allowed: boolean; permission: string; children: ReactNode }) {
+  if (allowed) return <>{children}</>;
+  return (
+    <StatusBanner tone="warning">
+      برای دیدن این بخش مجوز صریح «{CAPABILITY[permission] ?? permission}» لازم است.
+    </StatusBanner>
+  );
+}
+
+export type Tone = "good" | "warn" | "bad" | "plain";
+export const Tag = ({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) => (
+  <span className={styles.tag} data-tone={tone}>{children}</span>
+);
+
+export type Column<T> = { label: string; cell: (row: T) => ReactNode };
+
+/** A table that becomes labelled cards on a narrow screen. */
+export function DataTable<T>({ label, rows, columns, rowKey, empty }: {
+  label: string; rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string; empty: string;
+}) {
+  if (!rows.length) return <p className={styles.muted}>{empty}</p>;
+  return (
+    <div className={styles.wrapTable} role="region" aria-label={label} tabIndex={0}>
+      <table className={styles.table} role="table">
+        <thead role="rowgroup"><tr role="row">{columns.map((c) => <th key={c.label} role="columnheader" scope="col">{c.label}</th>)}</tr></thead>
+        <tbody role="rowgroup">
+          {rows.map((row) => (
+            <tr key={rowKey(row)} role="row">{columns.map((c) => <td key={c.label} role="cell" data-label={c.label}><span>{c.cell(row)}</span></td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const number = new Intl.NumberFormat("fa-IR");
+export const num = (value: number) => number.format(value);
+export const when = (iso: string | null) => formatAdminDateTime(iso);

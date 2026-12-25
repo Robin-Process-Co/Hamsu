@@ -81,6 +81,7 @@ Authorized administrators configure active channels by category or specific even
 - Critical transactional notification classes (Decision D-080) default to **in-app and email**.
 - **SMS** is Admin-configurable per template/class and is **off by default**, except where an administrator explicitly enables SMS (including for security/auth if desired).
 - **Decision D-171:** SMS is a mandatory channel for configuration-synchronization alerts to operators (`config.sync_stale`, `config.sync_blocked`, `config.sync_recovered`; D-157). Providers: Magfa (default, D-139 amendment 2026-12-25) and Finnotech. One alert per incident and level, a recovery notice once, and delivery status per recipient; the event contract (payload version 2: incident id, dedupe key, severity, affected service, configuration version, failure duration, recovery) is `Docs/proposals/CFG-operational-configuration.md` §14. The recipient list, provider contracts and credentials are not decided; nothing is sent until they are. An emitted alert is not a delivered one.
+- Provider contracts (documentation received and reviewed 2026-12-25) and their limits: `proposals/T15-communications.md` §3A.
 - Recipient eligibility, subscription independence of essential messages, and identity masking still apply.
 - Web Push remains best-effort only and is **not** a default critical channel or substitute for in-app/email.
 
@@ -273,6 +274,15 @@ Record critical communication triggers, administrative template overrides, confi
 Delivery monitoring records and the shared Audit Log have different purposes. Audit Log retention must not be applied as the delivery-report retention policy; D-133 settles **180-day** automatic deletion for registration email delivery-report rows only.
 
 Dispatch failures, queue problems, and provider errors require operational monitoring under the architecture and administrative specifications. They are not automatically participant-facing business notices or changes to the underlying business state. Broader non-registration dispatch monitoring beyond D-133 remains separately scoped.
+
+## 10a. Operational alerts, contacts and support messages (Decisions D-173, D-178)
+
+- **Reminder:** one per incident, due 60 minutes after the observation time of its first alert (`stale`, or `blocked` if no `stale` arrived). It goes to the recipients of the current level. A recovered incident gets none.
+- **Recovery:** Admin in-app, SMS and email, to those the incident's earlier alerts addressed and who are still active, verified and routed. It has no route of its own.
+- **Cancellation:** unsent failure alerts and reminders of a recovered incident become `cancelled` with time and reason. A message a provider already took, or with an unknown outcome, keeps that state.
+- **Before every send** (queued records included, also after a channel is switched on): the record is unexpired and not cancelled; its incident has not recovered (the recovery notice excepted); the contact is active, verified and still routed; its template revision is still the published one (`TEMPLATE_SUPERSEDED` otherwise); email is switched on; SMS has a bound adapter (none is). An `unknown` outcome is never retried, and one record exists per event, incident, recipient and channel. A message already in flight when the recovery arrives cannot be recalled.
+- **Templates:** only a published version is rendered. Without one, the record is `failed` with `TEMPLATE_NOT_APPROVED`; the incident itself is still recorded.
+- **Retention:** 180 days from the last change of a final record (`accepted`, `delivered`, `failed`, `expired`, `cancelled`), including Main in-app items. `pending`, `sending` and `unknown` are kept. A hold on a record or incident stops deletion. Cleanup runs only with `RETENTION_CLEANUP_ENABLED`.
 
 ## 10. Outstanding decisions and verification limits
 

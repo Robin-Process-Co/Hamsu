@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # marketplace-flyway-dev.sh and the synchronization check of postdeploy-verify.sh against a real
 # PostgreSQL that starts at the versions of the release before (opportunity 6, competition 6,
-# config 1). CI or an isolated Linux host. Everything is disposable.
+# config 1, notification empty). CI or an isolated Linux host. Everything is disposable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -23,8 +23,10 @@ for _ in $(seq 1 60); do docker exec "$P-postgres" psql -h 127.0.0.1 -U hamsu -d
 
 db() { docker exec -i "$P-postgres" psql -U hamsu -v ON_ERROR_STOP=1 -qAt -d "$@"; }
 versions() { for d in opportunity competition config; do db $d -c "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success"; done | xargs; }
-# Puts the three databases back to the state of the release before.
-reset() { local d; for d in opportunity competition config; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
+# notification had no migration run: it has no history before this release.
+notification() { db notification -c "SELECT CASE WHEN to_regclass('public.flyway_schema_history') IS NULL THEN 0 ELSE 1 END"; }
+# Puts the databases back to the state of the release before.
+reset() { local d; for d in opportunity competition config notification; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
 
 # The script talks to Compose only for PostgreSQL; any other service answers "yes".
 printf '%s\n' '#!/usr/bin/env bash' 'shift 2; service="$1"; shift' \
@@ -45,6 +47,7 @@ for entry in opportunity:6 competition:6 config:1; do
   docker run --rm --network "$P" -e FLYWAY_PASSWORD -v "$ROOT/services/$d-service/flyway/sql:/flyway/sql:ro" "$BASE" \
     -url="jdbc:postgresql://postgres:5432/before_$d" -user=hamsu -locations=filesystem:/flyway/sql -target="${entry#*:}" migrate >/dev/null
 done
+db hamsu -c "CREATE DATABASE before_notification"
 db hamsu -c "CREATE DATABASE identity"
 db identity -c "CREATE TABLE operator_token_use (jti TEXT)"
 
@@ -72,10 +75,13 @@ db config -c "CREATE TABLE unknown_origin (id INT)"
 check "objects without history stop the release" "stop yes" "$(migrate) $(says 'objects without Flyway history')"
 
 reset
-check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
-check "the check migrates nothing" "6 6 1" "$(versions)"
+check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+check "the check migrates nothing" "6 6 1 0" "$(versions) $(notification)"
 latest=$(for d in opportunity competition config; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
 check "the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+check "notification is migrated from an empty database" \
+  "$(ls "$ROOT/services/notification-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1)" \
+  "$(db notification -c "SELECT max(version::int) FROM flyway_schema_history WHERE success")"
 # Trading parties (D-172): a record from before them stops the release, a draft too; later ones do not.
 draft="${opportunity/\'Published\'/\'Draft\'}"
 db opportunity -c "${draft/, 1, now(),/, 1, NULL,}"
@@ -93,7 +99,7 @@ for entry in "opportunity|opportunity|$opportunity" "competition|competition_opp
   db "$d" -c "$sql"
   check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
   db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
-  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
 done
 
 # The final check of a deployment reads the synchronization state.

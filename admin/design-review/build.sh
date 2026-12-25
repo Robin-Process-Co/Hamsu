@@ -22,6 +22,15 @@ rm -rf "$work/src/pages/api"
 mkdir -p "$work/src/pages/api"
 cp "$src_dir/design-review/synthetic-api.ts" "$work/src/pages/api/[...path].ts"
 
+# Preview-only pages (TASK 15). A preview never replaces a real page.
+if [ -d "$src_dir/design-review/pages" ]; then
+  (cd "$src_dir/design-review/pages" && find . -type f) | while read -r page; do
+    [ ! -e "$work/src/pages/$page" ] || { echo "preview page would hide a real page: $page" >&2; exit 1; }
+    mkdir -p "$work/src/pages/$(dirname "$page")"
+    cp "$src_dir/design-review/pages/$page" "$work/src/pages/$page"
+  done
+fi
+
 cat > "$work/src/pages/_app.tsx" <<'APP'
 import type { AppProps } from "next/app";
 import Head from "next/head";

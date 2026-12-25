@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-service, competition-service and config-service (D-084).
+# Development Flyway migrations for opportunity-, competition-, config- and notification-service (D-084).
 # Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
@@ -26,7 +26,7 @@ COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/dock
 NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition config)
+SERVICES=(opportunity competition config notification)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
@@ -84,7 +84,7 @@ for service in "${SERVICES[@]}"; do
   fi
   # V8 binds fee conditions at publication and never afterwards, and the first synchronization
   # replaces hand-placed settings. Existing rows need a decision of the owner first.
-  if [[ "$service" != config && "$before" -ge 2 && "$before" -lt 8 ]]; then
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 2 && "$before" -lt 8 ]]; then
     case "$service" in
       opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
       competition) published="SELECT count(*) FROM competition_opportunity" ;;
@@ -96,7 +96,7 @@ for service in "${SERVICES[@]}"; do
   fi
   # From V8 on, a published record always carries its fee conditions (D-155). One without them
   # can never be activated, offered on or allocated, so it stops the release for a decision.
-  if [[ "$service" != config && "$before" -ge 8 ]]; then
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 8 ]]; then
     case "$service" in
       opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;
       competition) unbound="SELECT count(*) FROM competition_opportunity WHERE fee_conditions IS NULL" ;;

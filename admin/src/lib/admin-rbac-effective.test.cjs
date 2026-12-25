@@ -144,6 +144,25 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "the singleton keeps fx:resolve_hold");
     // Grant-interface keys are a subset of the delegable keys.
     for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.hasGrantInterface(k) && C(k) === "delegable", `${k} has a grant interface`);
+    // D-173: approved, but no default holds them and no grant page lists them yet.
+    assert.equal(rbac.COMMUNICATION_PERMISSIONS.length, 12);
+    for (const k of rbac.COMMUNICATION_PERMISSIONS) {
+      assert.equal(C(k), "delegable", k);
+      assert.equal(rbac.hasGrantInterface(k), false, k);
+    }
+    // The grant page lists them only where the deployment switch says exactly "true".
+    const file = require.resolve("./admin-rbac.ts");
+    const closed = require.cache[file];
+    delete require.cache[file];
+    process.env.COMMUNICATION_GRANTS_ENABLED = "true";
+    try {
+      const open = require("./admin-rbac.ts");
+      for (const k of rbac.COMMUNICATION_PERMISSIONS) assert.ok(open.hasGrantInterface(k), k);
+      assert.ok(!open.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions.some((k) => open.COMMUNICATION_PERMISSIONS.includes(k)));
+    } finally {
+      delete process.env.COMMUNICATION_GRANTS_ENABLED;
+      require.cache[file] = closed;
+    }
     // D-149 catalogue and document keys (TASK 14; checked here against a synthetic catalog): never granted implicitly, also not
     // to the Super Admin, and refused until their decision adds them to the catalog.
     const d149 = ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review"];

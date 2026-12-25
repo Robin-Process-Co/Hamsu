@@ -2471,6 +2471,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
+- **Note 2026-12-25 (owner instruction; no new decision):** the official documentation of both providers is received and reviewed; the reference is `proposals/T15-communications.md` §3A. Magfa documents a send, lookup and delivery-status contract. The Finnotech material holds no operational SMS operation within the contracted scopes. Nothing is built or activated; provider priority and failover stay open.
 - **Amendment 2026-12-25 (owner instruction):** Magfa is the default SMS provider (D-139 amendment of the same date). No automatic failover or duplicate send without an approved policy. The recipient list, provider credentials and live activation remain open.
 
 ### D-161 — Verifiable operator identity in Admin command APIs
@@ -2614,6 +2615,57 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, owner approvals of OD-019):** one immutable canonical identity per person or company, renewal and reactivation as D-221 to D-223 state; D-223 settles the return of a closed account and D-221 the effect of passport expiry.
 - **Affected documents:** `proposals/trading-party-identity.md`; `proposals/international-identity.md`; `proposals/financial-services-identity-contract.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E to §2.2H, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
 - **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
+
+
+### D-173 — Communications and support architecture; organizational operational contacts
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit TASK 15 instructions: "Option A — Organizational Operational Contacts" and "Plan approval and implementation authorization" §1, §3, §5, §6, §7)
+- **Decision:**
+  1. `notification-service` is the one notification implementation. General customer support and its conversations are logically separate modules and tables inside it. No new service is added. The identity verification support cases of `identity-service` are unchanged.
+  2. Operational alert recipients are organizational contacts in a registry of `notification-service`, independent of Admin operator identities. They are grouped, and routed per event and channel. Nobody is hardcoded or enrolled automatically, and no personal contact data is copied from the Admin identity database. Main services do not read the Admin database.
+  3. Contact values are encrypted at rest with keys from the approved secret store, masked in ordinary responses, and left out of logs and audit records. Administration is an authorized, audited Admin command under D-161.
+  4. Configuration synchronization incidents (D-157, D-171) are delivered in-app (Admin), by SMS and by organizational email. `notification-service` enforces no marketplace restriction.
+  5. An SMS or email whose outcome is unknown is not resent and not moved to another provider automatically. Acceptance by a provider is not delivery.
+  6. Secure attachments reuse the existing storage and scanner adapters. Marketplace limits (D-148, D-156) do not become support limits.
+- **Amendment 2026-12-24 (owner, "TASK 15 permission approval and continued execution" §1):** the 12 `communications:*` and `support:*` keys are approved with the boundaries in `rbac.md` §15. No role holds them by default, `super_admin` included (for `super_admin` superseded by D-189 on 2026-12-25). Approval authorizes no grant, activation or deployment.
+- **Explicitly unresolved (not settled here):** the contact verification mechanism; repeat and escalation policy; primary SMS provider and provider failover; support policies; the recipient list (`proposals/T15-communications.md`).
+- **Affected documents:** `architecture.md` §2.5; `data-models.md` §7; `proposals/T15-communications.md`; this Decision Log.
+- **Effect:** Gives general support and operational contacts an owner. Adds no permission, recipient or provider contract.
+
+### D-178 — Communications and support operating policies
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner ("TASK 15 final owner decisions and execution directive")
+- **Decision:**
+  1. Organizational mobile numbers and email addresses are verified by a code sent to that channel. Changing an address ends its verification. Unverified contacts receive no operational alert. This is not the authentication OTP.
+  2. An unresolved incident gets one additional reminder after 60 minutes. The 60, 300 and 900 second behavior of D-157 and D-171 is unchanged.
+  3. Recovery is announced on Admin in-app, SMS and organizational email, once per incident, recipient and channel. Delivery changes no business restriction.
+  4. Unsent failure alerts of a resolved incident are cancelled; history is kept.
+  5. RabbitMQ and `notification-service` are monitored from outside `notification-service`.
+  6. A template is published by an authorized operator who neither created nor edited the revision. The version 1 alert texts are drafts until their wording is approved.
+  7. Delivery records are kept 180 days.
+  8. Support tickets and conversations are kept two years after closure; a reopened ticket is not deleted.
+  9. A resolved ticket can be reopened within seven days.
+  10. Tickets are assigned manually.
+  11. Support conversation is asynchronous; live chat is a later evaluation.
+  12. An organization ticket is visible to its authorized creator and to representatives given explicit access; membership alone gives none.
+  13. Support attachments: PDF, JPG, JPEG, PNG; at most 5 per ticket and 5,242,880 bytes each.
+  14. At most two simultaneous support uploads per account.
+  15. Support attachments are rescanned every 30 days and when scanner signatures change.
+  16. International SMS stays off until a provider document and acceptance exist.
+  17. The Finnotech authentication OTP workflow is unchanged.
+  18. Identity verification notices go only to the applicant and carry no sensitive identity information.
+- **Amendment 2026-12-25 (owner):** the four Persian bodies of the synchronization alerts are approved, with separate variables for the start of the outage and the recovery time. Exact text: `proposals/T15-communications.md` §2. Subjects are not part of the approval. The approval publishes nothing and activates nothing; publication still needs an authorized operator who wrote none of the revision.
+- **Amendment 2026-12-25 (owner):** the title, SMS body and in-app/email body of the 900-second notice for a `competition-service` outage that restricts nothing are approved (`proposals/T15-communications.md` §2). A notice states only the restrictions the publisher lists. Wording approval publishes and activates nothing.
+- **Amendment 2026-12-25 (owner):** texts for a publication-only and an activation-only restriction, and the Persian and English contact-verification code message, are approved for draft registration only. No email subject is approved for the code.
+- **Amendment 2026-12-25 (owner; identifier to be confirmed with Agent1):** (a) a restriction is claimed only from a valid authoritative `restricted_operations` list; missing, invalid or contradictory means unknown, and the reading of CFG §14.4 rule 10 that classified `opportunity-service` by name is not approved; D-157 enforcement is unchanged. (b) Team-contact verification codes: six digits, 5 minutes, 60 s resend, 5 attempts, 5 requests an hour per account and per address, single use. (c) Recipient principles: technical recipients for configuration incidents, plus operational ones for actual restrictions; recovery to the incident's recipients; identity to the applicant; financial to the authorized invoice party; support to the creator and authorized representatives. (d) Independent monitoring is outbound-only. (e) Agent2 implements shared storage and scanning. (f) 90 days is a proposed rotation baseline only. Nothing is assigned, activated, published or deployed.
+- **Amendment 2026-12-25 (owner, "TASK15 final owner policy clarifications"; same identifier note):** (a) communication and support keys are assigned by authorized administrators through the canonical Admin authorization, never by code; recipient groups and routing are managed in the Panel and grant nothing. (b) External availability monitoring, its provider, budget and recipients belong to infrastructure (Agent1) and leave TASK 15. (c) Support calendar, categories, priorities, targets and escalation are configurable; first-response defaults are 30 minutes (critical), 2, 8 and 24 business hours; no resolution default; no round-the-clock commitment unless published. (d) 90 days is the rotation baseline for eligible keys; Agent1 owns key management and backup/restore; no live rotation is authorized. (e) Real delivery, publication, grants and retention deletion stay disabled until acceptance. Behavior: `proposals/T15-communications.md` §2.
+- **Not authorized:** permission grants, merge, deployment, production deletion, or activation of email, SMS, uploads, identity or financial notifications, live chat or preview routes.
+- **Still open:** alert subjects, the verification email subject, recipients and routing, SMS providers and limits, remaining transitions, financial and identity notification mappings (`proposals/T15-communications.md`).
+- **Affected documents:** `notifications.md` §10a; `data-models.md` §7.6; `rbac.md` §15 (unchanged keys); `proposals/T15-communications.md`.
 
 ### D-181 — Typed form input after a session ends
 

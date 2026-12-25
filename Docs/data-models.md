@@ -1252,11 +1252,49 @@ Non-critical only (D-096/D-116). Critical ignores this table.
 
 UNIQUE (`recipient_account_id`, `channel`).
 
+### 7.5 Operational alerts and contacts (Decision D-173)
+
+Physical schema: `services/notification-service/flyway/sql`. Implemented first for configuration synchronization alerts.
+
+- `event_inbox`: processed event ids (idempotent consumption).
+- `incident`: one outage of one service, keyed by the publisher's `incident_id`; stale, blocked and recovered times.
+- `notification_record` (§7.1) additionally: `dedupe_key`, `incident_id`, `recipient_kind` (`account` | `operational_contact` | `admin_feed` | `none`), `contact_id`, `locale`, `template_version`, retry fields. `recipient_account_id` is set only for accounts.
+- `notification_record.status`: `pending` | `sending` | `accepted` | `delivered` | `failed` | `expired` | `unknown`. `accepted` means a provider took the message; `delivered` needs delivery evidence; `unknown` is never resent automatically.
+- `delivery_attempt.outcome` (replaces `status` of §7.2): `accepted` | `refused` | `unknown` | `unavailable`.
+- `operational_contact`, `recipient_group`, `recipient_group_member`, `alert_route`: encrypted phone and email, masked form, verification time per channel. An unverified channel is not sent to.
+- `notification_template`: versioned by key, channel and locale; one active version.
+- `communication_audit`: append-only operational audit of this service, without contact values.
+- The Main notification center reads `in_app_inbox_item` (§7.3) scoped to the session's account. Its routes under `/api/v1/notifications` are a DRAFT and answer only where `NOTIFICATION_CENTER_ENABLED=true` (M08 stays deferred).
+
 Template/class authoritative published values live in `PG-config`; optional local read-model allowed.
 
 Also: `outbox_message` if emitting; Redis idempotency for inbound consumers (D-062).
 
 ---
+
+### 7.6 Verification, retention and support policies (Decision D-178; `notification` V8)
+
+| Table or column | Holds |
+|---|---|
+| `contact_verification` | one code attempt: keyed code hash, address index, expiry, failures, single use |
+| `incident.reminder_sent_at`, `notification_record.cancelled_at`, `route_event_type` | the single reminder and cancellation |
+| `notification_template.editors` | everyone who wrote a revision; published versions are immutable |
+| `retention_hold`, `retention_run` | holds and the record of each cleanup |
+| `customer_ticket.organization_ref`, `resolved_at`, `closed_at` | organization scope; reopening and retention anchors |
+| `customer_ticket_history`, `support_ticket_read`, `support_ticket_access` | assignment and status history, unread position per reader, explicit access |
+| `support_attachment`, `support_attachment_scan`, `support_upload_slot` | file state, scan history, two-upload limit |
+| `worker_heartbeat` | liveness for the outside monitor |
+
+Support retention: two years after `closed_at`. A resolved ticket that was never closed is not deleted. Organization representation is asked from `identity-service`; no representative registry exists here.
+
+### 7.7 Support service levels (`notification` V14, D-178 amendment of 2026-12-25)
+
+| Table or column | Holds |
+|---|---|
+| `support_policy_version` | versioned calendar, targets, categories and escalation; one draft, one active; content immutable; publisher differs from author |
+| `customer_ticket.priority`, `category` | set by `support:manage`; a new ticket is `normal` |
+| `customer_ticket.sla_policy_version`, `*_due_at`, `*_at_risk_at`, `first_responded_at` | the version and instants a ticket was given; a later version changes none of them |
+| `support_escalation` (V15) | one record per ticket, target, level (`approaching`, `breached`) and due instant; policy version, group, message state (`not_enabled` until delivery is built) |
 
 ## 8. `PG-audit` (`audit-service`)
 
