@@ -116,7 +116,7 @@ function fetchAccess(
           return;
         }
         operator = null;
-        publish(EMPTY);
+        publish({ ...EMPTY, phase: "leaving" });
         void getRouter().replace("/login");
         return;
       }
