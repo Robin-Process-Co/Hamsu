@@ -42,12 +42,13 @@ containers() { $DOCKER ps -q --no-trunc --filter "label=com.docker.compose.proje
 # Arguments: reason, services. Stops all of them before it prints anything: when the connection of the
 # release is gone, the first line of output ends this script.
 contain() {
-  local reason="$1" service id; shift
+  local reason="$1" service id left; shift
   for service in "$@"; do
     for id in $(containers "$service"); do $DOCKER stop "$id" >/dev/null 2>&1 || true; done
   done
   for service in "$@"; do
-    [[ -z "$(containers "$service")" ]] || fail "$service still runs and could not be stopped; stop it by hand before anything else"
+    left=$(containers "$service") || fail "the containers of $service cannot be listed; the hold is not confirmed"
+    [[ -z "$left" ]] || fail "$service still runs and could not be stopped; stop it by hand before anything else"
     echo "readiness: contained service=$service reason=$reason"
   done
 }
@@ -75,7 +76,7 @@ MISSING=()
 look() {
   local service id ids state revision
   for service in "${SERVICES[@]}"; do
-    ids=$(containers "$service")
+    ids=$(containers "$service") || fail "the containers of $service cannot be listed"
     if [[ -z "$ids" ]]; then MISSING+=("$service"); echo "readiness: running service=$service state=not_running"; continue; fi
     for id in $ids; do
       state=$(effective "$id")

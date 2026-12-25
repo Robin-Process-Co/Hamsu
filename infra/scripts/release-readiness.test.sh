@@ -121,6 +121,7 @@ passes "a service that keeps restarting" "service=contract-service financial=unr
 release "$A"; ARGS=(--hold)
 printf '#!/usr/bin/env bash\nif [[ "$1" == stop ]]; then exit 1; fi\nexec docker "$@"\n' >"$DIR/no-stop"; chmod +x "$DIR/no-stop"
 DOCKER="$DIR/no-stop" refused "a hold that does not take effect" "still runs and could not be stopped"
+DOCKER=false refused "a hold that cannot be checked" "the hold is not confirmed"
 # deploy-vps.yml: the lines between the marks, then a service comes back, then the run ends.
 mkdir -p "$DIR/host/infra"; ln -s "$ROOT/infra/scripts" "$DIR/host/infra/scripts"; ln -s "$ROOT/infra/security" "$DIR/host/infra/security"
 { echo 'set -euo pipefail'; sed -n '/# hold:begin/,/# hold:end/p' "$ROOT/.github/workflows/deploy-vps.yml" | sed 's/^            //'
