@@ -12,7 +12,7 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 | # | Policy | State | Missing before use |
 |---|---|---|---|
-| 1 | Contact verification | implemented, tested, off (`CONTACT_VERIFICATION_ENABLED`); parameters approved | published text, SMS provider, operator authorization |
+| 1 | Contact verification | implemented, tested, off (`CONTACT_VERIFICATION_ENABLED`); parameters approved | published text, SMS adapter (§3A), operator authorization |
 | 2 | 60-minute reminder | implemented, tested | publication of the approved text |
 | 3 | Recovery on three channels | implemented, tested | recipients, publication, providers |
 | 4 | Cancel obsolete alerts | implemented, tested, always on | — |
@@ -187,13 +187,109 @@ No inbound tunnel, no new public port, no management interface exposed. The prob
 
 Simulated answers test the evaluation only. No independent monitoring is accepted before an outage drill. The script alerts on the first failing run; counting 3 runs follows approval.
 
-## 3A. SMS adapters (Finnotech and Magfa: BLOCKED)
+## 3A. SMS providers: official documentation and integration contract (Finnotech, Magfa)
 
-The owner will provide the official documents of both providers (announced 2026-12-25). Both stay mandatory; no contract is assumed and there is no automatic cross-provider failover.
+This section is the canonical reference for both providers. Do not ask the owner for these documents again; ask only for the items in §3A.5. The source files stay out of the repository.
 
-**Missing from each provider:** official API base URL and authentication; request and response formats; provider message id; error codes; rate and throttling limits; delivery reports or callbacks and how a callback is authenticated; status query by message id or own reference (reconciliation of `unknown`); idempotency; approved sender line and its identifier; Persian encoding and segment length; a test facility; network allow-listing; credentials (to Vault).
+| Stage (2026-12-25) | Magfa SMS | Finnotech SMS | Finnotech KYC/KYB |
+|---|---|---|---|
+| documentation received | yes | yes | yes |
+| reviewed | yes | yes | earlier under D-139/D-140 (identity owner); rechecked here |
+| integration designed | §3A.3 (proposed) | OTP only; no operational design possible | D-140 |
+| implemented | no | authentication OTP in identity-service only | identity-service, D-140 |
+| tested against the provider | no | no | no |
+| live integration activated | no | no | no |
 
-**Acceptance for each adapter:** acceptance with a message id; refusal; throttling reported as not sent and retried within 5 attempts; a timeout after the request left reported `unknown` and never resent; reconciliation by id or authenticated callback; no duplicate on restart or redelivery; no number or text in logs. No automatic failover or retry after `unknown` without an approved policy. International SMS stays off. Authentication OTP is untouched.
+| Source file (local, project root of the main checkout, untracked) | Content and version | SHA-256 |
+|---|---|---|
+| `Magfa.txt` (received 2026-12-25) | guide of the HTTP v2 service (REST/JSON, Persian); no version number or date inside | `21bf0fd172534831e73455cb414ecadcae93151e586f267e08069435f63fd0d7` |
+| `Hamsu-Finnotech-05.zip` (the owner's message calls it `…(2).zip`) | 11 selected operations of the public OpenAPI `docs.finnotech.ir/openapi-public.json`, extracted 2026-12-18, plus an index; its `Contracts-EN` file is a work prompt, not provider documentation | `22ee42507f8cca57f42a2fd240b75c09280fabfa036694d2d40bf03dc4b56cae`; inner source digest `d57fa3e1…0db3`, the one D-140 records |
+
+### 3A.1 Magfa HTTP v2
+
+**Base and authentication.** `https://sms.magfa.com/api/http/sms/v2`, HTTPS, HTTP Basic with user `USERNAME/DOMAIN` and the **service password** generated in the Magfa panel (not the panel login password). JSON answers, UTF-8 only, compression optional.
+
+**Prerequisites.** A Magfa account; a sender line whose end-user identity is registered and approved in the panel; the service password; credit; optionally an allow-list of source addresses in the panel (other sources are then refused, code 29).
+
+| Method and path | Parameters | Answer |
+|---|---|---|
+| `GET /balance` | none | `status`, `balance` (long) |
+| `POST /send` (JSON or form) | required arrays `senders`, `recipients`, `messages`; optional `encodings` (0 auto, 2 Persian, 5 8-bit, 6 binary), `uids` (long, the caller's id per message), `udhs`; at most 100 recipients; one-to-many or equal-length arrays | `status`; `messages[]`: `status`, `id`, `userId`, `parts`, `tariff`, `alphabet` (`DEFAULT` or `UCS2`), `recipient` |
+| `GET /mid/{uid}` | `uid` required | `status`, `mid` (the message id, or `-1` when not found) |
+| `GET /statuses/{mid,...}` | up to 100 ids, comma separated | `status`; `dlrs[]`: `mid`, `status`, `date` (`yyyy-mm-dd hh:mm:ss`) |
+| `GET /messages[/{count}]` | inbound messages, at most 100 | `status`; `messages[]`: `body`, `senderNumber`, `recipientNumber`, `date`. Hamsu does not use it |
+
+Numbers: sender `3000…`, `983000…`, `+983000…`; recipient `09…`, `989…`, `+989…`, `9…`. Length: Persian 70 characters for one part and 67 per part of a long message; Latin 160 and 153; one non-ASCII character makes the message Persian; price follows parts and the account tariff.
+
+**Delivery status** (`statuses`): `-1` unknown id or more than 24 hours since sending; `0` no report yet; `1` delivered to the handset; `2` not delivered to the handset; `8` reached the operator network; `16` did not reach it.
+
+**Error codes** (`status` of the request and of each message; `0` is success):
+
+| Code | Meaning | Code | Meaning |
+|---|---|---|---|
+| 1 | invalid recipient number | 25 | invalid method name |
+| 2 | invalid sender number | 27 | recipient on the operator blacklist (advertising) |
+| 3 | invalid encoding | 28 | recipient blocked by prefix |
+| 4 | invalid mclass | 29 | source address not allowed |
+| 6 | invalid UDH | 30 | more parts than allowed (265) |
+| 8 | outside the advertising window 07:00–22:00 | 31 | malformed JSON |
+| 13 | empty content | 33 | recipient blocked this sender (`لغو ۱۱`) |
+| 14 | insufficient credit | 34 | no approved information for this number |
+| 15 | internal fault while sending; "send again" | 35 | invalid character in the text |
+| 16 / 17 | account inactive / expired | 101–105, 109, 110 | array length mismatch |
+| 18 / 19 | wrong username or password / invalid request (username, password, domain) | 106 / 108 | empty recipients / senders |
+| 20 / 22 | sender not owned / service not enabled | 107 | too many recipients |
+| 23 | cannot take a new request now; "send again" | | |
+| 24 | invalid or older than one day message id | | |
+
+### 3A.2 Finnotech
+
+Hosts `https://api.finnotech.ir` (production) and `https://sandboxapi.finnotech.ir` (sandbox). Services use `Authorization: Bearer` (client-credentials token); the token calls use Basic `client_id:client_secret`. Envelope: `responseCode`, `trackId`, `status` (`DONE`/`FAILED`), `result`, `error{code,message}`; documented HTTP answers 200, 400, 401. `trackId` is at most 40 alphanumeric characters and is a correlation id; no document makes it a duplicate guard. Paths below are under `/{service}/v2/clients/{clientId}/`; `*` is required.
+
+| Operation | Request | Result fields |
+|---|---|---|
+| `POST /dev/v2/oauth2/token` | `grant_type*`, `nid*`, `scopes*`, `bank`, `additionalInfo` | `value`, `scopes`, `lifeTime` (ms), `creationDate` (Jalali), `refreshToken` |
+| `POST /dev/v2/oauth2/token/refresh` | `grant_type*`, `token_type*`, `refresh_token*` | not called: the path and its own description disagree (D-140) |
+| `GET facility …/shahkar/verify` | `mobile*`, `nationalCode*`, `trackId` | `isValid` |
+| `POST facility …/finnotextOtp` | query `trackId*`; JSON `from*`, `to*`, `message*`, `templateId` | `numberOfRecords`, `numberOfParts`; **no message id and no status** |
+| `GET kyc …/identificationInquiry` | `nationalCode*`, `birthDate*`, `trackId` | names, birth date, father, life status, gender, identity numbers, issue office |
+| `POST kyc …/ocr` | `trackId*`; multipart `cardImage*` (jpg), `type*` (`uploadCardFront`/`uploadCardBack`) | card fields and `docType` |
+| `POST kyc …/compareLiveVideoWithNationalCard` | `trackId*`; multipart `video*` (≤5 MB), `nationalCode*`, `birthDate*`, `serialNumber*`, `speechText` | `faceVerification`, `liveness`, `speechSimilarity`, `printLiveness`, `replayLiveness`, `trackingCode`; unavailable 23:00–07:00 (time zone not stated). The provider states thresholds; D-119 does not adopt them |
+| `GET kyb …/companyInfo`, `…/boardMembers`, `…/authorizedSignatories` | `companyId*`, `trackId` | registration data; members and shareholders; signature rules |
+| `GET kyb …/matchLegalIdWithMembers` | `nationalCode*`, `legalId*`, `trackId` | `isMatched`, `positions`; gated (D-140) |
+
+KYC, KYB and authentication belong to identity-service; D-139 and D-140, with their amendments, govern them. Contracted scopes (D-140, TASK 11) **do not include** `facility:finnotext-otp:post`, and on 2026-12-21 Finnotech's edge answered 403 to the development host.
+
+**Finnotech and operational SMS.** The only SMS operation supplied is for verification codes, it is not in the contracted scopes, and it returns neither a message id nor a delivery status. The contract lists `messaging:chapar:post`, which the public specification does not contain. Operational alerts therefore cannot be built on Finnotech yet (D-171 keeps both providers).
+
+### 3A.3 Integration design (Magfa adapter; proposed, not built)
+
+One adapter behind `ChannelProvider` in notification-service (`delivery/providers.ts`), plain HTTPS with the runtime's `fetch`: no new dependency. The OTP path of identity-service is not touched.
+
+| Topic | Rule |
+|---|---|
+| configuration | `domain`, `username`, service password, sender line: in Vault under a path of notification-service; enabled flag off by default; missing value → `unavailable` |
+| caller id | one numeric `uid` (signed 64-bit) per notification and recipient, unique, **stored before the request**; our UUID does not fit |
+| accepted | request and message `status` 0 with an `id`; keep the id. Acceptance is not delivery |
+| refused | a well-formed non-zero `status` without an id. 23 is reported as not sent and retried within the 5 attempts of D-077 |
+| unknown | timeout, broken connection, unreadable answer, and code 15 (its wording does not say the message was not taken). Never resent |
+| reconciliation | `GET /mid/{uid}`: a positive `mid` with `status` 0 → accepted. `-1` or an error leaves it `unknown`: the guide does not say `-1` proves the message was never taken. No automatic resend and no provider switch |
+| delivery reports | poll `statuses` within 24 hours of sending: 1 → delivered; 2, 16 → not delivered; 8 → in transit; 0 → no change; -1 → no more polling, stays unreported |
+| logs | provider code and our ids only; never number, text, credentials or `Authorization` |
+
+The migration and the poller this needs are not built. Failover between providers stays off until a policy is approved.
+
+### 3A.4 Acceptance and testing
+
+Tests with a local fake of the documented answers: accepted with id; each error class; 23 retried; 15 and timeout → `unknown`, never resent; reconciliation found and not found; every delivery status; duplicate `uid`, restart and redelivery send once; no number, text or credential in logs. Then, with owner authorization, credentials in Vault and one consented test number: balance, one send, its delivery report, and one forced timeout with `mid`. Mock results are not provider acceptance.
+
+### 3A.5 Open provider questions
+
+| Provider | Missing or undocumented |
+|---|---|
+| Magfa | whether `uid` must be unique and what a repeated `uid` does (the guide calls it unique but states no rejection); its range; how long `mid` finds it; when `-1` can be trusted; rate and connection limits; timeouts; a test facility; callbacks (none documented); time zone of `date` |
+| Magfa, account | which sender line is a service (not advertising) line, so codes 8, 27 and 33 do not stop operational alerts |
+| Finnotech | specification of `messaging:chapar:post`; specification of `finnotextInquiry` (named by the OTP page, not supplied); the response-code catalogue (console download); rate limits; whether an OTP line may carry operational text; unblocking the server's address |
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
@@ -216,7 +312,7 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 | 1 | proposed subjects and English texts of §2A | approve or edit | nothing proposed is publishable |
 | 2 | a text for a critical outage with unknown restriction | approve the proposed one | no 900 s message; warning, reminder, recovery go |
 | 3 | the two group names and routing rules of §2A (members are chosen later in the Panel) | approve | proposals only |
-| 4 | SMS provider priority and failover, after the documents | no automatic failover | SMS unavailable |
+| 4 | SMS provider priority and failover (documents reviewed, §3A) | no automatic failover | SMS unavailable |
 | 5 | closing rule for resolved tickets; who grants organization ticket access | — | routes closed |
 
 Closed or moved: permission holders and recipients (assigned in the Panel), monitoring (Agent1), rotation baseline (approved) and custody (infrastructure and security), backup retention (Agent1), categories, hours and SLA (configured in the Panel).
@@ -300,7 +396,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `NOTIFICATION_COMMAND_BASE_URL`, `NOTIFICATION_COMMAND_CLIENT_SECRET_FILE`, optional `NOTIFICATION_COMMAND_TOKEN_URL` (Admin Panel) | relay to the service | the Panel answers unavailable |
 | `PORT`, `DB_POOL_MAX` | runtime | defaults |
 
-No SMS provider setting is read: no adapter exists, so SMS fails as not configured.
+No SMS provider setting is read: no adapter is built yet (§3A), so SMS fails as not configured.
 
 **`CONTACT_KEYS_FILE` format:** JSON `{"active":"<key id>","keys":{"<key id>":"<base64 of 32 random bytes>"},"index":"<base64 of 32 random bytes>"}`. Rotation: add a key and move `active`. Nothing re-encrypts old values, so earlier keys stay in the file. `index` does not rotate; changing it breaks duplicate detection. The 90-day baseline is approved; the tools of §3B are not built.
 

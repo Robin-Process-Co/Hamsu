@@ -36,8 +36,8 @@ export type ChannelProvider = {
 export type Providers = { sms: ChannelProvider; email: ChannelProvider };
 
 /**
- * Stands in for an SMS provider whose contract has not been supplied. Finnotech and Magfa
- * are both required; their adapters are written from their documentation, never guessed.
+ * Stands in until an SMS adapter is built. Finnotech and Magfa are both required; their
+ * documented contracts are in proposals/T15-communications.md §3A, and nothing is guessed.
  * The authentication OTP path of identity-service is not used for operational messages.
  */
 export const unconfiguredSms: ChannelProvider = {

@@ -90,7 +90,7 @@ Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 M
 
 ## 7. Delivery and escalation states
 
-Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS has no provider (BLOCKED: Finnotech, Magfa), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent.
+Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expired`, `cancelled`. Five attempts within 24 hours; `unknown` is never resent; SMS has no adapter yet (provider contracts: `T15-communications.md` §3A), email is off (`NOTIFICATION_EMAIL_ENABLED`). Escalation: a record per ticket, target, level (`approaching`, `breached`) and due instant; message state `not_enabled`, nothing is sent.
 
 ## 8. Not built
 
@@ -104,8 +104,10 @@ Derived from the code; not yet enforced or tested with a restricted account. `UP
 |---|---|
 | `incident` | S, I, U(`failure_started_at`, `reminder_sent_at`, `restricted_operations`, `restriction_unclear`, `updated_at`, `stale_at`, `blocked_at`, `recovered_at`) |
 | `notification_record` | S, I, U(`attempt_count`, `claimed_at`, `failure_code`, `status`, `updated_at`), D (retention) |
-| `delivery_attempt`, `in_app_inbox_item` | I, D (retention); inbox also S, U(`read_at`) |
-| `event_inbox`, `communication_audit`, `retention_run` | I only (append only; audit rows are immutable by trigger) |
+| `delivery_attempt` | I, S(`notification_id`), D (retention) |
+| `in_app_inbox_item` | I, D (retention), S, U(`read_at`) |
+| `event_inbox` | I, S(`event_id`) (`ON CONFLICT DO NOTHING RETURNING` needs it) |
+| `communication_audit`, `retention_run` | I only (append only; audit rows are immutable by trigger) |
 | `operational_contact` | S, I, U(`active`, `row_version`, `updated_at`, address and verification columns) |
 | `recipient_group` | S, I, U(`active`) |
 | `recipient_group_member`, `alert_route` | S, I, D |

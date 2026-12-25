@@ -2446,6 +2446,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
+- **Note 2026-12-25 (owner instruction; no new decision):** the official documentation of both providers is received and reviewed; the reference is `proposals/T15-communications.md` §3A. Magfa documents a send, lookup and delivery-status contract. The Finnotech material holds no operational SMS operation within the contracted scopes. Nothing is built or activated; provider priority and failover stay open.
 ### D-161 — Verifiable operator identity in Admin command APIs
 
 - **Date:** 2026-12-24
