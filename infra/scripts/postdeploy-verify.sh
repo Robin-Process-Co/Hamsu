@@ -28,6 +28,12 @@ config_synced() {
   [[ "$(sql "$1" "SELECT COALESCE(last_error, 'nothing_published') = 'nothing_published' AND last_attempt_at > now() - interval '3 minutes' FROM config_sync_state")" == t ]]
 }
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
+# identity-service applies its migrations at start and stays up if one fails, so the ledger is compared.
+identity_migrated() {
+  local file names=""
+  for file in "$ROOT"/services/identity-service/flyway/sql/V*.sql; do names="$names,'$(basename "$file")'"; done
+  [[ "$(sql identity "SELECT count(*) FROM unnest(ARRAY[${names#,}]) f WHERE f NOT IN (SELECT filename FROM schema_bootstrap)")" == 0 ]]
+}
 # The Admin panel holds a login of the identity database that reads and cannot write, and no other one.
 identity_reader_reads_only() {
   [[ "$($COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -At -f - <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]
@@ -49,6 +55,7 @@ for service in opportunity-service competition-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
+check "identity migrations" identity_migrated
 check "identity-service ready" ready identity-service 3001
 check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003

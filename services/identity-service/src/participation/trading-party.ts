@@ -31,6 +31,11 @@ export type VerifiedIdentifier = {
 type DecidedCase = { verification_case_id: string; case_kind: string; party_id: string };
 
 const notVerifiable = (message: string) => new ConflictException({ code: "PARTY_IDENTITY_NOT_VERIFIABLE", message });
+// Seen by the reviewer only. The applicant's case stays under review and says nothing about it.
+const alreadyHeld = () => new ConflictException({
+  code: "TRADING_PARTY_ALREADY_EXISTS",
+  message: "Another record already holds this verified identifier; use the representative procedure",
+});
 const NO_IRANIAN_IDENTIFIER = "The case holds no verified Iranian national identifier, so it cannot be approved";
 
 /**
@@ -62,6 +67,15 @@ async function establishIranianCompany(client: PoolClient, decided: DecidedCase)
     throw notVerifiable(NO_IRANIAN_IDENTIFIER);
   }
   if (org.trading_party_id) return;
+  // A company approved before D-172 has no party, so the unique identifier cannot see it. Which of the
+  // two records is the company is the owner's decision, not the order in which they are approved.
+  const earlier = await client.query(
+    `SELECT 1 FROM organization o JOIN verification_case c
+       ON c.party_type = 'legal_entity' AND c.party_id = o.organization_id AND c.case_kind = 'company_kyb' AND c.status = 'approved'
+     WHERE o.company_national_id = $1 AND o.organization_id <> $2 AND o.trading_party_id IS NULL LIMIT 1`,
+    [org.company_national_id, decided.party_id],
+  );
+  if (earlier.rows.length > 0) throw alreadyHeld();
   const partyId = await createParty(client, "legal_entity", decided.verification_case_id, [
     { scheme: "ir_company_national_id", issuingCountry: "IR", value: org.company_national_id },
   ]);
@@ -186,9 +200,5 @@ async function insertIdentifier(
     [item.scheme, item.issuingCountry, item.jurisdiction, item.authority, item.value],
   );
   if (owner.rows[0]?.id === partyId) return rule.establishes;
-  // Seen by the reviewer only. The applicant's case stays under review and says nothing about it.
-  throw new ConflictException({
-    code: "TRADING_PARTY_ALREADY_EXISTS",
-    message: "Another record already holds this verified identifier; use the representative procedure",
-  });
+  throw alreadyHeld();
 }

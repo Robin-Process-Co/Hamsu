@@ -71,7 +71,7 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
 | Setting of `identity-service` | Intended value |
 |---|---|
 | `PARTICIPATION_OIDC_ISSUER`, `PARTICIPATION_JWKS_URL` | The `hamsu-services` realm |
-| `PARTICIPATION_AUDIENCE` | `hamsu-identity-participation` |
+| `PARTICIPATION_AUDIENCE` | `hamsu-participation-read` |
 | `PARTICIPATION_CLIENTS` | `svc-opportunity-service,svc-competition-service` |
 
 **Answer (200).** A verified company and its authorized representative:
@@ -166,7 +166,7 @@ Identity publishes no event for these changes; the answer is read each time.
 
 If both answers are "none", the requirement is closed. The proposal below then falls away, and the kind `pre_contract_id` is removed from V13 before the merge. If records exist, the owner decides again.
 
-Migration V12 changes no existing record. A company or person approved before it therefore has no trading party until this runs.
+Migration V12 changes no existing record. A company or person approved before it therefore has no trading party until this runs. Until then no other record with the same national company identifier can be approved: the reviewer gets `TRADING_PARTY_ALREADY_EXISTS`.
 
 **Step 1, assessment (read-only).** `infra/postgres/trading-party-duplicate-assessment.sql` returns counts only. It needs V12 and the read-only identity role. It has run in CI on synthetic data. **It has not run on the development VPS**, because SSH is down, so the number of real duplicates is unknown.
 
@@ -200,7 +200,7 @@ The identity rule and its storage are the same for everyone. The evidence policy
 
 ## 8. Migration order and dependencies
 
-- V12 and V13 are additive and may be applied before or after V11 of PR #42.
+- V12 and V13 are additive and follow V11. After a release `postdeploy-verify.sh` fails unless every identity migration is recorded.
 - The two callers use their existing clients of the `hamsu-services` realm with the scope `hamsu-participation-read`. `service-identity-provision.sh` adds the scope at each release.
 - Tiered fees stay inactive until the party identity is live, historical volume is mapped and payment settlement is integrated.
 

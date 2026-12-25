@@ -33,7 +33,7 @@ Both commands are internal, are not routed by Kong and need two tokens of the Ad
 
 | Read | Caller | Audience | Status |
 |---|---|---|---|
-| Participation context, party resolution | `svc-opportunity-service`, `svc-competition-service` | `hamsu-identity-participation` | Built (PR #45) |
+| Participation context, party resolution | `svc-opportunity-service`, `svc-competition-service` | `hamsu-participation-read` | Built (PR #45) |
 | Invoice, for a confirmation | `svc-contract-service` | `hamsu-competition-invoice-read` | Proposed |
 | Confirmations, for reconciliation | `svc-competition-service` | `hamsu-contract-confirmation-read` | Proposed |
 

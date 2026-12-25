@@ -146,7 +146,10 @@ export async function requireSession(headers: HeaderBag): Promise<Session> {
   });
 }
 
-/** Any signed-in account, also before verification (kyc-eligibility.md §4 and §9). For reads only. */
+/**
+ * Any signed-in account, also before verification (kyc-eligibility.md §4 and §9). For reads only.
+ * A null party must never equal an owner: the party columns it is compared with are NOT NULL.
+ */
 export async function requireViewer(headers: HeaderBag): Promise<{ viewer: Viewer; context: ParticipationContext }> {
   const session = await requireSession(headers);
   const context = await identityPort().participationContext(session.userAccountId);

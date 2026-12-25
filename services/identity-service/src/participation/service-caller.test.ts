@@ -9,7 +9,7 @@ import { requireParticipationCaller } from "./service-caller";
 const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const ISSUER = "http://idp.test/realms/hamsu-services";
-const AUD = "hamsu-identity-participation";
+const AUD = "hamsu-participation-read";
 const now = () => Math.floor(Date.now() / 1000);
 
 function token(claims: Record<string, unknown> = {}, key: KeyObject = a.privateKey, header: Record<string, unknown> = {}) {

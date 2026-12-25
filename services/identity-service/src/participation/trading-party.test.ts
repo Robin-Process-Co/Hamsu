@@ -3,7 +3,7 @@
  * Synthetic identities and a fake provider only.
  */
 import { strict as assert } from "assert";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { tmpdir } from "os";
@@ -340,6 +340,17 @@ async function run() {
   assert.equal(status.rows[0].status, "under_review", "the refused approval left nothing behind");
   assert.equal(await code(() => decide(other, "company_kyb")), "TRADING_PARTY_ALREADY_EXISTS");
 
+  // ---------- A company approved before D-172 has no party; a later duplicate does not take its place ----------
+  const [earlierUser, laterUser] = [await user(), await user()];
+  const [earlierOrg, laterOrg] = [await organization(earlierUser), await organization(laterUser)];
+  await query(`UPDATE organization SET company_national_id = '40404040404' WHERE organization_id = $1`, [earlierOrg]);
+  await query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     VALUES ($1,'legal_entity',$2,$3,'company_kyb','approved',NOW(),NOW())`, [uuidv4(), earlierOrg, earlierUser]);
+  await submit(laterUser, "40404040404");
+  assert.equal(await code(() => decide(laterUser, "company_kyb")), "TRADING_PARTY_ALREADY_EXISTS");
+  assert.deepEqual([await partyOf(earlierOrg), await partyOf(laterOrg), await parties()], [null, null, 1], "nobody was linked");
+
   // ---------- No enumeration: a taken and a free identifier answer alike ----------
   const [probeTaken, probeFree] = [await user(), await user()];
   await organization(probeTaken);
@@ -451,6 +462,11 @@ async function run() {
   await query(`UPDATE representative_authority SET is_active_v1 = FALSE, status = 'superseded'`);
   await authorize(next, org);
   const server = createServer((req, res) => {
+    if (req.url === "/token") {
+      req.resume();
+      res.setHeader("content-type", "application/json");
+      return void res.end(JSON.stringify({ access_token: "synthetic", expires_in: 300 }));
+    }
     void contexts.forAccount(req.url!.split("/").pop()!).then((c) => {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(c));
@@ -458,14 +474,22 @@ async function run() {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   process.env.IDENTITY_INTERNAL_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const credential = mkdtempSync(join(tmpdir(), "service-"));
+  writeFileSync(join(credential, "secret"), "synthetic");
+  Object.assign(process.env, {
+    CONFIG_READ_TOKEN_URL: `${process.env.IDENTITY_INTERNAL_URL}/token`, CONFIG_READ_CLIENT_ID: "svc-synthetic",
+    CONFIG_READ_CLIENT_SECRET_FILE: join(credential, "secret"),
+  });
   for (const service of ["opportunity-service", "competition-service"]) {
     const adapter = join(__dirname, "..", "..", "..", service, "src", "infra", "identity");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { httpIdentityPort } = require(adapter) as { httpIdentityPort: { participationContext(id: string): Promise<{ partyId: string; organizer: { allowed: boolean }; participant: { allowed: boolean } }> } };
+    const { httpIdentityPort } = require(adapter) as { httpIdentityPort: { participationContext(id: string): Promise<{ partyId: string | null; organizer: { allowed: boolean }; participant: { allowed: boolean } }> } };
     const read = await httpIdentityPort.participationContext(next);
     assert.deepEqual([read.partyId, read.organizer.allowed, read.participant.allowed], [party, false, false], service);
-    await assert.rejects(() => httpIdentityPort.participationContext(rep), "no established party is refused, not guessed");
+    const without = await httpIdentityPort.participationContext(rep);
+    assert.deepEqual([without.partyId, without.organizer.allowed, without.participant.allowed], [null, false, false], "no party is an answer that allows nothing");
   }
+  rmSync(credential, { recursive: true });
   await new Promise((r) => server.close(r));
 
   setFinnotechKycFetch(null);
