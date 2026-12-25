@@ -66,7 +66,7 @@ async function recipient(verified = true): Promise<string> {
   if (verified) await query("UPDATE operational_contact SET phone_verified_at = now(), email_verified_at = now()");
   const group = await registry.createGroup(operator, "operations");
   await registry.setMembership(operator, group, id, true);
-  for (const eventType of SYNC_EVENTS) {
+  for (const eventType of SYNC_EVENTS.filter((e) => e !== "config.sync_recovered")) {
     for (const channel of ["sms", "email"] as const) await registry.setRoute(operator, { eventType, groupId: group, channel, enabled: true });
   }
   return id;

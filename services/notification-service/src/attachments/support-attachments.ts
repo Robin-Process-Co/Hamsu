@@ -105,6 +105,11 @@ export async function storeAttachment(accountId: string, ticketId: string, uploa
  */
 export async function rescanDue(currentSignatureVersion: string | null = null, limit = 10): Promise<number> {
   const io = bound();
+  // The newest version any scan reported is current: downloads require it, so files scanned
+  // before it are due at once, not after 30 days.
+  const current = currentSignatureVersion ?? (await query<{ signature_version: string }>(
+    "SELECT signature_version FROM support_attachment_scan WHERE signature_version IS NOT NULL ORDER BY scanned_at DESC LIMIT 1",
+  ))[0]?.signature_version ?? null;
   const due = await query<{ attachment_id: string; object_key: string }>(
     `UPDATE support_attachment SET rescan_claimed_at = clock_timestamp()
       WHERE attachment_id IN (
@@ -116,7 +121,7 @@ export async function rescanDue(currentSignatureVersion: string | null = null, l
                 OR ($3::text IS NOT NULL AND signature_version IS DISTINCT FROM $3))
          ORDER BY scanned_at NULLS FIRST LIMIT $4 FOR UPDATE SKIP LOCKED)
       RETURNING attachment_id, object_key`,
-    [RESCAN_RETRY_SECONDS, RESCAN_DAYS, currentSignatureVersion, limit],
+    [RESCAN_RETRY_SECONDS, RESCAN_DAYS, current, limit],
   );
   for (const file of due) {
     const result = await io.get(file.object_key).then((bytes) => io.scan(bytes)).catch(() => scanFailed);
