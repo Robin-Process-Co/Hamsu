@@ -827,6 +827,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Organizer Cancellation Rights, Penalties, and Account Lockout)
 - **Decision:** (1) In `Draft`, organizers may freely edit or cancel with zero negative penalty. (2) In `Published` / `Active`, organizers hold direct self-cancellation authority before or after valid offers; each such cancel requires a recorded reason, incurs a negative penalty score, and immediately notifies all participating actors. (3) When an organizer’s direct post-publication cancellations reach Admin Panel threshold `X`, the account automatically enters `Under Review`, blocking creation and publishing of new opportunities until an administrator clears it. Admin cancels do not increment the organizer self-cancel count. Numeric default for `X` is supplied by Decision D-049; penalty-score magnitude remains separately open.
+- **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
 - **Affected documents:** `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `audit-log.md`; `rbac.md` Sections 3.2 and 8; `kyc-eligibility.md`; `state-machines.md` Section 4.12; `glossary.md`; `implementation-readiness.md` IR-02; this Decision Log.
 - **Effect:** Replaces the prior open “organizer cancel before first offer” question and supersedes organizer-side admin-exception gating for self-cancel after valid offers. Does not invent refund consequences, penalty score magnitudes, or the numeric value of `X`.
 
@@ -2295,6 +2296,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. **Remainder.** A remainder opportunity (D-009, D-010) is a new publication and binds the conditions in force when it is created.
   6. **Not an FX rule.** This binds tariff policy and deadlines. The fee FX rate is still fixed at competition end, and its fallback, hold, pinning and correction rules are unchanged (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`).
 - **Explicitly unresolved (not settled here):** per-category overrides of D-038 deadlines; the exceptional post-lock amendment procedure (IR-02).
+- **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §3.4; `fees-invoices-payment.md` §3; `data-models.md` §3, §4; `architecture.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Closes finding F1 of the configuration release-gate review. Reconciles with D-069 by naming two lock points.
 
@@ -3033,3 +3035,41 @@ This section records explicit product-owner decisions that amend documentation a
   3. Applies to existing and future screenshot-producing workflows. The repository visibility decision is unchanged.
 - **Affected documents:** `.github/workflows/ux-audit.yml` and the communications review workflow; this Decision Log.
 - **Effect:** Resolves the open question on screenshot artifacts. Workflow changes are separate work.
+
+### D-213 — Release approval for the settled-volume ledger, financial functions off
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-028 — Financial Infrastructure Release Approval")
+- **Decision:**
+  1. PR #44 may be merged and deployed after the dependencies on PRs #61, #62 and #45 are satisfied, with no further owner approval for the technical merge and deployment once all approved gates pass.
+  2. Gates: revalidation against the latest `main`, CI, security and independent review; database migrations under the approved backup and recovery procedures.
+  3. All financial activation switches stay off; verification uses synthetic data only; Agent4 independently verifies infrastructure integrity and that financial operations are disabled.
+  4. Real invoice issuance, payments and financial obligations need a separate owner activation approval.
+- **Affected documents:** release records; this Decision Log.
+- **Effect:** Authorizes a technical release. Activates nothing. Merge, deployment and verification are tracked separately.
+
+### D-214 — Permanent documentation governance authority
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-029 — Permanent Documentation Governance Authority")
+- **Decision:**
+  1. MasterAgent may manage, reconcile, update and merge technical documentation, current and future, including PRs #59, #60 and #65, without a separate owner approval for routine updates and merges.
+  2. It keeps consistency with owner decisions and `agent.md`, keeps confidential information out of the public repository, completes the required review and CI gates, and reconciles outdated or duplicate text while preserving decision history.
+  3. Approved owner policies are never changed through documentation edits.
+- **Affected documents:** `agent.md` §11.7; this Decision Log.
+- **Effect:** Covers documentation only, not code, configuration, workflows or deployment.
+
+### D-215 — Cancellations caused by platform failures
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-031 — Platform-Caused Opportunity Cancellation")
+- **Decision:**
+  1. No organizer penalty for a cancellation caused by a verified platform failure, including a platform-caused fee configuration failure; it is excluded from cancellation counts and quotas.
+  2. Cause and supporting evidence are recorded in the Audit Log; responsibility rests on verified evidence, not on the organizer's claim; history is preserved.
+  3. Policies for organizer-attributable cancellations are unchanged.
+- **Technical determination TD-019 (MasterAgent, as delegated):** each cancellation records a cause, `organizer` (default) or `platform_failure`. The second is set only from evidence the platform recorded itself (for example `activation_refused:fee_conditions_not_bound` on that record), never from organizer input. Manual classification is not offered until a permission for it is approved in the registry. A correction is a new record, not a rewrite.
+- **Affected documents:** `opportunity-publishing.md`; `state-machines.md` §4.12; `audit-log.md`; D-024, D-155; this Decision Log.
+- **Effect:** Narrows the D-024 penalty. Implementation is separate work.
