@@ -18,7 +18,7 @@ Owner of the topic: `identity-service`. Decision: D-172 (policy approved by the 
 | Registration, or entry of an identifier | No trading party. The identifier is a claim |
 | Approval of `company_kyb` (Iranian company) | Needs country `IR`, a stored national identifier and a passed registry answer for it. Otherwise refused with `PARTY_IDENTITY_NOT_VERIFIABLE` |
 | Approval of `iranian_individual_kyc` | Needs the recorded national ID; same refusal without it |
-| Foreign person or company | The evidence model of §2.1 is ready. **No case can be approved yet**: the review procedure and its permissions are open (§7) |
+| Foreign person or company | The evidence model of §2.1 is ready. **No case can be approved yet**: manual review is approved policy (D-209, D-210) and not built (§7) |
 | Evidence that already belongs to a party | The approval is refused with `TRADING_PARTY_ALREADY_EXISTS`. The case stays under review and nothing is written |
 | Two approvals at the same time | The unique constraint lets exactly one succeed |
 
@@ -26,7 +26,7 @@ Owner of the topic: `identity-service`. Decision: D-172 (policy approved by the 
 
 **Stability.** Database triggers refuse to change or delete a party or its evidence, to move a record to another party, or to change the Iranian identifier of a linked record.
 
-**Person with a second account.** The Iranian national ID is unique across all accounts, closed ones included. A verified foreign document cannot open a second party either. How a person returns after an account is closed is not decided.
+**Person with a second account.** The Iranian national ID is unique across all accounts, closed ones included. A verified foreign document cannot open a second party either. A person whose account was closed keeps the party after a new review (D-209); that path is not built.
 
 ### 2.1 Evidence (`trading_party_identifier`)
 
@@ -48,7 +48,7 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
 - **Authority.** Required or absent per kind, never optional, so that one document cannot be recorded in two ways.
 - **Normalization.** Two-letter country codes; upper case; Persian and Arabic digits become ASCII; spaces and separators are removed. Letters of other scripts are refused, because look-alike letters would make a second identity.
 - **Renewal and replacement.** The new document is a new row of the same party and may name the one it replaces. A reviewer verifies that it belongs to the party; the system never infers it.
-- **Expiry.** `expires_on` is kept. An expired document still points to its party. Whether an expired document blocks participation is an eligibility rule and is not decided.
+- **Expiry.** `expires_on` is kept. An expired document still points to its party. Whether an expired document blocks participation is an eligibility rule and is open (D-210).
 - **Several documents, nationalities or registers.** All are rows of one party. A row is never changed or removed, so the table is the history.
 - **Supporting evidence.** A rule may allow an identifier only for a party that already exists.
 - **Validity and document.** Optional start and end dates, and the reviewed document of the same case.
@@ -175,7 +175,7 @@ Migration V12 changes no existing record. A company or person approved before it
 | Group | Proposal |
 |---|---|
 | One record, approved case, passed registry answer | Create a party with a generated id and link the record. No other record is affected |
-| Foreign record | Not mapped before the review procedure of §7 exists |
+| Foreign record | Not mapped before the review of §7 is built |
 | Several records, one approved | The approved record gives the party. The others stay unlinked claims |
 | Several records, several approved | The owner names the surviving record per case. The others are linked to its party and keep their own rows |
 | Approved, but the last registry answer did not pass, or evidence conflicts | Not mapped. A new verification is needed |
@@ -194,9 +194,9 @@ Migration V12 changes no existing record. A company or person approved before it
 
 **Rollback.** A backup precedes the mapping. Parties and links are permanent by design, so a wrong mapping is corrected by a further authorized step that is recorded, not by an edit. Before other services store a surviving id, restoring the backup is enough; afterwards it is not.
 
-## 7. Foreign parties — identity approved, verification OPEN
+## 7. Foreign parties — policy approved, verification not built
 
-The identity rule and its storage are the same for everyone. The evidence policy is empty and no foreign case can be decided, so no foreign party exists. The proposed procedure and the owner's decisions are in `international-identity.md` §3, §4 and §10.
+Foreign individuals and companies are part of the MVP: passport or registration documents, manual review in the Admin Panel, an Iranian mobile number with SMS verification (D-209, D-210). The identity rule and its storage are the same for everyone. The evidence policy is empty and no foreign case can be decided yet, so no foreign party exists. Procedure, results and the open items (passport expiry, sanctions and country screening) are in `international-identity.md` §3, §4 and §10.
 
 ## 8. Migration order and dependencies
 
@@ -224,7 +224,7 @@ For consumer tests; every id is invented. Company answers have `partyType: "lega
 | TP-1 | The procedure and authority that activate or replace a representative |
 | TP-2 | Whether one account may represent several companies, and how it chooses |
 | TP-3 | Authorization of the assessment on the VPS and, later, of each mapping in section 6 |
-| TP-4 | The foreign evidence policy and review procedure (`international-identity.md` §10) |
+| TP-4 | Settled by D-209 and D-210, except passport expiry and sanctions screening (`international-identity.md` §10) |
 | TP-7 | The procedure and permissions that join two parties found to be one |
-| TP-5 | How a person whose account was closed returns |
+| TP-5 | Settled by D-209: same party after a new review |
 | TP-6 | The sources of manual restriction, fee debt and Under Review for the context |

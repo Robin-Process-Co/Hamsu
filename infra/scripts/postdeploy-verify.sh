@@ -46,6 +46,14 @@ const url=require("fs").readFileSync(e.IDENTITY_DATABASE_READ_URL_FILE,"utf8").t
 process.exit(new URL(url).username==="hamsu_identity_read"?0:1)'
 admin_uses_identity_reader() { $COMPOSE exec -T admin-panel node -e "$ADMIN_LOGIN"; }
 
+# Every read of the market services asks identity who the account acts for (D-172). With its own token and an
+# account that cannot exist the only right answer is ACCOUNT_NOT_FOUND; a wrong scope, audience or address differs.
+PARTY_READ='const e=process.env,c=require("crypto");
+require(process.cwd()+"/dist/infra/service-token.js").serviceToken("hamsu-participation-read")
+.then(t=>fetch(e.IDENTITY_INTERNAL_URL+"/internal/identity/participation-context/"+c.randomUUID(),{headers:{authorization:"Bearer "+t},signal:AbortSignal.timeout(5000)}))
+.then(async r=>process.exit(r.status===404&&(await r.json()).code==="ACCOUNT_NOT_FOUND"?0:1)).catch(()=>process.exit(1))'
+reads_participation() { $COMPOSE exec -T "$1" node -e "$PARTY_READ"; }
+
 # Without these files Admin sign-in or every Admin command is refused.
 for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
@@ -64,6 +72,7 @@ check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 for database in opportunity competition config; do check "$database events leave the outbox" events_leave "$database"; done
+for service in opportunity-service competition-service; do check "$service reads the participation context" reads_participation "$service"; done
 check "Admin identity login reads only" identity_reader_reads_only
 check "admin-panel uses that login and no other" admin_uses_identity_reader
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
@@ -76,5 +85,7 @@ echo "postdeploy: identity_provider $($COMPOSE exec -T identity-service node -e 
 for table in invoice competition_lock; do
   if has_table competition "$table"; then echo "postdeploy: rows $table=$(sql competition "SELECT count(*) FROM $table")"; fi
 done
+# Registration once took the country as free text. Such a company cannot be approved until it is corrected.
+echo "postdeploy: companies without a country code=$(sql identity "SELECT count(*) FROM organization WHERE country_of_incorporation !~ '^[A-Z]{2}$'" 2>/dev/null || echo unknown)"
 [[ "$failed" == 0 ]] || { echo "postdeploy: FAIL" >&2; exit 1; }
 echo "postdeploy: PASS"

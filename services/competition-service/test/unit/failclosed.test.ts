@@ -86,6 +86,11 @@ test("participation context: the real adapter refuses when identity gives no wel
     [200, { ...good, organizer: undefined }],
     [200, { ...good, participant: { allowed: "true", reasons: [] } }],
     [200, { ...good, organizer: { reasons: [] } }],
+    // Without its reasons nobody can tell a party's own restriction from a marketplace that is not open.
+    [200, { ...good, participant: { allowed: false } }],
+    [200, { ...good, participant: { allowed: false, reasons: [] } }],
+    [200, { ...good, participant: { allowed: false, reasons: "PARTICIPATION_NOT_ACTIVATED" } }],
+    [200, { ...good, participant: { allowed: false, reasons: [null] } }],
   ];
   for (const [status, body] of answers) {
     await withIdentity({ status, body: JSON.stringify(body) }, async () => {

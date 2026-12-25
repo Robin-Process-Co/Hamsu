@@ -1,6 +1,6 @@
 # International identity: registry, foreign KYC and KYB, identity resolution
 
-Owner of the topic: `identity-service`. Decision D-172 holds the identity policy and `trading-party-identity.md` the contract. This document covers what the owner asked to be prepared on 2026-12-24 (sections 5 to 14 of the instruction). **No foreign verification, no identity join and no mapping is active or authorized.**
+Owner of the topic: `identity-service`. Decision D-172 holds the identity policy and `trading-party-identity.md` the contract. This document covers what the owner asked to be prepared on 2026-12-24 (sections 5 to 14 of the instruction). The owner's final approval of OD-019 (2026-12-25, D-209 and D-210) settled the policy: foreign individuals and companies are part of the MVP and are reviewed manually. **Foreign verification is approved but not built or active. No identity join and no mapping is active or authorized.**
 
 ## 1. Where things stand
 
@@ -9,7 +9,8 @@ Owner of the topic: `identity-service`. Decision D-172 holds the identity policy
 | Approved architecture | D-172: one generated, permanent party id per verified person or entity of any nationality; identity is the only authority; nothing merges automatically; D-141 human final decision; D-138 inactive |
 | Implemented, not merged or deployed | Party and evidence history; versioned evidence policy with maker-checker and no version in it; append-only resolution records and mapping; read of the canonical party for the market services |
 | Proposed here | Registry content (§2), foreign KYC and KYB procedure (§3, §4), review states (§5), resolution procedure (§6), permissions (§7) |
-| Pending owner decisions | §10 |
+| Approved policy, not built | Manual review of foreign persons and companies (D-209, D-210): §3, §4, §10 |
+| Pending owner decisions | The items §10 marks open |
 | Inactive | Foreign case decisions, foreign evidence, resolution writes (no route), participation, Tiered fees |
 
 ## 2. Registry
@@ -64,12 +65,13 @@ Four facts stay separate fields: **nationality**, **country of residence**, **ju
 | Renewal, replacement | A new review of the same account; the reviewer confirms continuity and names the replaced document. The party stays | The storage is built. **An approved applicant cannot submit a new passport yet**: the case is closed for the applicant |
 | Expiry | The party stays. Whether participation pauses is open | Date is stored |
 | Further evidence | `correction_required` with a reason, then resubmission | Built for Iranian cases |
-| No automated provider | Manual review | Procedure open |
-| Mobile number | A separate decision (D-144) | Case is opened, cannot be decided |
+| No automated provider | Manual review with an explicit decision, reason and history (D-209) | Not built |
+| Mobile number | An Iranian number, verified by SMS, as for everyone (D-210). International numbers and SMS come after the MVP | Registration offers no mobile field to a non-Iranian person, so the number cannot be verified yet |
+| Ownership of the number | Whether the ownership match works for a foreigner's number is to be verified. No existing check is dropped silently | Not verified |
 
 ## 4. Foreign legal entity (KYB)
 
-Requirements are configurable per jurisdiction and entity type; none is universal.
+Approved for the MVP (D-209, D-210): registered name, country, registration number and authority, registration documents, and one verified representative with evidence of signing authority. No Iranian identifier is required, and the decision is manual. Further requirements stay configurable per jurisdiction and entity type.
 
 | Evidence | Establishes identity | Supports | Separate decision |
 |---|---|---|---|
@@ -136,12 +138,14 @@ A wrong join cannot be undone by an edit. A correction procedure must exist befo
 
 ## 7. Permission matrix (proposal; nobody is granted anything)
 
+For foreign cases D-209 uses the existing view and decide keys. The keys proposed for them below are not needed; the others stay proposals.
+
 | Action | Existing key | Fits? | Proposed new key |
 |---|---|---|---|
 | See foreign cases | `kyc:queue:view` | Its approved scope is Iranian and corporate cases | Extend its scope, or `kyc:foreign:view` |
 | Return a foreign case for correction | `kyc:preliminary:review` | Same | Extend its scope |
 | Decide a foreign identity case | `kyc:decide` | `rbac.md` calls it compatible; the procedure is open | None |
-| Decide a foreign mobile number | None (D-124) | – | `kyc:foreign_mobile:decide` |
+| Decide a foreign mobile number | None (D-124) | Not needed in the MVP: numbers are Iranian (D-210) | – |
 | Open a document image | None | No route shows documents | `kyc:document:view`, each view audited |
 | Propose a resolution | None | – | `identity:resolution:propose` |
 | Decide a resolution | None | – | `identity:resolution:decide`, never the same person |
@@ -183,22 +187,26 @@ Every result is from CI on PostgreSQL. The database behaviour is REAL; the perso
 
 ## 10. Owner decision matrix
 
-| # | Decision | Recommendation | Until then |
+Settled on 2026-12-25 by D-209, D-210 and the technical determination recorded with D-209, except the items marked **open**. "Until it is built" says what the software does today.
+
+| # | Decision | Result | Until it is built |
 |---|---|---|---|
-| 1 | Accepted countries for identity | Start with a short named list | None accepted |
-| 2 | Accepted personal documents | Passport only at first; residence identifier as support | None accepted |
-| 3 | Company registers and authority codes | A named list per accepted jurisdiction | None accepted |
-| 4 | Company documents per jurisdiction | Certificate or extract, plus signatory authority | None defined |
-| 5 | Tax number and LEI | Support only; never mandatory | Refused |
-| 6 | Reviewer permissions (§7) | Extend the two existing view and review keys; add the new ones | Foreign cases cannot be decided |
+| 1 | Accepted countries for identity | Documents of any country, reviewed manually; no country list | None accepted |
+| 2 | Accepted personal documents | Passport only | None accepted |
+| 3 | Company registers and authority codes | No list; the reviewer confirms register and authority | None accepted |
+| 4 | Company documents | Registration certificate or extract, plus evidence of signing authority | None accepted |
+| 5 | Tax number and LEI | Optional support; never mandatory | Refused |
+| 6 | Reviewer permissions (§7) | The existing KYC view and decide keys cover foreign cases | Foreign cases cannot be decided |
 | 7 | Who proves that a renewed document belongs to the person | The reviewer, against the earlier document | No renewal |
-| 8 | Effect of an expired document | Keep the party; pause participation after a period the owner sets | Date stored, no effect |
-| 9 | Resolution procedure, correction of a wrong join, and access afterwards | Two persons; access decided separately; correction designed before the first join | No joins |
-| 10 | Branches | Under the parent's party | Not accepted |
-| 11 | Mergers, succession, dissolution | Separate procedure with legal advice | Not supported |
-| 12 | Forged or withdrawn evidence | Append-only withdrawal by two persons; participation stops | Not supported |
-| 13 | Beneficial owners: when, threshold, who sees them | Legal and compliance advice first | Not collected |
-| 14 | Sanctions, country eligibility, compliance checks | Separate from identity | Nobody may participate |
-| 15 | Retention of documents, identifiers and closed cases | Legal advice; the audit period does not cover them (`audit-log.md` §5) | No period is assumed |
+| 8 | Effect of an expired document | **Open** | Date stored, no effect |
+| 9 | Resolution procedure, correction of a wrong join, and access afterwards | Not supported in the MVP; nothing is joined automatically | No joins |
+| 10 | Branches | Not supported in the MVP | Not accepted |
+| 11 | Mergers, succession, dissolution | Not supported in the MVP | Not supported |
+| 12 | Forged or withdrawn evidence | The approval is revoked with a recorded reason and participation stops | Not supported |
+| 13 | Beneficial owners | Not collected; **legal advice open** before production | Not collected |
+| 14 | Sanctions and country eligibility | **Open**, with its legal basis; separate from identity | Nobody may participate |
+| 15 | Retention of documents, identifiers and closed cases | The document lifecycle policy (D-207) | No period is assumed |
 | 16 | Return of a person whose account was closed (TP-5) | Same party after a new review | Refused |
-| 17 | Mapping of existing records (TP-3) | Read-only count first | Not run |
+| 17 | Mapping of existing records (TP-3) | Read-only count before any mapping | Not run |
+
+**A consequence for the evidence policy (§2.1).** An approved rule names one issuing country, and a company rule one register. Items 1 and 3 accept every country without a list, so the implementation needs a rule form for "any country, confirmed by the reviewer". Until that form exists and a version is approved, the database keeps refusing foreign evidence.

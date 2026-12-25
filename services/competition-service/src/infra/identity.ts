@@ -26,6 +26,12 @@ export type IdentityPort = {
   sessionCsrfToken(cookie: string): Promise<string>;
 };
 
+/** A decision as the contract gives it: a refusal always names its reasons, because `requireLeaving` reads them. */
+function isDecision(value: unknown): value is RoleDecision {
+  const { allowed, reasons } = (value ?? {}) as Partial<RoleDecision>;
+  return typeof allowed === "boolean" && Array.isArray(reasons) && reasons.every((r) => typeof r === "string") && (allowed || reasons.length > 0);
+}
+
 const TIMEOUT_MS = 5000; // architecture.md §3.1
 const PARTICIPATION_SCOPE = "hamsu-participation-read";
 
@@ -102,7 +108,7 @@ export const httpIdentityPort: IdentityPort = {
     if (
       result.status !== 200 || !body || body.contractVersion !== 1 || (body.partyId !== null && (typeof body.partyId !== "string" || !body.partyId)) ||
       (body.partyType !== "natural_person" && body.partyType !== "legal_entity") ||
-      typeof body.organizer?.allowed !== "boolean" || typeof body.participant?.allowed !== "boolean" ||
+      !isDecision(body.organizer) || !isDecision(body.participant) ||
       // Nobody can be allowed to act for a party that is not known.
       (body.partyId === null && (body.organizer.allowed || body.participant.allowed))
     ) {
@@ -111,8 +117,8 @@ export const httpIdentityPort: IdentityPort = {
     return {
       partyId: body.partyId?.toLowerCase() ?? null,
       partyType: body.partyType,
-      organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons ?? [] },
-      participant: { allowed: body.participant.allowed, reasons: body.participant.reasons ?? [] },
+      organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons },
+      participant: { allowed: body.participant.allowed, reasons: body.participant.reasons },
     };
   },
 };
