@@ -23,7 +23,7 @@ db -d postgres -c "CREATE ROLE limited_ci LOGIN"
 for d in opportunity competition contract; do db -d postgres -c "CREATE DATABASE $d"; done
 HISTORY="CREATE TABLE flyway_schema_history (version TEXT, success BOOLEAN); INSERT INTO flyway_schema_history VALUES ('1', true), ('8', true)"
 db -d opportunity -c "$HISTORY; CREATE TABLE opportunity (published_at TIMESTAMPTZ); INSERT INTO opportunity VALUES (now()), (NULL); CREATE TABLE config_local_read_model (id INT)"
-db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci')"
+db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT, event_type TEXT, attempt_count INT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci', 'competition.test', 2)"
 mq() { docker exec "$Q" rabbitmqadmin -q "$@" >/dev/null; }
 mq declare exchange name=hamsu.domain type=topic durable=true
 mq declare queue name=contract.events durable=true
@@ -72,6 +72,8 @@ has "database=contract state=empty version=none tables=0"
 has "rows published_opportunities=1 opportunity_settings=0 opportunity_unsent_events=no_table"
 has "rows competitions=2 invoices=1 competition_settings=no_table competition_unsent_events=1"
 has "rows open_competitions=0 open_reservations=0"
+has "unsent database=competition event=competition.test count=1 attempts=2"
+has "broker_users=1"
 has "queue=contract.events messages=1"
 has "payment_queues=1 payment_bindings=1"
 has "PASS"

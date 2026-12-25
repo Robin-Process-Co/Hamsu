@@ -394,6 +394,8 @@ jobs:
         run: bash infra/scripts/access-inventory.test.sh
       - name: Release readiness with real PostgreSQL and RabbitMQ
         run: bash infra/scripts/release-readiness.test.sh
+      - name: Broker login with the committed RabbitMQ configuration
+        run: bash infra/scripts/broker-provision.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
 

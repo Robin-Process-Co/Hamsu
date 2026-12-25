@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# broker-provision.sh against the broker exactly as docker-compose.dev.yml starts it. The login is tried
+# as a service does it, over AMQP. CI or an isolated Linux host.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DIR=$(mktemp -d); export HAMSU_ROOT="$DIR"
+export HAMSU_POSTGRES_MAIN_IMAGE=unused HAMSU_POSTGRES_ADMIN_IMAGE=unused
+export COMPOSE="docker compose -p hamsu-broker-$$ --env-file $DIR/.env -f $ROOT/docker-compose.dev.yml"
+trap '$COMPOSE down -v >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
+FAIL=0
+is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
+run() { local out rc=pass; out=$(bash "$ROOT/infra/scripts/broker-provision.sh" "$@" 2>&1) || rc=fail; echo "$rc" "$(paste -sd' ' <<<"$out")"; }
+ctl() { $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@" </dev/null; }
+address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$($COMPOSE ps -q rabbitmq)"; }
+# Argument: password. Prints "ok" after the broker has opened the virtual host, else its reply code.
+login() { python3 - "$(address)" "$1" <<'P'
+import socket, struct, sys
+s = socket.create_connection((sys.argv[1], 5672), 10); s.settimeout(20)
+def read(n):
+    b = b""
+    while len(b) < n:
+        c = s.recv(n - len(b))
+        if not c: print("closed"); sys.exit()
+        b += c
+    return b
+def frame():
+    size = struct.unpack(">BHI", read(7))[2]; b = read(size); read(1)
+    return struct.unpack(">HH", b[:4]), b[4:]
+def send(c, m, b):
+    p = struct.pack(">HH", c, m) + b; s.sendall(struct.pack(">BHI", 1, 0, len(p)) + p + b"\xce")
+short = lambda t: bytes([len(t)]) + t
+def expect(method):
+    got, body = frame()
+    if got == (10, 50): print("refused", struct.unpack(">H", body[:2])[0]); sys.exit()
+    assert got == method, got
+    return body
+s.sendall(b"AMQP\x00\x00\x09\x01"); expect((10, 10))
+answer = b"\x00hamsu\x00" + sys.argv[2].encode()
+capability = b"\x1cauthentication_failure_closet\x01"
+props = short(b"capabilities") + b"F" + struct.pack(">I", len(capability)) + capability
+send(10, 11, struct.pack(">I", len(props)) + props + short(b"PLAIN") + struct.pack(">I", len(answer)) + answer + short(b"en_US"))
+tune = expect((10, 30)); send(10, 31, tune[:8]); send(10, 40, short(b"/") + b"\x00\x00"); expect((10, 41))
+print("ok")
+P
+}
+password() { sed -n 's/^RABBITMQ_PASSWORD=//p' "$DIR/.env"; }
+
+# The state this script repairs: the committed configuration, the documented default, no login at all.
+printf 'FIRST=1\nRABBITMQ_PASSWORD=dev-rabbit-change-me\nLAST=2\n' >"$DIR/.env"; chmod 640 "$DIR/.env"
+$COMPOSE up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1 || { $COMPOSE logs --tail 40 rabbitmq; echo "FAIL the broker did not start"; exit 1; }
+ctl await_startup
+is "with the committed configuration the broker has no user" "" "$(ctl list_users --no-table-headers)"
+is "so a service is refused" "refused 403" "$(login dev-rabbit-change-me)"
+
+out=$(run)
+is "the login is created" "pass broker: password=created broker: login=created broker: PASS" "$out"
+first=$(password)
+is "a random password replaced the placeholder" yes "$([[ "$first" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
+is "other settings and the file mode are kept" "FIRST=1 LAST=2 640" "$(grep -v RABBITMQ "$DIR/.env" | paste -sd' ') $(stat -c %a "$DIR/.env")"
+is "a service can log in" ok "$(login "$first")"
+is "the placeholder does not work" "refused 403" "$(login dev-rabbit-change-me)"
+is "the login is no administrator" "hamsu []" "$(ctl list_users --no-table-headers | tr '\t' ' ')"
+is "a second run changes nothing" "pass broker: PASS" "$(run)"
+is "the password stayed" "$first" "$(password)"
+
+# A new container keeps login, queues and messages.
+publish='rabbit_amqqueue:declare(rabbit_misc:r(<<"/">>, queue, <<"kept">>), true, false, [], none, <<"ci">>), X = rabbit_misc:r(<<"/">>, exchange, <<>>), {ok, M} = rabbit_basic:message(X, <<"kept">>, [{delivery_mode, 2}], <<"content-ci">>), rabbit_basic:publish(X, M), ok.'
+ctl eval "$publish" >/dev/null
+waiting() { ctl list_queues --no-table-headers name messages | awk '$1 == "kept" { print $2 }'; }
+for _ in $(seq 1 20); do [[ "$(waiting)" == 1 ]] && break; sleep 1; done
+is "a message waits" 1 "$(waiting)"
+$COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1; ctl await_startup
+is "a new container keeps the message" 1 "$(waiting)"
+is "a new container keeps the login" ok "$(login "$first")"
+
+# A password that was changed in .env is taken over.
+sed -i 's/^RABBITMQ_PASSWORD=.*/RABBITMQ_PASSWORD=changed-by-ci/' "$DIR/.env"
+is "a changed password is set" "pass broker: login=password_set broker: PASS" "$(run)"
+is "and works" ok "$(login changed-by-ci)"
+is "a message is kept by all this" 1 "$(waiting)"
+
+# The node of an earlier release, named after its container.
+$COMPOSE down -v >/dev/null 2>&1
+printf 'services: { rabbitmq: { hostname: old-node } }\n' >"$DIR/old.yml"
+old="$COMPOSE -f $DIR/old.yml"
+$old up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1; ctl await_startup
+is "an old node without messages may be left" "pass broker: check=PASS" "$(run --check)"
+ctl eval "$publish" >/dev/null; for _ in $(seq 1 20); do [[ "$(waiting)" == 1 ]] && break; sleep 1; done
+is "one with messages may not" "fail broker: FAIL - messages=1 are waiting on the old node and would be left behind; an owner decision is needed" "$(run --check)"
+is "nor without --check" fail "$(run | cut -d' ' -f1)"
+is "the message is still there" 1 "$(waiting)"
+ctl purge_queue kept >/dev/null
+is "after that the new node gets its login" "pass broker: login=created broker: PASS" "$(run)"
+$COMPOSE stop rabbitmq >/dev/null 2>&1
+is "a stopped broker is not taken for an empty one" "fail broker: FAIL - the broker exists and does not run, so nobody can tell whether messages wait on it" "$(run --check)"
+if grep -qE "$first|changed-by-ci|dev-rabbit" <<<"$out"; then echo "FAIL a password was printed"; FAIL=1; fi
+exit "$FAIL"

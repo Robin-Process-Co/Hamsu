@@ -149,6 +149,13 @@ rows() {
   local present; present=$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL")
   if [[ "$present" == t ]]; then sql "$1" "SELECT count(*) FROM $2 WHERE $3"; else echo no_table; fi
 }
+# Which events wait in an outbox, and whether sending was ever tried. No payload.
+unsent_types() {
+  local type count attempts
+  while read -r type count attempts; do
+    if [[ -n "$type" ]]; then echo "readiness: unsent database=$1 event=$type count=$count attempts=$attempts"; fi
+  done < <(sql "$1" "SELECT concat_ws(' ', event_type, count(*), max(attempt_count)) FROM outbox_message WHERE published_at IS NULL GROUP BY event_type ORDER BY event_type")
+}
 declare -A exists
 for database in opportunity competition config contract; do
   exists[$database]=$(sql postgres "SELECT count(*) FROM pg_database WHERE datname = '$database'")
@@ -169,6 +176,7 @@ if [[ "${exists[opportunity]}" == 1 ]]; then
   settings=$(rows opportunity config_local_read_model true)
   unsent=$(rows opportunity outbox_message "published_at IS NULL")
   echo "readiness: rows published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
+  if [[ "$unsent" != no_table ]]; then unsent_types opportunity; fi
 fi
 if [[ "${exists[competition]}" == 1 ]]; then
   competitions=$(rows competition competition_opportunity true)
@@ -176,6 +184,7 @@ if [[ "${exists[competition]}" == 1 ]]; then
   settings=$(rows competition config_local_read_model true)
   unsent=$(rows competition outbox_message "published_at IS NULL")
   echo "readiness: rows competitions=$competitions invoices=$invoices competition_settings=$settings competition_unsent_events=$unsent"
+  if [[ "$unsent" != no_table ]]; then unsent_types competition; fi
   # A release stops competition-service, and no rule extends a deadline for that (D-025). A held service
   # is not running any competition, so an unfinished release may always be completed.
   open=$(rows competition competition_opportunity "phase = 'open'")
@@ -193,5 +202,7 @@ while read -r name messages; do
   if [[ -n "$name" ]]; then echo "readiness: queue=$name messages=$messages"; fi
 done <<<"$queues"
 echo "readiness: payment_queues=$(grep -c 'payment' <<<"$queues" || true) payment_bindings=$(awk -F'\t' '$1 != "" && $3 ~ /^(payment\.|#|\*)/' <<<"$bindings" | wc -l)"
+users=$($RABBIT -q list_users --no-table-headers </dev/null 2>/dev/null) || fail "the broker cannot be read"
+echo "readiness: broker_users=$(grep -c . <<<"$users" || true)"
 [[ -z "$refused" ]] || fail "$refused"
 echo "readiness: PASS"
