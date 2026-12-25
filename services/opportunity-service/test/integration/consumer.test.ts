@@ -3,7 +3,8 @@ import { randomUUID } from "crypto";
 import { createServer, connect as connectTcp, type Socket } from "node:net";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, startConsumer } from "../../src/infra/amqp";
-import type { Envelope } from "../../src/infra/outbox";
+import { getPool, query } from "../../src/infra/db";
+import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
 test("event consumer, real broker: one connection at a time; a connection closed from outside is replaced by one consumer; a closed channel ends no process; stop waits; a failed start leaves no connection; a broker that stops answering during declaration or connect holds neither the retry nor the shutdown", async () => {
@@ -223,6 +224,43 @@ test("event consumer, real broker: one connection at a time; a connection closed
     frozen = false;
     await new Promise((resolve) => setTimeout(resolve, 8000));
     assert.deepEqual([await connectionsNamed(lateName), await consumers()], [[], 0]);
+    assert.deepEqual(rejections, []);
+
+    // 10. The broker stays connected and stops confirming (as under a resource alarm): the publish of the outbox
+    //     fails at its deadline, the pass ends with its transaction, the row stays pending, and the same row is
+    //     delivered when the broker answers again. A second copy is allowed, a loss is not.
+    await query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    await admin.purgeQueue(inbox);
+    const slow = await createPublisher({ ...limits, publishMs: 1500 });
+    try {
+      const aggregateId = randomUUID();
+      const eventId = await enqueueEvent(getPool(), { eventType, aggregateId, payload: {}, actorId: "system" });
+      const row = async () => (await query<{ status: string; attempt_count: number; last_error: string | null }>(
+        "SELECT status, attempt_count, last_error FROM outbox_message WHERE event_id = $1", [eventId],
+      ))[0];
+      frozen = true;
+      began = Date.now();
+      assert.equal(await publishPending(slow.publish), 0);
+      const took = Date.now() - began;
+      assert.ok(took >= 1400 && took < 6000, `the unconfirmed publish ended after ${took} ms`);
+      // Read on another connection: the pass committed and holds no lock on the row.
+      const waiting = await row();
+      assert.deepEqual([waiting.status, waiting.attempt_count], ["pending", 1]);
+      assert.match(String(waiting.last_error), /confirmation of a publish did not finish within 1500 ms/);
+      await query("SELECT 1 FROM outbox_message WHERE event_id = $1 FOR UPDATE NOWAIT", [eventId]);
+      assert.equal((await admin.checkQueue(inbox)).messageCount, 0);
+      frozen = false;
+      assert.equal(await publishPending(slow.publish), 1);
+      assert.deepEqual([(await row()).status, (await row()).attempt_count], ["published", 2]);
+      await until("the event is on the queue", async () => (await admin.checkQueue(inbox)).messageCount >= 1);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const copies: string[] = [];
+      for (let m = await admin.get(inbox, { noAck: true }); m; m = await admin.get(inbox, { noAck: true })) copies.push(m.properties.messageId);
+      assert.ok(copies.length >= 1 && copies.length <= 2 && copies.every((id) => id === eventId), `copies on the queue: ${copies.join(",")}`);
+    } finally {
+      frozen = false;
+      await slow.close();
+    }
     assert.deepEqual(rejections, []);
   } finally {
     await stop?.().catch(() => undefined);
