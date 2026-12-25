@@ -6,7 +6,7 @@
 
 - Private storage (D-086), backend authorization on every retrieval, no public URL, bucket, repository, CI artifact or log content.
 - Retention grants no disclosure. No new organizer or administrator access.
-- No new automatic deletion. No deletion under a dispute, preservation duty or legal hold. No legal-hold function exists yet in any service.
+- No new automatic deletion. No deletion under a dispute, preservation duty or legal hold. No usable legal-hold function exists: the unmerged notification stack has hold code but no route or permission reaches it.
 - Removal by the uploader hides a document and keeps its record; it is not deletion.
 - Audit: upload, view, download, disclosure, denial, version change, archive, hold change, authorized deletion.
 - Backup: object storage is recovery data (`operations-runbooks.md`, D-086); backup retention is open (D-194); object-storage restore is not verified.
@@ -26,17 +26,17 @@ Status legend: DEPLOYED (switched-off features included), NOT MERGED, NOT BUILT,
 | Reservation and allocation records | record; competition | high | parties concerned; authorized admin | final state | none | keep | D-108; DEPLOYED, switched off |
 | Contracts and attachments | obligation; contract | high | contract parties; authorized admin | end of contract and obligations | none | keep | `commitment-contract-tracking.md`; UNVERIFIED |
 | Financial documents, invoices, payment evidence | accounting; competition | high | liable party; finance keys | settlement | none | keep; ledger rows never edited | D-168, D-205; invoices DEPLOYED switched off, ledger NOT MERGED |
-| Support ticket attachments | support; notification | medium to high | ticket access rules | ticket closure | 2 years after closure, automatic, switch off | keep switch off until hold exists and activation is approved | D-178, D-207; NOT MERGED |
+| Support tickets (whole ticket, messages, history, access rows, escalations, attachments) | support; notification | medium to high | ticket access rules | ticket closure | 2 years after closure, automatic, switch off | keep switch off until hold exists and activation is approved | D-178, D-207; NOT MERGED |
 | Undertaking acceptance evidence | proof of acceptance; identity | high | the accepting party; authorized admin | end of related obligations | none | keep | D-198, D-202; NOT BUILT |
 | Administrative and offboarding records | accountability; admin | high | central RBAC | offboarding | keep, no automatic deletion | keep | D-197; partly NOT BUILT |
 | Security and audit records | accountability; audit | high | `audit:view`, `audit:export` | record timestamp | 1 year, then encrypted archive; no hard delete | unchanged | D-100, D-101; UNVERIFIED |
 
-Related non-document records keep their own approved rules: registration e-mail delivery records, 180 days with automatic deletion (D-133, deployed); notification delivery records, 180 days (D-178, switch off).
+Related non-document records keep their own approved rules: registration e-mail delivery records, 180 days with automatic deletion (D-133, deployed); notification delivery records, 180 days from the final state, never deleted while the outcome is unknown (D-178, switch off).
 
 ## Gaps
 
 1. Legal periods for every category without one.
-2. No legal-hold function; required before any deletion is switched on.
+2. No usable legal-hold function; required before any deletion is switched on.
 3. Audit of denied document access and of views is not confirmed; downloads are recorded for opportunity documents (D-148).
 4. Contract, KYC and financial evidence storage and access need verification by their owners.
 5. Object-storage backup and restore are not verified.
