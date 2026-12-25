@@ -953,7 +953,7 @@ No existing account is disabled or changed.
 | Forged or stale signing keys | Vault ACL, serial ordering, private-key filter, 24 h stale rule | Vault compromise affects both planes' secrets anyway |
 | Identity-support routes on the public gateway | Moved to internal routes with D-161 tokens (§15.9) | Present until cutover |
 | Provisioner deletes operators | No deletion in the Admin application. Admin events plus reconciliation plus an alert marker. | No external alert channel exists yet. |
-| Setup client misuse | FGAP limited to the singleton. Used only during the Super Admin's own setup. Secret in Vault. Recovery is a server-side procedure with another credential. | Can disable or delete the singleton (`manage`). |
+| Setup client misuse | FGAP limited to the singleton. Used only during the Super Admin's own setup. Secret in Vault. Recovery is a server-side procedure with another credential. | Can disable or delete the singleton (`manage`), but only while it is open. Since 2026-12-25 provisioning closes it once the Super Admin has an authenticator; it is open during first setup and recovery. |
 | Reconciliation reader leakage | Read-only (RC02) | `view-realm` exposes realm configuration (no client secrets) |
 | HMAC dictionary attack | Planned for P5: only identity-service may call `hmac` (§5.6) | A holder of that Vault token can test candidates |
 
@@ -1002,7 +1002,7 @@ Each phase is one PR with tests, CI and D-132 scans. Deployment to development n
 | new | Permission keys for identity-support operations (§15.5) | P3 for those routes |
 | new | An external alert channel (none exists on the VPS) | Real alerting for O-3d and key staleness |
 | new | Marketplace keys still unresolved (approve, reject, competition, invalidate) | Those commands stay refused |
-| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Not accepted by the owner (2026-12-25).** Each needs its own assessment and decision. `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them |
+| residual | TE10 re-exchange by the panel; setup client `manage`; reader `view-realm`; HMAC dictionary for Vault token holders | **Not accepted by the owner (2026-12-25).** Each needs its own assessment and decision. `manage` allows disabling or deleting the singleton (SS03). The controls above reduce these risks; they do not remove them. The setup client is now closed outside setup (§15.8); that is a reduction, not an acceptance |
 
 Agent3's areas (support and notification) were not reachable from this session for coordination. §15.5 is based on the code on `main`.
 

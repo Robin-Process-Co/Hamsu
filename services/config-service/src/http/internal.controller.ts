@@ -1,9 +1,9 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { requireAdminCaller, requireReader, type ConfigPermission } from "../infra/auth";
-import { badRequest } from "../infra/errors";
+import { DomainError, badRequest } from "../infra/errors";
 import { CONSUMER_SERVICES, SETTINGS } from "../config/registry";
-import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publish, validateChanges } from "../config/store";
+import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publicationOutcome, publish, validateChanges } from "../config/store";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 const one = (headers: HeaderBag, name: string) => {
@@ -87,6 +87,18 @@ export class AdminConfigController {
   async validate(@Headers() headers: HeaderBag, @Body() body: unknown) {
     await admin(headers, ["config:manage", "config:approve", "config:publish"]);
     return validateChanges(object(body).changes);
+  }
+
+  @Get("publications/:publicationId")
+  @ApiOperation({
+    summary: "Outcome of a publication by its id (needs config:publish)",
+    description: "200 with the version that id created, or 404 PUBLICATION_NOT_FOUND when no version carries it. For a publisher whose answer was lost.",
+  })
+  async publicationOutcome(@Headers() headers: HeaderBag, @Param("publicationId") publicationId: string) {
+    await admin(headers, ["config:publish"]);
+    const found = await publicationOutcome(publicationId);
+    if (!found) throw new DomainError("PUBLICATION_NOT_FOUND", "No version was published under this id", 404);
+    return found;
   }
 
   @Post("publications")

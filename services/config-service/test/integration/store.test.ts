@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { query } from "../../src/infra/db";
-import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publish, validateChanges } from "../../src/config/store";
+import { acknowledge, consumerStatus, currentSnapshot, getVersion, listVersions, publicationOutcome, publish, validateChanges } from "../../src/config/store";
 
 async function reset(): Promise<void> {
   // TRUNCATE is not a row delete, so the immutability triggers do not block test cleanup.
@@ -65,6 +65,26 @@ test("publish: repeating a publication id returns the same version; reusing it f
   assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
   assert.equal((await query("SELECT 1 FROM outbox_message")).length, 1);
   assert.equal(await code(publish({ publicationId: id, expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", "6")] }, "p")), "409 PUBLICATION_ID_REUSED");
+});
+
+test("publication outcome: an id that published answers with its version; a refused or unused id answers that nothing carries it", async () => {
+  await reset();
+  const id = randomUUID();
+  const done = await publish({ publicationId: id, expectedVersionNo: 0, changes: [change("publishing.min_start_lead_hours", "4")] }, "p");
+  assert.deepEqual(await publicationOutcome(id), { configVersionId: done.configVersionId, versionNo: 1, publishedAt: done.publishedAt, publishedBy: "p" });
+  assert.equal(await publicationOutcome(randomUUID()), null);
+  // A refused publication leaves nothing under its id.
+  const refused = randomUUID();
+  assert.equal(await code(publish({ publicationId: refused, expectedVersionNo: 0, changes: [change("publishing.min_start_lead_hours", "6")] }, "p")), "409 CONFIG_VERSION_CONFLICT");
+  assert.equal(await publicationOutcome(refused), null);
+  assert.equal(await code(publicationOutcome("not-an-id")), "400 VALIDATION_FAILED");
+  // Tiered cannot be published while its prerequisites are not recorded, with a complete schedule too.
+  const tiered = [change("fees.tariff_model", "tiered"), change("fees.tiered_window_days", 30),
+    change("fees.tiered_schedule", [{ upTo: "1000000", percent: "1.0" }, { upTo: null, percent: "0.5" }])];
+  const answer = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: tiered }, "p").then(() => null, (e: { getResponse(): { code: string; details?: { problems?: Array<{ code: string }> } } }) => e.getResponse());
+  assert.equal(answer?.code, "CONFIG_SNAPSHOT_INVALID");
+  assert.deepEqual(answer?.details?.problems?.map((x) => x.code), ["TIERED_NOT_AVAILABLE"]);
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
 });
 
 test("publish: a publication built on a superseded version is refused and writes nothing", async () => {
@@ -230,9 +250,11 @@ test("publish D-161: an operator token is used once; a replay publishes nothing;
   assert.equal(await code(publish(body("6", 1), "operator-1", auth("jti-a"))), "409 OPERATOR_TOKEN_REPLAYED");
   assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
   assert.equal((await query("SELECT 1 FROM outbox_message")).length, 1);
-  // A refused command does not consume its token: the conflict is rolled back with the token use.
+  // A refused command consumes its token too: a token that was presented once is never accepted again.
   assert.equal(await code(publish(body("6", 0), "operator-1", auth("jti-b"))), "409 CONFIG_VERSION_CONFLICT");
-  assert.equal((await publish(body("6", 1), "operator-1", auth("jti-b"))).versionNo, 2);
+  assert.equal(await code(publish(body("6", 1), "operator-1", auth("jti-b"))), "409 OPERATOR_TOKEN_REPLAYED");
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 1);
+  assert.equal((await publish(body("6", 1), "operator-1", auth("jti-b2"))).versionNo, 2);
   // Two requests with one token at the same time: exactly one publishes.
   const both = await Promise.all([code(publish(body("8", 2), "operator-1", auth("jti-c"))), code(publish(body("9", 2), "operator-1", auth("jti-c")))]);
   assert.deepEqual(both.sort(), ["409 OPERATOR_TOKEN_REPLAYED", "ok"]);
@@ -244,5 +266,5 @@ test("publish D-161: an operator token is used once; a replay publishes nothing;
   // Expired token ids are removed by a later command; live ones stay.
   await query("UPDATE operator_token_use SET expires_at = clock_timestamp() - interval '5 minutes' WHERE token_id = 'jti-a'");
   await publish(body("10", 3), "operator-1", auth("jti-d"));
-  assert.deepEqual((await query<{ token_id: string }>("SELECT token_id FROM operator_token_use ORDER BY token_id")).map((r) => r.token_id), ["jti-b", "jti-c", "jti-d"]);
+  assert.deepEqual((await query<{ token_id: string }>("SELECT token_id FROM operator_token_use ORDER BY token_id")).map((r) => r.token_id), ["jti-b", "jti-b2", "jti-c", "jti-d"]);
 });

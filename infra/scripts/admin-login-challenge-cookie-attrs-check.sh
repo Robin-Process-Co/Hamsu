@@ -6,7 +6,7 @@ ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
 COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
 set -a; source "$ROOT/.env" 2>/dev/null || true; set +a
-ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-https://admin.149-33-57-212.sslip.io}"
+ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-https://norvex407.site}"
 
 ID="$($COMPOSE exec -T admin-panel node <<'NODE'
 const { createHash, createCipheriv, randomBytes, randomUUID } = require("crypto");

@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, answerIsProof, neverSent } from "./command-delivery";
 import { operatorToken } from "./operator-token";
 
 /**
@@ -68,6 +69,8 @@ export type ConfigDispatch = {
   session: AdminSession;
   /** True for a sensitive command (publication): a new operator token that is used once. */
   sensitive: boolean;
+  /** False for a request that changes nothing in config-service (a read, a validation): its failure is never an unknown outcome. */
+  changes: boolean;
   /** The `config:*` key the Admin backend just verified for this operator. */
   permission: string;
   body?: unknown;
@@ -77,7 +80,8 @@ export type ConfigDispatch = {
 /**
  * Sends one command or read. The bearer is the service token; the operator token travels in
  * its own header. Neither is logged or returned. Throws `OperatorTokenRefused` when the
- * operator can no longer act.
+ * operator can no longer act, `ConfigCommandUnavailable` when nothing was sent, and
+ * `CommandOutcomeUnknown` when a command was sent and no answer proves what happened to it.
  */
 export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!input.path.startsWith("/") || input.path.includes("..")) throw new ConfigCommandUnavailable("Invalid command path");
@@ -91,6 +95,7 @@ export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ st
   let response: Response;
   try {
     response = await fetch(url, {
+      redirect: "manual", // A redirect could resend the command or its tokens elsewhere.
       method: input.method,
       headers: {
         Accept: "application/json",
@@ -103,9 +108,11 @@ export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ st
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
+  } catch (err) {
+    if (input.changes && !neverSent(err)) throw new CommandOutcomeUnknown("The configuration service did not answer the command");
     throw new ConfigCommandUnavailable("Configuration command endpoint is unreachable");
   }
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (input.changes && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("The configuration service gave no usable answer to the command");
   return { status: response.status, body: body && typeof body === "object" ? body : {} };
 }

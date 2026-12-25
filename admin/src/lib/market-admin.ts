@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";
@@ -24,7 +25,7 @@ function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | nul
 async function audit(
   actorId: string,
   action: string,
-  status: "success" | "failure" | "denied",
+  status: "success" | "failure" | "denied" | "incomplete",
   req: NextApiRequest,
   target: string | undefined,
   detail: Record<string, unknown>,
@@ -39,7 +40,8 @@ async function audit(
       detail,
     });
   } catch {
-    // A failed audit write never turns a denial into an approval.
+    // A failed audit write never turns a denial into an approval, and never hides what was done.
+    console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action, status, target: target ?? null }));
   }
 }
 
@@ -144,15 +146,20 @@ export async function forwardMarketCommand(
     res.status(result.status).json(result.body);
   } catch (err) {
     if (input.method !== "GET") {
-      await audit(access.session.keycloakUserId, action, "failure", req, input.target, {
+      const unknown = err instanceof CommandOutcomeUnknown;
+      await audit(access.session.keycloakUserId, action, unknown ? "incomplete" : "failure", req, input.target, {
         ...(input.auditDetail ?? {}),
-        reason: err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable",
+        reason: unknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable",
         requestId,
       });
     }
     if (err instanceof OperatorTokenRefused) {
       await endRefusedOperatorSession(access.session);
       res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    if (err instanceof CommandOutcomeUnknown) {
+      res.status(504).json(OUTCOME_UNKNOWN_BODY);
       return;
     }
     res.status(503).json({

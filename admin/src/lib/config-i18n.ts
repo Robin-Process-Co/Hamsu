@@ -165,7 +165,7 @@ const FA = {
   err_COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   err_COMMAND_AUTH_REQUIRED: "ارتباط با سرویس پیکربندی تأیید نشد. با مدیر سامانه تماس بگیرید.",
   err_PERMISSION_KEY_NOT_APPROVED: "این عملیات با مجوز لازم انجام نشده است.",
-  err_CONFIG_SNAPSHOT_INVALID: "ترکیب مقادیر سازگار نیست: حداقل مدت باید از حداکثر بیشتر نباشد، فاصلهٔ پیش‌فرض پیشنهاد خودکار از حداقل کمتر نباشد و مدل تعرفهٔ انتخاب‌شده کامل باشد.",
+  err_CONFIG_SNAPSHOT_INVALID: "ترکیب مقادیر سازگار نیست: حداقل مدت باید از حداکثر بیشتر نباشد، فاصلهٔ پیش‌فرض پیشنهاد خودکار از حداقل کمتر نباشد و مدل تعرفهٔ انتخاب‌شده کامل باشد. تعرفهٔ پلکانی هنوز قابل انتخاب نیست. چیزی منتشر نشد.",
   unit_count: "",
   enum_fixed: "ثابت",
   enum_tiered: "پلکانی",
@@ -179,7 +179,12 @@ const FA = {
   "act_draft.reject": "رد پیش‌نویس",
   act_publish: "انتشار نسخه",
   denied: "رد دسترسی",
-  err_NETWORK: "ارتباط با پنل برقرار نشد. تغییری انجام نشد.",
+  err_NETWORK: "ارتباط با پنل برقرار نشد. دوباره تلاش کنید.",
+  err_COMMAND_OUTCOME_UNKNOWN: "نتیجه تأیید نشد و ممکن است تغییر ثبت شده باشد. وضعیت فعلی دوباره خوانده می‌شود؛ پیش از تکرار، آن را بررسی کنید.",
+  err_PUBLICATION_STATE_INCONSISTENT: "نسخه منتشر شد، اما وضعیت پیش‌نویس‌ها به‌روز نشد. دوباره منتشر نکنید و موضوع را گزارش کنید.",
+  err_READ_PENDING: "نتیجهٔ درخواست قبلی نامشخص است و وضعیت فعلی هنوز خوانده نشده است. این درخواست ارسال نشد.",
+  err_ABOVE_MAXIMUM: "مقدار از بیشینهٔ مجاز بیشتر است.",
+  err_TIERED_NOT_AVAILABLE: "تعرفهٔ پلکانی هنوز قابل انتخاب نیست؛ پیش‌نیازهای آن کامل نشده است.",
   err_FORBIDDEN: "مجوز این کار را ندارید.",
   err_CONFIG_COMMAND_UNAVAILABLE: "سرویس پیکربندی در دسترس نیست. تغییری انجام نشد.",
   err_CONFIG_COMMAND_UNCONFIGURED: "اتصال پنل به سرویس پیکربندی هنوز برقرار نشده است.",
@@ -210,7 +215,7 @@ const FA = {
   err_PUBLICATION_IN_PROGRESS: "این پیش‌نویس‌ها در یک انتشار ناتمام هستند. همان مجموعه را دوباره منتشر کنید.",
   err_PUBLICATION_OUTCOME_UNKNOWN: "نتیجهٔ انتشار تأیید نشد. برای تکمیل، همان پیش‌نویس‌ها را دوباره منتشر کنید.",
   err_VALIDATION: "اطلاعات واردشده کامل نیست.",
-  err_default: "این کار انجام نشد. تغییری ثبت نشد.",
+  err_default: "این درخواست پذیرفته نشد.",
 };
 
 const EN: Record<keyof typeof FA, string> = {
@@ -371,7 +376,7 @@ const EN: Record<keyof typeof FA, string> = {
   err_COMMAND_CLIENT_REJECTED: "The request was not sent by an authorized service.",
   err_COMMAND_AUTH_REQUIRED: "The connection to the configuration service was not verified. Contact the system administrator.",
   err_PERMISSION_KEY_NOT_APPROVED: "This operation was not carried out with the required permission.",
-  err_CONFIG_SNAPSHOT_INVALID: "The values do not fit together: the minimum duration must not exceed the maximum, the default automatic-bid interval must not be below the minimum, and the selected tariff model must be complete.",
+  err_CONFIG_SNAPSHOT_INVALID: "The values do not fit together: the minimum duration must not exceed the maximum, the default automatic-bid interval must not be below the minimum, and the selected tariff model must be complete. The Tiered tariff cannot be selected yet. Nothing was published.",
   unit_count: "",
   enum_fixed: "Fixed",
   enum_tiered: "Tiered",
@@ -385,7 +390,12 @@ const EN: Record<keyof typeof FA, string> = {
   "act_draft.reject": "Draft rejected",
   act_publish: "Version published",
   denied: "Access denied",
-  err_NETWORK: "The panel could not be reached. Nothing was changed.",
+  err_NETWORK: "The panel could not be reached. Try again.",
+  err_COMMAND_OUTCOME_UNKNOWN: "The outcome was not confirmed and the change may have been recorded. The present state is being read again; check it before repeating.",
+  err_PUBLICATION_STATE_INCONSISTENT: "The version was published, but its drafts could not be marked. Do not publish them again; report this.",
+  err_READ_PENDING: "The outcome of the previous request is unknown and the present state has not been read yet. This request was not sent.",
+  err_ABOVE_MAXIMUM: "The value is above the allowed maximum.",
+  err_TIERED_NOT_AVAILABLE: "The Tiered tariff cannot be selected yet; its prerequisites are not complete.",
   err_FORBIDDEN: "You do not have permission for this.",
   err_CONFIG_COMMAND_UNAVAILABLE: "The configuration service is unavailable. Nothing was changed.",
   err_CONFIG_COMMAND_UNCONFIGURED: "The panel is not connected to the configuration service yet.",
@@ -416,7 +426,7 @@ const EN: Record<keyof typeof FA, string> = {
   err_PUBLICATION_IN_PROGRESS: "These drafts belong to an unfinished publication. Publish that same set again.",
   err_PUBLICATION_OUTCOME_UNKNOWN: "The publication was not confirmed. Publish the same drafts again to finish it.",
   err_VALIDATION: "The information entered is incomplete.",
-  err_default: "This could not be done. Nothing was recorded.",
+  err_default: "The request was not accepted.",
 };
 
 export type ConfigTextKey = keyof typeof FA;

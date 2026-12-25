@@ -9,6 +9,7 @@ import {
   actionDenial, actionPermission, approvalIsValid, CONFIG_PERMISSION_KEYS, CONFIG_PUBLISH, OPEN_DRAFT_STATUSES,
   sameConfigValue, statusAfter, type ConfigPermission, type DraftAction, type DraftStatus,
 } from "./config-admin-policy";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { ConfigCommandUnavailable, dispatchConfigCommand } from "./config-command-client";
 import { forgetOperatorTokens, OperatorTokenRefused } from "./operator-token";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
@@ -92,7 +93,7 @@ export async function heldConfigPermissions(session: AdminSession): Promise<Conf
 async function service(access: ConfigAccess, method: "GET" | "POST", path: string, body?: unknown, requestId?: string): Promise<ConfigOutcome> {
   try {
     // Publication is the sensitive command of this API: its operator token is new and used once (Decision D-161).
-    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", permission: access.permission });
+    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", changes: method === "POST" && path !== "/validate", permission: access.permission });
   } catch (err) {
     if (err instanceof OperatorTokenRefused) {
       // The identity provider no longer lets this operator act (suspended, signed out elsewhere, session revoked).
@@ -100,6 +101,8 @@ async function service(access: ConfigAccess, method: "GET" | "POST", path: strin
       await logoutSession(access.session);
       return fail(401, "OPERATOR_TOKEN_INVALID", "The operator session is no longer valid. Nothing was changed.");
     }
+    // Sent, and no answer proves what happened: never reported as "nothing was changed".
+    if (err instanceof CommandOutcomeUnknown) return fail(504, OUTCOME_UNKNOWN_BODY.code, OUTCOME_UNKNOWN_BODY.message);
     return fail(503, err instanceof ConfigCommandUnavailable ? err.code : "CONFIG_COMMAND_UNAVAILABLE", "The configuration service is unavailable. Nothing was changed.");
   }
 }
@@ -348,15 +351,28 @@ export async function actOnDraft(
  * 2. config-service is asked to publish, on the version this backend just read. It refuses
  *    if another publication got there first, and answers a repeated publication id with
  *    the version that id created, so a retry after a lost answer cannot publish twice.
- * 3. On success the drafts become `published`. On a refusal the mark is removed and the
- *    drafts stay approved. When the outcome is unknown the mark stays, and repeating the
- *    same publication resolves it.
+ * 3. On success the drafts become `published`. When the outcome is unknown the mark stays, and
+ *    repeating the same publication resolves it: config-service is first asked what that id
+ *    did. The mark is removed, and the drafts are free again, only when no version can exist
+ *    under the id: it was never sent before and was refused now, or config-service states
+ *    that no version carries it.
  */
 export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
-  const actor = access.session.keycloakUserId;
   if (access.permission !== CONFIG_PUBLISH) return fail(403, "FORBIDDEN", "Publication needs config:publish");
+  // One publication of a set of drafts at a time. Two requests for the same drafts would share
+  // one publication id, and one could release the mark while the other publishes. The lock is
+  // held on its own connection until this request has finished, whatever its outcome.
+  return withAdminTransaction(async (lockDb) => {
+    const lock = await lockDb.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok", [`config-publish:${[...draftIds].sort().join(",")}`]);
+    if (!lock.rows[0]?.ok) return fail(409, "PUBLICATION_IN_PROGRESS", "These drafts are being published by another request. Read the page again before repeating.");
+    return publishLocked(req, access, draftIds);
+  });
+}
 
-  const claim = await withAdminTransaction(async (db): Promise<ConfigOutcome | { publicationId: string; changes: Array<Record<string, unknown>> }> => {
+async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
+  const actor = access.session.keycloakUserId;
+
+  const claim = await withAdminTransaction(async (db): Promise<ConfigOutcome | { publicationId: string; retried: boolean; changes: Array<Record<string, unknown>> }> => {
     const rows = (await db.query<DraftRow>(`SELECT ${DRAFT_COLUMNS} FROM admin_config_draft WHERE draft_id = ANY($1::uuid[]) ORDER BY draft_id FOR UPDATE`, [draftIds])).rows;
     if (rows.length !== draftIds.length) return fail(404, "NOT_FOUND", "A draft was not found");
     const approvals = await latestApprovals(draftIds, db);
@@ -370,7 +386,9 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
     }
     const marks = new Set(rows.map((r) => r.publication_id));
     let publicationId: string;
-    if (marks.size === 1 && !marks.has(null)) {
+    // True when an earlier request may already have sent this id to config-service.
+    const retried = marks.size === 1 && !marks.has(null);
+    if (retried) {
       // An earlier attempt on exactly these drafts: it must cover no other draft.
       publicationId = rows[0].publication_id as string;
       const others = await db.query("SELECT 1 FROM admin_config_draft WHERE publication_id = $1 AND NOT (draft_id = ANY($2::uuid[]))", [publicationId, draftIds]);
@@ -386,6 +404,7 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
     const events = await draftEvents(db, draftIds);
     return {
       publicationId,
+      retried,
       changes: rows.map((r) => {
         const approval = approvals.get(r.draft_id)!;
         return {
@@ -402,6 +421,54 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
   }
 
   const release = () => query("UPDATE admin_config_draft SET publication_id = NULL WHERE publication_id = $1 AND status = 'approved'", [claim.publicationId]);
+  const finish = async (version: Record<string, unknown>, replayed: boolean): Promise<ConfigOutcome> => {
+    const NOT_MARKED = new Error("DRAFTS_NOT_MARKED");
+    const marked = await withAdminTransaction(async (db) => {
+      const done = await db.query<{ draft_id: string; revision: number; draft_payload: { value: unknown } }>(
+        `UPDATE admin_config_draft SET status = 'published', published_config_version_id = $2, updated_at = NOW()
+          WHERE publication_id = $1 AND status <> 'published' RETURNING draft_id, revision, draft_payload`,
+        [claim.publicationId, version.configVersionId],
+      );
+      // Every claimed draft must become published. Fewer means the claim was disturbed: the transaction is rolled back and nothing is marked.
+      if (done.rowCount !== draftIds.length) throw NOT_MARKED;
+      for (const d of done.rows) {
+        await recordDraftEvent(db, {
+          draftId: d.draft_id, revision: d.revision, action: "publish", actor, value: d.draft_payload.value,
+          note: `version ${String(version.versionNo)}`,
+        });
+      }
+      return true;
+    }).catch((err: unknown) => {
+      if (err === NOT_MARKED) return false;
+      throw err;
+    });
+    if (!marked) {
+      await configAudit(req, actor, "publish", "failure", String(version.configVersionId), { reason: "drafts_not_marked", draftIds, publicationId: claim.publicationId, versionNo: version.versionNo });
+      return fail(500, "PUBLICATION_STATE_INCONSISTENT", "A version was published, but its drafts could not be marked as published. Do not publish them again; report this.");
+    }
+    await configAudit(req, actor, "publish", "success", String(version.configVersionId), {
+      draftIds, publicationId: claim.publicationId, versionNo: version.versionNo, replayed,
+      changes: claim.changes.map((c) => ({
+        settingKey: c.settingKey, value: c.value, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
+        draftRevision: c.draftRevision, approvedAt: c.approvedAt,
+      })),
+    });
+    return { status: 200, body: { configVersionId: version.configVersionId, versionNo: version.versionNo } };
+  };
+  const undetermined = async (reason: string, extra: Record<string, unknown> = {}): Promise<ConfigOutcome> => {
+    await configAudit(req, actor, "publish", "failure", null, { reason, draftIds, publicationId: claim.publicationId, ...extra });
+    return fail(503, "PUBLICATION_OUTCOME_UNKNOWN", "The configuration service did not confirm the publication. Publish the same drafts again to finish it.");
+  };
+
+  if (claim.retried) {
+    // An earlier request may have published under this id. config-service says what the id did
+    // before anything else is decided; while it cannot say, the mark stays.
+    const earlier = await service(access, "GET", `/publications/${claim.publicationId}`);
+    if (earlier.status === 200 && typeof earlier.body.configVersionId === "string") return finish(earlier.body, true);
+    if (earlier.status === 401) return earlier;
+    if (!(earlier.status === 404 && earlier.body.code === "PUBLICATION_NOT_FOUND")) return undetermined("earlier_outcome_unavailable");
+  }
+  // From here no version exists under the id: it is new, or config-service just said so.
   // config-service lets the publisher read the version a publication is built on.
   const current = await service(access, "GET", "/current");
   if (current.status !== 200) {
@@ -412,37 +479,15 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
   const expectedVersionNo = Number(current.body.versionNo) || 0;
   const published = await service(access, "POST", "/publications", { publicationId: claim.publicationId, expectedVersionNo, changes: claim.changes }, claim.publicationId);
 
-  if (published.status === 200 && typeof published.body.configVersionId === "string") {
-    await withAdminTransaction(async (db) => {
-      const done = await db.query<{ draft_id: string; revision: number; draft_payload: { value: unknown } }>(
-        `UPDATE admin_config_draft SET status = 'published', published_config_version_id = $2, updated_at = NOW()
-          WHERE publication_id = $1 AND status <> 'published' RETURNING draft_id, revision, draft_payload`,
-        [claim.publicationId, published.body.configVersionId],
-      );
-      for (const d of done.rows) {
-        await recordDraftEvent(db, {
-          draftId: d.draft_id, revision: d.revision, action: "publish", actor, value: d.draft_payload.value,
-          note: `version ${String(published.body.versionNo)}`,
-        });
-      }
-    });
-    await configAudit(req, actor, "publish", "success", published.body.configVersionId, {
-      draftIds, publicationId: claim.publicationId, versionNo: published.body.versionNo, replayed: published.body.replayed === true,
-      changes: claim.changes.map((c) => ({
-        settingKey: c.settingKey, value: c.value, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
-        draftRevision: c.draftRevision, approvedAt: c.approvedAt,
-      })),
-    });
-    return { status: 200, body: { configVersionId: published.body.configVersionId, versionNo: published.body.versionNo } };
-  }
-  if (published.status >= 400 && published.status < 500) {
-    // A definite refusal: nothing was published under this id, so the drafts are free again.
+  if (published.status === 200 && typeof published.body.configVersionId === "string") return finish(published.body, published.body.replayed === true);
+  // A refusal is an answer of config-service itself (it carries a code) or of this backend before anything was sent.
+  if (published.status >= 400 && published.status < 500 && typeof published.body.code === "string") {
+    // A definite refusal of an id under which nothing was published: the drafts are free again.
     await release();
-    await configAudit(req, actor, "publish", "failure", null, { reason: published.body.code ?? `status_${published.status}`, draftIds, publicationId: claim.publicationId, expectedVersionNo });
+    await configAudit(req, actor, "publish", "failure", null, { reason: published.body.code, draftIds, publicationId: claim.publicationId, expectedVersionNo });
     return published;
   }
-  await configAudit(req, actor, "publish", "failure", null, { reason: "outcome_unknown", draftIds, publicationId: claim.publicationId, expectedVersionNo });
-  return fail(503, "PUBLICATION_OUTCOME_UNKNOWN", "The configuration service did not confirm the publication. Publish the same drafts again to finish it.");
+  return undetermined("outcome_unknown", { expectedVersionNo });
 }
 
 export type AuditEntry = { at: string; actorId: string; action: string; status: string; target: string | null; detail: Record<string, unknown> | null };

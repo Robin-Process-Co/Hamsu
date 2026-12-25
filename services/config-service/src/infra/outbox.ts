@@ -63,6 +63,7 @@ export type Publisher = (envelope: Envelope) => Promise<void>;
 export async function publishPending(publish: Publisher, batchSize = 50): Promise<number> {
   const client = await getPool().connect();
   let sent = 0;
+  let failure: unknown = null;
   try {
     await client.query("BEGIN");
     const rows = await query<{
@@ -109,6 +110,9 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
           `UPDATE outbox_message SET attempt_count = attempt_count + 1, last_error = $2 WHERE outbox_id = $1`,
           [row.outbox_id, String((err as Error).message || err).slice(0, 500)],
         );
+        // The failure is kept on the row; after the commit it is thrown to the worker, which logs it
+        // and opens a new channel, so a closed channel does not stay in use.
+        failure = err;
         // Keep per-aggregate order: stop at the first failure and retry on the next poll.
         break;
       }
@@ -120,5 +124,6 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
   } finally {
     client.release();
   }
+  if (failure) throw failure;
   return sent;
 }

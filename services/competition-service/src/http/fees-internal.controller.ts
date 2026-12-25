@@ -27,7 +27,7 @@ export class InternalFeesController {
   }
 
   @Get("volume-ledger/reconciliation")
-  @ApiOperation({ summary: "CLOSED (always 503). Read-only comparison of the ledger with settled invoices (singleton Super Admin only)" })
+  @ApiOperation({ operationId: "reconcileVolumeLedger", description: "Audience: internal. Lifecycle: implemented but disabled (503 FINANCIAL_COMMAND_DISABLED for every caller).", summary: "CLOSED (always 503). Read-only comparison of the ledger with settled invoices (singleton Super Admin only)" })
   async reconciliation(@Headers() headers: HeaderBag) {
     await this.superAdmin(headers);
     return reconcileLedger(getPool());

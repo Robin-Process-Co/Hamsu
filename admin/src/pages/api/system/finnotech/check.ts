@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { writeAdminAudit } from "../../../../lib/admin-audit";
+import { reportLostRecord, writeAdminAudit } from "../../../../lib/admin-audit";
 import { guardFinnotechRequest } from "../../../../lib/finnotech-api-guard";
 import {
   FINNOTECH_VERIFIED_SCOPES,
@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     targetResourceId: "finnotech:default",
     ipAddress: actor.ipAddress,
     detail: { scope, scopeEntitled: result.scopeEntitled, reason: result.reason ?? null },
-  });
+  }).catch(reportLostRecord("admin.finnotech.credential-check"));
   let recorded = true;
   try {
     await recordFinnotechServiceCheck({

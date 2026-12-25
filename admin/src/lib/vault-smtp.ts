@@ -75,8 +75,10 @@ async function approleLogin(): Promise<string> {
 export async function writeSmtpPasswordToVault(password: string): Promise<VaultWriteResult> {
   const addr = vaultAddr();
   if (!addr) return { ok: false, reason: "VAULT_ADDR_UNCONFIGURED" };
+  let sent = false;
   try {
     const token = await approleLogin();
+    sent = true;
     const path = smtpSecretPath().replace(/^\/+/, "");
     const res = await fetch(`${addr.replace(/\/$/, "")}/v1/${path}`, {
       method: "POST",
@@ -88,13 +90,14 @@ export async function writeSmtpPasswordToVault(password: string): Promise<VaultW
     });
     if (!res.ok) {
       logVaultEvent("vault_smtp_write_failed", { status: res.status });
-      return { ok: false, reason: "VAULT_SMTP_WRITE_FAILED" };
+      // Only a refusal proves that the stored password is unchanged.
+      return { ok: false, reason: res.status >= 500 ? "SMTP_SAVE_UNCONFIRMED" : "VAULT_SMTP_WRITE_FAILED" };
     }
     return { ok: true };
   } catch (err) {
     const reason = err instanceof Error ? err.message : "VAULT_SMTP_WRITE_FAILED";
     logVaultEvent("vault_smtp_write_error", { reason });
-    return { ok: false, reason };
+    return { ok: false, reason: sent ? "SMTP_SAVE_UNCONFIRMED" : reason };
   }
 }
 

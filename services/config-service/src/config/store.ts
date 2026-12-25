@@ -161,17 +161,20 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
     throw unprocessable("DUPLICATE_SETTING", "A setting appears in more than one change");
   }
 
+  if (auth) {
+    // Single use, recorded before the command and kept whatever its outcome (Decision D-161,
+    // as the other services do): a token that was presented once is never accepted again,
+    // also when the publication it came with was refused.
+    await query("DELETE FROM operator_token_use WHERE expires_at < clock_timestamp() - interval '30 seconds'");
+    const used = await query<{ token_id: string }>(
+      "INSERT INTO operator_token_use (token_id, expires_at) VALUES ($1, to_timestamp($2::double precision / 1000)) ON CONFLICT DO NOTHING RETURNING token_id",
+      [auth.tokenId, auth.tokenExpiresAt],
+    );
+    if (used.length !== 1) throw conflict("OPERATOR_TOKEN_REPLAYED", "This operator token was already used");
+  }
+
   return withTransaction(async (db: PoolClient) => {
     await db.query("SELECT pg_advisory_xact_lock($1)", [PUBLISH_LOCK]);
-    if (auth) {
-      // Single use, decided in this transaction: a token seen before publishes nothing.
-      await db.query("DELETE FROM operator_token_use WHERE expires_at < clock_timestamp() - interval '30 seconds'");
-      const used = await db.query(
-        "INSERT INTO operator_token_use (token_id, expires_at) VALUES ($1, to_timestamp($2::double precision / 1000)) ON CONFLICT DO NOTHING",
-        [auth.tokenId, auth.tokenExpiresAt],
-      );
-      if (used.rowCount !== 1) throw conflict("OPERATOR_TOKEN_REPLAYED", "This operator token was already used");
-    }
     const again = (await query<VersionRow>(`SELECT ${VERSION_COLUMNS} FROM published_config_version WHERE publication_id = $1`, [publicationId], db))[0];
     if (again) {
       const same =
@@ -243,6 +246,20 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
 }
 
 /** Checks proposed values against the registry and the current snapshot. Writes nothing. */
+/**
+ * The version a publication id created, or null when no version carries it. It waits for a
+ * publication that is being written, so "null" is not answered while that id may still commit.
+ * A publisher uses it to learn the outcome of a publication whose answer was lost.
+ */
+export async function publicationOutcome(publicationId: unknown): Promise<VersionHead | null> {
+  const id = requireUuid(publicationId, "publicationId");
+  return withTransaction(async (db: PoolClient) => {
+    await db.query("SELECT pg_advisory_xact_lock($1)", [PUBLISH_LOCK]);
+    const row = (await query<VersionRow>(`SELECT ${VERSION_COLUMNS} FROM published_config_version WHERE publication_id = $1`, [id], db))[0];
+    return row ? head(row) : null;
+  });
+}
+
 export async function validateChanges(changes: unknown): Promise<{ results: Array<{ settingKey: string; ok: boolean; code?: string; message?: string; value?: unknown; published?: unknown }>; missingDependencies: Array<{ key: string; requires: string }>; snapshotProblems: Array<{ code: string; keys: string[] }>; currentVersionNo: number }> {
   if (!Array.isArray(changes) || changes.length === 0 || changes.length > SETTINGS.length) {
     throw badRequest("VALIDATION_FAILED", "changes must hold at least one change");
