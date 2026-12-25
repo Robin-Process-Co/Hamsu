@@ -55,7 +55,21 @@ test("event consumer, real broker: a channel closed from outside is replaced by 
     100,
   );
   try {
-    const consumers = async () => (await admin.checkQueue(inbox)).consumerCount as number;
+    // The consumer creates the queue itself, so a look can come first. The broker answers a lookup of a
+    // missing queue with 404 and closes the channel it was asked on: each look uses a channel of its own,
+    // and "no such queue yet" counts as no consumer. Any other answer still fails the test.
+    const consumers = async (): Promise<number> => {
+      const look = await connection.createChannel();
+      look.on("error", () => undefined);
+      try {
+        const count = (await look.checkQueue(inbox)).consumerCount as number;
+        await look.close().catch(() => undefined);
+        return count;
+      } catch (err) {
+        if ((err as { code?: number }).code === 404) return 0;
+        throw err;
+      }
+    };
     await until("the consumer has started", () => consumerChannel !== null && starts === 1);
     await until("the consumer is on the queue", async () => (await consumers()) === 1);
     const a = event();
