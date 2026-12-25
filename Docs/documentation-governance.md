@@ -1242,6 +1242,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** Mutable published opportunity parameters lock when the opportunity transitions to `Active`. At that transition, bind the then-effective configuration version (and domain-owned FX/tariff snapshots as specified by their owners) to the opportunity. Later global configuration changes do not alter that opportunity’s locked values. Decision D-016 currency-at-publication locks remain in force.
 - **Affected documents:** `architecture.md` Sections 14.3 and 16; `opportunity-publishing.md` Section 3; `glossary.md`; this Decision Log.
+- **Amendment (2026-12-26, TD-021):** an automatic remainder inherits the parent's rule version; see D-225.
 - **Effect:** Resolves first-valid-offer vs opportunity-start lock conflicts in favor of Active-start locking. Does not invent the immutable snapshot schema DDL or a post-lock Admin override catalog.
 
 ### D-070 — Audit immutable contextual snapshot on write
@@ -2298,7 +2299,7 @@ This section records explicit product-owner decisions that amend documentation a
   6. **Not an FX rule.** This binds tariff policy and deadlines. The fee FX rate is still fixed at competition end, and its fallback, hold, pinning and correction rules are unchanged (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`).
 - **Explicitly unresolved (not settled here):** per-category overrides of D-038 deadlines; the exceptional post-lock amendment procedure (IR-02).
 - **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
-- **Amendment (2026-12-26, OD-033):** for an automatic remainder, item 5 is replaced by D-225: it inherits the parent's fee conditions and financial rule versions.
+- **Amendment (2026-12-26, OD-033):** for an automatic remainder, item 5, and item 4 as it concerns a later publication, are replaced by D-225: it inherits the parent's fee conditions and financial rule versions.
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §3.4; `fees-invoices-payment.md` §3; `data-models.md` §3, §4; `architecture.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Closes finding F1 of the configuration release-gate review. Reconciles with D-069 by naming two lock points.
 
@@ -2955,7 +2956,7 @@ This section records explicit product-owner decisions that amend documentation a
 ### D-204 — Platform Maintenance Mode
 
 - **Date:** 2026-12-25
-- **Status:** Confirmed; what happens to a start time that falls inside maintenance is open
+- **Status:** Confirmed; the start-time question is decided by D-227, with open cases listed there
 - **Approver:** Product owner (explicit instruction "OD-015, Part 1: Platform Maintenance Mode")
 - **Decision:**
   1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
@@ -3230,7 +3231,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed (OD-033, first approval)
 - **Approver:** Product owner (explicit instruction "OD-033 — Part 1: Ineligible Remainder Quantity")
 - **Decision:**
-  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible. A remaining quantity off the inherited quantity grid is also not published, as `opportunity-publishing.md` states.
   2. The one-time Automatic Extension of that opportunity chain counts as consumed.
   3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
   4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
@@ -3277,7 +3278,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
   4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
   5. Cancellation reasons and Super Admin actions are audited.
-- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when its start time is reached while maintenance is confirmed active. If the state cannot be read, the competition does not start, is not cancelled and is not started late; an alert is raised.
-- **Open:** whether such an unreadable-state record is cancelled as platform-caused; whether the daily publication quota (D-020) is returned.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. If the state cannot be read, the competition does not start, is not cancelled and is not started late; an alert is raised. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations.
+- **Open:** whether such an unreadable-state record is cancelled as platform-caused; whether the daily publication quota (D-020) is returned. Also an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed.
 - **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Approves policy. Implements and activates nothing.
