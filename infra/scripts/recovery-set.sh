@@ -51,10 +51,10 @@ read -r -a WRITERS <<<"${HAMSU_WRITER_CONTAINERS-hamsu-dev-identity-service-1 ha
 # Longer than a broker heartbeat, a pause would cost the services their connections.
 PAUSE_LIMIT="${HAMSU_PAUSE_LIMIT_SECONDS:-45}"
 RESERVE_KIB="${HAMSU_DISK_RESERVE_KIB:-1048576}"
-# Host settings, relative to ROOT. Two directories are left out: the unseal keys, which only the owner keeps,
-# and what the Vault agents write again themselves.
-SETTINGS=(.env infra/secrets infra/runtime var/nginx var/certbot/conf var/vault)
-LEFT_OUT=(--exclude=var/vault/keys --exclude=var/vault/rendered)
+# Host settings, relative to ROOT. Of var/vault only the access files: the unseal keys stay with the owner
+# alone, and the Vault agents write their own files again.
+SETTINGS=(.env infra/secrets infra/runtime var/nginx var/certbot/conf var/vault/approle)
+for p in "$ROOT"/var/vault/approle-*; do [[ ! -e "$p" ]] || SETTINGS+=("${p#"$ROOT"/}"); done
 
 mkdir -p "$BASE"
 exec 9>"$BASE/.recovery-set.lock"
@@ -63,11 +63,23 @@ flock -n 9 || fail "another recovery set is being made"
 # Names of paused containers, on disk: a killed run cannot continue them itself.
 STATE="$BASE/.recovery-set.paused"
 WORK=""; export HELPER="hamsu-recovery-helper-$$"
+# Fails when Docker does not answer: only then is a container that is not listed really gone.
+state_of() {
+  local all
+  docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null && return
+  all="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" && ! grep -qxF -- "$1" <<<"$all" && echo gone
+}
+# Before anything continues: a service that ran during the copy makes the set inconsistent.
+still_paused() {
+  local c
+  while read -r c; do [[ "$(state_of "$c")" == paused ]] || return 1; done <"$STATE"
+}
 continue_all() {
-  local c left=()
+  local c state left=()
   [[ -f "$STATE" ]] || return 0
   while read -r c; do
-    [[ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null)" != paused ]] || docker unpause "$c" >/dev/null 2>&1 || left+=("$c")
+    state="$(state_of "$c")" || { left+=("$c"); continue; }
+    [[ "$state" != paused ]] || docker unpause "$c" >/dev/null 2>&1 || left+=("$c")
   done <"$STATE"
   [[ ${#left[@]} -eq 0 ]] || { echo "recovery_set: still paused, run docker unpause: ${left[*]}" >&2; return 1; }
   rm -f "$STATE"
@@ -140,8 +152,8 @@ ID="$(date -u +%Y%m%dT%H%M%SZ)"
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))' >"$SET/postgres.passphrase"
 export HAMSU_BACKUP_PASSPHRASE_FILE="$SET/postgres.passphrase" HAMSU_BACKUP_DIR="$SET/postgres"
 export HAMSU_BACKUP_CONFIRM=1 HAMSU_RESTORE_CONFIRM=1
-# These logs hold status lines only, never data.
-explain() { tail -n 3 "$1" >&2; fail "$2"; }
+# A database error can quote a value of a row: quoted text and the detail lines are left out.
+explain() { grep -vE 'DETAIL|CONTEXT|COPY' "$1" | tail -n 3 | sed -E 's/"[^"]*"/"..."/g; s/\(.*\)=\(.*\)/(...)/g' >&2 || true; fail "$2"; }
 
 started=$SECONDS
 for c in ${WRITERS[@]+"${WRITERS[@]}"}; do pause "$c"; done
@@ -152,15 +164,17 @@ pause "$FILES"
 left=$(( PAUSE_LIMIT - (SECONDS - started) )); [[ "$left" -gt 0 ]] || fail "the pause took too long"
 export -f helper
 FILES="$FILES" timeout "$left" bash -c 'helper "$FILES" tar -C /data -cf - .' >"$SET/files.tar" 9>&- || fail "the uploaded files could not be copied in time"
+still_paused || fail "a service was continued or restarted during the copy"
 continue_all || fail "the services could not be continued"
 paused_seconds=$(( SECONDS - started ))
 
 # Vault writes one file per entry. Paused, it is in the state of a sudden stop, and it stays unsealed.
 pause "$VAULT"
 VAULT="$VAULT" timeout "$PAUSE_LIMIT" bash -c 'helper "$VAULT" tar -C /vault/data -cf - .' >"$SET/vault.tar" 9>&- || fail "the Vault data could not be copied in time"
+still_paused || fail "Vault was continued or restarted during the copy"
 continue_all || fail "Vault could not be continued"
 
-tar -C "$ROOT" "${LEFT_OUT[@]}" -cf "$SET/settings.tar" "${SETTINGS[@]}"
+tar -C "$ROOT" -cf "$SET/settings.tar" "${SETTINGS[@]}"
 # A release in between would leave old databases beside new settings.
 [[ "$(revision)" == "$COMMIT" ]] || fail "a release ran at the same time"
 

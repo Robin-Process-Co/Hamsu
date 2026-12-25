@@ -67,7 +67,8 @@ until_ok bash -c '[ "$(docker exec "$1" psql -U hamsu -d postgres -At -c "SELECT
 HOST="$WORK/host"; mkdir -p "$HOST/infra/secrets" "$HOST/var/vault/keys" "$HOST/var/vault/approle" "$HOST/var/vault/approle-services/competition" \
   "$HOST/infra/recovery" "$HOST/infra/runtime" "$HOST/var/nginx" "$HOST/var/certbot/conf"
 printf 'HAMSU_DEPLOYED_REVISION=%s\nMARKER=synthetic\n' "$(printf 'a%.0s' $(seq 40))" >"$HOST/.env"
-echo synthetic-secret >"$HOST/infra/secrets/one"; echo synthetic-role | tee "$HOST/var/vault/approle/role_id" >"$HOST/var/vault/approle-services/competition/role_id"; cp "$WORK/custody.json" "$HOST/var/vault/keys/init.json"
+echo synthetic-secret >"$HOST/infra/secrets/one"; mkdir "$HOST/var/vault/keys.old"; cp "$WORK/custody.json" "$HOST/var/vault/keys.old/"
+echo synthetic-role | tee "$HOST/var/vault/approle/role_id" >"$HOST/var/vault/approle-services/competition/role_id"; cp "$WORK/custody.json" "$HOST/var/vault/keys/init.json"
 
 # ---- the recovery key: the private part is never on the host ----
 export GNUPGHOME="$WORK/owner"; mkdir -m 700 "$GNUPGHOME"
@@ -139,6 +140,11 @@ HAMSU_ROOT="$HOST" bash "$SCRIPT" resume
 check "resume continues the services" nothing_paused
 check "resume removes the readable files" nothing_left
 
+# Somebody continues a service in the middle of the copy.
+( for _ in $(seq 600); do if docker unpause "$P-writer-2" >/dev/null 2>&1; then break; fi; sleep 0.05; done ) &
+refused "a service continued during the copy" "during the copy"
+wait "$!" || true
+
 docker pause "$P-writer" >/dev/null
 if out="$(create 2>&1)"; then bad "a service somebody else paused: accepted"; else
   check "a service somebody else paused is left as it is" [ "$(docker inspect -f '{{.State.Status}}' "$P-writer")" = paused ]; fi
@@ -174,7 +180,7 @@ check "the key in custody opens it and the secret is back" [ "$(vault_api "$P-va
 tar -tf "$O/settings.tar" >"$WORK/settings.txt"
 check "the settings are in the set" grep -qx 'infra/secrets/one' "$WORK/settings.txt"
 check "the access files of every service are in the set" grep -qx 'var/vault/approle-services/competition/role_id' "$WORK/settings.txt"
-check "the Vault keys are not in the set" bash -c '! grep -rqF -- "$1" "$2" && ! grep -q "vault/keys" "$3"' _ "$UNSEAL" "$O" "$WORK/settings.txt"
+check "the Vault keys are not in the set" bash -c '! grep -rqF -- "$1" "$2" && ! grep -q "vault/keys" "$3" && ! tar -xOf "$2/settings.tar" | grep -qF -- "$1"' _ "$UNSEAL" "$O" "$WORK/settings.txt"
 check "the set names the deployed commit" [ "$(field commit <"$O/set.json")" = "$(printf 'a%.0s' $(seq 40))" ]
 
 echo "results pass=$OK fail=$BAD"
