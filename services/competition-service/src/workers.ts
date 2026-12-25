@@ -78,13 +78,23 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   let closeConsumer: (() => Promise<void>) | null = null;
   const connectConsumer = async () => {
-    closeConsumer ??= await startConsumer({
+    if (closeConsumer) return;
+    let closed = false;
+    const stop = await startConsumer({
       queue: "competition-service.inbox",
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
+      // The loop below starts a consumer again on its next tick.
+      onClosed: (reason) => {
+        closed = true;
+        closeConsumer = null;
+        log("event_consumer_closed", { reason });
+      },
     });
+    // A channel lost before this line must not be kept as the running consumer.
+    if (!closed) closeConsumer = stop;
   };
   stops.push(loop("consumer", 5000, connectConsumer));
   stops.push(async () => {

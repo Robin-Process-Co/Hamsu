@@ -13,6 +13,9 @@ async function openChannel(): Promise<{ channel: Channel; close: () => Promise<v
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
   const connection = await amqp.connect(url);
+  // Without a listener an abruptly lost connection ends the process. Its channels are closed with it,
+  // and that is where the loss is handled.
+  connection.on("error", () => undefined);
   const channel = await connection.createConfirmChannel();
   await channel.assertExchange(EXCHANGE, "topic", { durable: true });
   return {
@@ -94,12 +97,18 @@ export async function startConsumer(opts: {
   onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
   /** Pause before a refused event goes back to the broker; `redeliveryDelayMs()` when not given. */
   redeliveryDelayMs?: number;
+  /**
+   * Told once when the channel is gone without a stop (closed by the broker, a lost connection, a
+   * cancelled consumer), with the reason when there is one, so the caller can log it and start again.
+   */
+  onClosed?: (reason: string | null) => void;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
   const delayMs = opts.redeliveryDelayMs ?? redeliveryDelayMs();
   const { channel, close } = await openChannel();
+  let reason: string | null = null;
   let stopped = false;
   // Pauses in progress. A stop ends them: the broker redelivers what was not acknowledged.
   const pauses = new Set<() => void>();
@@ -113,11 +122,18 @@ export async function startConsumer(opts: {
     const timer = setTimeout(done, delayMs);
     pauses.add(done);
   });
-  // A channel the broker closed ends the pauses too. Without an "error" listener the event ends the process.
-  channel.on("error", () => undefined);
+  // Without an "error" listener the event ends the process. The reason is kept for the caller's log.
+  channel.on("error", (err: Error) => {
+    reason = String(err?.message ?? err).slice(0, 300);
+  });
   channel.on("close", () => {
+    if (stopped) return;
+    // Not a stop: the pauses end, the connection is closed so that none is left open, and the caller
+    // is told. Swallowing this would leave the service running with no consumer.
     stopped = true;
     for (const done of [...pauses]) done();
+    void close();
+    opts.onClosed?.(reason);
   });
   // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
   // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
@@ -137,7 +153,12 @@ export async function startConsumer(opts: {
   for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
   await channel.prefetch(1);
   await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
-    if (!message) return;
+    if (!message) {
+      // The broker cancelled the consumer (its queue was removed, for example): closed, so the caller starts again.
+      reason = "consumer cancelled by the broker";
+      await channel.close().catch(() => undefined);
+      return;
+    }
     let envelope: Envelope | null = null;
     try {
       envelope = JSON.parse(message.content.toString("utf8")) as Envelope;

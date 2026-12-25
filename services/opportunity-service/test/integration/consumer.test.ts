@@ -339,5 +339,6 @@ test("outbox: when sending an event fails, no later event is sent before it; the
   assert.deepEqual([failed, sent], [true, []]);
   await publishPending(publish);
   assert.deepEqual(sent, [first, second]);
-  // One sender only. Two senders with more pending rows than one batch are not covered by this.
+  // One sender only. With two at once the second skips the rows the first holds and can send a newer
+  // event first; that is not covered here and nothing prevents it.
 });
