@@ -367,6 +367,8 @@ jobs:
         run: npm run test:integration -w @hamsu/competition-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+          RABBITMQ_URL: amqp://hamsu:test@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Main app market tests
         working-directory: frontend
         run: |
