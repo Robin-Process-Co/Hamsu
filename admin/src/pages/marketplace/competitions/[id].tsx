@@ -175,7 +175,11 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         </details>
         {data.holdReason ? (
           <StatusBanner tone="warning">
-            نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, data.holdReason)}. تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود.
+            نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, data.holdReason)}.{" "}
+            {/* These conditions cannot be bound later (opportunity-publishing.md), so nothing resumes by itself. */}
+            {data.holdReason === "fee_conditions_not_bound"
+              ? "تخصیص یا صورت‌حسابی ساخته نمی‌شود و این توقف خودکار برطرف نمی‌شود."
+              : "تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود."}
           </StatusBanner>
         ) : null}
       </Panel>

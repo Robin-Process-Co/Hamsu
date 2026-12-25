@@ -595,7 +595,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               helpText={t("verification:passport.countryHelp")}
               value={country}
               onChange={(e) => setCountry(e.target.value.toUpperCase())}
-              maxLength={3}
+              maxLength={2}
               autoComplete="off"
               required
               isolateLtr

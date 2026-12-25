@@ -39,5 +39,5 @@ fi
 
 "${COMPOSE[@]}" stop vault-agent-identity vault || true
 echo "rollback: vault services stopped; volume vault-data retained (keys remain under var/vault/keys)"
-echo "rollback: recreate admin-panel + identity-service without vault overlay when ready"
-echo "COMPOSE_HINT=docker compose -f docker-compose.dev.yml up -d --force-recreate --no-deps admin-panel identity-service"
+echo "rollback: recreate identity-service without vault overlay when ready; leave admin-panel, it cannot work without its delivered files"
+echo "COMPOSE_HINT=docker compose -f docker-compose.dev.yml up -d --force-recreate --no-deps identity-service"

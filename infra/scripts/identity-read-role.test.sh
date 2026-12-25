@@ -64,4 +64,26 @@ uses "the owner in the preferred variable" 1 "$reader" IDENTITY_DATABASE_READ_UR
 uses "the writable variable" 1 "$reader" IDENTITY_DATABASE_URL="$owner"
 uses "an empty file" 1 ""
 rm -f "$login"
+
+# The participation read of the market services: also the very program of postdeploy-verify.sh.
+program=$(sed -n "/^PARTY_READ='/,/'\$/p" "$ROOT/infra/scripts/postdeploy-verify.sh" | sed "1s/^PARTY_READ='//; \$s/'\$//")
+app=$(mktemp -d); mkdir -p "$app/dist/infra"
+echo 'exports.serviceToken=async s=>{if(process.env.NO_TOKEN)throw new Error("refused");return s}' >"$app/dist/infra/service-token.js"
+# Answers with the status and code in the first two parts of the path; 401 for another token.
+node -e 'const s=require("http").createServer((q,r)=>{const[,status,code,...rest]=q.url.split("/");
+const ok=q.headers.authorization==="Bearer hamsu-participation-read"&&/^internal\/identity\/participation-context\/[0-9a-f-]{36}$/.test(rest.join("/"));
+r.writeHead(ok?+status:401);r.end(JSON.stringify({code}))}).listen(0,"127.0.0.1",()=>console.log(s.address().port))' >"$app/port" &
+server=$!
+for _ in $(seq 50); do [[ -s "$app/port" ]] && break; sleep 0.1; done
+reads() { # name, expected exit code, status/code, further environment
+  local rc=0
+  (cd "$app" && env IDENTITY_INTERNAL_URL="http://127.0.0.1:$(<"$app/port")/$3" "${@:4}" node -e "$program") >/dev/null 2>&1 || rc=1
+  if [[ "$rc" == "$2" ]]; then echo "PASS participation read: $1"; else echo "FAIL participation read: $1"; FAIL=1; fi; }
+reads "an unknown account" 0 404/ACCOUNT_NOT_FOUND
+reads "a route that does not exist" 1 404/NOT_FOUND
+reads "a refused token" 1 401/ACCOUNT_NOT_FOUND
+reads "not configured" 1 503/ACCOUNT_NOT_FOUND
+reads "an answer for nobody" 1 200/ACCOUNT_NOT_FOUND
+reads "no token" 1 404/ACCOUNT_NOT_FOUND NO_TOKEN=1
+kill "$server"; rm -rf "$app"
 exit "$FAIL"
