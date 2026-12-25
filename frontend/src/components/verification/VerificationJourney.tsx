@@ -12,6 +12,7 @@ import {
   submitVisualKyc,
   type SessionMeResponse,
 } from "@/lib/auth/api";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { Alert } from "@/components/ui/Alert";
@@ -271,7 +272,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
 
   function errorText(err: unknown): string {
     if (err instanceof VerificationRequestError) {
-      if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace("/auth/login?expired=1");
+      if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace(signInPath());
       return t(`verification:error.${err.code}`, { defaultValue: t("verification:error.default") });
     }
     return t("verification:error.default");

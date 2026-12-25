@@ -9,6 +9,7 @@ import { completePasswordReset, isAuthIntegrationError } from "@/lib/auth/api";
 import { passwordSchema } from "@/lib/validation/authSchemas";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
 import { Alert } from "@/components/ui/Alert";
+import fieldStyles from "@/components/ui/Field.module.css";
 import { Button } from "@/components/ui/Button";
 import { PasswordField } from "@/components/ui/PasswordField";
 
@@ -136,7 +137,7 @@ export default function RecoverPasswordCompletePage() {
         </Alert>
       ) : null}
       {ready && linkRejected ? (
-        <div style={{ display: "grid", gap: "1rem" }}>
+        <div className={fieldStyles.stack}>
           <Alert tone="error">{t("auth:resetLinkInvalid")}</Alert>
           <Button type="button" block onClick={() => void router.push("/auth/recover/password")}>
             {t("auth:resetRequestAgain")}
@@ -152,7 +153,7 @@ export default function RecoverPasswordCompletePage() {
           }
         >
           <form onSubmit={onSubmit} noValidate>
-            <div style={{ display: "grid", gap: "1rem" }}>
+            <div className={fieldStyles.stack}>
               <PasswordField
                 id="reset-password"
                 label={t("auth:newPassword")}

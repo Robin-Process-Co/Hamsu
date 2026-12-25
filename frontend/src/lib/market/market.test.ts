@@ -14,6 +14,7 @@ import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
+import { latestRead } from "./useLoad.ts";
 import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
 
@@ -309,6 +310,25 @@ test("documents: only an accepted type is sent, and submission waits for require
   assert.deepEqual(documentGaps(required, [doc({}), doc({ documentId: "e", requirementKey: null, scanStatus: "infected" })]), { missing: [], unclean: 1 });
   // A participant's own evidence never counts towards the organizer's documents.
   assert.deepEqual(documentGaps(required, [doc({ kind: "offer" })]), { missing: ["coa"], unclean: 0 });
+});
+
+test("reads: an overtaken read reports what the latest one reports, in any order of the answers", async () => {
+  const settle: Array<(received: boolean) => void> = [];
+  const waiting = () => new Promise<boolean>((resolve) => settle.push(resolve));
+  for (const [order, received] of [[[0, 1], false], [[1, 0], false], [[0, 1], true], [[1, 0], true]] as const) {
+    settle.length = 0;
+    const run = latestRead();
+    const both = [run(waiting), run(waiting)];
+    // The overtaken read itself succeeds; only the later one decides.
+    for (const read of order) settle[read](read === 0 ? true : received);
+    assert.deepEqual(await Promise.all(both), [received, received]);
+  }
+  const run = latestRead();
+  let latest = true;
+  const older = run(async (isLatest) => { await Promise.resolve(); latest = isLatest(); return true; });
+  assert.equal(await run(async () => false), false);
+  assert.equal(await older, false);
+  assert.equal(latest, false, "an overtaken read is told so, and stores nothing");
 });
 
 test("errors: a gateway 413 on an upload shows the localized size message (D-156)", () => {

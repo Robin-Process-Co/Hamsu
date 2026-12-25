@@ -11,6 +11,7 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { useKeepsTypedText } from "../../../lib/admin-command";
 import { CATALOG_ACTION_LABELS, CATALOG_ENTITY_LABELS, labelOf, marketNumber, marketTs } from "../../../lib/market-admin-labels";
 import type { Catalog, CatalogEntry } from "../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
@@ -30,6 +31,7 @@ const KIND_LABELS: Record<string, string> = { quantity: "واحد مقدار", p
 function Categories(props: { catalog: Catalog; mayManage: boolean; onChanged: () => void }) {
   const { catalog } = props;
   const [form, setForm] = useState({ code: "", labelFa: "", labelEn: "", parentCategoryId: "" });
+  useKeepsTypedText(Boolean(form.code || form.labelFa || form.labelEn));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const byId = new Map(catalog.categories.map((c) => [c.categoryId, c]));
@@ -127,6 +129,7 @@ function Categories(props: { catalog: Catalog; mayManage: boolean; onChanged: ()
 function EntryRow(props: { list: ListName; entry: CatalogEntry; mayManage: boolean; onChanged: () => void }) {
   const { entry } = props;
   const [labels, setLabels] = useState({ labelFa: entry.labelFa, labelEn: entry.labelEn });
+  useKeepsTypedText(labels.labelFa !== entry.labelFa || labels.labelEn !== entry.labelEn);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,6 +182,7 @@ function ReferenceList(props: { list: ListName; entries: CatalogEntry[]; mayMana
   const extraName = props.list === "units" ? "kind" : props.list === "delivery-bases" ? "scope" : null;
   const extraOptions = props.list === "units" ? ["quantity", "price"] : ["domestic", "international"];
   const [form, setForm] = useState({ code: "", labelFa: "", labelEn: "", extra: extraOptions[0] });
+  useKeepsTypedText(Boolean(form.code || form.labelFa || form.labelEn));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

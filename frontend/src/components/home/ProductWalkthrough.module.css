@@ -2,7 +2,6 @@
   display: block;
   position: relative;
   height: 0;
-  scroll-margin-block-start: 5.5rem;
 }
 
 .badge {
@@ -43,6 +42,11 @@
   color: var(--color-text-secondary);
   font-weight: 700;
   cursor: pointer;
+}
+
+/* The player clips what lies outside it, so the ring is drawn inside the tab. */
+.tab:focus-visible {
+  outline-offset: -4px;
 }
 
 .tabAuction.tabSelected {
@@ -179,8 +183,9 @@
   box-shadow: 0 0 0 1px var(--color-action-primary);
 }
 
+/* Out of focus, but still text to read: the surface recedes and the text keeps its contrast. */
 .cardDim {
-  opacity: 0.42;
+  background: var(--color-surface-subtle);
 }
 
 .statusCard {

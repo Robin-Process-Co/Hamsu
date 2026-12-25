@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { Field } from "../ui/Field";
-import fieldStyles from "../ui/Field.module.css";
+import { SelectInput } from "../ui/Field";
 import styles from "./marketplace.module.css";
 
 /** Labelled native select in the Admin field style. */
@@ -14,21 +13,20 @@ export function SelectField(props: {
   disabled?: boolean;
 }) {
   return (
-    <Field label={props.label} htmlFor={props.id} hint={props.hint}>
-      <select
-        id={props.id}
-        className={fieldStyles.control}
-        value={props.value}
-        disabled={props.disabled}
-        onChange={(event) => props.onChange(event.target.value)}
-      >
-        {props.options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <SelectInput
+      id={props.id}
+      label={props.label}
+      hint={props.hint}
+      value={props.value}
+      disabled={props.disabled}
+      onChange={(event) => props.onChange(event.target.value)}
+    >
+      {props.options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </SelectInput>
   );
 }
 
