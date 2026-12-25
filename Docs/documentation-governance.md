@@ -2754,3 +2754,17 @@ This section records explicit product-owner decisions that amend documentation a
   5. Retention periods, custody details and live restore approval stay open until presented.
 - **Affected documents:** `operations-runbooks.md`; `proposals/backup-restore-design.md`; `rbac.md`; TASK 17; this Decision Log.
 - **Effect:** Approves policy. No off-server copy and no disaster recovery readiness is claimed without evidence.
+
+### D-195 — Read-only marketplace pages in the Main application
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; takes effect only after PR #45 is merged, deployed and verified
+- **Approver:** Product owner (explicit instruction "OD-026: Enable Marketplace Pages in Read-Only Mode")
+- **Decision:**
+  1. `/market`, `/opportunities` and `/offers` and the menu entries M02, M03 and M04 are visible to authenticated users, read-only: navigation, implemented filtering and search, information within their existing access scope, empty states and eligibility notices. No new disclosure; the offers section shows nobody else's offers or confidential information.
+  2. Creating opportunities, submitting, changing or withdrawing offers, competition participation, reservations, allocation acceptance, contracts, financial transactions and any real commercial operation stay disabled for every account, enforced in the backend, direct API requests included.
+  3. No identity, eligibility, conflict-of-interest, trading, resource authorization or activation control is weakened; visibility gives no trading eligibility.
+  4. No fabricated opportunity, offer or transaction in the live environment; empty lists are acceptable. No misleading active control; Persian and English, RTL and LTR, desktop and mobile.
+  5. Page visibility, read-only access, account eligibility, transactional access and business activation are reported separately. Visible pages do not mean an operational marketplace.
+- **Affected documents:** `main-menu.md` (M02 to M04, changed with the release); marketplace documentation; this Decision Log.
+- **Effect:** Authorizes page visibility only, not trading. Release follows the normal gates.
