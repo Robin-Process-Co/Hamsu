@@ -1956,7 +1956,8 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     // 8. Without the read of the owner's records the reconciliation refuses; it never reports agreement.
     setPaymentRecordSource(null);
     await assert.rejects(reconcilePaymentRecords(getPool(), period), (err: unknown) => err instanceof DomainError && err.code === "CONFIRMATION_SOURCE_UNAVAILABLE");
-    assert.deepEqual([failures, broken, reports], [[], 0, []]);
+    // The one broken connection is the publisher of step 4, which ended after the broker's confirmation.
+    assert.deepEqual([failures, broken, reports], [[], 1, []]);
   } finally {
     setPaymentRecordSource(null);
     setInvoiceReadPort(null);
