@@ -32,6 +32,15 @@ export function isPastIsoDate(value: string, today: Date = new Date()): boolean 
   return date.getTime() <= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
 }
 
+/**
+ * The note on what follows registration depends on the country (D-209, D-210): the Iranian identifiers
+ * are asked of Iranian companies only. No country chosen, no note.
+ */
+export function companyVerificationNoteKey(country: string): string | null {
+  if (!country) return null;
+  return country === "IR" ? "auth:legalEntityLaterNote" : "auth:foreignCompanyLaterNote";
+}
+
 export function legalEntityFieldErrors(
   input: LegalEntityInput,
   message: (key: string) => string,

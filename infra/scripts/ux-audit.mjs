@@ -548,6 +548,26 @@ const blankRegistration = (lang, choices, first) => async (page) => {
   check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
 };
 
+/** What follows registration depends on the country of the company; without a country nothing is promised. */
+const companyNote = (lang) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(1).click();
+  const [iran, abroad] = lang === "en"
+    ? [/company national identifier/, /registered outside Iran is not available yet/]
+    : [/شناسهٔ ملی شرکت/, /خارج از ایران هنوز در دسترس نیست/];
+  const country = page.locator("#reg-country");
+  const shown = async (expected) => {
+    for (const note of [iran, abroad]) {
+      await page.getByText(note).waitFor({ state: note === expected ? "visible" : "detached" });
+    }
+  };
+  await shown(null);
+  await country.selectOption("IR");
+  await shown(iran);
+  await country.selectOption("AF");
+  await shown(abroad);
+};
+
 // ---- Main forms after the session ended. Every answer is SIMULATED; no identity service runs. ----
 const OPPORTUNITY = "00000000-0000-4000-8000-0000000007c1";
 const DRAFT_TITLE = "Sample title that must not be lost";
@@ -899,6 +919,7 @@ const SURFACES = {
   "main-forms": () => [
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
+    ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
