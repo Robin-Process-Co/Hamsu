@@ -4,12 +4,14 @@ import {
   ALLOCATION_RESUME_JOB, confirmAllocation, END_JOB, finalizeAllocation, runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
 import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
+import { eventHandlers, heldPaymentEvents } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
 import {
   executeHistoricalImport, historyComplete, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
   recordConfirmationWithdrawal, recordPaymentConfirmation, type ConfirmationWithdrawalInput,
 } from "../../src/competition/volume-ledger";
 import { planIdentityMapping, type PartyResolution } from "../../src/competition/identity-mapping-plan";
+import { createPublisher, startConsumer } from "../../src/infra/amqp";
 import { getPool, query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
@@ -1462,5 +1464,123 @@ test("financial records V11: an issued invoice cannot be removed or have its par
   }
   assert.equal(await count("invoice"), 2);
   assert.equal(await count("party_volume_entry"), 2);
+});
+
+test("confirmations D-177: of three confirmations with two withdrawn, the one that remains settles the invoice and is credited once", async () => {
+  await fresh();
+  const bidder = actor();
+  const when = tehran("2027-03-12", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 70_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const invoice = (await invoicesOf(opportunityId))[1];
+  const id = invoice.invoice_id;
+  assert.equal((await settle(id, when, when, "pc-a")).outcome, "credited");
+  assert.equal((await settle(id, when + HOUR, when + HOUR, "pc-b")).outcome, "kept_second_confirmation");
+  assert.equal((await settle(id, when + 2 * HOUR, when + 2 * HOUR, "pc-c")).outcome, "kept_second_confirmation");
+  // The middle one is withdrawn first: it decided nothing, so neither the status nor the volume moves.
+  await withdraw("pc-b", id, when + 3 * HOUR);
+  assert.deepEqual(await settledAt(id), ["settled", iso(when)]);
+  assert.deepEqual((await entries(bidder.partyId)).map((e) => [e.entry_type, e.payment_confirmation_id]), [["credit", "pc-a"]]);
+  // The deciding one is withdrawn: the invoice stays settled by the last that stands, which earns the credit.
+  await withdraw("pc-a", id, when + 4 * HOUR);
+  assert.deepEqual(await settledAt(id), ["settled", iso(when + 2 * HOUR)]);
+  assert.deepEqual((await entries(bidder.partyId)).map((e) => [e.entry_type, e.amount, e.payment_confirmation_id]), [
+    ["credit", "70000", "pc-a"], ["reversal", "-70000", "pc-a"], ["credit", "70000", "pc-c"],
+  ]);
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual([report.invoicesWithSeveralConfirmations, report.missingCredits, report.creditsOfWithdrawnConfirmations, report.settledWithoutConfirmation], [[], [], [], []]);
+  // The last one too: unpaid again, and the volume nets to zero.
+  await withdraw("pc-c", id, when + 5 * HOUR);
+  assert.deepEqual(await settledAt(id), ["issued", null]);
+  assert.equal((await entries(bidder.partyId)).reduce((sum, e) => sum + Number(e.amount), 0), 0);
+});
+
+test("payment events switch, real broker: an event queued before a restart with the switch off is held, not acknowledged away, and is applied once when the switch is on", async () => {
+  // A check that cannot run is a failure, not a pass.
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  // Dates before the real clock: the handlers use the service clock, as in operation.
+  await fresh(tehran("2026-11-01"));
+  const bidder = actor();
+  const when = tehran("2026-11-12", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  const produced = (invoice: InvoiceRow) => paymentEvent({
+    payment_confirmation_id: randomUUID(), invoice_id: invoice.invoice_id, allocation_id: invoice.allocation_id,
+    trading_party_id: invoice.liable_party_id, amount: `${invoice.fee}.00`, currency: "IRR",
+    paid_at: iso(when), confirmed_at: iso(when + HOUR), fully_settled: true, causation_id: randomUUID(),
+  });
+
+  const inbox = `competition-service.inbox.test-${randomUUID()}`;
+  const parking = heldPaymentEvents(inbox).queue;
+  const saved = { sw: process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED, ttl: process.env.EVENT_DEDUP_TTL_SECONDS };
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const failures: unknown[] = [];
+  /** One start of the service's consumer, as workers.ts does it, with the switch in the given position. */
+  const start = (on: boolean) => {
+    process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = on ? "true" : "false";
+    const handlers = eventHandlers();
+    return startConsumer({
+      queue: inbox, bindings: Object.keys(handlers), handlers, held: heldPaymentEvents(inbox), maxDeliveries: 5,
+      onFailure: (failure) => failures.push(failure),
+    });
+  };
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const depth = async (queue: string) => (await admin.checkQueue(queue)).messageCount as number;
+  const until = async (what: string, check: () => Promise<boolean>) => {
+    for (let i = 0; i < 300; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const publisher = await createPublisher();
+  try {
+    // 1. Switch on: the queue exists and is bound. The service stops; an event is published and waits in its queue.
+    await (await start(true))();
+    const first = produced(participantInvoice);
+    await publisher.publish(first as never);
+    await until("the event waits in the inbox", async () => (await depth(inbox)) === 1);
+
+    // 2. Restart with the switch off. The waiting event is moved to the parking queue, not acknowledged away,
+    //    and nothing is applied. An event published now is routed to the parking queue by the broker itself.
+    const stopOff = await start(false);
+    await until("the waiting event is parked", async () => (await depth(parking)) === 1 && (await depth(inbox)) === 0);
+    const second = produced(organizerInvoice);
+    await publisher.publish(second as never);
+    await until("the new event is parked", async () => (await depth(parking)) === 2);
+    assert.equal(await depth(inbox), 0);
+    assert.equal(await count("invoice_settlement"), 0);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["issued", null]);
+    assert.equal((await entries()).length, 0);
+    await stopOff();
+    // A second restart with the switch off loses nothing either.
+    await (await start(false))();
+    assert.equal(await depth(parking), 2);
+
+    // 3. Restart with the switch on: both held events are applied, once each.
+    const stopOn = await start(true);
+    await until("both invoices are settled", async () => (await count("invoice_settlement")) === 2 && (await entries()).length === 2);
+    await until("the parking queue is empty", async () => (await depth(parking)) === 0);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["settled", iso(when + HOUR)]);
+    assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["settled", iso(when + HOUR)]);
+    // The same event delivered again, now through the inbox: applied once.
+    await publisher.publish(first as never);
+    await until("the redelivery is consumed", async () => (await depth(inbox)) === 0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await count("invoice_settlement"), 2);
+    assert.equal((await entries()).length, 2);
+    await stopOn();
+    assert.deepEqual(failures, []);
+  } finally {
+    await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.sw], ["EVENT_DEDUP_TTL_SECONDS", saved.ttl]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
 });
 

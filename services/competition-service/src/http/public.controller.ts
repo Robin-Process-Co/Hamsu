@@ -16,7 +16,7 @@ import { badRequest, requireUuid } from "../infra/errors";
 import { requireInvoiceDetailRead } from "../infra/financial-switches";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
 import { requireParticipant, requireParty } from "../infra/identity";
-import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
+import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, PayerInvoiceDetailDto, PayerInvoiceListDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
@@ -234,7 +234,8 @@ export class InvoicesController {
       + "Filters: status (issued, debt_posted, settled, voided), outstanding (true, false), invoiceNumber (exact). Keyset cursor, newest first. "
       + "Audience: Main. Authentication: participant session cookie. Lifecycle: active as before for the list; the added fields are subject to contract validation (TASK 17). Amounts are decimal strings.",
   })
-  @ApiResponse({ status: 200, description: "items[] of the payer's invoice fields and nextCursor" })
+  @ApiResponse({ status: 200, type: PayerInvoiceListDto, description: "The payer's invoices and nextCursor" })
+  @ApiResponse({ status: 503, type: ErrorDto, description: "IDENTITY_UNAVAILABLE: the session could not be verified" })
   @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: limit, cursor, status, outstanding or invoiceNumber is not valid" })
   @ApiResponse({ status: 401, type: ErrorDto, description: "No valid session" })
   async mine(
@@ -256,11 +257,11 @@ export class InvoicesController {
     description: "An invoice of another party and an unknown invoice both answer 404. No confirmation identifier, operator, reason or evidence is returned. "
       + "Audience: Main. Authentication: participant session cookie. Lifecycle: implemented but disabled (503 FINANCIAL_READ_DISABLED unless switched on at deployment). Amounts are decimal strings.",
   })
-  @ApiResponse({ status: 200, description: "The payer's invoice fields with confirmations[] and history[]" })
+  @ApiResponse({ status: 200, type: PayerInvoiceDetailDto, description: "The payer's invoice with its confirmations and status history" })
   @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: invoiceId is not a UUID" })
   @ApiResponse({ status: 401, type: ErrorDto, description: "No valid session" })
   @ApiResponse({ status: 404, type: ErrorDto, description: "NOT_FOUND: no such invoice of the caller (the same answer for another party's invoice)" })
-  @ApiResponse({ status: 503, type: ErrorDto, description: "FINANCIAL_READ_DISABLED: the read is switched off (the default)" })
+  @ApiResponse({ status: 503, type: ErrorDto, description: "FINANCIAL_READ_DISABLED: the read is switched off (the default). IDENTITY_UNAVAILABLE: the session could not be verified" })
   async one(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
     requireInvoiceDetailRead();
     const { actor } = await requireParty(headers);

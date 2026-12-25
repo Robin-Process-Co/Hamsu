@@ -12,14 +12,19 @@ import { unavailable } from "./errors";
 const on = (name: string): boolean => process.env[name] === "true";
 
 /**
- * Consumption of `payment.confirmed` and `payment.confirmation_withdrawn`.
+ * Application of `payment.confirmed` and `payment.confirmation_withdrawn`.
  *
- * While off, the service does not bind its queue to those two keys, so the broker does not
- * route such messages to it and they are not kept for it. Nothing is lost by that: the
- * confirmations and withdrawals stay recorded in contract-service, which owns them, and
- * before this is turned on they are sent again from there and compared by the ledger
- * reconciliation. A queue that was bound earlier keeps its binding until it is removed by the
- * operator; a message that still arrives is left unacknowledged for redelivery, never applied.
+ * While off, these events are held, not applied and not dropped. At start the service binds a
+ * durable parking queue (`<inbox>.payment-held`) to the two keys and removes them from its own
+ * queue; a payment message that is still in its own queue from an earlier run is moved to the
+ * parking queue before it is acknowledged. When the service starts with the switch on, its own
+ * queue is bound again, the parking queue is unbound, and everything it holds is applied, once
+ * per event.
+ *
+ * What this does not cover: an event published before this service ever declared the parking
+ * queue on that broker is routed nowhere and is lost by the broker. contract-service has no
+ * publisher of these events and no resend today; building one is an activation condition, and
+ * so is starting this service on the broker first.
  */
 export const paymentEventsEnabled = (): boolean => on("FINANCIAL_PAYMENT_EVENTS_ENABLED");
 

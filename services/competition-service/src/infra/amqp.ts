@@ -73,6 +73,16 @@ export async function startConsumer(opts: {
   maxDeliveries: number;
   /** Told about every failed delivery: event type and id and the error, never the payload. */
   onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  /**
+   * Events that are held, not applied, while their handlers are switched off. They are never
+   * acknowledged away: with `apply` false the parking queue is bound to their keys and this
+   * queue is unbound from them, and a message of theirs still found in this queue is moved to
+   * the parking queue. With `apply` true this queue is bound to their keys (list them in
+   * `bindings`), the parking queue is unbound, and what it holds is applied by `handlers`.
+   */
+  held?: { keys: string[]; queue: string; apply: boolean };
+  /** Told about a message of a type that has no handler and is not held. */
+  onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => void;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
@@ -84,15 +94,49 @@ export async function startConsumer(opts: {
     durable: true,
     arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
   });
+  const held = opts.held;
+  if (held) {
+    // The parking queue is declared in both positions, so that it exists before any publisher does.
+    await channel.assertQueue(held.queue, { durable: true, arguments: { "x-queue-type": "quorum" } });
+    // The new binding is made before the old one is removed: a message in between reaches both
+    // queues and is applied once (`handleOnce`), never neither.
+    if (held.apply) {
+      for (const key of held.keys) await channel.bindQueue(opts.queue, EXCHANGE, key);
+      for (const key of held.keys) await channel.unbindQueue(held.queue, EXCHANGE, key);
+    } else {
+      for (const key of held.keys) await channel.bindQueue(held.queue, EXCHANGE, key);
+      for (const key of held.keys) await channel.unbindQueue(opts.queue, EXCHANGE, key);
+    }
+  }
   for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
+  /** Moves a held message to the parking queue; resolves only when the broker has confirmed it. */
+  const park = (message: { content: Buffer; properties?: { messageId?: string } }) =>
+    new Promise<void>((resolve, reject) => {
+      channel.sendToQueue(
+        held!.queue, message.content,
+        { persistent: true, contentType: "application/json", messageId: message.properties?.messageId },
+        (err: Error | null) => (err ? reject(err) : resolve()),
+      );
+    });
   await channel.prefetch(1);
-  await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
+  const deliver = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
     if (!message) return;
     let envelope: Envelope | null = null;
     try {
       envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
       const handler = opts.handlers[envelope.event_type];
-      if (handler) await handleOnce(opts.queue, envelope, handler);
+      if (handler) {
+        // One marker per event for both queues, so a message that reached both is applied once.
+        await handleOnce(opts.queue, envelope, handler);
+      } else if (held && held.keys.includes(envelope.event_type)) {
+        // A held event without a handler is never acknowledged away. Only this queue is consumed
+        // while handlers are off, so the message is moved to the parking queue and only then acknowledged.
+        await park(message);
+      } else {
+        // Intended for every other type: this queue receives only the keys it is bound to, so such a
+        // message comes from a binding of an older version. It is reported, then acknowledged.
+        opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null });
+      }
       channel.ack(message);
     } catch (err) {
       opts.onFailure?.({
@@ -102,6 +146,8 @@ export async function startConsumer(opts: {
       });
       channel.nack(message, false, true);
     }
-  });
+  };
+  await channel.consume(opts.queue, deliver);
+  if (held?.apply) await channel.consume(held.queue, deliver);
   return close;
 }

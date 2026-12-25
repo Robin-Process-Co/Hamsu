@@ -993,7 +993,7 @@ An offer on an opportunity with `participant_compliance_required` is accepted on
 
 ### 4.14 Settled-volume ledger for the Tiered tariff (D-166 to D-169)
 
-Migration `V9` of `competition-service` (`V8` is reserved for the operator-token contract). Rules: `Docs/proposals/FEE-tiered-settled-volume.md`. Every table in this section is append-only: an `UPDATE` or `DELETE` of a row is refused by trigger, and a correction is a new row. `TRUNCATE` is refused by trigger from `V11`, which also refuses the deletion of an invoice and any change of its party, amounts, rate, tariff and issuance time; the status and settlement times of an invoice are changed by the service and are not guarded in the database. Triggers bind every role that is not a superuser: a superuser can disable them, so these rules hold in operation only once the service connects with a restricted role.
+Migration `V9` of `competition-service` (`V8` is reserved for the operator-token contract). Rules: `Docs/proposals/FEE-tiered-settled-volume.md`. Every ledger table in this section is append-only: an `UPDATE` or `DELETE` of a row is refused by trigger, and a correction is a new row. `invoice_number_counter` is the exception: it is not append-only, its one row per year is increased in place under its own rules below. `TRUNCATE` is refused by trigger from `V11`, which also refuses the deletion of an invoice and any change of its party, amounts, rate, tariff and issuance time; the status and settlement times of an invoice are changed by the service and are not guarded in the database. Triggers bind every role that is not a superuser: a superuser can disable them, so these rules hold in operation only once the service connects with a restricted role.
 
 Added columns:
 

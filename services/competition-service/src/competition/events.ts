@@ -180,7 +180,7 @@ const MARKET_HANDLERS: Record<string, EventHandler> = {
   "commitment.signed": onCommitmentSigned,
 };
 
-/** A payment event that reaches a service whose switch is off is redelivered, never applied and never dropped. */
+/** Defence in depth: a payment handler taken while the switch was on does not apply an event after it went off. */
 const whenEnabled = (handler: EventHandler): EventHandler => async (envelope) => {
   if (!paymentEventsEnabled()) throw new Error("Payment events are not enabled");
   await handler(envelope);
@@ -189,11 +189,18 @@ const PAYMENT_HANDLERS: Record<string, EventHandler> = {
   "payment.confirmed": whenEnabled(onPaymentConfirmed),
   "payment.confirmation_withdrawn": whenEnabled(onPaymentConfirmationWithdrawn),
 };
+/** The two events that are held in the parking queue, never applied and never dropped, while their switch is off. */
+export const PAYMENT_EVENT_KEYS = Object.keys(PAYMENT_HANDLERS);
 
 /**
- * The events this service consumes now. The two payment events are in it only while their
- * switch is on (`financial-switches.ts`); while it is off the queue is not bound to their keys.
+ * The events this service applies now. The two payment events are in it only while their
+ * switch is on (`financial-switches.ts`); while it is off the consumer holds them (`amqp.ts`).
  */
 export function eventHandlers(): Record<string, EventHandler> {
   return paymentEventsEnabled() ? { ...MARKET_HANDLERS, ...PAYMENT_HANDLERS } : { ...MARKET_HANDLERS };
+}
+
+/** What the consumer is told about held events, read once per connection. */
+export function heldPaymentEvents(inbox: string): { keys: string[]; queue: string; apply: boolean } {
+  return { keys: PAYMENT_EVENT_KEYS, queue: `${inbox}.payment-held`, apply: paymentEventsEnabled() };
 }

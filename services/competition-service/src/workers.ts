@@ -3,7 +3,7 @@ import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "./competition/closure";
-import { eventHandlers } from "./competition/events";
+import { eventHandlers, heldPaymentEvents } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
@@ -12,6 +12,8 @@ import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
 
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
 const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
+
+const INBOX = "competition-service.inbox";
 
 export const JOB_HANDLERS: Record<string, JobHandler> = {
   [AUTOBID_JOB]: (job, worker) => runAutoBidCheck(job, worker),
@@ -79,12 +81,15 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   let closeConsumer: (() => Promise<void>) | null = null;
   const connectConsumer = async () => {
     if (closeConsumer) return;
-    // Read once per connection: the payment events are bound only while their switch is on.
+    // Read once per connection: the payment events are applied only while their switch is on, and held otherwise.
     const handlers = eventHandlers();
+    const held = heldPaymentEvents(INBOX);
     closeConsumer = await startConsumer({
-      queue: "competition-service.inbox",
+      queue: INBOX,
       bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
       handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
+      held,
+      onUnhandled: (message) => log("event_without_handler", message),
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });
@@ -98,12 +103,15 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
   const everySeconds = reconcileSeconds();
-  let synchronized = false;
+  let synchronized: boolean | null = null;
   const syncTick = async () => {
     const outcome = await synchronizeConfig();
     if (outcome.ok) {
-      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
-      synchronized = true;
+      // Nothing published is not a synchronization (D-157): it is logged as what it is, once.
+      const done = outcome.result !== "nothing_published";
+      if (!done && synchronized !== false) log("config_nothing_published", { versionNo: outcome.versionNo });
+      if (done && (outcome.result === "applied" || !synchronized)) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = done ? true : false;
     } else {
       synchronized = false;
       log("config_sync_failed", { code: outcome.code });
