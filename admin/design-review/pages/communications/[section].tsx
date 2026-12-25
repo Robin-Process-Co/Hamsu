@@ -103,7 +103,7 @@ const PROVIDERS: SmsProvider[] = [
 /** Synthetic states of the provider page; the sender is not a real line. */
 const PROVIDER_STATES = [
   ["not-configured", "تنظیم نشده"], ["configured-off", "تنظیم شده، ارسال خاموش"],
-  ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"],
+  ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["switch-on", "کلید سرور روشن"],
 ] as const;
 
 export default function CommunicationsReview() {
@@ -136,7 +136,7 @@ export default function CommunicationsReview() {
         {section === "incidents" ? <Incidents can={can} incidents={INCIDENTS} /> : null}
         {section === "sms-providers" ? (
           <SmsProviders can={can}
-            providers={providerState === "not-configured" ? providers : providers.map((p) => (p.key === "magfa" ? { ...p, sender: p.sender ?? "3000000000", credentialsDelivered: true } : p))}
+            providers={providerState === "not-configured" ? providers : providers.map((p) => (p.key === "magfa" ? { ...p, sender: p.sender ?? "3000000000", credentialsDelivered: true, sendingSwitch: providerState === "switch-on" } : p))}
             onSave={async (key, input) => {
               if (providerState === "refused") throw new CommandRefused("VERSION_CONFLICT");
               if (providerState === "unknown") throw new Error("synthetic lost answer");

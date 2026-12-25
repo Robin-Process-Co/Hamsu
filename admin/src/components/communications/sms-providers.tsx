@@ -139,6 +139,9 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
   }
 
   const reasons = blockers(provider);
+  // While a confirmation is open, the form is what will be saved: it cannot be changed.
+  const locked = confirming !== undefined;
+  const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled;
   return (
     <Panel title={name}>
       <div className={styles.stack}>
@@ -159,16 +162,16 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
             <form className={styles.stack} noValidate onSubmit={submit}>
               <div className={styles.narrow}>
                 <TextInput label={`خط فرستندهٔ ${name}`} ltr inputMode="tel" value={sender} error={senderError}
-                  disabled={!manage} readOnly={busy} onChange={(e) => setSender(e.target.value)} />
+                  disabled={!manage} readOnly={busy || locked} onChange={(e) => setSender(e.target.value)} />
               </div>
               <label className={styles.check}>
-                <input type="checkbox" checked={enabled} disabled={!manage || busy} onChange={(e) => setEnabled(e.target.checked)} />
+                <input type="checkbox" checked={enabled} disabled={!manage || busy || locked} onChange={(e) => setEnabled(e.target.checked)} />
                 فعال در پنل
               </label>
               {outcome ? <StatusBanner tone={outcome.tone}>{outcome.text}</StatusBanner> : null}
               {reread ? (
                 <p role="status" className={styles.muted}>
-                  وضعیت فعلی: خط فرستنده <bdi dir="ltr">{provider.sender ?? "—"}</bdi>، {provider.enabled ? "در پنل فعال" : "در پنل غیرفعال"}. مقدارهای فرم همان است که وارد کرده‌اید.
+                  وضعیت فعلی: خط فرستنده <bdi dir="ltr">{provider.sender ?? "—"}</bdi>، {provider.enabled ? "در پنل فعال" : "در پنل غیرفعال"}.{typed ? " مقدارهای فرم همان است که وارد کرده‌اید." : ""}
                 </p>
               ) : null}
               {stale ? <div><Button type="button" variant="secondary" disabled={busy} onClick={() => void reload()}>خواندن وضعیت فعلی</Button></div> : null}
@@ -178,7 +181,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
               ) : null}
               {manage ? (
                 <div className={styles.row}>
-                  <Button type="submit" disabled={busy || stale}>ثبت تنظیمات</Button>
+                  <Button type="submit" disabled={busy || stale || locked}>ثبت تنظیمات</Button>
                   <Button type="button" variant="secondary" disabled={busy || !provider.credentialsDelivered} onClick={() => void ask()}>استعلام موجودی</Button>
                 </div>
               ) : <p className={styles.muted}>برای تغییر، مجوز «مدیریت مسیر کانال‌ها» لازم است.</p>}
