@@ -2611,6 +2611,7 @@ This section records explicit product-owner decisions that amend documentation a
   - The financial rules of the same instruction (correction records, future-dated payments, the `payment.confirmed` producer) are recorded by Agent2 under their own ids.
 - **Implementation choices:** the party is established when the reviewer approves the company or person case; its evidence is kept in an append-only table; country codes have two letters; market services authenticate with the `hamsu-services` realm (D-163).
 - **Explicitly unresolved (not settled here):** representative activation; several companies per account; the effect of passport expiry after approval and the sanctions and country screening of foreign parties (the review procedure, permissions and accepted documents were settled on 2026-12-25 by D-209 and D-210); the procedure and permissions for joining two parties found to be one; the items that `proposals/international-identity.md` §10 still marks open; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
+- **Amendment (2026-12-26, owner approvals of OD-019):** one immutable canonical identity per person or company, renewal and reactivation as D-221 to D-223 state; D-223 settles the return of a closed account and D-221 the effect of passport expiry.
 - **Affected documents:** `proposals/trading-party-identity.md`; `proposals/international-identity.md`; `proposals/financial-services-identity-contract.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E to §2.2H, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
 - **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
 
@@ -3046,6 +3047,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
 - **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
 - **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26, owner approvals of OD-019):** passport expiry (8) is decided by D-221; items 12 and 16, proposed in TD-018, are decided by D-222 and D-223. Sanctions and country screening requirements remain open.
 - **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md` (PR #45); Admin Panel and API documentation; this Decision Log.
 - **Effect:** Adds manual foreign verification to the MVP. Delivery follows the existing release order; nothing is activated.
 
@@ -3062,6 +3064,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Deferred until after the MVP: international mobile numbers, international SMS, automated international identity verification, automated document authenticity checks, corporate organizational hierarchies.
 - **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
 - **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26):** expiry, revocation and reactivation of verification are decided by D-221 to D-223.
 - **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
 - **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.
 
@@ -3139,7 +3142,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** release records; this Decision Log.
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
-**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-216 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-223 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
 
 ### D-218 — Default approver count for opportunity publication
 
@@ -3165,6 +3168,54 @@ This section records explicit product-owner decisions that amend documentation a
   3. Without the code, the approved manual passport and document verification path applies. Unavailability of the service does not block that path.
   4. Verification results and reviewer decisions are recorded in the Admin Panel. Identity verification and final approval requirements are unchanged; an inquiry result alone approves nothing.
   5. Automated international sanctions and restriction-screening services are deferred until after the MVP. Legal screening requirements are a separate, open matter.
+- **Clarifications:** an inquiry result neither approves nor rejects by itself (D-140 amendment); the code is supporting evidence under D-172 and neither creates nor joins a trading party.
 - **To be verified before use (Agent1):** provider contract, accepted identifier, service entitlement and runtime availability. No service is bought or enabled by this decision.
 - **Affected documents:** `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
 - **Effect:** Narrow addition to D-209 item 5 for this inquiry only. Implementation, release and live use are separate.
+
+### D-221 — Passport expiration policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, second approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Passport Expiration Policy")
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `notifications.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-222 — Fraudulent or invalid identity evidence
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, third approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Fraudulent or Invalid Identity Evidence")
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Affected documents:** `kyc-eligibility.md`; `rbac.md`; `audit-log.md`; `notifications.md`; `state-machines.md`; this Decision Log.
+- **Effect:** Approves policy. Grants no permission and implements nothing.
+
+### D-223 — Canonical identity and account reactivation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, fourth approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Canonical Identity and Account Reactivation")
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+- **Affected documents:** `user-registration-authentication.md`; `kyc-eligibility.md`; `data-models.md`; `state-machines.md`; `proposals/trading-party-identity.md`; `proposals/international-identity.md`; this Decision Log.
+- **Effect:** Approves policy. Recovery of an existing account is approved; joining two existing parties stays unauthorized (D-172). Names alone merge nothing (D-209); D-056 and D-165 are unchanged.
