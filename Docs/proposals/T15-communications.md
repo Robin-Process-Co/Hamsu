@@ -505,5 +505,4 @@ time. Unlike the passport notices there is no schedule: the notice follows the
 change. The text says that the status changed and asks the user to sign in.
 
 **Needs.** The identity event and contact resolution (Agent1), approved fa-IR
-texts, and the channel choice (OD-037 covers channels for D-221; whether it
-also covers these notices is to be confirmed).
+texts. Channels and languages for these and the passport notices are OD-037.
