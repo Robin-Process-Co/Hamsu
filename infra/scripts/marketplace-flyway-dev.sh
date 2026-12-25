@@ -15,7 +15,7 @@
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
 # Option --check: the first phase only; nothing is migrated.
-# COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
+# COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK, PASSWORD_FILE and ENV_FILE are overridable for isolated tests.
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
@@ -25,6 +25,7 @@ FLYWAY_BASE="flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541
 COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
 NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
+ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 PG_USER="hamsu"
 SERVICES=(opportunity competition config)
 
@@ -41,7 +42,16 @@ docker build -q -t "$FLYWAY_IMAGE" "$FLYWAY_CONTEXT" >/dev/null || fail "cannot 
 PG_EXEC="${PG_EXEC:-$COMPOSE exec -T postgres}"
 psql_main() { $PG_EXEC psql -U "$PG_USER" -v ON_ERROR_STOP=1 -At "$@"; }
 
+# Over the network address, because the server trusts its own loopback without a password.
+signs_in() {
+  printf '%s\n' "$1" | $PG_EXEC sh -c 'read -r PGPASSWORD; export PGPASSWORD; psql -h "$(hostname -i | cut -d" " -f1)" -U "$1" -d postgres -c "SELECT 1"' sh "$PG_USER" >/dev/null 2>&1
+}
 FLYWAY_PASSWORD="$(cat "$PASSWORD_FILE")"
+# A release that was cut while the password changed (runtime-secrets.py) can leave the file behind .env.
+if ! signs_in "$FLYWAY_PASSWORD"; then
+  newer="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$ENV_FILE" 2>/dev/null | tail -1)" || true
+  if [[ -n "$newer" ]] && signs_in "$newer"; then FLYWAY_PASSWORD="$newer"; fi
+fi
 export FLYWAY_PASSWORD
 fly() {
   local service="$1"; shift

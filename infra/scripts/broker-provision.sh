@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. Prints states only.
+# Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. The log is
+# public: it learns whether the step succeeded, not what had to be done.
 #
 #   broker-provision.sh --check   changes nothing: refuses if the node change below would lose messages
 #   broker-provision.sh           password in .env, broker running, login present and proven
@@ -50,7 +51,6 @@ if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
   cp -p "$ENV_FILE" "$ENV_FILE.next"
   { grep -v '^RABBITMQ_PASSWORD=' "$ENV_FILE" || true; echo "RABBITMQ_PASSWORD=$password"; } >"$ENV_FILE.next"
   mv -f "$ENV_FILE.next" "$ENV_FILE"
-  echo "broker: password=created"
 fi
 
 # Also gives the container the password above, if it has another one.
@@ -59,10 +59,8 @@ ctl await_startup --timeout 60 </dev/null >/dev/null 2>&1 || fail "the broker di
 users=$(ctl list_users --no-table-headers </dev/null) || fail "the users cannot be read"
 if ! awk '{ print $1 }' <<<"$users" | grep -qx "$NAME"; then
   ctl_password add_user "$NAME" >/dev/null 2>&1 || fail "the login could not be created"
-  echo "broker: login=created"
 elif ! ctl_password authenticate_user "$NAME" >/dev/null 2>&1; then
   ctl_password change_password "$NAME" >/dev/null 2>&1 || fail "the password could not be set"
-  echo "broker: login=password_set"
 fi
 ctl set_permissions -p / "$NAME" '.*' '.*' '.*' </dev/null >/dev/null || fail "the permissions could not be set"
 ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does not work"

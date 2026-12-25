@@ -85,10 +85,10 @@ while [ "${i}" -le 60 ]; do
   sleep 2
 done
 
-TOKEN_CODE=$(http_code POST "${KC_URL}/realms/master/protocol/openid-connect/token" \
+TOKEN_CODE=$(printf '%s' "${KC_ADMIN_PASS}" | http_code POST "${KC_URL}/realms/master/protocol/openid-connect/token" \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   --data-urlencode "username=${KC_ADMIN_USER}" \
-  --data-urlencode "password=${KC_ADMIN_PASS}" \
+  --data-urlencode password@- \
   --data-urlencode 'grant_type=password' \
   --data-urlencode 'client_id=admin-cli')
 if [ "${TOKEN_CODE}" != "200" ]; then
@@ -186,8 +186,9 @@ ensure_password_check_flow_and_client() {
   fi
   CLIENT_UUID=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' /tmp/admin-idp-body.json | head -n1)
   if [ -z "${CLIENT_UUID}" ]; then
-    CREATE_CLIENT=$(auth_post "${KC_URL}/admin/realms/${REALM}/clients" \
-      -d "{\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}")
+    # Bodies with a secret go through standard input: arguments are visible in the process list.
+    CREATE_CLIENT=$(printf '%s' "{\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}" \
+      | auth_post "${KC_URL}/admin/realms/${REALM}/clients" -d @-)
     if [ "${CREATE_CLIENT}" != "201" ]; then
       echo "admin-idp-bootstrap: create password-check client HTTP ${CREATE_CLIENT}" >&2
       cat /tmp/admin-idp-body.json >&2 || true
@@ -198,8 +199,8 @@ ensure_password_check_flow_and_client() {
   fi
   if [ -n "${CLIENT_UUID}" ]; then
     # Keep secret + flow binding aligned on redeploy (idempotent).
-    auth_put "${KC_URL}/admin/realms/${REALM}/clients/${CLIENT_UUID}" \
-      -d "{\"id\":\"${CLIENT_UUID}\",\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}" >/dev/null || true
+    printf '%s' "{\"id\":\"${CLIENT_UUID}\",\"clientId\":\"${PASSWORD_CHECK_CLIENT_ID}\",\"name\":\"Admin password check\",\"enabled\":true,\"publicClient\":false,\"secret\":\"${PASSWORD_CHECK_CLIENT_SECRET}\",\"directAccessGrantsEnabled\":true,\"standardFlowEnabled\":false,\"serviceAccountsEnabled\":false,\"fullScopeAllowed\":false,\"authenticationFlowBindingOverrides\":{\"direct_grant\":\"${FLOW_ID}\"},\"attributes\":{\"access.token.lifespan\":\"60\"}}" \
+      | auth_put "${KC_URL}/admin/realms/${REALM}/clients/${CLIENT_UUID}" -d @- >/dev/null || true
   fi
   echo "admin-idp-bootstrap: password-check client=${PASSWORD_CHECK_CLIENT_ID} flow=${PASSWORD_CHECK_FLOW_ALIAS}"
 }
