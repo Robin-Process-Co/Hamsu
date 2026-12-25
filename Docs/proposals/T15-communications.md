@@ -448,3 +448,11 @@ Sources: the npm registry and the OSV database. The notification service pins th
 
 Staying behind the latest release needs the owner's approval under agent.md §9.1; it is not recorded. Upgrading is a repository-wide change for all services together.
 
+
+## Approval notices for the catalogue (D-200, noted, not built)
+
+- A stage is pending an approval.
+- A request is rejected.
+- The one-hour reminder of D-021.
+
+Recipients follow the configured approver roles, never a fixed list. No event, text or route exists yet.
