@@ -351,6 +351,8 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 | Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
 | Magfa account, credentials and sender line | Not provisioned or unverified | Live Magfa sending | Adapter and Admin configuration work |
 
+**Interface availability (owner instruction 2026-12-25).** Completed capabilities, including marketplace, contract, communication and support screens, are integrated and deployed wherever technically possible. Availability of a screen is not authorization to operate: identity eligibility and financial and trading activation gates are unchanged, unverified users cannot trade, and synthetic data is never shown as real.
+
 ## 7. Dependency-aware progression
 
 1. **Establish traceability and foundations.** Record source provenance, build the technical foundation, and keep unresolved behavior visible.
