@@ -56,7 +56,7 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | 3 | #73 | Agent2 | UNDER REVIEW | Agent1 review |
 | 3 | #62 | Agent2 | IN DEVELOPMENT | after #66; real-broker tests |
 | 3 | #67, #63 | Agent2 | CI PASSED | tests only; after #62 |
-| 2 | #45 | Agent1 | IN DEVELOPMENT | one release check to add, then owner word |
+| 2 | #45 | Agent1 | MERGED; deployment with release C pending |
 | 4 | #72 | Agent1 | UNDER REVIEW | checks, review, owner word |
 | 5 | #44 | Agent2 | CI PASSED | owner authorization; financial switches stay off |
 | 6 | #46, then #68, then #69 | Agent3 | UNDER REVIEW | stacked; #69 screen missing; sending stays off |
@@ -72,7 +72,7 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | E | #44 | financial switches off |
 | F | #46, #68, #69 | sending off |
 
-Deployed: `6252e51` (deploy-vps run 51815695400, 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
+Deployed: `c35c5b2` (deploy-vps run 51826101933, 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
 
 **Release A (2026-12-25):** #58, #64, #70, #49 merged (main 6252e51), main CI and dependency scan green, deployed by run 51815695400 and runtime-checked; feature switches off, no migration. Signed-in live acceptance not yet complete.
 
@@ -84,7 +84,7 @@ Deployed: `6252e51` (deploy-vps run 51815695400, 2026-12-25). Public home and ve
 | #64 | A | DEPLOYED (3c68d79) |
 | #49 | A | DEPLOYED (6252e51) |
 | #70 | A | DEPLOYED (9af04ff) |
-| #66, #67, #63 | B | release A is deployed; in preparation |
+| #66, #67, #63, #73, #62 | B | DEPLOYED (c35c5b2); independent acceptance pending |
 | #73 | B | in review |
 | #62 | B | change after #66 |
 
