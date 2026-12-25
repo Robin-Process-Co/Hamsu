@@ -53,3 +53,10 @@ Docs/artifacts/
 Docs v5.*.zip
 frontend/public/marketing/
 
+
+# Owner-supplied provider files and temporary identity material: never commit (public repository)
+/Magfa.txt
+/Hamsu-Finnotech-*.zip
+/.tmp-kc/
+/.claude/*.private.md
+/OWNER-DECISIONS.md
