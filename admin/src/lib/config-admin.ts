@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
-import type { PoolClient } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { writeAdminAudit } from "./admin-audit";
 import { logoutSession, type AdminSession } from "./admin-auth-service";
-import { query, withAdminTransaction } from "./admin-db";
+import { ensureAdminSchema, query, withAdminTransaction } from "./admin-db";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import {
   actionDenial, actionPermission, approvalIsValid, CONFIG_PERMISSION_KEYS, CONFIG_PUBLISH, OPEN_DRAFT_STATUSES,
@@ -359,14 +359,58 @@ export async function actOnDraft(
  */
 export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
   if (access.permission !== CONFIG_PUBLISH) return fail(403, "FORBIDDEN", "Publication needs config:publish");
-  // One publication of a set of drafts at a time. Two requests for the same drafts would share
-  // one publication id, and one could release the mark while the other publishes. The lock is
-  // held on its own connection until this request has finished, whatever its outcome.
-  return withAdminTransaction(async (lockDb) => {
-    const lock = await lockDb.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok", [`config-publish:${[...draftIds].sort().join(",")}`]);
-    if (!lock.rows[0]?.ok) return fail(409, "PUBLICATION_IN_PROGRESS", "These drafts are being published by another request. Read the page again before repeating.");
-    return publishLocked(req, access, draftIds);
+  const key = `config-publish:${[...draftIds].sort().join(",")}`;
+  const outcome = await withPublicationLock(key, () => publishLocked(req, access, draftIds));
+  if (outcome === "busy") return fail(409, "PUBLICATION_IN_PROGRESS", "These drafts are being published by another request. Read the page again before repeating.");
+  if (outcome === "unavailable") return fail(503, "PUBLICATION_LOCK_UNAVAILABLE", "The publication could not be started. Nothing was sent.");
+  return outcome;
+}
+
+/** Publications that may wait on config-service at the same time in this process. */
+export const PUBLICATION_CONNECTIONS = 2;
+const PUBLICATION_WAIT_MS = 5_000;
+let publicationPool: Pool | null = null;
+
+/**
+ * Runs `fn` while no other request publishes the same set of drafts. Two requests for one set
+ * would share one publication id, and one could release the mark while the other publishes.
+ * The lock is held while config-service is awaited, so it has connections of its own with a
+ * bounded wait: publications cannot use up the panel's connections, and a request that gets
+ * no lock connection is refused before anything is sent. If the connection breaks while `fn`
+ * runs, the outcome of `fn` is still returned.
+ */
+async function withPublicationLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy" | "unavailable"> {
+  await ensureAdminSchema();
+  publicationPool ??= new Pool({
+    connectionString: process.env.ADMIN_DB_URL,
+    max: PUBLICATION_CONNECTIONS,
+    connectionTimeoutMillis: PUBLICATION_WAIT_MS,
+    allowExitOnIdle: true,
   });
+  if (publicationPool.listenerCount("error") === 0) publicationPool.on("error", () => undefined);
+  let client: PoolClient;
+  try {
+    client = await publicationPool.connect();
+  } catch {
+    return "unavailable";
+  }
+  const broken = () => undefined;
+  client.on("error", broken);
+  try {
+    let locked: boolean;
+    try {
+      await client.query("BEGIN");
+      locked = (await client.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok", [key])).rows[0]?.ok === true;
+    } catch {
+      return "unavailable";
+    }
+    if (!locked) return "busy";
+    return await fn();
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.off("error", broken);
+    client.release();
+  }
 }
 
 async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {

@@ -211,7 +211,10 @@ const delivery = require("./command-delivery.ts");
 assert.ok(/redirect: "manual"/.test(client) && /neverSent\(err\)/.test(client) && /answerIsProof\(response\.status, body\)/.test(client), "the command client uses the shared delivery rules");
 assert.ok(/input\.changes && !neverSent\(err\)\) throw new CommandOutcomeUnknown/.test(client) && /changes: method === "POST" && path !== "\/validate"/.test(workflow), "a read or a validation is never an unknown outcome");
 // One publication of a set of drafts at a time, and a version whose drafts could not all be marked is reported, not called a success.
-assert.ok(/pg_try_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)[\s\S]{0,200}config-publish:[\s\S]{0,300}fail\(409, "PUBLICATION_IN_PROGRESS"[\s\S]{0,200}return publishLocked\(/.test(workflow));
+assert.ok(/withPublicationLock\(key, \(\) => publishLocked\(req, access, draftIds\)\)/.test(workflow) && /pg_try_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/.test(workflow) && /fail\(409, "PUBLICATION_IN_PROGRESS"/.test(workflow));
+// The lock has connections of its own with a bounded wait, so publications cannot use up the panel's pool.
+assert.ok(/publicationPool \?\?= new Pool\(\{[\s\S]{0,200}max: PUBLICATION_CONNECTIONS,[\s\S]{0,80}connectionTimeoutMillis: PUBLICATION_WAIT_MS/.test(workflow) && /publicationPool\.on\("error"/.test(workflow) && /client\.on\("error", broken\)/.test(workflow));
+assert.ok(/fail\(503, "PUBLICATION_LOCK_UNAVAILABLE"/.test(workflow) && /"PUBLICATION_STATE_INCONSISTENT"\]\)/.test(lib("use-config-admin.ts")));
 assert.ok(/if \(done\.rowCount !== draftIds\.length\) throw NOT_MARKED;/.test(workflow) && /if \(!marked\) \{[\s\S]{0,400}fail\(500, "PUBLICATION_STATE_INCONSISTENT"/.test(workflow));
 assert.ok(i18n.CONFIG_TEXT.fa.err_PUBLICATION_STATE_INCONSISTENT && i18n.CONFIG_TEXT.en.err_PUBLICATION_STATE_INCONSISTENT);
 assert.ok(/err instanceof CommandOutcomeUnknown\) return fail\(504, OUTCOME_UNKNOWN_BODY\.code/.test(workflow));

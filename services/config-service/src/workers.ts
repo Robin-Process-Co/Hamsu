@@ -15,17 +15,21 @@ export function startWorkers(): () => Promise<void> {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
   let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
+  // After a failure the next attempt waits longer, up to 30 s; a success returns to the poll interval.
+  let failures = 0;
   const tick = async () => {
     if (stopped) return;
     try {
       publisher ??= await createPublisher();
       await publishPending(publisher.publish);
+      failures = 0;
     } catch (err) {
+      failures += 1;
       await publisher?.close().catch(() => undefined);
       publisher = null;
       log("worker_error", { worker: "outbox", error: String((err as Error).message || err).slice(0, 300) });
     }
-    if (!stopped) timer = setTimeout(tick, pollMs);
+    if (!stopped) timer = setTimeout(tick, Math.min(pollMs * 2 ** Math.min(failures, 10), Math.max(pollMs, 30_000)));
   };
   timer = setTimeout(tick, pollMs);
   log("workers_started");
