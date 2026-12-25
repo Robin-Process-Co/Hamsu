@@ -198,8 +198,7 @@ test("indivisible: automatic bidding changes the price only and a reserve is inv
 });
 
 test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead of guessing", async () => {
-  // Published without bound fee conditions (before D-155): restricted. No offer is taken, and
-  // the end decides nothing, not even "no winner".
+  // Published without bound fee conditions (before D-155): restricted. No offer is taken.
   await resetDb();
   const unbound = await publish({ fee_conditions: null });
   const refused = (p: Promise<unknown>) => p.then(() => "ok", (e: DomainError) => e.code);
@@ -209,10 +208,42 @@ test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead 
   // Current configuration is never read in place of missing bound conditions.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "allocation.response_deadline_hours": "24" });
   await end(unbound.opportunityId);
-  const held = await outcome(unbound.opportunityId);
-  assert.deepEqual([held.outcome, held.outcome_reason, held.finalization_hold_reason], ["allocating", null, "fee_conditions_not_bound"]);
-  assert.equal((await events("competition.closed_no_winner")).length, 0);
+  // Without an offer nothing is calculated: the ordinary end without a winner.
+  const empty = await outcome(unbound.opportunityId);
+  assert.deepEqual([empty.outcome, empty.outcome_reason, empty.finalization_hold_reason], ["closed_no_winner", "no_valid_offer", null]);
+
+  // An unbound competition that already holds offers and an automatic-bidding instruction,
+  // from before this restriction. The guard allows no such change today.
+  const legacy = await competition({}, [["1100", "40"], ["1300", "40"]]);
+  await configureAutoBid(legacy.bidders[0], { opportunityId: legacy.opportunityId, limitPrice: "2000" }, at(MID + 1000));
+  await query("ALTER TABLE competition_opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE competition_opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [legacy.opportunityId]);
+  } finally {
+    await query("ALTER TABLE competition_opportunity ENABLE TRIGGER USER");
+  }
+  await runAutoBidCheck(await lease(AUTOBID_JOB, legacy.opportunityId), "w1", at(MID + 121_000));
+  assert.equal(await count("offer_version"), 2);
+  assert.equal(await count("automatic_bid_instruction WHERE status = 'stopped' AND stop_reason = 'fee_conditions_not_bound'"), 1);
+  // The hold needs no retry setting and schedules nothing: these conditions can never be bound.
+  const retry = process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  delete process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  try {
+    await end(legacy.opportunityId);
+  } finally {
+    process.env.ALLOCATION_HOLD_RETRY_SECONDS = retry;
+  }
+  const held = await outcome(legacy.opportunityId);
+  assert.deepEqual([held.phase, held.outcome, held.finalization_hold_reason], ["closed", "allocating", "fee_conditions_not_bound"]);
+  assert.equal(await count("scheduled_job WHERE job_type = $1", [ALLOCATION_RESUME_JOB]), 0);
   assert.equal(await count("allocation"), 0);
+  assert.equal(await count("invoice"), 0);
+  // A cancellation is the way out of that hold.
+  await onOpportunityCancelled({
+    event_id: "00000000-0000-4000-8000-000000000002", event_type: "opportunity.cancelled", timestamp: "", aggregate_id: legacy.opportunityId,
+    actor_id: null, anonymous_alias: null, correlation_id: null, schema_version: 1, payload: { opportunity_id: legacy.opportunityId },
+  });
+  assert.equal((await outcome(legacy.opportunityId)).phase, "cancelled");
   const noRate = await competition({ fee_conditions: feeConditions({ fixedPercent: null }) }, [["1300", "60"]]);
   await end(noRate.opportunityId);
   assert.equal((await outcome(noRate.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");

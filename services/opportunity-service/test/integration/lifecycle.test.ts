@@ -199,6 +199,10 @@ test("activation: an opportunity without bound fee conditions is not activated a
   // The refusal is final for this job: nothing retries, and no fee conditions were invented.
   assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
   assert.equal(await count("opportunity WHERE opportunity_id = $1 AND fee_conditions IS NULL AND bound_config_version_id IS NULL", [id]), 1);
+  // It is not offered in the marketplace, and it can still be cancelled.
+  assert.equal((await listMarketplace(randomUUID(), {})).items.length, 0);
+  await cancelByAdmin(id, "operator-1", "published without fee conditions", null);
+  assert.equal(await state(id), "Cancelled");
 });
 
 test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {

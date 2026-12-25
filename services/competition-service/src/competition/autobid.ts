@@ -258,6 +258,13 @@ export async function runAutoBidCheck(
       }
     };
 
+    // Decision D-155: a competition without bound fee conditions takes no offer, automatic or not.
+    if (!competition.feeConditions) {
+      await stop("stopped", "fee_conditions_not_bound", false);
+      await finishJob(db, job, workerId);
+      return;
+    }
+
     // §4.5: outside the window a check submits nothing. Closing does not withdraw the offer.
     if (competition.phase !== "open" || !isWithinWindow(clock.ms, competition.startMs, competition.endMs)) {
       if (competition.phase !== "open" || clock.ms >= competition.endMs) {
