@@ -460,3 +460,8 @@ The primary document was searched and selected passages were retrieved; no page-
 Archive extraction encountered basename collisions. The administrative baseline was obtained through an extraction-provenance representation; an independent byte-level read of the archive member was not completed. Earlier conflicting retrieval summaries were not treated as additional requirements.
 
 `Final v4.9.pdf` was not independently inspected for this reproduction. `Downloads.zip`, loose numbered aliases, and previous replacement drafts were not used as canonical sources.
+
+## Platform controls approved and not yet implemented (D-204, D-205)
+
+- **Maintenance Mode:** Super Admin only; Persian and English announcement with preview, confirmation, history; blocks commencement of new competitions; runs no infrastructure operation.
+- **Invoice Issuance:** Super Admin only, under financial settings; independent of other switches; default disabled; pending obligations are preserved and reconciled explicitly.
