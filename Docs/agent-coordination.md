@@ -41,6 +41,7 @@ Earlier TASK numbers have no register entry; they are recorded only where their 
 | 3 | #44 | Agent2 | One integration commit after the last earlier merge; owner merge authorization |
 | 4 | #46 | Agent3 | Main merged, independent review, UX review |
 | separate | #45 | Agent1 | Not a merge prerequisite of #44; needed for operational integration and Tiered activation |
+| separate | #58 | Agent1 | After #56 and #57; owner merge authorization |
 | separate | #49 | Agent4 | CI fix |
 | separate | #43 | Agent3 | Stays open until its unique content is preserved |
 
@@ -51,11 +52,12 @@ Deployment needs its own authorization (`agent.md` §11.7). `main` requires a pu
 | Request | Owner | Status |
 |---|---|---|
 | REQ-20261225-01 acknowledgement and release priorities | Agent1 | IN_PROGRESS |
-| REQ-20261225-02 acknowledgement and PR #45 dependency | Agent2 | ANSWERED |
-| REQ-20261225-03 acknowledgement, SLA, names, providers | Agent3 | ANSWERED |
+| REQ-20261225-02 acknowledgement and PR #45 dependency | Agent2 | CLOSED |
+| REQ-20261225-03 acknowledgement, SLA, names, providers | Agent3 | IN_PROGRESS |
 | REQ-20261225-04 acknowledgement and live acceptance | Agent4 | OPEN |
 | REQ-20261225-05 event consumer setting: server facts | Agent1 | OPEN |
-| REQ-20261225-06 repeat-safety of non-financial event handlers | Agent2 | OPEN |
+| REQ-20261225-06 repeat-safety of non-financial event handlers | Agent2 | CLOSED |
+| REQ-20261225-07 event ordering and repeat tests on main | Agent2 | OPEN |
 
 ## 6. Owner decisions
 
