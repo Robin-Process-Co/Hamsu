@@ -5,6 +5,7 @@
  * Every command carries the session CSRF token and, where the server asks for one, an
  * Idempotency-Key that stays the same across retries of the same user action.
  */
+import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import { fetchBrowserSession } from "@/lib/auth/api";
 import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
@@ -60,12 +61,15 @@ type RequestOptions = {
    * of a generic error.
    */
   tooLargeCode?: string;
+  /** A POST that only reads, so it also works while the marketplace is read-only. */
+  readsOnly?: boolean;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
+    if (!MARKET_COMMANDS_ENABLED && !options.readsOnly) throw new MarketApiError("MARKET_READ_ONLY", 0);
     // A held page sends nothing until its user has seen the fresh state and confirmed it.
     if (isHeld()) throw new MarketApiError("SESSION_HELD", 0);
     // The token is read just before the command so an expired session is seen as 401 here.
@@ -160,7 +164,7 @@ export const marketApi = {
     request<{ removed: boolean }>(`/api/v1/opportunities/documents/${documentId}`, { method: "DELETE" }),
   /** A short-lived signed address for one file; the request itself is recorded by the server. */
   requestDownload: (documentId: string) =>
-    request<{ url: string; expiresAt: string }>(`/api/v1/opportunities/documents/${documentId}/download`, { method: "POST" }),
+    request<{ url: string; expiresAt: string }>(`/api/v1/opportunities/documents/${documentId}/download`, { method: "POST", readsOnly: true }),
   getCompliance: (id: string) => request<ParticipantCompliance>(`/api/v1/opportunities/${id}/compliance`),
   saveCompliance: (id: string, declared: Record<string, unknown>) =>
     request<ParticipantCompliance>(`/api/v1/opportunities/${id}/compliance`, { method: "PUT", body: { declared } }),

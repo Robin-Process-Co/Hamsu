@@ -12,7 +12,7 @@ import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
+import { MARKET_REASON_LABELS, MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
 import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
@@ -256,7 +256,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                     <td role="cell" data-label="زمان">{marketTs(h.at)}</td>
                     <td role="cell" data-label="از">{labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</td>
                     <td role="cell" data-label="به">{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</td>
-                    <td role="cell" data-label="دلیل" className={styles.wrap}>{h.reason ?? "—"}</td>
+                    <td role="cell" data-label="دلیل" className={styles.wrap}>{labelOf(MARKET_REASON_LABELS, h.reason)}</td>
                   </tr>
                 ))}
               </tbody>

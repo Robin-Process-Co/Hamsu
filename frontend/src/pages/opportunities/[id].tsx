@@ -7,6 +7,7 @@ import { OpportunityDetail } from "@/components/market/OpportunityDetail";
 import { OpportunityForm } from "@/components/market/OpportunityForm";
 import styles from "@/components/market/market.module.css";
 import { marketApi } from "@/lib/market/api";
+import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import { marketIdProps } from "@/lib/market/pageProps";
 import type { Opportunity } from "@/lib/market/types";
 import { isRefusal, useLoad } from "@/lib/market/useLoad";
@@ -34,9 +35,9 @@ function EditDraft({ opportunityId }: { opportunityId: string }) {
 /** M03 detail: manage one of the organizer's own opportunities, or edit its draft. */
 export default function ManageOpportunityPage({ opportunityId }: { opportunityId: string }) {
   const router = useRouter();
-  const editing = router.query.edit === "1";
+  const editing = MARKET_COMMANDS_ENABLED && router.query.edit === "1";
   return (
-    <MarketPage titleKey={editing ? "form.editTitle" : "manage.pageTitle"}>
+    <MarketPage titleKey={editing ? "form.editTitle" : MARKET_COMMANDS_ENABLED ? "manage.pageTitle" : "detail.title"}>
       {editing ? <EditDraft opportunityId={opportunityId} /> : <OpportunityDetail opportunityId={opportunityId} manage />}
     </MarketPage>
   );
