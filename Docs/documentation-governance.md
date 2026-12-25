@@ -2649,3 +2649,16 @@ This section records explicit product-owner decisions that amend documentation a
   6. The owner provides an independent backup server before production; it is not required or requested during development. The production gate is in `implementation-readiness.md` §6.6.
 - **Affected documents:** `operations-runbooks.md`; `rbac.md`; `implementation-readiness.md` §6.5 and §6.6; TASK 17; this Decision Log.
 - **Effect:** Approves policy. Production recovery readiness is not claimed.
+
+### D-188 — Owner-assisted live acceptance testing
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-013: Owner-Assisted Live Acceptance Testing")
+- **Decision:**
+  1. The owner takes part in authenticated live acceptance with the QA agent and personally enters every password and verification code. Dedicated test accounts are not required at this stage.
+  2. A session is requested only after the deployed commit is confirmed, service health is verified, automated and signed-out smoke tests are done and the signed-in workflows are prepared as one efficient session.
+  3. No credential, code or recovery secret is asked for in chat or captured in evidence. No authentication, KYC, KYB or authorization bypass; no financial or trading activation for testing; no real transaction, payment or commitment without separate authorization; live Iranian provider tests keep waiting for Iranian infrastructure.
+  4. Evidence records workflow, deployed version, expected and observed behaviour, result, reproduction, sanitized screenshots, severity, responsible agent, corrective action and retest, labelled REAL, SIMULATED, BLOCKED or NOT TESTED. Untested signed-in functionality is never reported as passed.
+- **Affected documents:** TASK 16; this Decision Log.
+- **Effect:** Approves the acceptance approach. Accepts no functionality by itself.
