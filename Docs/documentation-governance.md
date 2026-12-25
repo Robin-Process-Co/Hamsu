@@ -1117,6 +1117,13 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
 - **Effect:** Closes dual-identity loopholes across D-054/D-055. Does not invent the operational KYC/HR process for proving natural-person uniqueness beyond requiring provisioning mutual exclusion.
 
+- **Amendment 2026-12-25 (owner instruction "OD-007: Administrative Offboarding and Conflict of Interest"):**
+  1. A former administrative operator may become eligible for marketplace and trading activity only when all of these hold: every applicable administrative permission is revoked; all administrative sessions and authorization tokens are invalidated or unusable; the cooling-off period has elapsed; an independent authorized operator has approved conflict-of-interest clearance; and all ordinary identity verification and trading eligibility requirements are met. Elapsed time alone restores nothing. Self-approval is prohibited.
+  2. The cooling-off period is a governed platform configuration (validation, versioning, independent approval, publication, audit), initially 24 hours. Its start and the effect of a later change on open cases are deterministic, and no configuration change silently lifts an existing restriction.
+  3. The restriction applies to the canonical natural-person identity (D-172), across accounts, login identifiers, organization representative roles, stale sessions and concurrent requests, enforced on the server at every trading eligibility and execution boundary, failing closed. The Super Admin trading prohibition stays.
+  4. Appointment, permission changes, revocation, session termination, cooling-off and clearance are recorded with operator, time, policy version and outcome. No retention period is set and nothing is deleted automatically.
+  - Item 1 and 2 of the D-056 decision are otherwise unchanged. This amendment activates no trading.
+
 ### D-057 — Admin DB = auth/audit/drafts; one-way publish to main config store
 
 - **Date:** 2026-12-04
@@ -2569,6 +2576,8 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+
+- **Amendment 2026-12-25:** The release conditions and cooling-off of the D-056 amendment of this date are the approved release policy. The clearance step it requires supersedes item 3 of the 2026-12-24 amendment only as far as a clearance action and its permission are needed; the permission itself is not registered or granted by this text. Still unresolved: the retention period of offboarding records. `D056_UNDETERMINED` applies until enforcement is built and accepted.
 
 ### D-183 — Repository stays public during development and becomes private before launch
 
