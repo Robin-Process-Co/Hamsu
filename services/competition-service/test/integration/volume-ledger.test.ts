@@ -563,9 +563,8 @@ test("invoice D-177: the settlement status is recomputed from the confirmations 
   // I5: a new confirmation with a new identifier settles it again, dated by that confirmation, and is credited once.
   assert.equal((await settle(invoiceId, when + 3 * HOUR, when + 3 * HOUR, "pc-second")).outcome, "credited");
   assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 3 * HOUR)]);
-  // I6: while it stands, another confirmation is refused and the status does not move.
-  assert.equal((await settle(invoiceId, when + 4 * HOUR, when + 4 * HOUR, "pc-third")).outcome, "conflict");
-  assert.deepEqual(await settledAt(invoiceId), ["settled", iso(when + 3 * HOUR)]);
+  // I6 (another confirmation while one stands is kept, reported and moves no status) is asserted in the settlement
+  // test and in "reconfirmation out of order"; here it would stay in force after the next withdrawal.
 
   // Debt posted for the invoice (D-017; fixture, no code posts it yet): after a withdrawal the invoice is `debt_posted`, the unpaid
   // status of the approved lifecycle, derived from the invoice's own facts.
