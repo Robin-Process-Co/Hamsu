@@ -327,10 +327,11 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read, and on six columns of `registration_email_delivery_attempt` for the e-mail delivery report (D-133; not the request identifiers); `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
+   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working.
    - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
-4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately; after a read-password rotation restart `admin-panel` as well, because it keeps its connections and the URL it read first.
+4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. `--rotate-admin-db-password` replaces the panel's own database password. Restart `vault-agent-admin` to re-render immediately; after either database password is replaced restart `admin-panel` as well, because it keeps its connections and the URL it read first.
 5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save (§1.11).
 
 ### 1.11 Finnotech Vault store (D-139 amendment 2026-12-21)
@@ -611,7 +612,7 @@ Because the variables have no default, ordinary Compose commands with an older o
 **Steps:**
 
 1. Distinguish **provider outage / missing project access / documented nightly Visual KYC unavailability (~23:00–07:00)** from **definitive identity rejection**—do not record technical failure as final reject (`user-registration-authentication.md` §8.4 / §11.4; **D-120**).
-2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Decision D-139 selected Finnotech Finnotext for outbound SMS delivery. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
+2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Magfa is the default SMS provider (D-139 amendment 2026-12-25); current code still delivers the access code through Finnotech Finnotext, which is not contracted. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
 3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). D-140 fields are required query `trackId` and multipart `video`, `nationalCode`, `birthDate`, `serialNumber`, optional `speechText`. During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). The 23:00–07:00 timezone remains unconfirmed. Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review). Token refresh stays unused while the refresh path conflict is unresolved.
 4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
 5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.
@@ -792,3 +793,16 @@ The following remain configuration or later Decision Log items and are **not** i
 - WAL/PITR product selection beyond daily `pg_dump`.
 
 Escalate executable gaps via the Decision Log (D-091 / D-092).
+
+## Queue lifecycle policy (D-208, TD-017)
+
+Initial settings; revised after the runtime inventory. Nothing here authorizes deletion, purge or replay.
+
+| Class | Expiry and length limit | Alert |
+|---|---|---|
+| Service inbox queues carrying financial, competition, contract, identity or configuration events | none; no overflow drop | critical: no consumer for 5 minutes, or oldest ready message over 15 minutes |
+| Dead-letter queues | none | critical for financial, contract or competition messages, ordinary otherwise: any message |
+| Declared queues without a consumer (copies or future use) | unchanged until classified | ordinary: growth; critical: broker memory or disk alarm |
+| Non-critical technical queues | set per queue when one exists, with recorded reason | ordinary: more than 1000 ready messages |
+
+A new queue records purpose, producer, consumer, event contract, class, retention, retry, recovery and alerts before it is declared.

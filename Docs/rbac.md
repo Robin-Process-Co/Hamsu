@@ -195,7 +195,7 @@ Access to the information necessary for an assigned review must remain distinct 
 
 The primary source permits publication workflows involving an automated approval mechanism. This does not authorize unrestricted automated publication; the approved workflow must define its conditions.
 
-No universal approver count is established here. The baseline's claimed default of one approver is not adopted.
+No universal approver count is established here. The baseline's claimed default of one approver is not adopted. The count is Super Admin configuration (D-200); the initial value awaits the owner's decision.
 
 ### 3.4 `admin`
 

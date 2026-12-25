@@ -273,11 +273,15 @@ jobs:
             $COMPOSE up -d --build --force-recreate --no-deps opportunity-service notification-service \
               audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
-            $COMPOSE up -d --build frontend admin-panel kong
+            $COMPOSE up -d --build frontend kong
+            # The running panel stays until its database login and secrets are delivered below: a release
+            # that ends early must not leave Admin closed. Only a new host has none, and the edge needs its name.
+            $COMPOSE build admin-panel
+            [[ -n "$($COMPOSE ps -q admin-panel </dev/null)" ]] || $COMPOSE up -d --no-deps admin-panel
             # Kong reads its declarative file only at start, and Compose does not see a changed file.
             $COMPOSE run --rm --no-deps -T kong kong config parse /kong/kong.yml </dev/null
             $COMPOSE up -d --force-recreate --no-deps kong
-            # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
+            # Recreate edge so nginx re-resolves upstream IPs; again after admin-panel below.
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
             mkdir -p /opt/hamsu/var/vault/approle /opt/hamsu/var/smtp-readiness /opt/hamsu/var/nginx/hamsu /opt/hamsu/var/certbot/www /opt/hamsu/var/certbot/conf

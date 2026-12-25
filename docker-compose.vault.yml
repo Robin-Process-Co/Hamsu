@@ -250,6 +250,7 @@ services:
       MARKET_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/market_command_client_secret
       CONFIG_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/config_command_client_secret
       IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
+      ADMIN_DB_URL_FILE: /run/vault-admin-secrets/admin_database_url
       ADMIN_IDP_READER_SECRET_FILE: /run/vault-admin-secrets/admin_idp_reader_secret
       ADMIN_IDP_SETUP_SECRET_FILE: /run/vault-admin-secrets/admin_idp_singleton_setup_secret
       # Finnotech bundle (TASK 11B): AppRole finnotech-admin, manage config + tokens, no delete.
