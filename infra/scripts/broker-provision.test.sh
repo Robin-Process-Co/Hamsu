@@ -65,7 +65,7 @@ is "a second run changes nothing" "pass broker: PASS" "$(run)"
 is "the password stayed" "$first" "$(password)"
 
 # A new container keeps login, queues and messages.
-publish='rabbit_amqqueue:declare(rabbit_misc:r(<<"/">>, queue, <<"kept">>), true, false, [], none, <<"ci">>), X = rabbit_misc:r(<<"/">>, exchange, <<>>), {ok, M} = rabbit_basic:message(X, <<"kept">>, [{delivery_mode, 2}], <<"content-ci">>), rabbit_basic:publish(X, M), ok.'
+publish='rabbit_amqqueue:declare(rabbit_misc:r(<<"/">>, queue, <<"kept">>), true, false, [], none, <<"ci">>), X = rabbit_misc:r(<<"/">>, exchange, <<>>), M = rabbit_basic:message(X, <<"kept">>, [{delivery_mode, 2}], <<"content-ci">>), ok = rabbit_queue_type:publish_at_most_once(X, mc_amqpl:from_basic_message(M)), ok.'
 ctl eval "$publish" >/dev/null
 waiting() { ctl list_queues --no-table-headers name messages | awk '$1 == "kept" { print $2 }'; }
 for _ in $(seq 1 20); do [[ "$(waiting)" == 1 ]] && break; sleep 1; done
