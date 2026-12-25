@@ -357,6 +357,10 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 
 - [ ] **Make the repository private (D-183)** before the official public launch. Evaluate first: subscription need and cost (owner approval), branch protection, CI/CD availability and limits, deployment access and credentials, secret scanning and push protection, collaborators and permissions, and sensitive information already exposed while public.
 
+### 6.7 Recorded release approvals
+
+- **2026-12-25, PR #58 (anti-framing headers):** the product owner approves merge and controlled deployment. Required first: PR #56 and PR #57 deployed and verified; the branch synchronized with the latest `main`; mandatory CI and dependency-security green on the exact final SHA; independent security and compatibility review; existing Keycloak security policies preserved. After deployment: deployed SHA, containers and health verified, and independent acceptance of headers, anti-framing, Main/Admin isolation, registration, login, OTP, password recovery and logout, with untested flows marked NOT TESTED. A failed gate stops the release. Activation restrictions are unchanged.
+
 ## 7. Dependency-aware progression
 
 1. **Establish traceability and foundations.** Record source provenance, build the technical foundation, and keep unresolved behavior visible.
