@@ -349,9 +349,13 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 | Server in Iran (IranAccess restrictions) | Not provisioned; owner provisions it when the project is ready | Live Iranian provider calls and live identity acceptance | Implementation, deployment preparation, simulated tests, unrelated releases |
 | Finnotech scopes `facility:shahkar:get`, `facility:finnotext-otp:post`, `kyb:authorized-signatories:get` | Not in the contracted list recorded on 2026-12-21 | Mobile ownership match, Finnotext SMS, company signing authority | As above |
 | Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
-| Magfa account, credentials and sender line | Not provisioned or unverified | Live Magfa sending | Adapter and Admin configuration work |
+| Magfa live connectivity, delivery acceptance and service-line eligibility (account purchased and funded) | Waits for the Iranian server; line status not confirmed | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off |
 
 **Interface availability (owner instruction 2026-12-25).** Completed capabilities, including marketplace, contract, communication and support screens, are integrated and deployed wherever technically possible. Availability of a screen is not authorization to operate: identity eligibility and financial and trading activation gates are unchanged, unverified users cannot trade, and synthetic data is never shown as real.
+
+### 6.6 Pre-launch gates
+
+- [ ] **Make the repository private (D-183)** before the official public launch. Evaluate first: subscription need and cost (owner approval), branch protection, CI/CD availability and limits, deployment access and credentials, secret scanning and push protection, collaborators and permissions, and sensitive information already exposed while public.
 
 ## 7. Dependency-aware progression
 

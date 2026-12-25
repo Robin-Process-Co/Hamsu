@@ -1986,6 +1986,8 @@ This section records explicit product-owner decisions that amend documentation a
   3. Iranian providers are subject to IranAccess network restrictions and no server in Iran is provisioned yet; the owner provisions it when the project is ready. Live provider and identity acceptance waits for it. Implementation, integration, deployment preparation and simulated testing continue; simulated results are not live acceptance, and no KYC/KYB requirement is waived.
   - **Affected documents (amendment):** `notifications.md`; `operations-runbooks.md` §3.2A; `implementation-readiness.md` §6.5; this Decision Log. Implementation of the Magfa default for authentication SMS is not done by this amendment.
 
+- **Amendment 2026-12-25 (Magfa account; owner confirmation):** The Magfa account is purchased and funded. The status of the service line is not confirmed; line eligibility is verified at provider acceptance. The complete Magfa integration is built, reviewed and accepted by simulation now, and deployed with sending disabled. Simulated runs use no purchased credit and are not delivery. Live connectivity and delivery acceptance waits for the Iranian server.
+
 ### D-140 — Finnotech request fields for the Iranian journey
 
 - **Date:** 2026-12-18
@@ -2567,3 +2569,16 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+
+### D-183 — Repository stays public during development and becomes private before launch
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-003: Repository Visibility")
+- **Decision:**
+  1. The GitHub repository stays public during the development phase. Once development is complete it is made private before the official public launch.
+  2. No GitHub subscription is bought or upgraded without owner approval. Branch protection, mandatory CI checks and independent review stay.
+  3. Credentials, provider documents, sensitive operational information, personal data and unresolved security findings are not published, including through CI logs, screenshots and evidence artifacts.
+  4. Making the repository private is a mandatory pre-launch gate (`implementation-readiness.md` §6.6). Visibility is not changed before it.
+- **Affected documents:** `implementation-readiness.md` §6.6; this Decision Log.
+- **Effect:** Records policy. Changes no setting.
