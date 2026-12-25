@@ -106,7 +106,8 @@ for service in "${SERVICES[@]}"; do
   fi
   # From V8 on, a published record always carries its fee conditions (D-155). One without them
   # can never be activated, offered on or allocated, so it stops the release for a decision.
-  if [[ "$service" != config && "$before" -ge 8 ]]; then
+  # Only the two consumers have such records; config and contract do not.
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 8 ]]; then
     case "$service" in
       opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;
       competition) unbound="SELECT count(*) FROM competition_opportunity WHERE fee_conditions IS NULL" ;;

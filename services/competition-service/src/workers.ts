@@ -16,8 +16,6 @@ const INBOX = "competition-service.inbox";
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
 const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
 
-const INBOX = "competition-service.inbox";
-
 export const JOB_HANDLERS: Record<string, JobHandler> = {
   [AUTOBID_JOB]: (job, worker) => runAutoBidCheck(job, worker),
   [END_JOB]: (job, worker) => runCompetitionEnd(job, worker),
