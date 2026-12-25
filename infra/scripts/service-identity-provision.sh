@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Identities of the main-plane services (D-163). Authorized Linux host only. Idempotent; no secret is printed.
+#
+#   1. Realm hamsu-services on the main Keycloak: no people, tokens of 300 s; the edge does not publish it.
+#   2. One optional client scope per API, "hamsu-<api>-read", which adds only that API's audience.
+#   3. One confidential client per service, "svc-<service>-service": client credentials only.
+#   4. Its secret goes from Keycloak straight into Vault, secret/services/<service>/client.
+#   5. One AppRole per service that reads only that path, and its Agent.
+#
+# Option: --rotate-secrets. Overridable for isolated verification: KC_EXEC, VAULT_EXEC, APPROLE_DIR, START.
+set -euo pipefail
+
+ROOT="${HAMSU_ROOT:-/opt/hamsu}"
+COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak}"
+VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
+# Not below var/vault/approle: other containers mount that directory whole.
+APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle-services}"
+START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition}"
+REALM="hamsu-services"
+SERVICES=(opportunity competition)
+ROTATE=0
+case "${1:-}" in
+  "") ;;
+  --rotate-secrets) ROTATE=1 ;;
+  *) echo "service_identity: unknown option $1" >&2; exit 2 ;;
+esac
+
+log() { echo "service_identity: $*"; }
+fail() { echo "service_identity: FAIL — $*" >&2; exit 1; }
+
+if [[ -z "${VAULT_TOKEN:-}" ]]; then
+  INIT="$ROOT/var/vault/keys/init.json"
+  [[ -r "$INIT" ]] || fail "VAULT_TOKEN unset and $INIT unreadable"
+  VAULT_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$INIT")
+fi
+vault_cli() { $VAULT_EXEC env VAULT_TOKEN="$VAULT_TOKEN" vault "$@"; }
+kcadm() { $KC_EXEC /opt/keycloak/bin/kcadm.sh "$@" </dev/null; }
+# First id of a Keycloak list filtered on one exact field. Arguments: resource, field, value.
+id_of() {
+  kcadm get "$1" -r "$REALM" --fields "id,$2" --format csv --noquotes --limit 1000 | tr -d '\r' \
+    | awk -F, -v want="$3" '$2 == want && !seen++ { print $1 }'
+}
+
+$KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
+  --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" --password "${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}"' >/dev/null </dev/null \
+  || fail "keycloak login"
+
+# ---- 1. Realm -------------------------------------------------------------------------------
+realms=$(kcadm get realms --fields realm --format csv --noquotes | tr -d '\r') || fail "realms cannot be read"
+if ! grep -qx "$REALM" <<<"$realms"; then
+  kcadm create realms -s realm="$REALM" -s enabled=true >/dev/null
+  log "realm=created"
+fi
+kcadm update "realms/$REALM" -s enabled=true -s accessTokenLifespan=300 -s registrationAllowed=false \
+  -s resetPasswordAllowed=false -s loginWithEmailAllowed=false -s rememberMe=false -s bruteForceProtected=true \
+  -s defaultSignatureAlgorithm=RS256 -s adminEventsEnabled=true -s adminEventsDetailsEnabled=false >/dev/null
+
+# ---- 2. API scopes --------------------------------------------------------------------------
+# Arguments: scope name, audience.
+ensure_scope() {
+  local scope
+  scope=$(id_of client-scopes name "$1")
+  if [[ -z "$scope" ]]; then
+    kcadm create client-scopes -r "$REALM" -s name="$1" -s protocol=openid-connect \
+      -s 'attributes."include.in.token.scope"=true' >/dev/null
+    scope=$(id_of client-scopes name "$1")
+  fi
+  [[ -n "$scope" ]] || { echo "service_identity: scope $1 not found after create" >&2; return 1; }
+  if ! kcadm get "client-scopes/$scope/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | tr -d '\r' | grep -qx audience; then
+    kcadm create "client-scopes/$scope/protocol-mappers/models" -r "$REALM" -s name=audience -s protocol=openid-connect \
+      -s protocolMapper=oidc-audience-mapper -s "config.\"included.custom.audience\"=$2" \
+      -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null || return 1
+  fi
+  echo "$scope"
+}
+config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
+
+# ---- 3 to 5. Clients, secrets, AppRoles --------------------------------------------------------
+vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 </dev/null || true
+vault_cli auth enable approle >/dev/null 2>&1 </dev/null || true
+umask 077
+for service in "${SERVICES[@]}"; do
+  client="svc-$service-service"
+  path="secret/services/$service/client"
+  fresh="$ROTATE"
+  shape=(-s enabled=true -s publicClient=false -s clientAuthenticatorType=client-secret -s serviceAccountsEnabled=true
+    -s standardFlowEnabled=false -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false -s fullScopeAllowed=false)
+  id=$(id_of clients clientId "$client")
+  if [[ -z "$id" ]]; then
+    kcadm create clients -r "$REALM" -s clientId="$client" "${shape[@]}" >/dev/null
+    id=$(id_of clients clientId "$client")
+    fresh=1
+  fi
+  [[ -n "$id" ]] || fail "client $client not found after create"
+  kcadm update "clients/$id" -r "$REALM" "${shape[@]}" >/dev/null
+  kcadm update "clients/$id/optional-client-scopes/$config_read" -r "$REALM" -n -b '{}' >/dev/null
+
+  if ! vault_cli kv get -field=client_secret "$path" >/dev/null 2>&1 </dev/null; then fresh=1; fi
+  if [[ "$fresh" == 1 ]]; then
+    kcadm create "clients/$id/client-secret" -r "$REALM" >/dev/null
+    # Through a pipe: the secret never lands in a variable, file or log here.
+    kcadm get "clients/$id/client-secret" -r "$REALM" --fields value --format csv --noquotes | tr -d '\r\n' \
+      | vault_cli kv put "$path" client_secret=- >/dev/null
+    # An empty value would be kept by every later run.
+    [[ -n "$(vault_cli kv get -field=client_secret "$path" </dev/null | tr -d '\r\n' | head -c 1)" ]] || fail "$client: empty secret stored; run again with --rotate-secrets"
+    log "client=$client secret=stored_in_vault"
+  else
+    log "client=$client secret=unchanged"
+  fi
+
+  role="service-$service"
+  printf 'path "secret/data/services/%s/client" {\n  capabilities = ["read"]\n}\n' "$service" | vault_cli policy write "$role" - >/dev/null
+  vault_cli write "auth/approle/role/$role" "token_policies=$role" token_ttl=15m token_max_ttl=1h secret_id_ttl=0 >/dev/null </dev/null
+  mkdir -p "$APPROLE_DIR/$service"
+  vault_cli read -field=role_id "auth/approle/role/$role/role-id" >"$APPROLE_DIR/$service/role_id" </dev/null
+  [[ -s "$APPROLE_DIR/$service/secret_id" ]] \
+    || vault_cli write -field=secret_id -f "auth/approle/role/$role/secret-id" >"$APPROLE_DIR/$service/secret_id" </dev/null
+done
+$START >/dev/null
+log "PASS realm=$REALM"
+unset VAULT_TOKEN

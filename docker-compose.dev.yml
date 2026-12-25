@@ -344,6 +344,13 @@ services:
       ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
       MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
       MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
+      # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
+      CONFIG_SERVICE_URL: http://config-service:3007
+      CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      CONFIG_READ_CLIENT_ID: svc-opportunity-service
+      CONFIG_RECONCILE_SECONDS: "60"
+      # No value is approved yet; without one the event consumers do not start.
+      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
@@ -376,6 +383,13 @@ services:
       ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
       MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
       MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
+      # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
+      CONFIG_SERVICE_URL: http://config-service:3007
+      CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      CONFIG_READ_CLIENT_ID: svc-competition-service
+      CONFIG_RECONCILE_SECONDS: "60"
+      # No value is approved yet; without one the event consumers do not start.
+      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
     # No host publish. Kong reaches competition-service:3003 on backend-net.
     depends_on:
       postgres:
@@ -464,6 +478,17 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/config
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       # Main plane never reads Admin DB drafts (D-057/D-103)
+      # Admin commands (D-153, D-161): keys delivered through Vault, no path to the Admin identity provider.
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
+      CONFIG_COMMAND_CLIENT_ID: hamsu-admin-config-command
+      CONFIG_COMMAND_AUDIENCE: hamsu-config-command
+      # Consumers (D-163): tokens of the service realm, one client per consumer.
+      CONFIG_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      CONFIG_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      CONFIG_READ_AUDIENCE: hamsu-config-read
+      CONFIG_READ_CLIENTS: svc-opportunity-service=opportunity-service,svc-competition-service=competition-service
     # No host publish. Kong reaches config-service:3007 on backend-net.
     depends_on:
       postgres:
@@ -538,6 +563,11 @@ services:
       MARKET_COMMAND_CLIENT_SECRET_FILE: ${MARKET_COMMAND_CLIENT_SECRET_FILE:-}
       OPPORTUNITY_COMMAND_BASE_URL: http://opportunity-service:3002
       COMPETITION_COMMAND_BASE_URL: http://competition-service:3003
+      # Dedicated configuration command client (D-153). Empty path fails closed.
+      CONFIG_COMMAND_CLIENT_ID: hamsu-admin-config-command
+      CONFIG_COMMAND_AUDIENCE: hamsu-config-command
+      CONFIG_COMMAND_CLIENT_SECRET_FILE: ${CONFIG_COMMAND_CLIENT_SECRET_FILE:-}
+      CONFIG_COMMAND_BASE_URL: http://config-service:3007
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
     volumes:

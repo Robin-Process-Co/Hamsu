@@ -22,19 +22,29 @@ check() {
 sql() { $COMPOSE exec -T postgres psql -U hamsu -d "$1" -v ON_ERROR_STOP=1 -At -c "$2" </dev/null; }
 has_table() { [[ "$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL")" == t ]]; }
 http_200() { [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1")" == 200 ]]; }
+# The service reached config-service with its own identity within the last three minutes.
+# Before the first publication config-service answers, but there is nothing to apply.
+config_synced() {
+  [[ "$(sql "$1" "SELECT COALESCE(last_error, 'nothing_published') = 'nothing_published' AND last_attempt_at > now() - interval '3 minutes' FROM config_sync_state")" == t ]]
+}
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
-for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret; do
+for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
 done
-for service in identity-service opportunity-service competition-service; do
+for service in identity-service opportunity-service competition-service config-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
+done
+for service in opportunity-service competition-service; do
+  check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
 check "identity-service ready" ready identity-service 3001
 check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
+check "config-service ready" ready config-service 3007
+for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
 
 # Facts later migrations depend on: counts only.
