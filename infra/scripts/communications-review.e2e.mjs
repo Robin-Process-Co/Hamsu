@@ -214,6 +214,31 @@ for (const width of WIDTHS) {
       }
     });
   }
+
+  // SMS provider page: the states the independent review asked for, one picture each.
+  for (const [slug, state] of [
+    ["not-configured", "تنظیم نشده"], ["configured-off", "تنظیم شده، ارسال خاموش"],
+    ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["no-permission", ""],
+  ]) {
+    await step(`admin-sms-providers-${slug}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await must(page.getByText("ارسال پیامک خاموش است.", { exact: false }));
+      // The review switches are at the foot, which the review badge may cover: used from script.
+      if (slug === "no-permission") {
+        await page.locator("[data-review-keys] label").filter({ hasText: "communications:channels_manage" }).locator("input").evaluate((e) => e.click());
+        await must(page.getByText("برای تغییر، مجوز", { exact: false }));
+        if (await page.getByRole("button", { name: "ثبت تنظیمات" }).count()) throw new Error("save shown without the key");
+        return;
+      }
+      await page.locator("[data-review-states] label").filter({ hasText: state }).locator("input").evaluate((e) => e.click());
+      await must(page.getByText(slug === "not-configured" ? "تنظیم نشده" : "تنظیم شده", { exact: true }).first());
+      if (slug === "refused" || slug === "unknown") {
+        await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
+        await must(page.getByText(slug === "refused" ? "ثبت نشد." : "نتیجهٔ ثبت مشخص نیست.", { exact: false }));
+      }
+    });
+  }
 }
 
 // Default deny: without the key the section shows only the missing permission.
