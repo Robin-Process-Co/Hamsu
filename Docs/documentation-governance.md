@@ -2781,3 +2781,16 @@ This section records explicit product-owner decisions that amend documentation a
   4. Each pull request is reported with final reviewed commit, checks, review, merge commit, deployment, versions, runtime verification, acceptance and open defects, keeping MERGED, DEPLOYED, OPERATIONAL, BLOCKED and NOT TESTED apart.
 - **Affected documents:** `agent-coordination.md`; this Decision Log.
 - **Effect:** Authorizes the named releases only.
+
+### D-197 — Administrative offboarding, record retention and Super Admin identity
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-007: Administrative Offboarding and Record Retention")
+- **Decision:**
+  1. Offboarded administrative accounts are disabled, not deleted. Access, sessions and effective permissions are revoked at once, further administrative operations are refused, the approved cooling-off (configurable, 24 hours by default) and conflict-of-interest clearance apply, and offboarding is audited.
+  2. Account identifiers, role and permission assignments and revocations, administrative, financial, approval and publication actions, revocations, offboarding events and clearance decisions are preserved. Historical records grant nothing, keep their attribution when a role changes, and are readable only under role-based access and confidentiality rules.
+  3. No automatic deletion until a lawful retention and deletion policy is approved. Before official launch a retention proposal covers legal requirements, accountability, financial and audit obligations, disputes, personal data, deletion and anonymization and legal holds. No legal period is invented; this is not approval to keep records forever.
+  4. Before trading activation the Super Admin's natural-person identity is registered through a secure owner-assisted mechanism, so that D-056 and D-165 hold across all accounts and roles. No identity data appears in conversations, GitHub, CI artifacts or ordinary logs; only completion is reported. The restriction is not claimed verified before registration and independent acceptance.
+- **Affected documents:** `proposals/admin-operator-lifecycle.md`; `rbac.md`; identity, audit and trading documentation; this Decision Log.
+- **Effect:** Approves policy. Blocks no unrelated delivery; activates no trading.
