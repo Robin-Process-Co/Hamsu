@@ -21,7 +21,10 @@ as_reader() { docker exec -e PGPASSWORD=reader-ci -e PGOPTIONS='-c default_trans
 allowed() { if as_reader "$2" >/dev/null; then echo "PASS $1"; else echo "FAIL $1"; FAIL=1; fi; }
 denied() { local out; if out=$(as_reader "$2"); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qE 'permission denied|must be owner' <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi; }
 T=registration_email_delivery_attempt
-allowed "the report columns are readable" "SELECT attempt_id, recipient_email, attempted_at, status, error_code, error_detail FROM $T"
+# The column list of the report itself, so that a column added there without a grant fails here.
+columns=$(sed -nE 's/^ *`SELECT (attempt_id, .*)$/\1/p' "$ROOT/admin/src/lib/registration-email-delivery.ts")
+[[ "$columns" =~ ^[a-z_]+(,\ [a-z_]+)+$ ]] || { echo "FAIL the query of the report was not found"; exit 1; }
+allowed "the report columns are readable" "SELECT $columns FROM $T"
 allowed "the report can count" "SELECT COUNT(*) FROM $T"
 allowed "a directory table is readable" "SELECT * FROM user_account"
 denied "the request identifiers are not readable" "SELECT challenge_id FROM $T"
