@@ -233,6 +233,8 @@ for (const width of WIDTHS) {
       }
       await page.locator("[data-review-states] label").filter({ hasText: state }).locator("input").evaluate((e) => e.click());
       await must(page.getByText(slug === "not-configured" ? "تنظیم نشده" : "تنظیم شده", { exact: true }).first());
+      const line = await page.getByLabel("خط فرستندهٔ مگفا").inputValue();
+      if (line !== (slug === "not-configured" ? "" : "3000000000")) throw new Error("sender field does not follow the data");
       if (slug === "refused" || slug === "unknown") {
         await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
         await must(page.getByText(slug === "refused" ? "ثبت نشد." : "نتیجهٔ ثبت مشخص نیست.", { exact: false }));

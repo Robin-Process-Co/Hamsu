@@ -145,7 +145,7 @@ export function SmsProviders({ can, providers, onSave, onBalance }: {
           <StatusBanner tone="warning">ارسال پیامک خاموش است. هیچ پیامکی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
         )}
         {providers.map((p) => (
-          <Provider key={`${p.key}-${p.version}`} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} />
+          <Provider key={`${p.key}-${p.version}-${p.sender ?? ""}`} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} />
         ))}
       </div>
     </Gate>
