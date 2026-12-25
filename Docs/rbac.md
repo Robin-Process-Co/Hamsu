@@ -770,7 +770,7 @@ Existing accounts using conflicting legacy identifiers require reviewed mappings
 
 Until this is released, permissions are granted one by one, and the Super Admin holds only the rights marked as day-one defaults in §15.
 
-**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. Passages in §15 that exclude `super_admin` from a key (D-149, D-154) end with the release; for everyone else they stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving one's own work is open to it only for platform configuration (§12.2).
+**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. Passages in §15 that exclude `super_admin` from a key (D-149, D-154) end with the release; for everyone else they stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving its own work is open to it in every approved administrative configuration and content module (D-199, §12.2) and nowhere else.
 
 **Roles.** A role is a name, a description and a set of approved permissions. Its identifier never changes. The code knows no role name. A role that was ever assigned is deactivated, never deleted.
 
@@ -786,13 +786,16 @@ Until this is released, permissions are granted one by one, and the Super Admin 
 
 **Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189 and approval workflow of §12.2; after this the first publication needs no second person. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
 
-### 12.2 Approval workflow of platform configuration (Decision D-193; approved, not implemented)
+### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, not implemented)
 
-- **Super Admin:** writes, approves and publishes alone, always. The audit and the version show "self-approved" and never "independently approved".
+One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule.
+
+- **Super Admin:** writes, approves and publishes alone in all these modules, always. The audit and the version show "self-approved" and never "independently approved".
 - **Others:** the workflow in force says whether an independent approval is needed, which roles give it and who publishes. Until the Super Admin sets one, independent approval is needed (TD-007). Holding several roles does not avoid it.
 - **Workflow versions** are never changed or deleted. Only the Super Admin creates one; the audit records it.
 - **A pending draft** is judged by the workflow in force at the moment of publication. An approval that no longer satisfies it does not count. Finished publications stay as they are.
 - **Unchanged:** validation, preview of values and effect, a new sign-in confirmation for sensitive operations, versions, history and rollback by a new version.
+- **Publication of an opportunity** uses the same component with a workflow of its own (D-200, D-218). It is a commercial approval, not an administrative self-approval: the organizer never approves, one person counts once, and a material change voids the approvals given.
 - **Outside this rule:** payments and corrections, KYC and KYB, trading, D-056, D-165, D-018, confidential data, competitions, security-sensitive operations and every activation switch.
 
 ## 13. Enforcement and Audit
@@ -891,7 +894,7 @@ Every identifier falls into exactly one category:
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | As the singleton's day-one default only; never through a grant |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
-| Unresolved | Capability boundaries without an approved key, such as marketplace opportunity review, approval and rejection, competition monitoring and offer invalidation | Never |
+| Not registered | Names settled by D-191 and D-192 that the code catalog does not hold yet, such as `opportunity:approve`, `competition:monitor` and `offer:invalidate` | Never |
 | Unknown | Anything else, including misspelled or malformed stored values | Never |
 
 - A permission check for a key that is not approved is refused before any lookup.
@@ -1092,11 +1095,11 @@ Possession of a general support role, ticket access, or document view does **not
 | `config:approve` | Approve or reject a configuration draft written by someone else |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant. D-189 ends the exclusion of `super_admin` when it is released (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. Until D-189 and D-193 are released, no role holds them by default, `super_admin` included, and each operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
 
-Because the singleton Super Admin cannot grant to itself, the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+Until D-189 and D-193 are released, the singleton Super Admin cannot grant to itself, so the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
 
-Still OPEN: whether the publisher must differ from the authors and approvers.
+Whether the publisher must differ from the authors and approvers is part of the workflow that the Super Admin sets (D-193).
 
 ### Marketplace catalog and document permissions (Decisions D-124, D-146, D-148, D-149, D-150)
 
@@ -1109,9 +1112,16 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 | `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
 | `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
 
-**Decision D-149:** the four keys above are catalogued and independent. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant, and the mapping to operational roles is not decided. D-189 ends the exclusion of `super_admin` when it is released (§12.1). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`.
+**Decision D-149:** the four keys above are catalogued and independent. Until D-189 is released, no role holds them by default, `super_admin` included, and each operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 
-Still OPEN: whether Admin access to participant evidence is a capability separate from organizer-document review; the keys for opportunity review, approval and rejection, competition monitoring and offer invalidation, which stay refused for everyone. No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are recorded here.
+Settled by D-191 and D-192, not registered yet and therefore refused for everyone:
+
+- `opportunity:review`, `opportunity:approve` and `opportunity:reject`; approval and rejection also wait until an operator account is linked to a real person (D-018).
+- `competition:monitor`: read only, without participant identities or confidential data.
+- `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
+- Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
+
+No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are registered and the function is released.
 
 ### Backup and recovery management (Decisions D-187, D-191; not registered)
 

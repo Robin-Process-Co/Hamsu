@@ -321,7 +321,7 @@ These configuration points are implementation gates, not unresolved behavior. Th
 
 ## 14. Provider operations, open points and acceptance
 
-State of 2026-12-24, moved here from PR #43. It records facts and approves nothing.
+State of 2026-12-25. It records facts and approves nothing.
 
 ### 14.1 Four separate facts
 
@@ -336,43 +336,35 @@ The code keeps these apart: a provider result moves a case to `under_review` or 
 
 ### 14.2 Operations
 
-"Contracted" is the scope list the owner supplied on 2026-12-21 (D-140, TASK 11 amendment). "Built" means adapter, parser and tests with a simulated provider. **No live provider result is recorded for any operation.**
+"Built" means adapter, parser and tests with a simulated provider. **No live provider result is recorded for any operation.** Which operations the provider contract covers, and the open requests to the provider, are kept in the owner's records and not here.
 
-| Operation | Scope | Step | Built | Contracted | Status |
-|---|---|---|---|---|---|
-| Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | **No** | Blocks individual KYC |
-| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | **No** | Blocks individual KYC |
-| Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Yes | Reachable only after steps 1 and 2 |
-| Company information | `kyb:company-info:get` | Company, required | Yes | Yes | Waits for the signatories scope |
-| Board members | `kyb:board-members:get` | Company, required | Yes | Yes | Waits for the signatories scope |
-| Authorized signatories | `kyb:authorized-signatories:get` | Company, required | Yes | **No** | Blocks the whole company submission |
-| Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | Yes | The meaning of `legalId` is unconfirmed |
-| Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | Yes | No approved step uses it |
-| Death status | `kyc:death-status-inquiry:get` | None | Yes | Yes | No approved step uses it |
-| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Yes | The non-Iranian procedure is not approved (D-144) |
-| Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | Yes | Public document shows another scope and no step to verify the code |
-| Chapar messaging | `messaging:chapar:post` | None | Locked | Yes | Absent from the public document |
-| National card OCR | `kyc:ocr-verification:post` | None | Yes | No | Optional candidate (D-139) |
+| Operation | Scope | Step | Built | Note |
+|---|---|---|---|---|
+| Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | Whether it can match numbers of foreign persons is to be verified (D-210) |
+| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | The default SMS provider is Magfa (D-139 amendment); the code still sends through Finnotext |
+| Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Reachable only after steps 1 and 2 |
+| Company information | `kyb:company-info:get` | Company, required | Yes | — |
+| Board members | `kyb:board-members:get` | Company, required | Yes | — |
+| Authorized signatories | `kyb:authorized-signatories:get` | Company, required | Yes | — |
+| Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | The meaning of `legalId` is unconfirmed |
+| Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | No approved step uses it |
+| Death status | `kyc:death-status-inquiry:get` | None | Yes | No approved step uses it |
+| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Not used: foreign persons are verified by hand in the MVP; automated checks are deferred (D-209, D-210) |
+| Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | No approved step uses it |
+| Chapar messaging | `messaging:chapar:post` | None | Locked | No approved step uses it |
+| National card OCR | `kyc:ocr-verification:post` | None | Yes | Optional candidate (D-139) |
 
-### 14.3 Why neither journey can finish today
+Foreign individuals and companies are part of the MVP (D-209, D-210). Their manual review is approved and not built: until it is released, identity-service refuses reviewer actions on their cases (D-144). They use an Iranian mobile number with mandatory SMS verification.
 
-1. **Contract.** Individual KYC needs two scopes and company KYB one scope that the supplied contract does not grant.
-2. **Network.** The Iranian providers are reached only from a server in Iran, which is not provisioned yet (`implementation-readiness.md` §6.5).
-3. **Credentials.** Whether working credentials are stored has not been checked.
+### 14.3 What both journeys still need
+
+1. A provider contract that covers every required operation of §14.2.
+2. A server from which the Iranian providers can be reached (`implementation-readiness.md` §6.5).
+3. Verified provider access and the acceptance of §14.4.
 
 A company submission requires all three company services at once. Splitting it, so that company information and board members run while signatories wait, would change D-140 and needs an owner decision.
 
-### 14.4 What the owner needs from Finnotech
-
-- [ ] Grant `facility:shahkar:get`, `facility:finnotext-otp:post` and `kyb:authorized-signatories:get`, or name in writing the contracted operation that replaces each.
-- [ ] Allow the server's outbound address.
-- [ ] Confirm whether `legalId` is the company national ID.
-- [ ] Documents for `messaging:chapar:post` and `kyc:sms-shahkar-send:get`: request, response, and how a sent code is verified.
-- [ ] The correct token refresh address (`/oauth2/token` or `/oauth2/token/refresh`).
-- [ ] The time zone of the 23:00–07:00 unavailability of the video service.
-- [ ] Sandbox access and its test identities.
-
-### 14.5 Acceptance
+### 14.4 Acceptance
 
 Each line needs a real provider answer and explicit live-test authorization. A simulated answer never counts. Owner identity data is used only if the owner enters it.
 

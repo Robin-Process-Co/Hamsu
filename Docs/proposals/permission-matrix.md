@@ -1,13 +1,13 @@
-# Permission matrix (D-185, D-189 to D-193)
+# Permission matrix (D-185, D-189 to D-193, D-198 to D-200, D-204 to D-206)
 
 **Status: reference for the registry, draft.** This document registers nothing, grants nothing and activates nothing. Runtime authority comes only from the code catalog, never from this text.
 
-Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-193 in PR #65.
+Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45, merged since). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-193 in PR #65.
 
 | Part | Content | Permissions |
 |---|---|---|
 | A | Approved and registered on `main` | 23 |
-| B | Approved operation, not registered on `main` yet | 34 |
+| B | Approved operation, not registered on `main` yet | 34, and 8 of later decisions |
 | C | **Not approved** | 7 |
 
 ## How to read it
@@ -18,7 +18,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 - **Deployed** refers to `main` 76a0db2. "Refused" means that the function is there and refuses everyone.
 - **Origin:** "earlier decision" was approved under this name; "derived" names an operation that was already approved (D-191 item 2); "new authority" needs the owner.
 - No permission follows from another one, from a role title or from a wildcard.
-- The Super Admin never trades. A person never approves their own work. The one exception is platform configuration under D-193, which the audit marks as self-approval.
+- The Super Admin never trades. A person never approves their own work. The one exception is the Super Admin in administrative configuration and content (D-193, D-199), which the audit marks as self-approval. Approvals of all modules use one shared component (TD-010, `rbac.md` §12.2).
 
 ## A. Approved and registered
 
@@ -73,7 +73,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `opportunity:cancel` | none | delegable; suggested: Marketplace officer | yes | reason required | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-075 |
 | `catalog:view` | none | delegable; suggested: Catalog editor, Catalog publisher | no | read only | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
 | `catalog:manage` | `catalog:view` | delegable; suggested: Catalog editor | no | none beyond D-150 | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
-| `catalog:publish` | `catalog:view` | delegable; suggested: Catalog publisher | no | nobody publishes a draft they created or edited | yes, not the author | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149, D-150 |
+| `catalog:publish` | `catalog:view` | delegable; suggested: Catalog publisher | no | nobody publishes a draft they created or edited, except the Super Admin (D-199) | as the workflow says (TD-007: until it is set, not the author); Super Admin: no (D-199) | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149, D-150 |
 | `opportunity_document:review` | none | delegable; suggested: Marketplace officer | no | participant evidence is not included, see part D | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
 
 ### Operational configuration
@@ -89,8 +89,8 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `config:view` | none | delegable; suggested: Configuration author, approver, publisher | no | read only | no | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 | `config:manage` | `config:view` | delegable; suggested: Configuration author | no | cannot approve own draft (D-153) | no | Admin; config validates | yes | yes | yes | yes | yes | earlier decision; D-154 |
-| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | own draft: only the Super Admin, for platform configuration | ordinary administrators: yes, not the author, unless the workflow says otherwise; Super Admin: no (D-193) | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
-| `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; whether the publisher must be a third person is open | as the workflow says; Super Admin: no (D-193) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | own draft: only the Super Admin (D-193, D-199) | ordinary administrators: yes, not the author, unless the workflow says otherwise; Super Admin: no (D-193) | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; the workflow says whether the publisher must be a third person | as the workflow says; Super Admin: no (D-193) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 
 ### Finance and audit
 
@@ -136,7 +136,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `communications:view` | none | delegable; suggested: Communications manager | no | read only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `communications:recipients_manage` | `communications:view` | delegable; suggested: Communications manager | no | single-use confirmation of the operator | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `communications:templates_manage` | `communications:view` | delegable; suggested: Template author | no | none | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
-| `communications:templates_publish` | `communications:view` | delegable; suggested: Template publisher | no | never a revision one has written | yes, not the author | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:templates_publish` | `communications:view` | delegable; suggested: Template publisher | no | never a revision one has written, except the Super Admin (D-199) | as the workflow says (TD-007: until it is set, not the author); Super Admin: no (D-199) | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `communications:channels_manage` | `communications:view` | delegable; suggested: Technical administrator | no | does not include provider credentials | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `communications:delivery_view` | none | delegable; suggested: Communications manager, Support lead | no | read only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `communications:delivery_retry` | `communications:delivery_view` | nobody | no | should not be grantable before that | no | always refused | yes | draft PR | no | no | refusal | earlier decision; D-173 |
@@ -146,7 +146,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `support:classify` | none | delegable; suggested: Support lead | no | none | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
 | `support_policy:view` | none | delegable; suggested: Support lead | no | read only | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
 | `support_policy:manage` | `support_policy:view` | delegable; suggested: Support lead | no | does not publish | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
-| `support_policy:publish` | `support_policy:view` | delegable; suggested: second Support lead | no | never a draft one has written | yes, not the author | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
+| `support_policy:publish` | `support_policy:view` | delegable; suggested: second Support lead | no | never a draft one has written, except the Super Admin (D-199) | as the workflow says (TD-007: until it is set, not the author); Super Admin: no (D-199) | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
 | `support:reports_view` | none | delegable; suggested: Support lead | no | no ticket content | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
 | `sms_provider:manage` | none | delegable; suggested: Technical administrator | no | separate from routes, default provider, sender and balance | no | none | no | no | no | no | no | derived from an approved operation; D-191 |
 
@@ -197,7 +197,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `identity:account_email:replace` | `identity:users:view` | delegable; suggested: KYC decision maker | no | after new verification of the identity, a security review and proof of the new address | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
 | `identity:registration:deactivate` | `identity:users:view` | delegable; suggested: Support lead | no | only when every condition of `user-registration-authentication.md` §10 is met | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
-| `kyc:foreign_mobile:decide` | `kyc:queue:view` | delegable; suggested: KYC decision maker | no | independent of the identity decision; foreign verification is not active | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
+| `kyc:foreign_mobile:decide` | `kyc:queue:view` | delegable; suggested: KYC decision maker | no | not needed in the MVP: foreign persons use Iranian numbers, international numbers are deferred (D-210) | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
 | `operator_coi:clear` | none | delegable; suggested: an independent person | no | never for oneself; ends no ban of D-056 | yes, never oneself | none | no | no | no | no | no | derived from an approved operation; D-056, D-165, D-191 |
 
 ### Backup and recovery
@@ -218,6 +218,21 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `backup:destination_manage` | `backup:view` | Super Admin only | no | audited and reported at once; credentials write-only | no | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
 | `backup:restore` | `backup:view` | Super Admin only | no | into isolation only; an active restore cannot be turned on in the Panel | active restore: yes | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
 
+### Settled by decisions after D-193, not registered
+
+Each is approved with its decision and registered with its function. None is available to anyone today.
+
+| Key | Operation | Who may hold it | Origin |
+|---|---|---|---|
+| `system:maintenance` | Turn Maintenance Mode on and off | Super Admin only, never assignable | D-204, TD-014 |
+| `financial:invoice_issuance` | Turn the issuance of invoices on and off; start the reconciliation | Super Admin only, never assignable | D-205, TD-015 |
+| `system_monitoring:view` | Read the monitoring section | delegable | D-206, TD-016 |
+| `system_monitoring:configure` | Change alerts and technical recipients | Super Admin only | D-206, TD-016 |
+| `undertaking:view` | Read undertakings and their versions | delegable | D-198, TD-009 |
+| `undertaking:manage` | Write drafts of undertakings | delegable | D-198, TD-009 |
+| `undertaking:publish` | Publish a version of an undertaking | delegable; second person as the workflow says | D-198, D-199, TD-009 |
+| `undertaking_acceptance:view` | Read acceptances and their evidence | delegable | D-198, TD-009 |
+
 ## C. Not approved
 
 ### Disabled for everyone, the Super Admin included (D-192)
@@ -232,7 +247,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `offer:invalidate` | `competition:monitor` | nobody | no | needs approved commercial, legal and operational rules first | to be decided | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; D-192 |
 | `participant_evidence:view` | none | nobody | no | confidential between competitors; needs a policy of its own | no | refused | no | no | no | no | no | new authority; D-148, D-192 |
 
-### Named only in the documents of PR #45, not decided
+### Named only in the documents of trading party identity, not decided
 
 | Key | Persian name | English name | Operation | Resource scope | Sensitivity |
 |---|---|---|---|---|---|
@@ -259,12 +274,12 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `kyc:foreign:view` | Not registered: cases of foreign persons are read under `kyc:queue:view`. A separate right would be new |
 | Final decision on a foreign identity | No key of its own: `kyc:decide` (D-124) |
 
+Settled since: D-199 extends the authority of D-193 to catalog templates, message templates, support policies and every other administrative content module. D-200 makes the number of approvers of an opportunity configurable, and D-218 sets it to one independent approver at first. Until these are released, the present rules apply.
+
 Open for the owner:
 
-1. The five rights named only in PR #45, among them opening identity documents.
-2. Does the authority of D-193 item 1 also cover catalog templates (D-150), message templates and support policies? Until then the author does not publish these.
-3. How many approvers does an opportunity need (OD-011)? `admin-panel.md` and `rbac.md` disagree.
-4. Who gives the independent clearance `operator_coi:clear` while there is one administrator?
+1. The five rights named only in the documents of trading party identity, among them opening identity documents.
+2. Who gives the independent clearance `operator_coi:clear` while there is one administrator?
 
 ## E. Authority that is deliberately not a permission
 

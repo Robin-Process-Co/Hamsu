@@ -12,16 +12,16 @@
 
 ## 2. Coverage
 
-"Exists" means that code for it is on `main`. Coverage of a row is claimed only with the evidence of a restore.
+The table is the target. Coverage of a row is claimed only with the evidence of a restore; what is covered at present is reported to the owner and not recorded in this repository.
 
-| Data | Source | State |
+| Data | Source | Treatment |
 |---|---|---|
-| All databases of the Main and Admin PostgreSQL servers, including both Keycloak databases, with roles and grants | `pg_dump`, `pg_dumpall --globals-only` | Exists: before each release, encrypted, integrity-checked and restored into isolated containers |
-| Uploaded files | Object store | Planned (PR #72) |
-| Vault data | File storage: copied while Vault is paused, never while it is writing | Planned (PR #72) |
+| All databases of the Main and Admin PostgreSQL servers, including both Keycloak databases, with roles and grants | `pg_dump`, `pg_dumpall --globals-only` | Before each release and by schedule; encrypted, integrity-checked and restored into isolated containers |
+| Uploaded files | Object store | In every set |
+| Vault data | File storage: copied while Vault is paused, never while it is writing | In every set |
 | Vault recovery material | Owner's custody only | Never part of an automatic backup |
-| Host configuration, secret files, certificates | Named list of paths in the script | Planned (PR #72) |
-| Broker definitions, Compose files, scripts | Git; the set records the exact commit | Exists |
+| Host configuration, secret files, certificates | Named list of paths in the script | In every set |
+| Broker definitions, Compose files, scripts | Git; the set records the exact commit | Recorded in every set |
 | Broker messages, Redis | Not backed up. See section 5 | By design |
 
 **What a recovery depends on.** Without these a set is worthless, however often it succeeded:
@@ -49,7 +49,7 @@ Custody of the first three follows Decision D-194. Its state is reported to the 
 - Credentials live in Vault. The Panel writes them and never reads them back.
 - The remote account should only be able to add files. A copy is complete when the remote size and hash agree.
 - A changed destination is audited and reported to the recipients of critical alerts, and it is used only after a successful connection test.
-- The independent backup server is provided before production (D-187 item 6). Until then CI tests both protocols against real servers in containers.
+- The independent backup server is a condition of production (D-187 item 6). CI tests both protocols against real servers in containers.
 
 ## 5. Restore
 
@@ -99,9 +99,9 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 | Backup failed; set damaged; verification or restore test failed; destination unreachable; recovery prerequisite missing | The host job, which reports the case |
 | Backup missed; server or notification service down | Only something outside the host, because a job cannot report its own absence |
 
-- **Inside the platform** the job reports `backup.problem` and `backup.recovered` with the kind, job, set and time. One notice per case and one on recovery. Routes, contacts and texts are managed like the other operator alerts. The names are proposed; nothing is built.
-- **Outside the platform** the independent monitor of D-178 expects a success report by a due time. It is not provisioned.
-- Until both work, the result is checked by hand (runbook §2.2b). No other sending path is added as a stopgap.
+- **Inside the platform** the job reports `backup.problem` and `backup.recovered` with the kind, job, set and time. One notice per case and one on recovery. Routes, contacts and texts are managed like the other operator alerts. The names are proposed.
+- **Outside the platform** the independent monitor of D-178 expects a success report by a due time.
+- Whoever releases reads the result of the backup (runbook §2.2b). No other sending path is added as a stopgap.
 
 ## 7. Data and interfaces
 
@@ -120,7 +120,7 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 |---|---|
 | Simulated | Refusal of invalid plans, unknown actions, wrong host key or certificate, a full disk, a changed file |
 | Isolated, real software | PostgreSQL, object store, Vault, SFTP and FTPS servers in CI: complete set, loss of everything, recovery from the set and the private key alone |
-| Real | Remote copy to the independent server and a complete exercise there. Open until that server exists |
+| Real | Remote copy to the independent server and a complete exercise there |
 
 The three levels are reported separately. The exercise measures the time against the recovery target of four hours.
 
