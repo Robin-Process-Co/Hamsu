@@ -3073,3 +3073,15 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-019 (MasterAgent, as delegated):** each cancellation records a cause, `organizer` (default) or `platform_failure`. The second is set only from evidence the platform recorded itself (for example `activation_refused:fee_conditions_not_bound` on that record), never from organizer input. Manual classification is not offered until a permission for it is approved in the registry. A correction is a new record, not a rewrite.
 - **Affected documents:** `opportunity-publishing.md`; `state-machines.md` §4.12; `audit-log.md`; D-024, D-155; this Decision Log.
 - **Effect:** Narrows the D-024 penalty. Implementation is separate work.
+
+### D-216 — Execution of D-189 to D-193 and Release C
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-032 — Final Authorization and Decision Register Reconciliation")
+- **Decision:**
+  1. D-189 to D-193 may be executed.
+  2. Release C, PR #45 and the authorized view-only marketplace pages (D-195), may be merged and deployed with no further owner approval once the CI, security, independent review and acceptance gates are satisfied.
+  3. Agent1 executes and Agent4 accepts independently under the existing release governance. Integration and deployment of finished work come before new development.
+- **Affected documents:** release records; this Decision Log.
+- **Effect:** Activates no transaction, payment or financial function and grants no permission.
