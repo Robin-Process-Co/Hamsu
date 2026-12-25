@@ -50,9 +50,20 @@ id_of() {
     | awk -F, -v want="$3" '$2 == want && !seen++ { print $1 }'
 }
 
-$KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
-  --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" --password "${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}"' >/dev/null \
-  || fail "keycloak admin login"
+# The container holds the administrator's password. After a release that was cut while the password changed
+# (runtime-secrets.py), .env is ahead of it, and this check must not keep the next release from repairing that.
+sign_in() {
+  local name
+  $KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
+    --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" --password "${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}"' >/dev/null 2>&1 </dev/null && return 0
+  [[ -r "$ROOT/.env" ]] || return 1
+  for name in KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD_NEXT; do
+    { sed -n "s/^$name=//p" "$ROOT/.env" | tail -1; echo; } | $KC_EXEC sh -c 'read -r KC_CLI_PASSWORD; [ -n "$KC_CLI_PASSWORD" ] || exit 1; export KC_CLI_PASSWORD
+      /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" </dev/null' >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+sign_in || fail "keycloak admin login"
 
 holders=$(kcadm get roles/super_admin/users -r "$REALM" --fields id --format csv --noquotes | tr -d '\r' | sed '/^$/d')
 [[ "$(printf '%s\n' "$holders" | grep -c .)" == 1 ]] || fail "expected exactly one super_admin holder; nothing was changed"

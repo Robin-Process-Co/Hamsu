@@ -117,7 +117,16 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 This delivers secrets only. It does not activate email delivery by `notification-service`.
 
-**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release. It replaces a secret in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing and runs after every release. What was done stands in a file only root can read; the public log names no secret. Operators may have to sign in again. To repeat it by hand: `--prepare`, start both Keycloak servers and the services with both Compose files, `--clients`, `--verify`. After a rollback to an older revision, run `--clients` once more, because older releases reset one client secret.
+**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done stands in a file only root can read; the public log names no secret. After a replacement everybody may have to sign in again, and a release that replaces a database password interrupts the services for the minutes until each is started again.
+
+If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
+
+1. `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
+2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
+3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
+4. `runtime-secrets.py --finish`, then `--verify`
+
+The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand. After a rollback to an older revision, run `--finish` once more, because older releases reset one client secret.
 
 ### 1.3 Service ordering and health
 

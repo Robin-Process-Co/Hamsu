@@ -58,6 +58,10 @@ start_keycloak dev-keycloak-change-me dev-keycloak-change-me
 admin_sql -q -f - <"$DIR/infra/postgres/admin-schema.sql" >/dev/null 2>&1
 admin_sql -q -c "INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at)
   VALUES (gen_random_uuid(), 'u', 'active', now(), now(), now() + interval '1 hour')"
+bootstrap() { $COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 && echo ok || echo failed; }
+# What a release checks before its backup: it must pass in every state that a cut run can leave.
+realm_check() { KC_EXEC="$COMPOSE exec -T keycloak-admin" bash "$DIR/infra/scripts/admin-idp-clients-provision.sh" --check 2>&1 | grep -o 'check=PASS' || echo refused; }
+is "the Admin identity provider is set up" "ok check=PASS" "$(bootstrap) $(realm_check)"
 is "before: a published password opens the database" 1 "$(database_login postgres hamsu dev-postgres-change-me)"
 
 is "the check refuses this host" "fail runtime_secrets: FAIL - the settings" "$(run --verify)"
@@ -68,38 +72,56 @@ is "the settings are the same" "$before" "$(sum)"
 mkdir "$DIR/var/backups/predeploy-test"; echo '{}' >"$DIR/var/backups/predeploy-test/manifest.json"
 openssl rand -hex 24 >"$DIR/infra/secrets/backup_passphrase"
 old_settings=$(sum)
-is "the secrets are replaced, and the log says no more" "pass runtime_secrets: prepare=PASS" "$(run --prepare)"
+is "the first step says no more than that" "pass runtime_secrets: prepare=PASS" "$(run --prepare)"
+is "Redis serves old and new services meanwhile" "PONG PONG" "$(redis_login "$(value REDIS_PASSWORD)") $(redis_login dev-redis-change-me)"
+is "a release that ended here can start again" "check=PASS pass runtime_secrets: prepare=PASS" "$(realm_check) $(run --prepare)"
+is "the panel keeps its secrets and its sessions until the last step" "change-me 1" "$(value ADMIN_SESSION_SECRET) $(admin_sql -c 'SELECT count(*) FROM admin_auth_session WHERE revoked_at IS NULL')"
+start_keycloak "$(value KEYCLOAK_ADMIN_PASSWORD)" "$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)"
+is "the bootstrap signs in with the new password" ok "$(bootstrap)"
+is "the second step" "pass runtime_secrets: clients=PASS" "$(run --clients)"
+is "an unfinished replacement is found" "fail runtime_secrets: FAIL - the settings" "$(run --verify)"
+is "the last step" "pass runtime_secrets: finish=PASS" "$(run --finish)"
 names="POSTGRES_PASSWORD POSTGRES_ADMIN_PASSWORD REDIS_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_IDENTITY_CLIENT_SECRET EDGE_CHANNEL_SECRET ADMIN_OIDC_CLIENT_SECRET ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ADMIN_SESSION_SECRET"
 is "every one is random and different" 10 "$(for n in $names; do value "$n" | grep -xE '[0-9a-f]{48}'; done | sort -u | wc -l)"
 is "a good value, an empty one, other settings and the mode are kept" "$strong|||1 2|640" "$(value RABBITMQ_PASSWORD)|$(value LOGIN_TRANSACTION_SECRET)|$(value AUTH_TOKEN_ENCRYPTION_KEY)|$(value FIRST) $(value LAST)|$(stat -c %a "$DIR/.env")"
 is "the edge sends the new value" "proxy_set_header X-Hamsu-Edge-Auth \"$(value EDGE_CHANNEL_SECRET)\";" "$(tail -1 "$DIR/var/nginx/hamsu/edge-auth-header.conf")"
-is "one encrypted copy holds the old settings" "1 $old_settings" "$(copies) $(openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$DIR/infra/secrets/backup_passphrase" -in "$DIR"/var/backups/settings-*.json.enc \
+first_copy=$(find "$DIR/var/backups" -name 'settings-*.json.enc' | sort | head -1)
+is "the first encrypted copy holds the old settings" "2 $old_settings" "$(copies) $(openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$DIR/infra/secrets/backup_passphrase" -in "$first_copy" \
   | python3 -c 'import base64,hashlib,json,sys; d=json.load(sys.stdin); print(hashlib.sha256(base64.b64decode(d[sys.argv[1]])).hexdigest())' "$DIR/.env")"
 is "the details are for root only and hold no value" "600 0" "$(stat -c %a "$DIR/var/backups/runtime-secrets.txt") $(for n in $names; do grep -c -- "$(value "$n")" "$DIR/var/backups/runtime-secrets.txt" || true; done | paste -sd+ | bc)"
 is "the databases take the new passwords only" "1 no 1 no" "$(database_login postgres hamsu "$(value POSTGRES_PASSWORD)") $(database_login postgres hamsu dev-postgres-change-me) $(database_login postgres-admin hamsu_admin "$(value POSTGRES_ADMIN_PASSWORD)") $(database_login postgres-admin hamsu_admin dev-admin-postgres-change-me)"
 is "Redis takes the new password only" "PONG no" "$(redis_login "$(value REDIS_PASSWORD)") $(redis_login dev-redis-change-me)"
 is "older Admin sessions are ended" 0 "$(admin_sql -c 'SELECT count(*) FROM admin_auth_session WHERE revoked_at IS NULL')"
 
-start_keycloak "$(value KEYCLOAK_ADMIN_PASSWORD)" "$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)"
 main=$(value KEYCLOAK_ADMIN_PASSWORD) admin=$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)
 is "Main Keycloak takes its own administrator password only" "yes no no" "$(for p in "$main" "$admin" dev-keycloak-change-me; do keycloak_login keycloak "$p"; done | paste -sd' ')"
 is "Admin Keycloak takes its own administrator password only" "yes no no" "$(for p in "$admin" "$main" dev-keycloak-change-me; do keycloak_login keycloak-admin "$p"; done | paste -sd' ')"
-is "client secrets that differ are found" "fail runtime_secrets: FAIL - a client secret of an identity provider" "$(run --verify)"
-$COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 || { echo "FAIL the bootstrap of the Admin identity provider"; FAIL=1; }
-is "the clients follow the settings" "pass runtime_secrets: clients=PASS" "$(run --clients)"
-$COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 || { echo "FAIL a second bootstrap"; FAIL=1; }
-is "all is well, also after another bootstrap" "pass runtime_secrets: verify=PASS" "$(run --verify)"
+is "all is well, also after another bootstrap" "ok pass runtime_secrets: verify=PASS" "$(bootstrap) $(run --verify)"
+before=$(sum)
+is "another release changes nothing" "prepare=PASS clients=PASS finish=PASS same 2" "$(for s in prepare clients finish; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ') $([[ "$(sum)" == "$before" ]] && echo same) $(copies)"
 
-after=$(sum)
-is "a second run changes nothing" "pass runtime_secrets: prepare=PASS $after 1" "$(run --prepare) $(sum) $(copies)"
-
-# A run that was cut after Keycloak took the new password and before .env did.
-new=$(value KEYCLOAK_ADMIN_PASSWORD)
-(umask 077; printf '{"KEYCLOAK_ADMIN_PASSWORD": "%s"}' "$new" >"$DIR/infra/secrets/keycloak_admin_next.json")
-sed -i 's/^KEYCLOAK_ADMIN_PASSWORD=.*/KEYCLOAK_ADMIN_PASSWORD=dev-keycloak-change-me/' "$DIR/.env"
-is "a cut run is completed with the same password" "pass runtime_secrets: prepare=PASS yes no" "$(run --prepare) $([[ "$(value KEYCLOAK_ADMIN_PASSWORD)" == "$new" ]] && echo yes) $([[ -e "$DIR/infra/secrets/keycloak_admin_next.json" ]] && echo yes || echo no)"
-# A run that was cut after .env was written and before the database took the password.
-sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" "$DIR/.env"
-is "a database that differs is found" "fail runtime_secrets: FAIL - a database login" "$(run --verify)"
-is "and follows the settings" "pass runtime_secrets: prepare=PASS 1" "$(run --prepare) $(database_login postgres hamsu "$(value POSTGRES_PASSWORD)")"
+# Runs that were cut. The containers still have the settings from before.
+change() { sed -i "s/^$1=.*/$1=$2/" "$DIR/.env"; }
+new=$(openssl rand -hex 24)
+echo "KEYCLOAK_ADMIN_ADMIN_PASSWORD_NEXT=$new" >>"$DIR/.env"
+printf '%s\n%s\n' "$admin" "$new" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; read -r new; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
+  $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null
+  id=$($k get users --config /tmp/c -r master -q username=admin --fields id --format csv --noquotes)
+  printf "{\"type\":\"password\",\"temporary\":false,\"value\":\"%s\"}" "$new" | $k update "users/$id/reset-password" --config /tmp/c -r master -n -f -' >/dev/null 2>&1
+is "Keycloak took a password that only the second name in .env holds" "yes no check=PASS" "$(keycloak_login keycloak-admin "$new") $(keycloak_login keycloak-admin "$admin") $(realm_check)"
+change KEYCLOAK_ADMIN_ADMIN_PASSWORD "$(openssl rand -hex 24)" # Somebody tried to help by hand.
+is "the check finds it" "fail runtime_secrets: FAIL - the settings" "$(run --verify)"
+is "the next run finishes with the password that Keycloak has" "pass runtime_secrets: prepare=PASS same none" "$(run --prepare) $([[ "$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)" == "$new" ]] && echo same) $(grep -c _NEXT= "$DIR/.env" | sed 's/^0$/none/')"
+is "a container with older settings is found" "fail runtime_secrets: FAIL - a service runs with other settings" "$(run --verify)"
+start_keycloak "$main" "$new"
+change POSTGRES_PASSWORD "$(openssl rand -hex 24)"
+is "a database that is behind .env follows, with its file" "pass runtime_secrets: prepare=PASS 1 same" "$(run --prepare) $(database_login postgres hamsu "$(value POSTGRES_PASSWORD)") $([[ "$(cat "$DIR/infra/secrets/postgres_password")" == "$(value POSTGRES_PASSWORD)" ]] && echo same)"
+change REDIS_PASSWORD "$(openssl rand -hex 24)"
+is "Redis that is behind .env follows" "pass runtime_secrets: prepare=PASS PONG" "$(run --prepare) $(redis_login "$(value REDIS_PASSWORD)")"
+change ADMIN_OIDC_CLIENT_SECRET "$(openssl rand -hex 24)"
+start_keycloak "$main" "$new"
+is "a client that is behind .env follows" "clients=PASS finish=PASS verify=PASS" "$(for s in clients finish verify; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ')"
+echo 'X-Hamsu-Edge-Auth' >"$DIR/var/nginx/hamsu/edge-auth-header.conf"
+change REDIS_PASSWORD short
+is "an unknown edge header stops the run before any change" "fail runtime_secrets: FAIL - the edge header is not as expected short" "$(run --prepare) $(value REDIS_PASSWORD)"
 exit $FAIL

@@ -235,6 +235,12 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            # Every image is built before the first change, one at a time: a build that fails stops here,
+            # and the services wait only seconds for each other afterwards. The builds below find the work done.
+            for service in identity-service opportunity-service notification-service audit-service config-service \
+              competition-service contract-service frontend admin-panel; do
+              $COMPOSE build "$service" </dev/null
+            done
             # hold:begin
             # From the first change until the last check no financial service runs an older revision, and
             # none runs at all after a run that ends early. Step 5 starts them again. The hold leaves a mark
@@ -247,10 +253,10 @@ jobs:
             # hold:end
             $COMPOSE up -d postgres redis postgres-admin
             # Before any service is recreated, because they take the broker password from .env.
-            bash infra/scripts/broker-provision.sh </dev/null
-            # The same for the databases, Redis and Keycloak. After a rollback to a revision without this
-            # script the settings stay valid.
+            # The databases, Redis, Keycloak and the edge follow .env as well; the broker comes second,
+            # because the first script may write its password. If the release ends from here on: runbook 1.2.
             if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --prepare </dev/null; fi
+            bash infra/scripts/broker-provision.sh </dev/null
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
@@ -263,7 +269,9 @@ jobs:
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
             if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --clients </dev/null; fi
             # 2) Identity after DB health; Nest may still need post-start time to bind.
-            $COMPOSE up -d --build identity-service
+            #    Its databases, Redis and Keycloak are up; without --no-deps Compose would restart Redis, which
+            #    still serves the older services with their password.
+            $COMPOSE up -d --build --no-deps identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
             # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
@@ -315,6 +323,7 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh refresh
             # Ephemeral Mailpit synthetic delivery smoke (removes temporary overlay afterward).
             bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh || echo "MAILPIT_SMOKE=SKIPPED_OR_FAILED"
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --finish </dev/null; fi
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
