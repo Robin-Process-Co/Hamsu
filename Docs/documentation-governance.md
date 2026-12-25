@@ -2618,6 +2618,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. Operators can create, edit and deactivate roles, assign and remove registered permissions, assign and revoke user roles, view effective permissions and view change history, without code change or redeployment.
   3. Newly introduced permissions are never granted automatically. Super Admin exclusive authorities and restrictions, separation of duties, D-056 and D-165 stay. Nobody grants beyond their delegation scope or approves their own change. Authorization is enforced in frontend and backend and checked at sensitive execution boundaries; revoked permissions stay unusable through old sessions or tokens; authorization changes are audited tamper-resistantly. Dynamic roles weaken no fixed security or business constraint.
   4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
+- **Amendment (2026-12-25, owner decisions "OD-010 Part 1" and "Part 2"):** completed by D-189 (inherent Super Admin authority) and D-190 (fully dynamic role management). Where they differ, D-189 and D-190 govern.
 - **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; TASK 17; `agent-coordination.md`; this Decision Log.
 - **Effect:** Architecture approval. Registers, grants and deploys nothing by itself.
 
@@ -2662,3 +2663,31 @@ This section records explicit product-owner decisions that amend documentation a
   4. Evidence records workflow, deployed version, expected and observed behaviour, result, reproduction, sanitized screenshots, severity, responsible agent, corrective action and retest, labelled REAL, SIMULATED, BLOCKED or NOT TESTED. Untested signed-in functionality is never reported as passed.
 - **Affected documents:** TASK 16; this Decision Log.
 - **Effect:** Approves the acceptance approach. Accepts no functionality by itself.
+
+### D-189 — Inherent Super Admin access to approved administrative capabilities
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 1: Super Admin Authority")
+- **Decision:**
+  1. The Super Admin has inherent access to all approved administrative capabilities without individual permission assignment or self-grant. This supersedes the earlier requirement of explicit individual grants to the Super Admin, including "super_admin included" in D-149 item 3 and D-154 item 3. Automatic grants stay forbidden for every other user and role.
+  2. The Super Admin creates, edits and deactivates roles, assigns approved permissions to roles, assigns and revokes roles, manages administrative users, inspects effective permissions and reviews the administrative audit history. Role and permission management is initially exclusive to the Super Admin.
+  3. Implemented through the existing central authorization and registry, with no unrestricted bypass. Unapproved definitions are not capabilities. Exclusive Super Admin operations stay; the foundational authority cannot be changed by ordinary role management. Frontend and backend enforce it and it is audited.
+  4. It overrides no authentication or MFA, KYC/KYB, state-transition, financial activation, trading, conflict-of-interest (D-056, D-165, including trading through another account of the same person), independent approval, confidentiality or safety rule. Independent approval of configuration stays with OD-011.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/permission-matrix.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Approves the model. Approves no proposed permission or role assignment. Changes nothing until implemented and released.
+
+### D-190 — Fully dynamic administrative role management
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 2: Fully Dynamic Administrative Role Management")
+- **Decision:**
+  1. Roles are configured in the Admin Panel without code change, rebuild or redeployment, with no business limit on their number and no role name or combination hardcoded into authorization logic. Only approved permissions can be combined; a role creates no operation. New permission definitions follow governance and join no ordinary role automatically.
+  2. A user can hold several roles; effective permissions come from all active authorized assignments. Before a change is confirmed the screen shows current and proposed roles and effective permissions, gained and lost permissions, restrictions and separation-of-duties conflicts.
+  3. Changes take effect without a new login. The backend evaluates current permissions; stale sessions, caches and tokens keep no revoked authority. Revoking or deactivating a role removes only what it gave; permissions from other valid sources stay.
+  4. Referenced roles are deactivated, never deleted; identifiers, historical names, assignments, effective dates and actions are kept and past evidence is not rewritten.
+  5. Every role and permission change is audited (actor, target, previous and new state, time, effective change, outcome, justification where required) and the audit is protected against change and deletion.
+  6. No role or combination overrides the restrictions of D-189 item 4, resource-level authorization or the Super Admin's foundational and exclusive authority.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/permission-matrix.md`; `admin-panel.md`; `architecture.md`; API documentation; this Decision Log.
+- **Effect:** Approves the architecture, not the individual proposed permissions or role assignments.
