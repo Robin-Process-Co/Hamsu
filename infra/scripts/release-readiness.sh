@@ -3,7 +3,9 @@
 #
 #   release-readiness.sh               before a release changes anything
 #   release-readiness.sh --hold        when it starts to change things, and when it ends early
-#   release-readiness.sh --after SHA   the last step: every service runs SHA with everything off
+#   release-readiness.sh --before SHA  before the financial services start: all others run SHA, all off
+#   release-readiness.sh --started SHA right after: every service runs SHA with everything off
+#   release-readiness.sh --after SHA   the last step: the same again, and the release is complete
 #
 # What counts is what runs: the environment of the processes in every container of every application
 # service, containers left over from an earlier release included, not only the intended configuration.
@@ -14,8 +16,11 @@
 # waits in the database and the broker. Only the next release starts it again, as a new container.
 #   - a service with something on is contained, and the release is refused. The next dispatch finds it
 #     stopped and may go on: that is the recovery, and dispatching it is a decision of a person.
-#   - services of different revisions, or a missing one, mean that an earlier release did not finish:
+#   - the hold leaves a mark on the host that only a complete release removes, so a run that was cut off
+#     is known as unfinished even when every service already has the same revision.
+#   - that mark, services of different revisions, or a missing one, mean that an earlier release did not finish:
 #     the financial services are contained until this release has finished.
+#   - in a finished release, an open competition or reservation refuses the next one.
 # competition-service issues an invoice when a competition closes, and there is no switch for that.
 # Today it cannot happen because nobody may take part; stopping the service is what holds it back here.
 #
@@ -23,7 +28,9 @@
 # check of a release refuses what its migrations cannot take; the rest is for the person who releases.
 # A database or broker that cannot be read is an error. Deployment logs are public: names of this
 # repository, revisions and counts are printed, never a value, a message or a row.
-# Overridable for tests: COMPOSE, PROJECT, DOCKER, MAIN_PG, RABBIT.
+# Containers are found by the labels that Compose gives them; one started by hand under another name and
+# without these labels is not seen.
+# Overridable for tests: HAMSU_ROOT, COMPOSE, PROJECT, DOCKER, MAIN_PG, RABBIT.
 set -euo pipefail
 shopt -s inherit_errexit # a failed read inside $(...) must not become an empty answer
 
@@ -35,6 +42,7 @@ MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
 RABBIT="${RABBIT:-$COMPOSE exec -T rabbitmq rabbitmqctl}"
 SERVICES=(identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel)
 FINANCIAL=(competition-service contract-service)
+MARK="$ROOT/var/release-unfinished"
 fail() { echo "readiness: FAIL - $*" >&2; exit 1; }
 
 # Every running or restarting container of a service, `compose run` and older ones included.
@@ -52,7 +60,12 @@ contain() {
     echo "readiness: contained service=$service reason=$reason"
   done
 }
-hold() { contain "$1" "${FINANCIAL[@]}"; }
+# Arguments: reason, further services. Everything is stopped before any failure ends the script.
+hold() {
+  local marked=1; { mkdir -p "$(dirname "$MARK")" && : >"$MARK"; } 2>/dev/null || marked=0
+  contain "$1" "${FINANCIAL[@]}" "${@:2}"
+  [[ "$marked" == 1 ]] || fail "the mark of an unfinished release cannot be written"
+}
 
 # Runs in the container and prints the names that are not off; the values stay there. It reads the
 # environment of each process: a start command can set what the container configuration does not show.
@@ -97,29 +110,37 @@ configuration_off() { $COMPOSE config --format json 2>/dev/null </dev/null | pyt
 case "${1:-}" in
   "") ;;
   --hold) hold release_in_progress; echo "readiness: hold=on"; exit 0 ;;
-  --after)
-    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || fail "--after needs the full commit of the release"
+  --before | --started | --after)
+    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || fail "$1 needs the full commit of the release"
+    if [[ "$1" == --before ]]; then
+      hold release_in_progress
+      SERVICES=(identity-service opportunity-service notification-service audit-service config-service admin-panel)
+    fi
     look
     ok=1
     configuration_off || ok=0
-    contain switched_on "${!SWITCHED_ON[@]}"
     if [[ ${#SWITCHED_ON[@]} -gt 0 || ${#UNREADABLE[@]} -gt 0 || ${#MISSING[@]} -gt 0 || "${!REVISIONS[*]}" != "$2" ]]; then ok=0; fi
-    if [[ "$ok" == 0 ]]; then hold release_not_verified; fail "the release is not running as intended with every financial capability off"; fi
-    echo "readiness: after=PASS services=${#SERVICES[@]} revision=$2"
+    if [[ "$ok" == 0 ]]; then hold release_not_verified "${!SWITCHED_ON[@]}"; fail "the release is not running as intended with every financial capability off"; fi
+    if [[ "$1" == --after ]]; then rm -f "$MARK"; fi
+    echo "readiness: ${1#--}=PASS services=${#SERVICES[@]} revision=$2"
     exit 0 ;;
   *) fail "unknown option $1" ;;
 esac
 
 look
 refused=""
-contain switched_on "${!SWITCHED_ON[@]}"
-if [[ ${#SWITCHED_ON[@]} -gt 0 ]]; then refused="a service ran with a financial capability on; it is stopped now"; fi
-if [[ -n "$refused" || ${#UNREADABLE[@]} -gt 0 || ${#MISSING[@]} -gt 0 || ${#REVISIONS[@]} -ne 1 ]]; then
-  echo "readiness: release_state=incomplete"
+if [[ ${#SWITCHED_ON[@]} -gt 0 ]]; then
+  state=incomplete
+  hold switched_on "${!SWITCHED_ON[@]}"
+  refused="a service ran with a financial capability on; it is stopped now"
+elif [[ -e "$MARK" || ${#UNREADABLE[@]} -gt 0 || ${#MISSING[@]} -gt 0 || ${#REVISIONS[@]} -ne 1 ]]; then
+  state=incomplete
   hold incomplete_release
 else
-  echo "readiness: release_state=consistent"
+  state=consistent
 fi
+release_state=$state
+echo "readiness: release_state=$release_state"
 configuration_off || refused="${refused:+$refused; }the configuration does not keep every financial capability off"
 
 sql() { $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
@@ -155,6 +176,14 @@ if [[ "${exists[competition]}" == 1 ]]; then
   settings=$(rows competition config_local_read_model true)
   unsent=$(rows competition outbox_message "published_at IS NULL")
   echo "readiness: rows competitions=$competitions invoices=$invoices competition_settings=$settings competition_unsent_events=$unsent"
+  # A release stops competition-service, and no rule extends a deadline for that (D-025). A held service
+  # is not running any competition, so an unfinished release may always be completed.
+  open=$(rows competition competition_opportunity "phase = 'open'")
+  reserved=$(rows competition allocation "status = 'provisional'")
+  echo "readiness: rows open_competitions=$open open_reservations=$reserved"
+  if [[ "$release_state" == consistent && ! "$open $reserved" =~ ^(0|no_table)\ (0|no_table)$ ]]; then
+    refused="${refused:+$refused; }competitions or reservations are open, and a release would stop them"
+  fi
 fi
 
 # Listing takes no message from a queue. "payment" counts bindings that would route a payment event.

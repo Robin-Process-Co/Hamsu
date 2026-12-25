@@ -23,7 +23,7 @@ db -d postgres -c "CREATE ROLE limited_ci LOGIN"
 for d in opportunity competition contract; do db -d postgres -c "CREATE DATABASE $d"; done
 HISTORY="CREATE TABLE flyway_schema_history (version TEXT, success BOOLEAN); INSERT INTO flyway_schema_history VALUES ('1', true), ('8', true)"
 db -d opportunity -c "$HISTORY; CREATE TABLE opportunity (published_at TIMESTAMPTZ); INSERT INTO opportunity VALUES (now()), (NULL); CREATE TABLE config_local_read_model (id INT)"
-db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT); INSERT INTO competition_opportunity VALUES (1), (2); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci')"
+db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci')"
 mq() { docker exec "$Q" rabbitmqadmin -q "$@" >/dev/null; }
 mq declare exchange name=hamsu.domain type=topic durable=true
 mq declare queue name=contract.events durable=true
@@ -45,7 +45,7 @@ define() {
     "$1" "$NODE" "$2" "$3" "$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1].replace("$", "$$")))' "${4:-}exec node -e '$IDLE'")" >"$DIR/$1.json"; }
 real() { local files=() s; for s in "${SERVICES[@]}"; do files+=(-f "$DIR/$s.json"); done; docker compose -p "$PROJECT" "${files[@]}" "$@"; }
 up() { real up -d "$@" >/dev/null 2>&1 || { echo "FAIL setup: up $*"; exit 1; }; }
-release() { local s; for s in "${SERVICES[@]}"; do define "$s" "$1" false; done; up; } # what a finished release leaves
+release() { local s; for s in "${SERVICES[@]}"; do define "$s" "$1" false; done; up; rm -f "$MARK"; } # what a finished release leaves
 running() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1" | wc -l; }
 mkdir -p "$DIR/root/services/competition-service/src" "$DIR/root/services/contract-service/src" "$DIR/empty"
 echo 'const { FINANCIAL_ONE_ENABLED: on } = process.env;' >"$DIR/root/services/competition-service/src/a.ts"
@@ -53,6 +53,7 @@ echo 'export const x = 1;' >"$DIR/root/services/contract-service/src/a.ts"
 config() { # competition environment, contract environment (JSON)
   printf '{"services":{"competition-service":{"environment":%s},"contract-service":{"environment":%s},"redis":{}}}' "$1" "$2" >"$DIR/config.json"; }
 good() { config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"","DB":"value-secret-ci"}' '{}'; }
+MARK="$DIR/root/var/release-unfinished"
 export HAMSU_ROOT="$DIR/root" COMPOSE="$DIR/compose" MAIN_PG="docker exec -i $P psql -U root_ci" RABBIT="docker exec $Q rabbitmqctl"
 SCRIPT="$ROOT/infra/scripts/release-readiness.sh"
 FAIL=0; ARGS=()
@@ -70,6 +71,7 @@ has "database=config state=missing"
 has "database=contract state=empty version=none tables=0"
 has "rows published_opportunities=1 opportunity_settings=0 opportunity_unsent_events=no_table"
 has "rows competitions=2 invoices=1 competition_settings=no_table competition_unsent_events=1"
+has "rows open_competitions=0 open_reservations=0"
 has "queue=contract.events messages=1"
 has "payment_queues=1 payment_bindings=1"
 has "PASS"
@@ -97,7 +99,19 @@ is "no record and no message was changed by it" "$before" "$(state)"
 passes "the next dispatch may recover" "release_state=incomplete"
 stopped "until the release has finished"
 ARGS=(--after "$B"); refused "a stopped service is not a finished release" "is not running as intended"
-release "$B"; passes "the recovered release" "after=PASS services=8 revision=$B" --after "$B"
+# As deploy-vps does it: the others first, then the financial services, then the two checks.
+for s in "${SERVICES[@]}"; do define "$s" "$B" false; done; up identity-service opportunity-service notification-service audit-service config-service
+ARGS=(--before "$B"); refused "the financial services wait for an Admin panel of the old revision" "is not running as intended"
+up admin-panel; passes "the others run the release" "before=PASS services=6 revision=$B" --before "$B"; stopped "still"
+up; passes "the financial services have started" "started=PASS services=8 revision=$B" --started "$B"
+is "the release is not complete yet" yes "$([[ -e "$MARK" ]] && echo yes)"
+passes "a run that was cut off, although one revision runs everywhere" "release_state=incomplete"; stopped "after that"
+up; passes "the recovered release" "after=PASS services=8 revision=$B" --after "$B"
+passes "a complete release" "release_state=consistent"
+is "a complete release is left alone" 8 "$(real ps -q --status running | wc -l)"
+ARGS=(--before "$B"); define config-service "$B" true; up config-service
+refused "a switch in another service before the start" "service=config-service financial=on=FINANCIAL_ONE_ENABLED"
+is "that service is stopped" 0 "$(running config-service)"; release "$B"
 ARGS=(--after "$A"); refused "another revision than the released one" "is not running as intended"; stopped "after that"
 ARGS=(--after main); refused "a revision that is no commit" "needs the full commit"
 # The value is set by the start command: the container configuration still says false.
@@ -121,6 +135,14 @@ passes "a service that keeps restarting" "service=contract-service financial=unr
 release "$A"; ARGS=(--hold)
 printf '#!/usr/bin/env bash\nif [[ "$1" == stop ]]; then exit 1; fi\nexec docker "$@"\n' >"$DIR/no-stop"; chmod +x "$DIR/no-stop"
 DOCKER="$DIR/no-stop" refused "a hold that does not take effect" "still runs and could not be stopped"
+# opportunity-service has a switch on and cannot be stopped: the financial services are stopped first.
+define opportunity-service "$A" true; up opportunity-service; ARGS=()
+keep=$(real ps -q --no-trunc opportunity-service)
+printf '#!/usr/bin/env bash\nif [[ "$*" == "stop %s" ]]; then exit 1; fi\nexec docker "$@"\n' "$keep" >"$DIR/no-stop"
+DOCKER="$DIR/no-stop" refused "another service that cannot be stopped" "opportunity-service still runs and could not be stopped"
+stopped "nevertheless"; release "$A"; ARGS=(--hold)
+rm -rf "$DIR/root/var"; : >"$DIR/root/var"; refused "a mark that cannot be written" "the mark of an unfinished release cannot be written"
+stopped "nevertheless"; rm "$DIR/root/var"; mkdir "$DIR/root/var"; release "$A"
 DOCKER=false refused "a hold that cannot be checked" "the hold is not confirmed"
 # deploy-vps.yml: the lines between the marks, then a service comes back, then the run ends.
 mkdir -p "$DIR/host/infra"; ln -s "$ROOT/infra/scripts" "$DIR/host/infra/scripts"; ln -s "$ROOT/infra/security" "$DIR/host/infra/security"
@@ -134,6 +156,10 @@ ending() { # name, how the run ends, running services afterwards
   is "$1: services that run afterwards" "$3" "$(real ps -q --status running | wc -l)"; }
 ending "a step fails" 'false; finished=1' 6
 ending "the connection is cut" 'kill -HUP $$; sleep 5; finished=1' 6
+# A command that is still running when the shell gets the signal must not start the services afterwards.
+START='docker start $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")'
+ending "the connection is cut during a command" "bash infra/scripts/release-readiness.sh --hold >/dev/null; (sleep 1; kill -HUP \$\$) & bash -c 'sleep 4; $START'; sleep 5; finished=1" 6
+sleep 5; is "nothing starts later" 6 "$(real ps -q --status running | wc -l)"
 ending "the run is terminated" 'kill -TERM $$; sleep 5; finished=1' 6
 # Nobody reads the output any more: writing to the closed pipe must not keep the second service running.
 release "$A"; bash "$SCRIPT" --hold | true || true
@@ -143,7 +169,19 @@ is "deploy-vps ends the hold only after the last check" 'finished=1' \
   "$(sed -n '/release-readiness.sh --after/{n;s/^ *//;p}' "$ROOT/.github/workflows/deploy-vps.yml")"
 is "no record and no message was changed by any of this" "$before" "$(state)"
 ARGS=(); release "$A"
+# An open competition or reservation: refused before anything is stopped, but a held release goes on.
+good; for row in "competition_opportunity VALUES (3, 'open')" "allocation VALUES (3, 'provisional')"; do
+  db -d competition -c "INSERT INTO $row"
+  refused "a release while something is open: ${row%% *}" "competitions or reservations are open"
+  is "nothing was stopped for it" 8 "$(real ps -q --status running | wc -l)"
+  real stop contract-service >/dev/null 2>&1
+  passes "an unfinished release may be completed: ${row%% *}" "release_state=incomplete"
+  db -d competition -c "DELETE FROM ${row%% *} WHERE id = 3"; release "$A"
+done
 # The source check, as CI runs it.
+order=$(grep -nE 'release-readiness.sh --(before|started|after)|up -d .*competition-service|bash infra/scripts/(service-identity-provision|postdeploy-verify).sh' "$ROOT/.github/workflows/deploy-vps.yml" | grep -oE -- '--(before|started|after)|competition-service|service-identity-provision|postdeploy-verify' | paste -sd' ')
+is "deploy-vps starts the financial services once, after provisioning, between two checks" \
+  "service-identity-provision --before competition-service --started postdeploy-verify --after" "$order"
 source_check() { # name, expected exit code, expected text, root
   local out rc=0; out=$(python3 "$ROOT/infra/security/check-financial-switches.py" --source "$4" <"$DIR/config.json" 2>&1) || rc=$?
   if [[ "$rc" == "$2" ]] && grep -qF "$3" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: rc=$rc $out"; FAIL=1; fi; }
@@ -152,6 +190,8 @@ config '{}' '{}'; source_check "a switch that the code reads and nobody declared
 source_check "a missing source tree" 1 "no service source found" "$DIR/empty"
 good; mkdir -p "$DIR/root/packages/shared/src"; echo '"FINANCIAL_TWO_ENABLED"' >"$DIR/root/packages/shared/src/a.ts"
 source_check "a switch in a shared package" 1 "package shared: FINANCIAL_TWO_ENABLED belongs in a service" "$DIR/root"
+good; rm -r "$DIR/root/packages"; echo 'ENV EVENT_DEDUP_TTL_SECONDS=600' >"$DIR/root/services/contract-service/Dockerfile"
+source_check "a value in an image" 1 "image contract-service: a financial setting belongs in the Compose configuration" "$DIR/root"
 good; MAIN_PG="docker exec -i $P psql -U nobody_ci" refused "an unreadable database" "database postgres cannot be read"
 MAIN_PG="docker exec -i $P psql -U limited_ci" refused "an unreadable table" "database opportunity cannot be read"
 RABBIT="docker exec $Q rabbitmqctl -n nobody@ci" refused "an unreadable broker" "the broker cannot be read"

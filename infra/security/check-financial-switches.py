@@ -9,6 +9,7 @@ No financial capability is approved for activation. A release is refused when
   Compose does not set to "false" for it. An absent switch is off in the code, but nothing then shows
   that this was intended. CI runs this on the exact commit; the server does not, because a file that
   a later release removed can still lie there;
+- with --source: a Dockerfile of a service names one of these settings;
 - EVENT_DEDUP_TTL_SECONDS has a value: none is approved, and event consumers start with one.
 Only names are printed, never a value: the input holds credentials.
 """
@@ -52,6 +53,10 @@ def problems(services: dict, root: "Path | None") -> list[str]:
     # Which services a shared package would switch is not visible here, so it may name none.
     for source in sorted((root / "packages").glob("*/src")):
         found += [f"package {source.parent.name}: {key} belongs in a service" for key in sorted(switches(source))]
+    # A value in an image would not be visible in the rendered configuration.
+    for dockerfile in sorted((root / "services").glob("*/Dockerfile")) + [root / "admin/Dockerfile"]:
+        if dockerfile.is_file() and re.search(r"FINANCIAL_|EVENT_DEDUP_TTL_SECONDS", dockerfile.read_text(encoding="utf-8")):
+            found.append(f"image {dockerfile.parent.name}: a financial setting belongs in the Compose configuration")
     return found
 
 
