@@ -553,9 +553,8 @@ services:
       ADMIN_PUBLIC_HOST: ${ADMIN_PUBLIC_HOST:-}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
-      # Controlled Admin read of identity PG for D-133 delivery report (D-054 Admin→main access).
-      IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
-      # D-142 directory reads require a dedicated read-only role. Empty fails closed.
+      # Every Admin read of the identity database (D-133 report, D-142 directory) uses the dedicated
+      # read-only role. Empty fails closed.
       IDENTITY_DATABASE_READ_URL: ${IDENTITY_DATABASE_READ_URL:-}
       # D-141 final-KYC command client. The secret is a delivered file (Vault KV), never env.
       # Empty path fails closed: final decisions are unavailable.
