@@ -95,7 +95,7 @@ The existing storage stays. Each consumer gets a bucket and an identity of its o
 | Marketing publication | Published content only, never mixed with private buckets | none yet | No consumer exists |
 | Provisioning | Creates buckets | administration, not held by any service | New |
 
-- Unsigned requests are refused at the S3 port. The internal ports of the storage (filer, volume, master) need signed requests as well and are not reachable for services that do not store files; otherwise they would pass around the S3 credentials.
+- Unsigned requests are refused at the S3 port. The internal ports of the storage (filer, volume, master, gRPC) are closed by the network: signing alone is not relied on there. They are not reachable for services that do not store files; otherwise they would pass around the S3 credentials.
 - `infra/scripts/storage-access.test.sh` checks the separation with the pinned image.
 - With this image the right to write a bucket includes the right to delete in it. For evidence that must not disappear, the credential alone is therefore not enough: before the first real file, either versioning or object lock is proven with this image, or the backup of the bucket is the stated protection. This is part of G9.
 - A malware scanner gets the bytes from the owning service and has no storage credential.
@@ -107,19 +107,27 @@ Each step is a release of its own, passes CI and keeps the previous path until t
 
 1. **Evidence.** Inventory at the deployment gate: roles, owners, sessions, migration versions, invoice count.
 2. **Boundary between the planes.** Admin report through the read-only role; `postgres-admin` leaves the network of the main services.
-3. **Schema changes out of the services.** identity-service and the Admin panel no longer change their schema at start; the migration job does.
-4. **Roles and ownership.** Create roles, move ownership object by object, apply the grants. The services still use the old account, so nothing changes for them.
+3. **Schema changes out of the services.** identity-service and the Admin panel no longer change their schema at start; a one-shot job of the deployment does. identity-service keeps its own ledger (`schema_bootstrap`, by file name). It is not converted to Flyway: three applied files share the version V7, which Flyway refuses, and applied migrations are never renamed. The same applicator runs as a job instead. The same release teaches the migration scripts to accept both the present owner and `<svc>_owner`, and to act as the owner when they create objects.
+4. **Roles and ownership.** Only after step 3 is live and accepted. Create roles, move ownership object by object, apply the grants. The services still use the old account, so nothing changes for them.
 5. **Credential files.** Services read the connection from a file and change it without a restart.
 6. **Switch service by service:** config, contract, notification, audit, opportunity, competition, identity, Admin panel, then both Keycloaks. Each switch is verified before the next.
 7. **Close.** The superuser leaves the network and the Compose files, its password is replaced, the backup uses its own role.
 8. **First rotation** of all logins as proof, and a restore drill with newly issued passwords.
 9. **Storage** identities, before the first consumer is configured. This does not depend on steps 3 to 8.
 
-**Rollback.** Up to step 6 a service returns to the old account by redeploying the previous revision, because ownership changes do not affect a superuser. After step 7 a revision from before step 6 no longer works; rollback then means a revision that already uses roles. A backup with a verified restore precedes every step.
+**Rollback.**
+
+| Reached | A service goes back by | Not possible any more |
+|---|---|---|
+| Steps 1 to 3 | Redeploying the previous revision | |
+| Steps 4 to 6 | Redeploying a revision that contains step 3. The old account still works | A revision from before step 3: its migration script stops at the new owner, and its start-up schema changes would create objects with the wrong owner |
+| Step 7 and later | A revision that already uses the restricted logins | Everything before step 6 |
+
+If an older revision is unavoidable after step 4, ownership is first given back with the tested reverse of the step 4 script. A backup with a verified restore precedes every step.
 
 ## 7. Relation to the invoice migration (V10)
 
-- Before V10, the read-only invoice count must be zero. Any other value stops the release before any database is changed; the historical numbering is then assessed with Agent2.
+- Before V10, the read-only invoice count must be zero. Any other value stops the release before any database is changed (the check is part of the migration script on the branch of V10, not of the inventory, which only reports); the historical numbering is then assessed with Agent2.
 - V10 and V11 may be applied before step 6, because the marketplace and all financial functions are off.
 - No real invoice may be issued before competition-service and contract-service run with their restricted logins.
 
@@ -131,11 +139,11 @@ Each step is a release of its own, passes CI and keeps the previous path until t
 | G2 | Every service suite passes while connected with its restricted login |
 | G3 | For every runtime login: DDL, `TRUNCATE`, trigger changes, role changes, connection to another database are refused |
 | G4 | D-180 tests pass as the real runtime login |
-| G5 | Migration from the live versions, ownership change and repetition are tested; no table lacks a grant entry |
+| G5 | Migration from the live versions, ownership change, its reverse and repetition are tested, for the Flyway databases and for the ledger of identity-service; no table lacks a grant entry |
 | G6 | Rotation under load without a failed request; a rotation interrupted at each step leaves the service working |
 | G7 | Restore drill including newly issued passwords |
 | G8 | After the switch the inventory shows no superuser session of a service |
-| G9 | Storage: no unsigned access on any port, no access to the bucket of another consumer; a deleted private file can be recovered |
+| G9 | Storage: no unsigned access on the S3 and filer ports; master, volume and gRPC ports are not reachable from application containers; no access, listing or copy to the bucket of another consumer; a deleted private file can be recovered |
 
 ## 9. Open for the owner
 

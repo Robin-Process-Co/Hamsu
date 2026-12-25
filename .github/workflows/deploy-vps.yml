@@ -181,7 +181,8 @@ jobs:
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
             # Read-only. Details stay in a root-only file on the server; this public log gets counts.
-            bash infra/scripts/access-inventory.sh </dev/null
+            # A revision from before this script has none; that must not stop a rollback to it.
+            if [ -f infra/scripts/access-inventory.sh ]; then bash infra/scripts/access-inventory.sh </dev/null; fi
 
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0

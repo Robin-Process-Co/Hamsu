@@ -49,6 +49,15 @@ inventory() {
          WHERE s.nspname NOT IN ('pg_catalog', 'information_schema') AND c.relkind IN ('r', 'p') AND a.grantee <> c.relowner GROUP BY 1, 2) g GROUP BY grantee ORDER BY 2" \
       | while read -r line; do say "$plane database $db $line"; done
     say "$plane database $db security_definer_functions=$(ask "$db" "SELECT count(*) FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace WHERE prosecdef AND s.nspname NOT IN ('pg_catalog', 'information_schema')")"
+    ask "$db" "SELECT 'column_grants', grantee, string_agg(p || '=' || n, ' ' ORDER BY p) FROM (
+        SELECT CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type AS p, count(*) AS n
+          FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN pg_namespace s ON s.oid = c.relnamespace, aclexplode(t.attacl) a
+         WHERE s.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT t.attisdropped AND a.grantee <> c.relowner GROUP BY 1, 2) g GROUP BY grantee ORDER BY 2" \
+      | while read -r line; do say "$plane database $db $line"; done
+    # identity-service records its migrations by file name, not in a Flyway history.
+    if [[ "$(ask "$db" "SELECT to_regclass('public.schema_bootstrap') IS NOT NULL")" == t ]]; then
+      say "$plane database $db bootstrap_files=$(ask "$db" "SELECT count(*) FROM schema_bootstrap")"
+    fi
     if [[ "$(ask "$db" "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL")" == t ]]; then
       say "$plane database $db migrations=$(ask "$db" "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success AND version IS NOT NULL") failed=$(ask "$db" "SELECT count(*) FROM flyway_schema_history WHERE NOT success")"
     fi
@@ -71,7 +80,7 @@ compare() {
     "roles=$(differ "^$plane role " "^$plane role ($account superuser=t|$reader superuser=f.* createdb=f.* createrole=f.* replication=f.* bypassrls=f.* member_of=-$)")" \
     "sessions=$(differ "^$plane sessions " "^$plane sessions [^ ]+ ($account|$reader) ")" \
     "owners=$(differ "^$plane database [^ ]+ (tables )?owner=" " owner=$account( |$)")" \
-    "grants=$(differ "^$plane database [^ ]+ grants " " grants $reader SELECT=[0-9]+$")"
+    "grants=$(differ "^$plane database [^ ]+ (column_)?grants " " (column_)?grants $reader SELECT=[0-9]+$")"
 }
 compare main "$MAIN_ACCOUNT" "$MAIN_READER"
 compare admin "$ADMIN_ACCOUNT" "-"
