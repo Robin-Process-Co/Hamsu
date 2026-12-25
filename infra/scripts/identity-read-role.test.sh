@@ -36,4 +36,17 @@ denied "no truncate" "TRUNCATE user_account"
 denied "no trigger change" "ALTER TABLE user_account DISABLE TRIGGER ALL"
 denied "no new table" "CREATE TABLE mine (id INT)"
 denied "no privileged setting" "SET session_replication_role = replica"
+
+# The check that every deployment runs: true for the role as provisioned, false after any widening.
+verdict() { root -v read_role=reader_ci <"$ROOT/infra/postgres/identity-read-role-check.sql"; }
+expect() { if [[ "$(verdict)" == "$2" ]]; then echo "PASS check: $1"; else echo "FAIL check: $1"; FAIL=1; fi; }
+widened() { root -c "$2"; expect "$1" f; root -c "$3"; expect "$1, taken back" t; }
+expect "the provisioned role" t
+widened "a table write" "GRANT INSERT ON user_account TO reader_ci" "REVOKE INSERT ON user_account FROM reader_ci"
+widened "a column write" "GRANT UPDATE (status) ON $T TO reader_ci" "REVOKE UPDATE (status) ON $T FROM reader_ci"
+widened "a write for everyone" "GRANT DELETE ON unlisted TO PUBLIC" "REVOKE DELETE ON unlisted FROM PUBLIC"
+widened "a superuser" "ALTER ROLE reader_ci SUPERUSER" "ALTER ROLE reader_ci NOSUPERUSER"
+widened "a membership" "CREATE ROLE writers_ci; GRANT writers_ci TO reader_ci" "REVOKE writers_ci FROM reader_ci"
+widened "no report" "REVOKE SELECT (status) ON $T FROM reader_ci" "GRANT SELECT (status) ON $T TO reader_ci"
+if [[ "$(root -v read_role=nobody_ci <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]; then echo "FAIL check: a missing role passes"; FAIL=1; else echo "PASS check: a missing role"; fi
 exit "$FAIL"

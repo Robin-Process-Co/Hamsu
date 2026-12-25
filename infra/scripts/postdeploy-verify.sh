@@ -28,6 +28,11 @@ config_synced() {
   [[ "$(sql "$1" "SELECT COALESCE(last_error, 'nothing_published') = 'nothing_published' AND last_attempt_at > now() - interval '3 minutes' FROM config_sync_state")" == t ]]
 }
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
+# The Admin panel holds a login of the identity database that reads and cannot write, and no other one.
+identity_reader_reads_only() {
+  [[ "$($COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -At -f - <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]
+}
+admin_has_no_identity_owner() { $COMPOSE exec -T admin-panel sh -c 'test -s "$IDENTITY_DATABASE_READ_URL_FILE" && test -z "${IDENTITY_DATABASE_URL:-}"'; }
 
 # Without these files Admin sign-in or every Admin command is refused.
 for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
@@ -45,6 +50,8 @@ check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
+check "Admin identity login reads only" identity_reader_reads_only
+check "admin-panel holds no other identity login" admin_has_no_identity_owner
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
 
 # Facts later migrations depend on: counts only.
