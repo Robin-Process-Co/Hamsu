@@ -483,7 +483,7 @@ No external alert channel exists yet, so these events are visible in container l
 1. CI and dependency checks of that SHA, then the environment policy.
 2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
-   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once on the host and never printed. Its custody follows Decision D-194.
 3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
 4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
    - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
@@ -565,6 +565,30 @@ The drill now restores database-level grants, compares effective privileges (`ac
 - `postgres_upgrade_authorized` (default false) moves PostgreSQL 16 data to the target
 
 Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
+
+### 2.2b Rules for backup and restore work (Decisions D-187, D-194)
+
+These rules hold now. The design is `proposals/backup-restore-design.md`.
+
+- The active environment is not restored without the owner's authorization for that restore. A restore test uses isolated, disposable containers.
+- No backup is deleted while there is no approved retention rule. When space runs short, report it.
+- Recovery keys are kept as Decision D-194 requires. They, and where they are kept, never appear in chat, code, logs, tickets or documents.
+- Before services start after a restore, follow the steps of `proposals/backup-restore-design.md` §5: sending stays off, unfinished messages count as unknown, broker messages and Redis entries are looked at before anything is removed.
+- Plain FTP is not used.
+- A successful backup is not proof that it can be restored. Report the two separately, with the date of the last restore test.
+- The backup before a release stops the release when it fails. Whoever releases reads its result.
+
+### 2.2c Custody of the recovery material (Decision D-194)
+
+Carried out by the owner in the owner's own session. What it covers and where the files are is given to the owner directly and is not written here.
+
+1. Choose a new passphrase of at least six random words. Keep it apart from the copies.
+2. Put the files into one archive that is encrypted while it is written (`tar` piped into `gpg --symmetric`). No unencrypted copy is made at any step.
+3. Compare the encrypted archive with the originals in memory (`gpg --decrypt` piped into `tar --compare`).
+4. Copy the encrypted archive by the secure method and to the storage that Decision D-194 requires.
+5. On each copy, compare the SHA-256 and list the content through `gpg --decrypt` piped into `tar --list`, which writes nothing.
+6. Delete the working copy of the encrypted archive. The originals stay unchanged.
+7. Report only what Decision D-194 allows, to the owner's records and not in this repository. Repeat after every change of the recovery material.
 
 ### 2.3 Restore procedure (meet RTO)
 
