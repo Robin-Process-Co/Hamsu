@@ -50,7 +50,7 @@ export type MagfaAdapter = ChannelProvider & {
 };
 
 /** Message ids are `long`: kept as text, since a JSON number would lose digits above 2^53. */
-const parseAnswer = (text: string): any => JSON.parse(text.replace(/"(id|mid|balance)"\s*:\s*(-?\d+)/g, '"$1":"$2"'));
+const parseAnswer = (text: string): any => JSON.parse(text.replace(/"(id|mid|balance)"\s*:\s*(-?\d+(?:\.\d+)?)/g, '"$1":"$2"'));
 
 export function createMagfaSms(fetchImpl: typeof fetch = fetch, senderLine: () => Promise<string | null> = storedSender): MagfaAdapter {
   async function call(s: Credentials, path: string, body?: unknown): Promise<any> {

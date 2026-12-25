@@ -37,33 +37,51 @@ export function startWorkers(): () => Promise<void> {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
-  const tick = async () => {
+  // Each step fails by itself: a fault in one never stops delivery or the others.
+  const step = async (name: string, run: () => Promise<unknown>) => {
     try {
-      await sendDueReminders();
+      await run();
+    } catch (err) {
+      logInfo("notification-service", "dispatch_error", { step: name, error: String((err as Error).message).slice(0, 200) });
+    }
+  };
+  const tick = async () => {
+    // Delivery first. The heartbeat says that delivery ran, so it is not written when it failed.
+    await step("delivery", async () => {
       // Read on every pass: a change in the Admin Panel applies without a restart.
       await dispatchDue({ sms: await selectedSms(), email: smtpEmail });
-      await reconcileSms();
       await beat("delivery");
-      await recordEscalations();
-      if (attachmentPorts()) await rescanDue();
-      if (process.env.RETENTION_CLEANUP_ENABLED === "true" && Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
-        cleanedAt = Date.now();
-        await cleanDeliveryRecords();
-        await cleanClosedTickets();
-      }
-    } catch (err) {
-      logInfo("notification-service", "dispatch_error", { error: String((err as Error).message).slice(0, 200) });
+    });
+    await step("reminders", sendDueReminders);
+    await step("escalations", recordEscalations);
+    if (attachmentPorts()) await step("rescan", () => rescanDue());
+    if (process.env.RETENTION_CLEANUP_ENABLED === "true" && Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
+      cleanedAt = Date.now();
+      await step("delivery_retention", cleanDeliveryRecords);
+      await step("ticket_retention", cleanClosedTickets);
     }
     if (stopped) return;
     timer = setTimeout(() => { running = tick(); }, DISPATCH_EVERY_MS);
     timer.unref();
   };
   running = tick();
+  // Delivery reports are read on their own timer: a slow provider never delays a send.
+  let reportTimer: NodeJS.Timeout | undefined;
+  let reading: Promise<void> = Promise.resolve();
+  const reports = async () => {
+    await step("delivery_reports", () => reconcileSms());
+    if (stopped) return;
+    reportTimer = setTimeout(() => { reading = reports(); }, DISPATCH_EVERY_MS);
+    reportTimer.unref();
+  };
+  reading = reports();
   return async () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(reportTimer);
     await stopConsumer();
     // A send in progress finishes, so that its outcome is recorded.
     await running;
+    await reading;
   };
 }

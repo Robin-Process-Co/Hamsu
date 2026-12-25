@@ -278,7 +278,7 @@ Dispatch failures, queue problems, and provider errors require operational monit
 ## 10a. Operational alerts, contacts and support messages (Decisions D-173, D-178)
 
 - **Reminder:** one per incident, due 60 minutes after the observation time of its first alert (`stale`, or `blocked` if no `stale` arrived). It goes to the recipients of the current level. A recovered incident gets none.
-- **Recovery:** Admin in-app, SMS and email, routed by `config.sync_recovered`.
+- **Recovery:** Admin in-app, SMS and email, to those the incident's earlier alerts addressed and who are still active, verified and routed. It has no route of its own.
 - **Cancellation:** unsent failure alerts and reminders of a recovered incident become `cancelled` with time and reason. A message a provider already took, or with an unknown outcome, keeps that state.
 - **Before every send** (queued records included, also after a channel is switched on): the record is unexpired and not cancelled; its incident has not recovered (the recovery notice excepted); the contact is active, verified and still routed; its template revision is still the published one (`TEMPLATE_SUPERSEDED` otherwise); email is switched on; SMS has a bound adapter (none is). An `unknown` outcome is never retried, and one record exists per event, incident, recipient and channel. A message already in flight when the recovery arrives cannot be recalled.
 - **Templates:** only a published version is rendered. Without one, the record is `failed` with `TEMPLATE_NOT_APPROVED`; the incident itself is still recorded.

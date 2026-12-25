@@ -266,6 +266,8 @@ KYC, KYB and authentication belong to identity-service; D-139 and D-140, with th
 
 ### 3A.3 Magfa adapter (built against a local fake; off by default; never called live)
 
+With credentials delivered, the balance inquiry and delivery-report reads reach the provider even while sending is off; neither sends a message.
+
 `delivery/magfa.ts`, behind `ChannelProvider` of notification-service, plain HTTPS with the runtime's `fetch`: no new dependency. The OTP path of identity-service is not touched.
 
 | Topic | Rule |

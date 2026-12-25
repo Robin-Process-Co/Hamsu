@@ -48,7 +48,7 @@ async function routedContact(phone = "+989120000001", verified = true): Promise<
   }
   const groupId = await registry.createGroup(operator, "operations");
   await registry.setMembership(operator, groupId, contactId, true);
-  for (const eventType of SYNC_EVENTS) {
+  for (const eventType of SYNC_EVENTS.filter((e) => e !== "config.sync_recovered")) {
     for (const channel of ["sms", "email"] as const) {
       await registry.setRoute(operator, { eventType, groupId, channel, enabled: true });
     }
