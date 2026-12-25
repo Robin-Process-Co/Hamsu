@@ -341,7 +341,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V15, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V16, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.

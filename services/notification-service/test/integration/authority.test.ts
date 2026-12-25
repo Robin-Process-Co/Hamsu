@@ -2,6 +2,7 @@ import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { PERMISSIONS, setAdminAuthority, type Permission } from "../../src/admin/authority";
+import { commandAuthority } from "../../src/admin/command-authority";
 import { AdminController } from "../../src/http/admin.controller";
 import { forbidden } from "../../src/infra/errors";
 
@@ -63,4 +64,22 @@ test("admin: each operation needs its own key", async () => {
   only("communications:templates_publish");
   await assert.rejects(api.publish(req, "config.sync_stale", "sms", { version: 2 }), /not activated/);
   setAdminAuthority(null);
+});
+
+test("admin: the canonical verifier refuses without its settings and without tokens", async () => {
+  const names = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "NOTIFICATION_COMMAND_AUDIENCE", "NOTIFICATION_COMMAND_CLIENT_ID"];
+  setAdminAuthority(commandAuthority);
+  try {
+    for (const name of names) delete process.env[name];
+    for (const [, call] of calls) await assert.rejects(call(), /not configured/);
+    Object.assign(process.env, {
+      ADMIN_OIDC_ISSUER: "https://idp.example.test/realms/admin", ADMIN_PANEL_CLIENT_ID: "panel",
+      ADMIN_SIGNING_KEYS_FILE: "/nonexistent", NOTIFICATION_COMMAND_AUDIENCE: "audience", NOTIFICATION_COMMAND_CLIENT_ID: "command",
+    });
+    // Forged identity and permission headers are not tokens.
+    for (const [, call] of calls) await assert.rejects(call(), /command token is required/);
+  } finally {
+    for (const name of names) delete process.env[name];
+    setAdminAuthority(null);
+  }
 });

@@ -1,6 +1,6 @@
 # TASK 15 — Communications and support: permission matrix and owner decisions
 
-**Status:** Policies of §2 approved (D-178); everything else is a proposal. Approved architecture: D-173.
+**Status:** Policies of §2 approved (D-178); everything else is a proposal. Approved architecture: D-173. Endpoint and event contracts: `T15-contracts.md`.
 
 ## 1. Permission matrix
 
@@ -296,7 +296,8 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
 | `COMMUNICATION_GRANTS_ENABLED` (Admin Panel) | lists the 12 keys on the permissions page | they cannot be granted |
-| `ADMIN_SIGNING_KEYS_FILE` (planned, after PR #42) | operator command verification; not read yet | every Admin operation is refused (the case today) |
+| `ADMIN_SIGNING_KEYS_FILE`, `ADMIN_OIDC_ISSUER`, `ADMIN_PANEL_CLIENT_ID`, `NOTIFICATION_COMMAND_AUDIENCE`, `NOTIFICATION_COMMAND_CLIENT_ID` | operator command verification (D-161) | every Admin operation is refused |
+| `NOTIFICATION_COMMAND_BASE_URL`, `NOTIFICATION_COMMAND_CLIENT_SECRET_FILE`, optional `NOTIFICATION_COMMAND_TOKEN_URL` (Admin Panel) | relay to the service | the Panel answers unavailable |
 | `PORT`, `DB_POOL_MAX` | runtime | defaults |
 
 No SMS provider setting is read: no adapter exists, so SMS fails as not configured.

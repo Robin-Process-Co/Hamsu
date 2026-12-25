@@ -12,8 +12,8 @@ import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
 
-const operator = async (req: Request, permission: Permission) =>
-  (await adminAuthority().authorize(req, permission)).operatorId;
+const operator = async (req: Request, permission: Permission, options?: { sensitive?: boolean }) =>
+  (await adminAuthority().authorize(req, permission, options)).operatorId;
 
 type Fields = Record<string, any>;
 const paging = (q: Fields) => ({ limit: q.limit === undefined ? undefined : Number(q.limit), before: q.before });
@@ -129,7 +129,7 @@ export class AdminController {
 
   @Post("templates/:key/:channel/publish")
   async publish(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
-    const id = await operator(req, "communications:templates_publish");
+    const id = await operator(req, "communications:templates_publish", { sensitive: true });
     // A second switch, so a synthetic or test draft cannot reach recipients by a grant alone.
     if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
       throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
@@ -199,7 +199,7 @@ export class AdminController {
   @Post("support/policy/publish")
   @ApiOperation({ summary: "Activate the draft; its author cannot publish it" })
   async policyPublish(@Req() req: Request, @Body() body: Fields) {
-    const id = await operator(req, "support:manage");
+    const id = await operator(req, "support:manage", { sensitive: true });
     await publishPolicy(id, Number(body?.version));
   }
 

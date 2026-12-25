@@ -1,9 +1,9 @@
 /**
  * Authorization port of every Admin operation (Decisions D-161, D-173).
  *
- * The verifier must validate the operator token and its session, permission and revocation
- * state. Nothing here reads an operator id or a permission from a caller-supplied header.
- * Until the canonical dual-token verifier is bound, every operation is refused.
+ * The process binds the canonical two-token verifier (`command-authority.ts`) at start.
+ * Nothing names an operator except the verified operator token. Unbound, every operation
+ * is refused.
  */
 import { unavailable } from "../infra/errors";
 import type { Request } from "../http/session";
@@ -26,7 +26,10 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 
-export type AdminAuthority = { authorize(req: Request, permission: Permission): Promise<{ operatorId: string }> };
+export type AdminAuthority = {
+  /** `sensitive`: the operator token is accepted once (publications). */
+  authorize(req: Request, permission: Permission, options?: { sensitive?: boolean }): Promise<{ operatorId: string }>;
+};
 
 const closed: AdminAuthority = {
   authorize: async () => {
