@@ -2691,3 +2691,19 @@ This section records explicit product-owner decisions that amend documentation a
   6. No role or combination overrides the restrictions of D-189 item 4, resource-level authorization or the Super Admin's foundational and exclusive authority.
 - **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/permission-matrix.md`; `admin-panel.md`; `architecture.md`; API documentation; this Decision Log.
 - **Effect:** Approves the architecture, not the individual proposed permissions or role assignments.
+
+### D-191 — Centralized permission definitions and governance
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 3: Centralized Permission Definition and Governance")
+- **Decision:**
+  1. One central, granular registry covers actual administrative operations. View implies no edit, export or other right; edit implies no approval or publication; access to a module implies no operation in it; financial, security-sensitive and confidential-document operations have their own permissions. Authorization is applied per resource and operation in the backend.
+  2. Technical names and decomposition for already approved operations are delegated to MasterAgent. New business powers, financial authority, sensitive-data disclosure, security exceptions and changes to exclusive authority stay with the owner. This replaces, for approved operations, the requirement of D-185 item 4 to take each name to the owner.
+  3. Ordinary roles are assigned only by the Super Admin; nothing is assigned automatically; D-189 and D-190 and all independent-approval rules stay; OD-011 is not decided here.
+- **Determinations under item 2 (MasterAgent, same date):**
+  - Approved operations, names now settled: `opportunity:review`, `opportunity:approve`, `opportunity:reject` (publication approval, `opportunity-publishing.md`; delegable; approve and reject stay closed until an operator account is linked to the real person, D-018); `sms_provider:manage` (write-only provider credentials and settings, delegable as `smtp:manage`); `operator_coi:clear` (independent clearance, never for oneself); names for the approved identity support operations (D-124) and for backup and restore (D-187), where changing the backup destination and executing a restore start as Super Admin exclusive.
+  - Participant evidence is never implied by `opportunity_document:review`; it has its own permission.
+  - Not determined, owner authority: competition monitoring (`competition:monitor`), offer invalidation (`offer:invalidate`), financial exports (`invoice:export`, `payment_correction:export`), and whether an administrator may view participant evidence at all. These stay closed. A definition alone activates nothing.
+- **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; `admin-panel.md`; TASK 17 documentation; this Decision Log.
+- **Effect:** Governance and names. Registers, grants and deploys nothing by itself.
