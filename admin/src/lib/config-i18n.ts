@@ -216,7 +216,7 @@ const FA = {
   err_CONFIG_VERSION_CONFLICT: "هم‌زمان نسخهٔ دیگری منتشر شد. چیزی منتشر نشد؛ پس از بررسی دوباره تلاش کنید.",
   err_CONFIG_DEPENDENCY_MISSING: "یک تنظیم به تنظیم دیگری وابسته است که در این انتشار یا نسخهٔ جاری نیست.",
   err_PUBLICATION_IN_PROGRESS: "این پیش‌نویس‌ها در یک انتشار ناتمام هستند. همان مجموعه را دوباره منتشر کنید.",
-  err_PUBLICATION_OUTCOME_UNKNOWN: "نتیجهٔ انتشار تأیید نشد. برای تکمیل، همان پیش‌نویس‌ها را دوباره منتشر کنید.",
+  err_PUBLICATION_OUTCOME_UNKNOWN: "نتیجهٔ انتشار تأیید نشد و ممکن است انجام شده باشد. ابتدا وضعیت را بررسی کنید؛ اگر کامل نشده بود، همان پیش‌نویس‌ها را دوباره منتشر کنید.",
   err_VALIDATION: "اطلاعات واردشده کامل نیست.",
   err_default: "این درخواست پذیرفته نشد.",
 };
@@ -430,7 +430,7 @@ const EN: Record<keyof typeof FA, string> = {
   err_CONFIG_VERSION_CONFLICT: "Another version was published at the same time. Nothing was published; review and try again.",
   err_CONFIG_DEPENDENCY_MISSING: "A setting depends on another that is neither in this publication nor in the current version.",
   err_PUBLICATION_IN_PROGRESS: "These drafts belong to an unfinished publication. Publish that same set again.",
-  err_PUBLICATION_OUTCOME_UNKNOWN: "The publication was not confirmed. Publish the same drafts again to finish it.",
+  err_PUBLICATION_OUTCOME_UNKNOWN: "The publication was not confirmed and may have been made. Check the state first; if it is not finished, publish the same drafts again.",
   err_VALIDATION: "The information entered is incomplete.",
   err_default: "The request was not accepted.",
 };

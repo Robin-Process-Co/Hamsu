@@ -524,6 +524,9 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
   const published = await service(access, "POST", "/publications", { publicationId: claim.publicationId, expectedVersionNo, changes: claim.changes }, claim.publicationId);
 
   if (published.status === 200 && typeof published.body.configVersionId === "string") return finish(published.body, published.body.replayed === true);
+  // A used operator token says only that this delivery was refused. The one before it may have published, so
+  // the drafts keep their id, and the next attempt first asks config-service what that id did.
+  if (published.body.code === "OPERATOR_TOKEN_REPLAYED") return undetermined("operator_token_replayed", { expectedVersionNo });
   // A refusal is an answer of config-service itself (it carries a code) or of this backend before anything was sent.
   if (published.status >= 400 && published.status < 500 && typeof published.body.code === "string") {
     // A definite refusal of an id under which nothing was published: the drafts are free again.
