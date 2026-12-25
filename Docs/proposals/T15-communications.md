@@ -564,3 +564,9 @@ selected language and return it with the contact details at send time.
 **Also needed.** The expiry date and the renewal and status events (Agent1), the
 remainder and maintenance events (Agent2), account contact resolution (Agent1),
 templates for both languages.
+
+**D-232.** A cancellation because the maintenance state could not be read also
+notifies the organizer, the affected users and the responsible administrators,
+on the same infrastructure (D-230). The publisher (Agent2) marks that reason in
+the cancellation event. Who the responsible administrators are is not defined
+here; team recipients are the configured contact groups.
