@@ -22,14 +22,16 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
   // Without a listener an "error" event of the connection or the channel ends the process.
   connection.on("error", () => undefined);
   // A close the broker does not answer (a blocked connection) ends the socket after a few seconds.
-  const close = () => closeBrokerConnection(connection, null);
+  // Closed once, however often it is asked: a channel that closes asks again while a close is in progress.
+  let closing: Promise<void> | null = null;
+  const close = (channel: Channel | null = null) => (closing ??= closeBrokerConnection(connection, channel));
   try {
     const channel = await connection.createConfirmChannel();
     channel.on("error", () => undefined);
     await channel.assertExchange(EXCHANGE, "topic", { durable: true });
     return {
       channel,
-      close: () => closeBrokerConnection(connection, channel),
+      close: () => close(channel),
       onGone: (fn) => {
         channel.on("close", fn);
         connection.on("close", fn);

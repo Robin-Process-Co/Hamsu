@@ -74,9 +74,13 @@ export async function closeBrokerConnection(connection: BrokerObject, channel: B
     if (channel) await channel.close().catch(() => undefined);
     await connection.close().catch(() => undefined);
   })();
-  await Promise.race([orderly, new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+  const timedOut = await Promise.race([
+    orderly.then(() => false),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(true), timeoutMs); }),
+  ]);
   if (timer) clearTimeout(timer);
-  // Nothing to do after an orderly close. After a timeout this is what releases the socket.
+  // Only after a timeout: ending the socket during an orderly close would leave that close unanswered.
+  if (!timedOut) return;
   try {
     connection?.connection?.stream?.destroy?.();
   } catch {

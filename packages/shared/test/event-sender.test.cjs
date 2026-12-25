@@ -44,6 +44,10 @@ test("closeBrokerConnection: a close that is never answered ends the socket afte
   await closeBrokerConnection(connection, { close: () => never }, 100);
   assert.ok(Date.now() - before < 2000);
   assert.equal(destroyed, 1);
+  // An orderly close is left alone.
+  const answered = { close: async () => undefined, connection: { stream: { destroy: () => { destroyed += 1; } } } };
+  await closeBrokerConnection(answered, { close: async () => undefined }, 100);
+  assert.equal(destroyed, 1);
 });
 
 test("keepSender: a failed pass closes the publisher and the next attempts wait longer, up to the limit; a success returns to the poll interval", async () => {
