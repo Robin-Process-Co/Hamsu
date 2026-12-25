@@ -177,8 +177,8 @@ for (const [k, v] of Object.entries(i18n.CONFIG_TEXT.fa)) {
 // sends every contributor, the approved revision and the history to config-service.
 assert.strictEqual((workflow.match(/await recordDraftEvent\(/g) || []).length, 4, "create, edit, decision/submit/withdraw and publish are recorded");
 assert.ok(/contributorIds: r\.author_ids/.test(workflow) && /draftRevision: r\.revision/.test(workflow) && /history: events\.get/.test(workflow));
-const schema = fs.readFileSync(path.join(__dirname, "admin-db.ts"), "utf8");
-assert.ok(/admin_config_draft_event_append_only_trg/.test(schema), "the draft history is append-only");
+const schema = fs.readFileSync(path.join(__dirname, "../../../infra/postgres/admin-schema.sql"), "utf8");
+assert.ok(/BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_config_draft_event\s+FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only\(\)/.test(schema), "the draft history is append-only");
 // An author or any later editor cannot decide on the draft.
 assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "b").code, "SELF_APPROVAL_REJECTED");
 assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "c"), null);
@@ -231,11 +231,32 @@ assert.ok(/published\.status >= 400 && published\.status < 500 && typeof publish
 assert.ok(/return undetermined\("outcome_unknown"/.test(publish));
 // The page: a failed write without proof is an unknown outcome, in both languages, and holds further writes until a read.
 const hook = lib("use-config-admin.ts");
-assert.ok(/code: init \? "COMMAND_OUTCOME_UNKNOWN" : "NETWORK"/.test(hook) && /res\.status >= 500 && !hasText\(code\)/.test(hook) && /redirect: init \? "manual" : "follow"/.test(hook));
-assert.ok(/if \(commandsHeld\(\)\) return \{ ok: false, status: 409, code: "READ_PENDING" \}/.test(hook) && /outcomeUnknown\(\);/.test(hook) && /readStarted\(reader\)/.test(hook));
+// The only way to write is the command path of the panel, whose behaviour unknown-outcome.test.cjs runs.
+assert.ok(/return init \? write<T>\(path, init\.body\) : read<T>\(path\)/.test(hook) && /sendAdminCommand\(`\/api\/config\$\{path\}`, body\)/.test(hook));
+assert.strictEqual((hook.match(/\bfetch\(/g) || []).length, 1, "one direct call, the read");
+assert.ok(!/method:/.test(hook), "and it is a GET");
+assert.ok(/redirect: "manual"/.test(lib("admin-command.ts")));
+assert.ok(/useHoldRefresh\(async/.test(hook), "a held page reads its configuration again");
+const { commandOutcome } = require("./command-outcome.ts");
+for (const status of [200, 409, 500, 503, 504]) {
+  for (const code of ["COMMAND_OUTCOME_UNKNOWN", "PUBLICATION_OUTCOME_UNKNOWN", "PUBLICATION_STATE_INCONSISTENT"]) {
+    assert.strictEqual(commandOutcome(status, code), "unknown", `${code} ${status}`);
+  }
+}
+for (const [status, code] of [[0, null], [408, null], [500, null], [502, null], [503, "A_NEW_CODE"], [502, "CONFIG_SERVICE_ANSWER_INVALID"]]) {
+  assert.strictEqual(commandOutcome(status, code), "unknown", `${code} ${status} proves nothing`);
+}
+for (const code of ["PUBLICATION_LOCK_UNAVAILABLE", "CONFIG_COMMAND_UNAVAILABLE", "CONFIG_COMMAND_UNCONFIGURED"]) {
+  assert.strictEqual(commandOutcome(503, code), "refused", code);
+}
+// Why the lock refusal is certain: it is given only before the publication is started.
+const lock = workflow.slice(workflow.indexOf("async function withPublicationLock"), workflow.indexOf("async function publishLocked"));
+assert.ok(lock.lastIndexOf('return "unavailable"') > 0 && lock.lastIndexOf('return "unavailable"') < lock.indexOf("return await fn();"));
+// Why "unavailable" is certain for a publication: once it is claimed, a 5xx answer becomes unknown.
+assert.ok(/published\.status >= 400 && published\.status < 500/.test(publish) && /return undetermined\("outcome_unknown"/.test(publish));
 for (const lang of ["fa", "en"]) {
   const text = i18n.CONFIG_TEXT[lang];
-  for (const key of ["err_NETWORK", "err_default", "err_COMMAND_OUTCOME_UNKNOWN", "err_PUBLICATION_OUTCOME_UNKNOWN", "err_READ_PENDING"]) {
+  for (const key of ["err_NETWORK", "err_default", "err_COMMAND_OUTCOME_UNKNOWN", "err_PUBLICATION_OUTCOME_UNKNOWN", "err_PUBLICATION_STATE_INCONSISTENT", "err_READ_PENDING", "err_COMMAND_IN_FLIGHT"]) {
     assert.ok(text[key] && !/Nothing was|تغییری (انجام|ثبت) نشد|چیزی منتشر نشد/.test(text[key]), `${lang}.${key} claims nothing about the outcome`);
   }
   assert.notStrictEqual(i18n.configErrorText(lang, "COMMAND_OUTCOME_UNKNOWN"), text.err_default);

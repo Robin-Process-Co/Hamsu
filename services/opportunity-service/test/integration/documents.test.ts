@@ -218,6 +218,13 @@ test("authorization: review before publication, party-bound five-minute links, e
   assert.equal(await code(reviewDocument("reviewer-1", second.documentId, "rejected", "")), "VALIDATION_FAILED");
   await reviewDocument("reviewer-1", doc.documentId, "approved", null);
   await reviewDocument("reviewer-1", second.documentId, "rejected", "The letterhead names the organizer");
+  // The same review sent again, as a repeat with a new operator token would be: it is accepted and the
+  // decision stays what it was. Nothing refuses it; a review can be given again while approval is pending.
+  const decisions = () => query("SELECT opportunity_document_id, review_status, review_reason, reviewed_by FROM opportunity_document ORDER BY opportunity_document_id");
+  const decided = await decisions();
+  await reviewDocument("reviewer-1", doc.documentId, "approved", null);
+  await reviewDocument("reviewer-1", second.documentId, "rejected", "The letterhead names the organizer");
+  assert.deepEqual(await decisions(), decided);
   assert.equal(await code(approveOpportunity(draft.opportunityId, "approver-1", null)), "DOCUMENTS_NOT_REVIEWED");
   // Pending approval is not public: a participant sees neither the opportunity nor its documents.
   assert.equal(await code(listDocuments(draft.opportunityId, buyer.partyId)), "NOT_FOUND");

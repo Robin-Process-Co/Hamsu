@@ -14,6 +14,7 @@ import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
+import { latestRead } from "./useLoad.ts";
 import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
 
@@ -120,7 +121,7 @@ test("every text key used by the market components exists in both locales", () =
   const fa = JSON.parse(readFileSync(join(root, "public/locales/fa/market.json"), "utf8"));
   const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], fa) !== undefined;
   const dir = join(root, "src/components/market");
-  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "CompetitionWorkspace.tsx"];
+  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "CompetitionWorkspace.tsx"];
   const missing: string[] = [];
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");
@@ -131,15 +132,20 @@ test("every text key used by the market components exists in both locales", () =
   assert.deepEqual(missing, []);
 });
 
-test("market pages are gated by the preview flag and never added to the shell navigation", () => {
+test("refusals that need their own text have their own text in both languages", () => {
+  for (const locale of ["fa", "en"]) {
+    const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND"]) assert.ok(errors[code], `${locale} ${code}`);
+  }
+});
+
+test("the pages made for a command are closed without the preview flag, and the shell names no market route", () => {
   const shell = readFileSync(join(root, "src/components/shell/AuthenticatedAppShell.tsx"), "utf8");
   assert.equal(/\/market|\/opportunities|\/offers/.test(shell), false);
-  for (const page of ["market/index.tsx", "market/[id]/index.tsx", "market/[id]/compete.tsx", "opportunities/index.tsx", "opportunities/new.tsx", "opportunities/[id].tsx", "offers/index.tsx"]) {
+  for (const page of ["market/[id]/compete.tsx", "opportunities/new.tsx"]) {
     const source = readFileSync(join(root, "src/pages", page), "utf8");
-    assert.match(source, /market(Static|Id)Props/, page);
+    assert.match(source, / = marketCommand(Static|Id)Props;/, page);
   }
-  const props = readFileSync(join(root, "src/lib/market/pageProps.ts"), "utf8");
-  assert.equal((props.match(/MARKET_PREVIEW_ENABLED/g) ?? []).length >= 3, true);
 });
 
 test("score: shown to two places, rounded half up from the exact string, never by floating point", () => {
@@ -309,6 +315,25 @@ test("documents: only an accepted type is sent, and submission waits for require
   assert.deepEqual(documentGaps(required, [doc({}), doc({ documentId: "e", requirementKey: null, scanStatus: "infected" })]), { missing: [], unclean: 1 });
   // A participant's own evidence never counts towards the organizer's documents.
   assert.deepEqual(documentGaps(required, [doc({ kind: "offer" })]), { missing: ["coa"], unclean: 0 });
+});
+
+test("reads: an overtaken read reports what the latest one reports, in any order of the answers", async () => {
+  const settle: Array<(received: boolean) => void> = [];
+  const waiting = () => new Promise<boolean>((resolve) => settle.push(resolve));
+  for (const [order, received] of [[[0, 1], false], [[1, 0], false], [[0, 1], true], [[1, 0], true]] as const) {
+    settle.length = 0;
+    const run = latestRead();
+    const both = [run(waiting), run(waiting)];
+    // The overtaken read itself succeeds; only the later one decides.
+    for (const read of order) settle[read](read === 0 ? true : received);
+    assert.deepEqual(await Promise.all(both), [received, received]);
+  }
+  const run = latestRead();
+  let latest = true;
+  const older = run(async (isLatest) => { await Promise.resolve(); latest = isLatest(); return true; });
+  assert.equal(await run(async () => false), false);
+  assert.equal(await older, false);
+  assert.equal(latest, false, "an overtaken read is told so, and stores nothing");
 });
 
 test("errors: a gateway 413 on an upload shows the localized size message (D-156)", () => {

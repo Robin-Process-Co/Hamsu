@@ -94,9 +94,36 @@ for service in "${SERVICES[@]}"; do
     log "service=${service} settings_rows=${settings} published_rows=${published}"
     [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
   fi
+  # From V8 on, a published record always carries its fee conditions (D-155). One without them
+  # can never be activated, offered on or allocated, so it stops the release for a decision.
+  if [[ "$service" != config && "$before" -ge 8 ]]; then
+    case "$service" in
+      opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;
+      competition) unbound="SELECT count(*) FROM competition_opportunity WHERE fee_conditions IS NULL" ;;
+    esac
+    unbound="$(psql_main -d "$service" -c "$unbound")"
+    [[ "$unbound" == 0 ]] || fail "${service}: ${unbound} records without bound fee conditions; nothing was changed"
+  fi
   OWNER[$service]="$owner"
   BEFORE[$service]="$before"
 done
+
+# Before identity knows trading parties (its V12, D-172) every recorded party id is of an older kind and
+# nothing translates it. Such records need a decision of the owner first; drafts count too.
+rows_of() {
+  if [[ "$(psql_main -d "$1" -c "SELECT to_regclass('public.$2') IS NOT NULL")" == t ]]; then psql_main -d "$1" -c "SELECT count(*) FROM $2"; else echo 0; fi
+}
+parties=0
+if [[ "$(psql_main -d identity -c "SELECT to_regclass('public.schema_bootstrap') IS NOT NULL")" == t ]]; then
+  parties="$(psql_main -d identity -c "SELECT count(*) FROM schema_bootstrap WHERE filename = 'V12__trading_party.sql'")"
+fi
+if [[ "$parties" == 0 ]]; then
+  for entry in opportunity:opportunity competition:competition_opportunity competition:allocation competition:invoice; do
+    rows="$(rows_of "${entry%:*}" "${entry#*:}")"
+    log "before trading parties: ${entry#*:} rows=${rows}"
+    [[ "$rows" == 0 ]] || fail "${entry%:*}: ${rows} rows of ${entry#*:} name parties from before trading parties; nothing was changed"
+  done
+fi
 log "precheck=ok databases=${#SERVICES[@]}"
 if [[ "${1:-}" == --check ]]; then exit 0; fi
 

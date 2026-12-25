@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isOutcomeUnknown, marketErrorLabel, marketReadErrorLabel } from "./market-admin-labels";
-import { awaitsRead, commandsHeld, outcomeUnknown, readStarted, readerGone } from "./outcome-gate";
+import { readUnauthenticated, sendAdminCommand, useHoldRefresh } from "./admin-command";
+import { marketErrorLabel, marketReadErrorLabel } from "./market-admin-labels";
 
 export type MarketCapabilities = Record<string, { keyApproved: boolean; granted: boolean }>;
 
@@ -8,53 +8,33 @@ export type MarketResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; code: string | null; message: string };
 
-/** Every list and record on the page reads again. */
-const OUTCOME_UNKNOWN_EVENT = "hamsu:command-outcome-unknown";
-let sending = false;
-
 /**
- * One same-origin call to the Admin marketplace API. A lost session returns to the login page.
- * Commands go one at a time, never again by themselves, and after an unknown outcome only once the
- * page has read the present state.
+ * One same-origin call to the Admin marketplace API. A command is sent once; after a lost session
+ * or an unknown outcome the page is held (lib/admin-command.ts), so typed text is not lost.
  */
 export async function marketFetch<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
-  if (init?.method !== "POST") return request<T>(path);
-  if (sending) return { ok: false, status: 409, code: null, message: "درخواست قبلی هنوز در حال ارسال است." };
-  if (commandsHeld()) {
-    return { ok: false, status: 409, code: null, message: "نتیجهٔ درخواست قبلی نامشخص است و وضعیت فعلی هنوز خوانده نشده است. این درخواست ارسال نشد؛ صفحه را دوباره بارگذاری کنید." };
+  const url = `/api/marketplace${path}`;
+  if (init?.method === "POST") {
+    const reply = await sendAdminCommand(url, init.body);
+    if (reply.kind === "ok") return { ok: true, data: reply.body as T };
+    if (reply.kind === "busy") return { ok: false, status: 409, code: null, message: reply.message };
+    if (reply.kind === "held") return { ok: false, status: 0, code: null, message: reply.message };
+    return { ok: false, status: reply.status, code: reply.code, message: reply.message ?? marketErrorLabel(reply.code, reply.status) };
   }
-  sending = true;
-  try {
-    const result = await request<T>(path, init);
-    if (!result.ok && isOutcomeUnknown(result.code, result.status)) {
-      outcomeUnknown();
-      window.dispatchEvent(new Event(OUTCOME_UNKNOWN_EVENT));
-    }
-    return result;
-  } finally {
-    sending = false;
-  }
-}
-
-async function request<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
   let res: Response;
   try {
-    res = await fetch(`/api/marketplace${path}`, {
-      method: init?.method ?? "GET",
-      headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-    });
+    res = await fetch(url);
   } catch {
-    return { ok: false, status: 0, code: null, message: (init ? marketErrorLabel : marketReadErrorLabel)(null, 0) };
+    return { ok: false, status: 0, code: null, message: marketReadErrorLabel(null, 0) };
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401) {
-    window.location.assign("/login");
+    readUnauthenticated();
     return { ok: false, status: 401, code: "UNAUTHORIZED", message: "" };
   }
   if (!res.ok) {
     const code = typeof body.code === "string" ? body.code : null;
-    return { ok: false, status: res.status, code, message: (init ? marketErrorLabel : marketReadErrorLabel)(code, res.status) };
+    return { ok: false, status: res.status, code, message: marketReadErrorLabel(code, res.status) };
   }
   return { ok: true, data: body as T };
 }
@@ -74,6 +54,11 @@ export function useMarketCapabilities(): { capabilities: MarketCapabilities | nu
       live = false;
     };
   }, []);
+  useHoldRefresh(async () => {
+    const result = await marketFetch<{ commands: MarketCapabilities }>("/capabilities");
+    if (result.ok) setCapabilities(result.data.commands);
+    return result.ok;
+  });
   return { capabilities, error };
 }
 
@@ -87,38 +72,44 @@ export function useMarketLoad<T>(path: string | null): {
   const [loading, setLoading] = useState(path !== null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const reader = useRef({}).current;
-  useEffect(() => () => readerGone(reader), [reader]);
+  /** Only the latest read counts: an older one may show the state from before a command. */
+  const latest = useRef(0);
   useEffect(() => {
-    if (path === null) {
-      readerGone(reader);
-      return;
-    }
-    let live = true;
-    const succeeded = readStarted(reader);
+    if (path === null) return;
+    const read = ++latest.current;
     setLoading(true);
     setError(null);
     void marketFetch<T>(path).then((result) => {
-      if (!live) return;
-      if (result.ok) {
-        succeeded();
-        setData(result.data);
-      } else {
-        // The form with its own warning goes away with the data, so the warning is repeated here.
-        const warning = awaitsRead(reader) ? `${marketErrorLabel("COMMAND_OUTCOME_UNKNOWN", 0)} ` : "";
+      if (read !== latest.current) return;
+      if (result.ok) setData(result.data);
+      else if (result.status !== 401) {
         setData(null);
-        setError(warning + result.message);
+        setError(result.message);
       }
       setLoading(false);
     });
     return () => {
-      live = false;
+      latest.current += 1;
     };
-  }, [path, tick, reader]);
+  }, [path, tick]);
+  // A held page keeps its data, and so its forms, unless the resource is refused or gone. Any failed
+  // read proves nothing about the command, so the page stays held.
+  useHoldRefresh(async () => {
+    if (path === null) return true;
+    const read = ++latest.current;
+    const result = await marketFetch<T>(path);
+    if (read !== latest.current) return false; // the page moved on; that read decides
+    setLoading(false);
+    if (result.ok) {
+      setData(result.data);
+      setError(null);
+      return true;
+    }
+    const gone = result.status === 403 || result.status === 404;
+    if (gone) setData(null);
+    if (gone || (data === null && result.status !== 401)) setError(result.message);
+    return false;
+  });
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  useEffect(() => {
-    window.addEventListener(OUTCOME_UNKNOWN_EVENT, reload);
-    return () => window.removeEventListener(OUTCOME_UNKNOWN_EVENT, reload);
-  }, [reload]);
   return { data, loading, error, reload };
 }

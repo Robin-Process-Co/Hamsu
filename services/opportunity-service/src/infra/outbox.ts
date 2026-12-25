@@ -59,10 +59,15 @@ export type Publisher = (envelope: Envelope) => Promise<void>;
  * Publishes pending rows in creation order. A row is marked published only after the
  * broker accepted it; a crash in between republishes it, so consumers must be idempotent
  * (at-least-once, architecture.md §3.2).
+ *
+ * A pass stops at the first event that cannot be sent. What was sent before it is committed,
+ * the failure is recorded on its row, and it is then thrown, so that the caller learns that
+ * its publisher failed and can replace it.
  */
 export async function publishPending(publish: Publisher, batchSize = 50): Promise<number> {
   const client = await getPool().connect();
   let sent = 0;
+  let failure: { error: unknown } | null = null;
   try {
     await client.query("BEGIN");
     const rows = await query<{
@@ -110,6 +115,7 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
           [row.outbox_id, String((err as Error).message || err).slice(0, 500)],
         );
         // Keep per-aggregate order: stop at the first failure and retry on the next poll.
+        failure = { error: err };
         break;
       }
     }
@@ -120,5 +126,6 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
   } finally {
     client.release();
   }
+  if (failure) throw failure.error;
   return sent;
 }
