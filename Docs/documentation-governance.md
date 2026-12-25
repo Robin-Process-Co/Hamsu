@@ -2571,6 +2571,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `agent.md` §12; `agent-coordination.md`; this Decision Log.
 - **Effect:** coordination only. No product behavior, permission, capability or deployed system changes. D-181 is recorded on the TASK 16 branch and is not reused.
 
+- **Owner confirmation (2026-12-25, "OD-009: SLA Ownership and Support Policy Management"):** the product owner confirms TD-001: `notification-service` executes support policies and SLA rules. All support policies (first-response and resolution targets, business hours, working days, holidays and exceptional calendars, breach warnings, escalation rules and recipients, automatic closure and reopening periods) are managed in the existing Admin Panel on the existing support configuration, under role-based access, validation, version history, independent approval and publication, effective dates and audit. Approved first-response defaults: Critical 30 minutes; High 2, Normal 8, Low 24 business hours. Automatic closure 72 hours after resolution without a requester response; reopening up to 7 days after closure. No resolution target, staffing commitment, escalation threshold or other default is invented. Live notification delivery restrictions are unchanged.
+
 #### Technical decisions under D-182
 
 - **TD-001 (2026-12-25), support SLA ownership:** `notification-service` owns versioned support policy; `config-service` stays authoritative for marketplace settings only. Revisit if a second domain needs versioned documents. Business values of the policy are not decided here.
