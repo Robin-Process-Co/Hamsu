@@ -342,6 +342,15 @@ The architecture's production promotion process uses manual approval by two appr
 
 Recovery evidence must demonstrate the documented RPO/RTO scope and monthly restore-drill requirement. A successful backup job alone is not a successful restore.
 
+### 6.5 External operational dependencies (2026-12-25)
+
+| Dependency | State | Blocks | Does not block |
+|---|---|---|---|
+| Server in Iran (IranAccess restrictions) | Not provisioned; owner provisions it when the project is ready | Live Iranian provider calls and live identity acceptance | Implementation, deployment preparation, simulated tests, unrelated releases |
+| Finnotech scopes `facility:shahkar:get`, `facility:finnotext-otp:post`, `kyb:authorized-signatories:get` | Not in the contracted list recorded on 2026-12-21 | Mobile ownership match, Finnotext SMS, company signing authority | As above |
+| Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
+| Magfa account, credentials and sender line | Not provisioned or unverified | Live Magfa sending | Adapter and Admin configuration work |
+
 ## 7. Dependency-aware progression
 
 1. **Establish traceability and foundations.** Record source provenance, build the technical foundation, and keep unresolved behavior visible.

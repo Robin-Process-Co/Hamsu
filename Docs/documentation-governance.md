@@ -1980,6 +1980,12 @@ This section records explicit product-owner decisions that amend documentation a
   8. **Service state.** Each of the 12 services shows one state: contract clarification required, not contracted, not configured, disabled, unavailable, operational, authenticated or enabled. A successful token request marks only the scope it checked; it never makes every service operational.
   - **Affected documents (amendment):** `architecture.md` (Finnotech credentials); `admin-panel.md` §1; `rbac.md` `finnotech:manage`; `operations-runbooks.md` §1.10–§1.11; this Decision Log. Item 3's file store is superseded and kept for history.
 
+- **Amendment 2026-12-25 (SMS provider architecture and Iranian connectivity; owner instruction):**
+  1. The platform supports several SMS providers through independently configurable adapters, managed in the Admin Panel, with credentials in Vault. **Magfa is the default SMS provider.** This supersedes item 1 as to which provider delivers by default; Finnotech Finnotext remains a possible adapter once its scope is contracted. Item 2 (Finnotech for Iranian KYC and company KYB) is unchanged. Further providers are added when their contracts are final.
+  2. Provider configuration is separate from runtime availability. Authentication OTP security rules, delivery tracking, idempotency, auditing and unknown-outcome handling stay in force. No automatic failover and no duplicate send without an approved policy. No live sending before operational acceptance.
+  3. Iranian providers are subject to IranAccess network restrictions and no server in Iran is provisioned yet; the owner provisions it when the project is ready. Live provider and identity acceptance waits for it. Implementation, integration, deployment preparation and simulated testing continue; simulated results are not live acceptance, and no KYC/KYB requirement is waived.
+  - **Affected documents (amendment):** `notifications.md`; `operations-runbooks.md` §3.2A; `implementation-readiness.md` §6.5; this Decision Log. Implementation of the Magfa default for authentication SMS is not done by this amendment.
+
 ### D-140 — Finnotech request fields for the Iranian journey
 
 - **Date:** 2026-12-18
@@ -2012,6 +2018,8 @@ This section records explicit product-owner decisions that amend documentation a
   6. **Supplied file.** The MCP connection key is a credential for Finnotech's MCP documentation service. It is not an API credential and is never stored by Hamsu. The `value` and `refresh token` fields are a token response's `result.value` and `result.refreshToken`. Admin needs the client ID, client secret and caller national ID, not tokens.
 - **Affected documents:** `user-registration-authentication.md` §17.1.6; `user-journeys.md` RA9; `kyc-eligibility.md`; `rbac.md` §15; `implementation-readiness.md` §2.3; `data-models.md` §2.5B–§2.5C; `operations-runbooks.md` §1.10; this Decision Log.
 - **Effect:** Opens the verified Iranian request contracts behind the existing Admin gates. Does not provision credentials, contract scopes, deploy the service, or approve an applicant from a provider score.
+
+- **Amendment 2026-12-25 (owner instruction):** The HTTP 403 of amendment 2026-12-21 item 5 is a network restriction. It is not evidence about any contracted scope. The three states are kept apart: **not contracted** (the list in item 2 of that amendment), **blocked by network restrictions** (all Iranian provider hosts until the Iranian server exists), and **unverified provider capability** (the items pending provider confirmation).
 
 ### D-141 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
 
@@ -2446,6 +2454,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
+- **Amendment 2026-12-25 (owner instruction):** Magfa is the default SMS provider (D-139 amendment of the same date). No automatic failover or duplicate send without an approved policy. The recipient list, provider credentials and live activation remain open.
+
 ### D-161 — Verifiable operator identity in Admin command APIs
 
 - **Date:** 2026-12-24
