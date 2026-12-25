@@ -260,3 +260,61 @@ test("event consumer, real broker: a refused event is handed back after a pause,
     if (savedDelay === undefined) delete process.env.EVENT_REDELIVERY_DELAY_MS; else process.env.EVENT_REDELIVERY_DELAY_MS = savedDelay;
   }
 });
+
+test("event consumer, real broker: a refused event is handed back to the head of its queue, so an event behind it is not delivered before the first is dead-lettered", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  admin.on("error", () => undefined);
+  connection.on("error", () => undefined);
+  const publisher = await createPublisher();
+  const run = randomUUID();
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const [early, needed] = [`test.order.early.${run}`, `test.order.needed.${run}`];
+  const LIMIT = 4;
+  const seen: string[] = [];
+  let neededApplied = false;
+  let bothQueued: () => void = () => undefined;
+  const queued = new Promise<void>((resolve) => { bothQueued = resolve; });
+  const stop = await startConsumer({
+    queue: inbox, bindings: [early, needed], maxDeliveries: LIMIT, redeliveryDelayMs: 200,
+    handlers: {
+      // Depends on the event behind it in the same queue.
+      [early]: async () => {
+        await queued;
+        seen.push("early");
+        if (!neededApplied) throw new Error("what this event depends on has not been applied");
+      },
+      [needed]: async () => {
+        seen.push("needed");
+        neededApplied = true;
+      },
+    },
+  });
+  const event = (eventType: string): Envelope => ({
+    event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+    actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+  });
+  try {
+    await publisher.publish(event(early));
+    await publisher.publish(event(needed));
+    bothQueued();
+    for (let i = 0; i < 300 && !(neededApplied && (await admin.checkQueue(inbox)).messageCount === 0 && seen[seen.length - 1] === "needed"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const deadLetters = (await admin.checkQueue(`${inbox}.dlq`)).messageCount as number;
+    // The pause does not help here: the event behind is only reached after the first is dead-lettered.
+    assert.deepEqual({ seen: seen.join(","), deadLetters }, { seen: [...Array(seen.length - 1).fill("early"), "needed"].join(","), deadLetters: 1 });
+    assert.ok(seen.length - 1 >= LIMIT, `deliveries of the first event: ${seen.length - 1}`);
+  } finally {
+    await stop().catch(() => undefined);
+    await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});

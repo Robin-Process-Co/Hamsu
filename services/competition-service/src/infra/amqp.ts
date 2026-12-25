@@ -111,6 +111,21 @@ export async function startConsumer(opts: {
     const timer = setTimeout(done, delayMs);
     pauses.add(done);
   });
+  // A channel the broker closed ends the pauses too. Without an "error" listener the event ends the process.
+  channel.on("error", () => undefined);
+  channel.on("close", () => {
+    stopped = true;
+    for (const done of [...pauses]) done();
+  });
+  // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
+  // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
+  const settle = (answer: () => void) => {
+    try {
+      answer();
+    } catch {
+      /* channel closed: the message is redelivered */
+    }
+  };
   const dlq = `${opts.queue}.dlq`;
   await channel.assertQueue(dlq, { durable: true });
   await channel.assertQueue(opts.queue, {
@@ -126,7 +141,7 @@ export async function startConsumer(opts: {
       envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
       const handler = opts.handlers[envelope.event_type];
       if (handler) await handleOnce(opts.queue, envelope, handler);
-      channel.ack(message);
+      settle(() => channel.ack(message));
     } catch (err) {
       opts.onFailure?.({
         eventType: envelope?.event_type ?? null,
@@ -135,7 +150,7 @@ export async function startConsumer(opts: {
       });
       await pause();
       // After a stop the channel is closed and the broker redelivers the message by itself.
-      if (!stopped) channel.nack(message, false, true);
+      if (!stopped) settle(() => channel.nack(message, false, true));
     }
   });
   return async () => {
