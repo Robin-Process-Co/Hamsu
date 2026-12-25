@@ -89,7 +89,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `config:view` | none | delegable; suggested: Configuration author, approver, publisher | no | read only | no | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 | `config:manage` | `config:view` | delegable; suggested: Configuration author | no | cannot approve own draft (D-153) | no | Admin; config validates | yes | yes | yes | yes | yes | earlier decision; D-154 |
-| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | never one's own draft; no exception for the first publication | ordinary administrators: yes, not the author, unless the workflow says otherwise; Super Admin: no (D-193) | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | own draft: only the Super Admin, for platform configuration | ordinary administrators: yes, not the author, unless the workflow says otherwise; Super Admin: no (D-193) | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
 | `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; whether the publisher must be a third person is open | as the workflow says; Super Admin: no (D-193) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 
 ### Finance and audit

@@ -316,3 +316,70 @@ The previous open items are handled as follows:
 - **Representative changes:** Implemented as an auditable review workflow. The new representative cannot act until authority verification is approved.
 
 These configuration points are implementation gates, not unresolved behavior. The values must be supplied through the admin panel before the related capability is activated.
+
+## 14. Provider operations, open points and acceptance
+
+State of 2026-12-24, moved here from PR #43. It records facts and approves nothing.
+
+### 14.1 Four separate facts
+
+| Fact | Owner | Never implies |
+|---|---|---|
+| Provider result | identity-service, one `verification_check` per call | A decision |
+| Final decision | A human with `kyc:decide`, through the D-141 command | Marketplace participation |
+| Account access policy | D-138, not activated | — |
+| Marketplace participation eligibility | Its own approved rule | — |
+
+The code keeps these apart: a provider result moves a case to `under_review` or leaves it open, and never approves, rejects or activates anything. The verification status reports participation as blocked in every case, also after an approval (D-138).
+
+### 14.2 Operations
+
+"Contracted" is the scope list the owner supplied on 2026-12-21 (D-140, TASK 11 amendment). "Built" means adapter, parser and tests with a simulated provider. **No live provider result is recorded for any operation.**
+
+| Operation | Scope | Step | Built | Contracted | Status |
+|---|---|---|---|---|---|
+| Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | **No** | Blocks individual KYC |
+| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | **No** | Blocks individual KYC |
+| Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Yes | Reachable only after steps 1 and 2 |
+| Company information | `kyb:company-info:get` | Company, required | Yes | Yes | Waits for the signatories scope |
+| Board members | `kyb:board-members:get` | Company, required | Yes | Yes | Waits for the signatories scope |
+| Authorized signatories | `kyb:authorized-signatories:get` | Company, required | Yes | **No** | Blocks the whole company submission |
+| Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | Yes | The meaning of `legalId` is unconfirmed |
+| Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | Yes | No approved step uses it |
+| Death status | `kyc:death-status-inquiry:get` | None | Yes | Yes | No approved step uses it |
+| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Yes | The non-Iranian procedure is not approved (D-144) |
+| Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | Yes | Public document shows another scope and no step to verify the code |
+| Chapar messaging | `messaging:chapar:post` | None | Locked | Yes | Absent from the public document |
+| National card OCR | `kyc:ocr-verification:post` | None | Yes | No | Optional candidate (D-139) |
+
+### 14.3 Why neither journey can finish today
+
+1. **Contract.** Individual KYC needs two scopes and company KYB one scope that the supplied contract does not grant.
+2. **Network.** The Iranian providers are reached only from a server in Iran, which is not provisioned yet (`implementation-readiness.md` §6.5).
+3. **Credentials.** Whether working credentials are stored has not been checked.
+
+A company submission requires all three company services at once. Splitting it, so that company information and board members run while signatories wait, would change D-140 and needs an owner decision.
+
+### 14.4 What the owner needs from Finnotech
+
+- [ ] Grant `facility:shahkar:get`, `facility:finnotext-otp:post` and `kyb:authorized-signatories:get`, or name in writing the contracted operation that replaces each.
+- [ ] Allow the server's outbound address.
+- [ ] Confirm whether `legalId` is the company national ID.
+- [ ] Documents for `messaging:chapar:post` and `kyc:sms-shahkar-send:get`: request, response, and how a sent code is verified.
+- [ ] The correct token refresh address (`/oauth2/token` or `/oauth2/token/refresh`).
+- [ ] The time zone of the 23:00–07:00 unavailability of the video service.
+- [ ] Sandbox access and its test identities.
+
+### 14.5 Acceptance
+
+Each line needs a real provider answer and explicit live-test authorization. A simulated answer never counts. Owner identity data is used only if the owner enters it.
+
+| # | Evidence |
+|---|---|
+| K1 | A token request succeeds for each required scope |
+| K2 | Individual: matched ownership, received code, stored video result, case `under_review` |
+| K3 | Individual: a mismatch and a provider outage are told apart; neither rejects the applicant |
+| K4 | Company: three checks stored on three cases, each reviewed on its own |
+| K5 | An operator with `kyc:decide` approves and rejects; one without it is refused |
+| K6 | After approval, marketplace participation is unchanged |
+| K7 | Logs and audit hold no identity number, code, video or credential |
