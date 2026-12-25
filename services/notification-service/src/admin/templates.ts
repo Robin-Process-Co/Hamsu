@@ -71,6 +71,7 @@ export function smsLength(text: string): { characters: number; encoding: "GSM-7"
 export function previewTemplate(templateKey: string, subject: string | null, body: string, locale: TemplateLocale = "fa-IR") {
   const synthetic = SYNTHETIC[templateKey];
   if (!synthetic) throw notFound("Unknown template");
+  if (locale !== "fa-IR" && locale !== "en-US") throw badRequest("VALIDATION_FAILED", "Unknown language");
   const variables = locale === "fa-IR"
     ? synthetic
     : Object.fromEntries(Object.keys(synthetic).map((name) => [name, ENGLISH[name]]));

@@ -61,6 +61,7 @@ test("templates: English is kept apart, history is complete, a restore does not 
 
 test("templates: a preview uses synthetic values and counts SMS parts as operators do", async () => {
   assert.equal(previewTemplate("config.sync_stale", null, "v{{version_no}}", "en-US").body, "v7");
+  assert.throws(() => previewTemplate("config.sync_stale", null, "x", "de-DE" as "en-US"), /language/);
   assert.deepEqual(smsLength("a".repeat(160)), { characters: 160, encoding: "GSM-7", segments: 1 });
   assert.deepEqual(smsLength("a".repeat(161)), { characters: 161, encoding: "GSM-7", segments: 2 });
   assert.deepEqual(smsLength("[€"), { characters: 4, encoding: "GSM-7", segments: 1 });

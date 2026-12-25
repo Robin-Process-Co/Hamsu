@@ -161,7 +161,7 @@ export class AdminController {
     await operator(req, "communications:view");
     const sms = channel === "sms";
     const out = previewTemplate(
-      templateKey, sms ? null : String(body?.subject ?? ""), String(body?.body ?? "").slice(0, 4000),
+      templateKey, sms ? null : String(body?.subject ?? "").slice(0, 200), String(body?.body ?? "").slice(0, 4000),
       body?.locale as TemplateLocale | undefined,
     );
     return { ...out, sms: sms ? smsLength(out.body) : null };
