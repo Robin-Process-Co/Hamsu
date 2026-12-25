@@ -309,6 +309,44 @@ test("http upload: D-156 file limit and 12 MiB transport ceiling; session, CSRF 
   assert.equal(storage.objects.size, 1);
 });
 
+test("http: an account without a trading party looks at the market and can do nothing else (D-172)", async () => {
+  await fresh();
+  account("org");
+  account("visitor", false);
+  Object.assign(accounts.get("visitor")!.context, { partyId: null, participant: { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED"] } });
+  account("observer", false);
+  accounts.get("observer")!.context.participant = { allowed: false, reasons: ["PARTICIPATION_NOT_ACTIVATED"] };
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  for (const path of ["/api/v1/opportunities", "/api/v1/opportunities/mine"]) {
+    const list = await call(path, { session: "visitor" });
+    assert.deepEqual([list.status, list.body.items], [200, []], path);
+  }
+  assert.equal((await call("/api/v1/opportunities/catalog", { session: "visitor" })).status, 200);
+  // A draft of someone else does not exist for them.
+  for (const path of [`/api/v1/opportunities/${id}`, `/api/v1/opportunities/${id}/documents`, `/api/v1/opportunities/${id}/compliance`]) {
+    assert.equal((await call(path, { session: "visitor" })).status, 404, path);
+  }
+  const commands: Array<[string, string, unknown]> = [
+    ["POST", "/api/v1/opportunities", draftInput()], ["PATCH", `/api/v1/opportunities/${id}`, { title: "x" }],
+    ["POST", `/api/v1/opportunities/${id}/submit`, undefined], ["POST", `/api/v1/opportunities/${id}/cancel`, { reason: "x" }],
+    ["PUT", `/api/v1/opportunities/${id}/compliance`, { declared: {} }], ["POST", `/api/v1/opportunities/${id}/documents?kind=offer`, undefined],
+    ["POST", `/api/v1/opportunities/documents/${randomUUID()}/download`, undefined], ["DELETE", `/api/v1/opportunities/documents/${randomUUID()}`, undefined],
+  ];
+  const before = await count("opportunity");
+  for (const [method, path, body] of commands) {
+    const answer = await call(path, { method, session: "visitor", key: randomUUID(), body, headers: { "if-match": "1" } });
+    assert.deepEqual([answer.status, answer.body.code], [403, "TRADING_PARTY_NOT_ESTABLISHED"], `${method} ${path}`);
+  }
+  // A known party that may not take part now does not leave offer evidence either.
+  for (const [method, path, body] of commands.slice(4, 6)) {
+    const answer = await call(path, { method, session: "observer", body });
+    assert.deepEqual([answer.status, answer.body.code], [403, "PARTICIPATION_NOT_ALLOWED"], `${method} ${path}`);
+  }
+  assert.equal(await count("opportunity"), before);
+  assert.equal(await count("participant_compliance"), 0);
+});
+
 test("http: shutdown", async () => {
   await app?.close();
 });

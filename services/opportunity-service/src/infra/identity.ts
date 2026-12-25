@@ -1,4 +1,5 @@
 import { forbidden, unauthorized, unavailable } from "./errors";
+import { forgetServiceToken, serviceToken } from "./service-token";
 
 export type Session = { userAccountId: string };
 
@@ -6,11 +7,11 @@ export type RoleDecision = { allowed: boolean; reasons: string[] };
 
 /**
  * Who the signed-in account acts for, and whether it may organize or participate now.
- * `partyId` follows Decisions D-114 / D-115: the user account for a natural person, the
- * organization for a legal entity acting through a verified representative.
+ * `partyId` is the canonical trading party of Decision D-172. It is null while identity, membership
+ * or authority is not established; such an account may look, and does nothing else.
  */
 export type ParticipationContext = {
-  partyId: string;
+  partyId: string | null;
   partyType: "natural_person" | "legal_entity";
   organizer: RoleDecision;
   participant: RoleDecision;
@@ -26,6 +27,7 @@ export type IdentityPort = {
 };
 
 const TIMEOUT_MS = 5000; // architecture.md §3.1
+const PARTICIPATION_SCOPE = "hamsu-participation-read";
 
 async function getJson(url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -41,9 +43,8 @@ async function getJson(url: string, headers: Record<string, string>): Promise<{ 
 /**
  * HTTP adapter. Session resolution uses the existing identity endpoint.
  *
- * The participation-context endpoint is a DRAFT contract that identity-service does not
- * serve yet. Until it does, every organizer and participant command is refused here: a
- * missing or failing answer is never treated as eligible.
+ * The participation context (D-172) is read for every decision with this service's own token and
+ * never cached. A missing, failing or malformed answer is never treated as eligible.
  */
 export const httpIdentityPort: IdentityPort = {
   async resolveSession(headers) {
@@ -91,21 +92,24 @@ export const httpIdentityPort: IdentityPort = {
     try {
       result = await getJson(
         `${base}/internal/identity/participation-context/${encodeURIComponent(userAccountId)}`,
-        { "x-hamsu-caller": "opportunity-service" },
+        { authorization: `Bearer ${await serviceToken(PARTICIPATION_SCOPE)}` },
       );
     } catch {
       throw unavailable("PARTICIPATION_CONTEXT_UNAVAILABLE", "Eligibility cannot be verified");
     }
-    const body = result.body as Partial<ParticipationContext> | null;
+    if (result.status === 401) forgetServiceToken(PARTICIPATION_SCOPE);
+    const body = result.body as (Partial<ParticipationContext> & { contractVersion?: unknown }) | null;
     if (
-      result.status !== 200 || !body || typeof body.partyId !== "string" ||
+      result.status !== 200 || !body || body.contractVersion !== 1 || (body.partyId !== null && (typeof body.partyId !== "string" || !body.partyId)) ||
       (body.partyType !== "natural_person" && body.partyType !== "legal_entity") ||
-      typeof body.organizer?.allowed !== "boolean" || typeof body.participant?.allowed !== "boolean"
+      typeof body.organizer?.allowed !== "boolean" || typeof body.participant?.allowed !== "boolean" ||
+      // Nobody can be allowed to act for a party that is not known.
+      (body.partyId === null && (body.organizer.allowed || body.participant.allowed))
     ) {
       throw unavailable("PARTICIPATION_CONTEXT_UNAVAILABLE", "Eligibility cannot be verified");
     }
     return {
-      partyId: body.partyId.toLowerCase(),
+      partyId: body.partyId?.toLowerCase() ?? null,
       partyType: body.partyType,
       organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons ?? [] },
       participant: { allowed: body.participant.allowed, reasons: body.participant.reasons ?? [] },
@@ -125,6 +129,8 @@ export function setIdentityPort(next: IdentityPort): void {
 }
 
 export type Actor = { accountId: string; partyId: string; correlationId: string | null };
+/** Someone who only reads. Without a party nothing is their own, so every "mine" is empty. */
+export type Viewer = { accountId: string; partyId: string | null; correlationId: string | null };
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
@@ -140,12 +146,12 @@ export async function requireSession(headers: HeaderBag): Promise<Session> {
   });
 }
 
-/** Session plus party context; does not yet decide whether a role is allowed. */
-export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
+/** Any signed-in account, also before verification (kyc-eligibility.md §4 and §9). For reads only. */
+export async function requireViewer(headers: HeaderBag): Promise<{ viewer: Viewer; context: ParticipationContext }> {
   const session = await requireSession(headers);
   const context = await identityPort().participationContext(session.userAccountId);
   return {
-    actor: {
+    viewer: {
       accountId: session.userAccountId,
       partyId: context.partyId,
       correlationId: header(headers, "x-request-id") ?? null,
@@ -154,12 +160,28 @@ export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; 
   };
 }
 
+/** A viewer whose trading party is established; does not yet decide whether a role is allowed. */
+export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
+  const { viewer, context } = await requireViewer(headers);
+  if (viewer.partyId === null) throw forbidden("TRADING_PARTY_NOT_ESTABLISHED", "This account cannot act in the marketplace yet");
+  return { actor: { ...viewer, partyId: viewer.partyId }, context };
+}
+
 
 /** Organizer command gate (kyc-eligibility.md; Decision D-049 Under Review). Fails closed. */
 export async function requireOrganizer(headers: HeaderBag): Promise<Actor> {
   const { actor, context } = await requireParty(headers);
   if (!context.organizer.allowed) {
     throw forbidden("ORGANIZER_NOT_ALLOWED", "This account cannot create or publish opportunities now");
+  }
+  return actor;
+}
+
+/** Offer evidence and declarations: only for an account that may submit an offer now. Fails closed. */
+export async function requireParticipant(headers: HeaderBag): Promise<Actor> {
+  const { actor, context } = await requireParty(headers);
+  if (!context.participant.allowed) {
+    throw forbidden("PARTICIPATION_NOT_ALLOWED", "This account cannot take part in opportunities now");
   }
   return actor;
 }

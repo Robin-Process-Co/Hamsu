@@ -3,7 +3,7 @@ import { ApiBody, ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags }
 import type { Response } from "express";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireOrganizer, requireParty } from "../infra/identity";
+import { requireOrganizer, requireParty, requireViewer } from "../infra/identity";
 import { createDraft, parseIfMatch, submitDraft, updateDraft } from "../opportunity/drafts";
 import { cancelByOrganizer } from "../opportunity/lifecycle";
 import { getOpportunity, listMarketplace, listMine } from "../opportunity/queries";
@@ -46,8 +46,8 @@ export class OpportunitiesController {
     @Query("currency") currency?: string,
     @Query("q") q?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMarketplace(actor.partyId, { limit, cursor, sort, state, mode, currency, q });
+    const { viewer } = await requireViewer(headers);
+    return listMarketplace(viewer.partyId, { limit, cursor, sort, state, mode, currency, q });
   }
 
   @Get("mine")
@@ -58,16 +58,16 @@ export class OpportunitiesController {
     @Query("cursor") cursor?: string,
     @Query("state") state?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMine(actor.partyId, { limit, cursor, state });
+    const { viewer } = await requireViewer(headers);
+    return listMine(viewer.partyId, { limit, cursor, state });
   }
 
   @Get(":id")
   @ApiOperation({ summary: "Opportunity detail; drafts are visible to their organizer only" })
   @ApiResponse({ status: 404, type: ErrorDto })
   async detail(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getOpportunity(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return getOpportunity(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Post()

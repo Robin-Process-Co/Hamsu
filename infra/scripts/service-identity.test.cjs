@@ -16,6 +16,13 @@ Object.assign(process.env, {
   CONFIG_READ_CLIENTS: "svc-opportunity-service=opportunity-service,svc-competition-service=competition-service",
   CONFIG_READ_TOKEN_URL: `${realm}/protocol/openid-connect/token`,
 });
+Object.assign(process.env, {
+  PARTICIPATION_OIDC_ISSUER: realm,
+  PARTICIPATION_JWKS_URL: `${realm}/protocol/openid-connect/certs`,
+  PARTICIPATION_AUDIENCE: "hamsu-participation-read",
+  PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service",
+});
+const { requireParticipationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -49,6 +56,38 @@ for (const service of ["opportunity", "competition"]) {
     }
   });
 }
+
+for (const service of ["opportunity", "competition"]) {
+  test(`${service}-service: identity recognizes it, and an account without a party stays without one`, async () => {
+    let seen;
+    const nobody = { allowed: false, reasons: [] };
+    const server = http.createServer(async (req, res) => {
+      seen = await requireParticipationCaller(req.headers.authorization).catch((err) => err.getStatus());
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ contractVersion: 1, partyId: null, partyType: "natural_person", organizer: nobody, participant: nobody }));
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      process.env.IDENTITY_INTERNAL_URL = `http://127.0.0.1:${server.address().port}`;
+      process.env.CONFIG_READ_CLIENT_ID = `svc-${service}-service`;
+      process.env.CONFIG_READ_CLIENT_SECRET_FILE = secretFile(service);
+      const { httpIdentityPort } = require(path.join(root, `services/${service}-service/dist/infra/identity.js`));
+      const context = await httpIdentityPort.participationContext("6f1c0c6e-0000-4000-8000-000000000001");
+      assert.equal(seen, `svc-${service}-service`);
+      assert.deepEqual([context.partyId, context.organizer.allowed, context.participant.allowed], [null, false, false]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+}
+
+test("a token for one API is refused by the other", async () => {
+  const config = (await own("opportunity", { scope: "hamsu-config-read" })).token;
+  const participation = (await own("opportunity", { scope: "hamsu-participation-read" })).token;
+  await assert.rejects(requireParticipationCaller(`Bearer ${config}`), (err) => err.getStatus() === 401);
+  assert.equal(await refusal(participation), "AUDIENCE_REJECTED");
+});
 
 test("the token carries one audience and lives at most 300 s", async () => {
   const claims = JSON.parse(Buffer.from((await own("opportunity", { scope: "hamsu-config-read" })).token.split(".")[1], "base64url"));

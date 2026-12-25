@@ -291,11 +291,11 @@ services:
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
       KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
       # D-172 participation context for the market services: tokens of the hamsu-services realm
-      # (D-163). That realm is not provisioned yet; while these are empty every caller is refused.
-      PARTICIPATION_OIDC_ISSUER: ${PARTICIPATION_OIDC_ISSUER:-}
-      PARTICIPATION_JWKS_URL: ${PARTICIPATION_JWKS_URL:-}
-      PARTICIPATION_AUDIENCE: ${PARTICIPATION_AUDIENCE:-}
-      PARTICIPATION_CLIENTS: ${PARTICIPATION_CLIENTS:-}
+      # (D-163) for this audience only, from these two clients only. None of it is a secret.
+      PARTICIPATION_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      PARTICIPATION_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      PARTICIPATION_AUDIENCE: hamsu-participation-read
+      PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
@@ -338,8 +338,8 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-      # Session lookup and participation context. Identity serves no participation-context route
-      # yet, so organizer and participant commands stay refused (no bypass).
+      # Session lookup and participation context (D-172), read with this service's own identity.
+      # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
@@ -377,8 +377,8 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/2
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-      # Session lookup and participation context. Identity serves no participation-context route
-      # yet, so organizer and participant commands stay refused (no bypass).
+      # Session lookup and participation context (D-172), read with this service's own identity.
+      # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.

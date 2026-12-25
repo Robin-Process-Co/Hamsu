@@ -13,7 +13,7 @@ import {
 import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireParticipant, requireParty } from "../infra/identity";
+import { requireParticipant, requireParty, requireViewer } from "../infra/identity";
 import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -43,8 +43,8 @@ export class OffersController {
     @Query("cursor") cursor?: string,
     @Query("status") status?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMyOffers(actor.partyId, { limit, cursor, status });
+    const { viewer } = await requireViewer(headers);
+    return listMyOffers(viewer.partyId, { limit, cursor, status });
   }
 
   @Post()
@@ -125,15 +125,15 @@ export class CompetitionsController {
   @Get(":id")
   @ApiOperation({ summary: "Competition parameters, state and server time", description: SESSION_NOTE })
   async state(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor, context } = await requireParty(headers);
-    return getCompetitionState(requireUuid(id, "id"), actor.partyId, context.participant.allowed);
+    const { viewer, context } = await requireViewer(headers);
+    return getCompetitionState(requireUuid(id, "id"), viewer.partyId, context.participant.allowed);
   }
 
   @Get(":id/ranking")
   @ApiOperation({ summary: "Anonymous ranking snapshot (alias only, Decision D-113)" })
   async ranking(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getRanking(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return getRanking(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Sse(":id/ranking/stream")
@@ -142,9 +142,9 @@ export class CompetitionsController {
     description: "Sends the current snapshot on connect and reconnect, then a snapshot after each committed change (D-074).",
   })
   async stream(@Headers() headers: HeaderBag, @Param("id") id: string): Promise<Observable<MessageEvent>> {
-    const { actor } = await requireParty(headers);
+    const { viewer } = await requireViewer(headers);
     const opportunityId = requireUuid(id, "id");
-    const first = await getRanking(opportunityId, actor.partyId);
+    const first = await getRanking(opportunityId, viewer.partyId);
     const heartbeatMs = Number(process.env.SSE_HEARTBEAT_MS || 15000);
     return new Observable<MessageEvent>((subscriber) => {
       subscriber.next({ type: "snapshot", data: first });
@@ -159,7 +159,7 @@ export class CompetitionsController {
         try {
           do {
             again = false;
-            subscriber.next({ type: "snapshot", data: await getRanking(opportunityId, actor.partyId) });
+            subscriber.next({ type: "snapshot", data: await getRanking(opportunityId, viewer.partyId) });
           } while (again);
         } catch {
           // The client reconnects and resyncs from a fresh snapshot.
@@ -189,8 +189,8 @@ export class CompetitionsController {
   @Get(":id/my-offer")
   @ApiOperation({ summary: "The caller's own offer, versions, rejections and automatic bidding" })
   async myOffer(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getMyOffer(actor.partyId, requireUuid(id, "id"));
+    const { viewer } = await requireViewer(headers);
+    return getMyOffer(viewer.partyId, requireUuid(id, "id"));
   }
 
   @Get(":id/allocations")
@@ -199,8 +199,8 @@ export class CompetitionsController {
     description: "A participant sees its own rows; the organizer sees all rows by alias. Provisional is not final.",
   })
   async allocations(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return listAllocations(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return listAllocations(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Post(":id/allocations/:allocationId/confirm")
@@ -227,7 +227,7 @@ export class InvoicesController {
   @Get()
   @ApiOperation({ summary: "The caller's own platform-fee invoices" })
   async mine(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
-    const { actor } = await requireParty(headers);
-    return listMyInvoices(actor.partyId, { limit, cursor });
+    const { viewer } = await requireViewer(headers);
+    return listMyInvoices(viewer.partyId, { limit, cursor });
   }
 }

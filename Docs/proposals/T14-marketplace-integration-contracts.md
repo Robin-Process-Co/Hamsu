@@ -20,7 +20,7 @@ Both market services resolve the caller on every authenticated request. The firs
 |---|---|---|
 | `GET {IDENTITY_BASE_URL}/api/v1/auth/session/me` with the caller's cookie → `200 {"userAccountId": "<uuid>"}` | Authentication | Exists |
 | `GET {IDENTITY_BASE_URL}/api/v1/auth/session` with the caller's cookie → `200 {"csrfToken": "…"}`; compared with request header `X-Hamsu-CSRF` on every mutation | CSRF | Exists |
-| `GET {IDENTITY_INTERNAL_URL}/internal/identity/participation-context/{userAccountId}` | Party and eligibility | **Not implemented in identity-service** |
+| `GET {IDENTITY_INTERNAL_URL}/internal/identity/participation-context/{userAccountId}` | Party and eligibility | Exists, version 1 (D-172); no role is allowed yet |
 
 Requested response of the third call (`200`):
 
@@ -262,7 +262,7 @@ TASK 13 being on `main` does not supply the contracts in Part A. What was checke
 
 | Contract | State on `main` | Effect on the marketplace |
 |---|---|---|
-| A.1 participation context (`GET /internal/identity/participation-context/{userAccountId}`) | Not implemented. The only internal identity routes are the KYC command routes and login transactions. `session/me` reports `participationBlocked: true` for every account. | Organizer and participant eligibility cannot be confirmed. Submitting an opportunity and submitting an offer are refused, and every automatic check is held as `eligibility_unverified` (D-152). Verified against a test double only. |
+| A.1 participation context (`GET /internal/identity/participation-context/{userAccountId}`) | Implemented as version 1 (D-172). It allows nobody: D-138 is not active and some eligibility sources are missing. | Accounts can read; organizer and participant commands stay refused. |
 | A.2 organizer self-cancellation counter | No message consumer exists in `identity-service`; the Admin keys `organizer:clear_under_review` and `organizer:reset_self_cancel_count` are catalogued, with no behaviour behind them. | `opportunity-service` emits the cancellation events through its outbox. Nothing counts them, so the Under Review threshold (D-050) is not enforced outside the test double. |
 | A.3 role mapping for the D-149 keys; the five OPEN opportunity and competition keys | Not decided. | The catalog is reachable by explicit grant. Review, approval, rejection, monitoring and invalidation stay refused. |
 

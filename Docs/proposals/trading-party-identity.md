@@ -115,7 +115,7 @@ No national identifier, document number, nationality, name or contact is returne
 
 Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUNT_NOT_FOUND`, 503 `PARTICIPATION_CALLER_UNCONFIGURED` or `SERVICE_KEYS_UNAVAILABLE`.
 
-**Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat a null `partyId`, any other status and an unknown `contractVersion` as "cannot be established". Send both roles to the same `partyId`. The existing market adapters read this answer and refuse a null party with 503.
+**Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat any other status and an unknown `contractVersion` as "cannot be established" and answer 503. A null `partyId` is a valid answer: the account may read what every registered user may read (`kyc-eligibility.md` §4 and §9), its own lists are empty, and every command is refused with 403 `TRADING_PARTY_NOT_ESTABLISHED`. Send both roles to the same `partyId`.
 
 ### 4.1 Resolution of a recorded id, version 1
 
@@ -201,7 +201,7 @@ The identity rule and its storage are the same for everyone. The evidence policy
 ## 8. Migration order and dependencies
 
 - V12 and V13 are additive and may be applied before or after V11 of PR #42.
-- The endpoint answers no caller until the `hamsu-services` realm, its two clients and their Vault secrets exist. Agent1 provisions them; the market services add the token to their adapter.
+- The two callers use their existing clients of the `hamsu-services` realm with the scope `hamsu-participation-read`. `service-identity-provision.sh` adds the scope at each release.
 - Tiered fees stay inactive until the party identity is live, historical volume is mapped and payment settlement is integrated.
 
 ## 9. Synthetic fixtures
