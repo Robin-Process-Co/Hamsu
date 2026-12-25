@@ -216,6 +216,10 @@ jobs:
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
+      - name: Complete recovery set, total loss and recovery
+        run: |
+          bash -n infra/scripts/recovery-set.sh
+          bash infra/scripts/recovery-set.test.sh
       - name: PostgreSQL upgrade gate scenarios (real containers and volumes)
         run: bash infra/scripts/postgres-upgrade-gate.test.sh
 
