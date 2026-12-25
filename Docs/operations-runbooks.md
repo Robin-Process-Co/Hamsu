@@ -494,6 +494,12 @@ Between the start of the new services and the end of provisioning, Admin command
 
 The connection to the server can be cut so hard that the run cannot set the hold at its end. Until the end of step 4 they are stopped anyway. After that they run the new commit with the checked configuration, and the next release stops them because of the file. A run without `after=PASS` is therefore never a completed release: dispatch it again. The checks find containers by their Compose labels: a container that somebody starts by hand under another name is not seen, so never start one.
 
+**Broker login.** `infra/scripts/broker-provision.sh` gives the services their login `hamsu` at RabbitMQ, with a random password in the server `.env`. `RABBITMQ_DEFAULT_USER` does not do it: the broker loads `definitions.json` at boot, and then creates no default user. The host name of the broker is fixed, because RabbitMQ keeps users, queues and messages under it. `--check` runs before a release changes anything and refuses it if messages wait on a node of another name. `postdeploy-verify.sh` fails if an event older than one minute has not left an outbox: read `outbox_message.last_error` in its database and the log of that service for `worker_error`, worker `outbox`. An empty outbox passes and proves nothing. Events are never deleted or edited to pass this check. `release-readiness.sh` refuses a new release while the outbox of `opportunity-service` or `competition-service` holds an event other than `config.sync_*`: no consumer runs yet, and the broker confirms and drops an event that no queue receives. This refusal is replaced when the senders check the receiving queue themselves.
+
+After a restart of the broker alone, `opportunity-service` and `competition-service` may stop sending until they are restarted; their events stay in the outbox.
+
+A return to a revision before the fixed host name starts the broker as a node of another name. The login is made again from `.env`, but queued messages stay behind on the node `rabbit@rabbitmq` in the volume, and `--check` does not see them. Read the queues before such a return; if messages wait, the owner decides.
+
 **Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
 - **Preferred:** a forward fix through a pull request.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
@@ -624,6 +630,23 @@ Because the variables have no default, ordinary Compose commands with an older o
 6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
 
 ---
+
+### 3.4 Marketplace event queues: refused events and dead-letter queues
+
+State of 2026-12-25. The consumers of `opportunity-service` and `competition-service` do not start while `EVENT_DEDUP_TTL_SECONDS` has no value, so nothing below runs on a server yet.
+
+- A handler that refuses an event hands it back to the broker. After `EVENT_MAX_DELIVERIES` deliveries (10 when unset) the broker moves it to the queue's `.dlq`. Nothing reads a `.dlq` queue and no replay tool exists.
+- Before an event is handed back the consumer waits `EVENT_REDELIVERY_DELAY_MS` (3000 ms). Compose does not pass this setting, so it is fixed at its default until Compose does. A value that is not digits from 0 to 60000 stops the consumer from starting.
+- The wait helps only when the cause lies outside the queue (configuration not served yet, a database that returns). A refused event returns to the head of its quorum queue: events behind it wait, about delay times limit (33 s at the defaults), until it is dead-lettered. Tested with a real broker in CI.
+- `opportunity.cancelled` for a competition that `competition-service` does not know is refused and ends in the `.dlq`. Nothing stores it.
+- **Never replay `opportunity.published` from a dead-letter queue without first checking, in the same queue and in `opportunity-service`, whether that opportunity was cancelled.** A publication replayed alone opens a competition for a cancelled opportunity. Do not purge, move or edit dead-lettered messages without a recorded decision.
+- A queue exists only after its consumer has started once. An event sent before that is confirmed by the broker and reaches no queue: it is gone, and the outbox records it as sent. So a publication sent before `competition-service.inbox` exists never arrives, and its later cancellation is dead-lettered.
+- The outbox keeps order for one sender. Two instances of one service can send a newer event before an older one, so each marketplace service runs as one instance while its consumer is on.
+- When the broker closes the channel or the connection of a consumer, the service starts one consumer again within 5 s; `competition-service` also logs `event_consumer_closed`. Both services use the same shared keeper.
+- A sender whose connection is lost fails on its next event: the event stays pending with the error on its row, the connection is closed and the next pass (500 ms later by default) opens a new one. Nothing is sent twice by this; an event the broker did not confirm is sent again, so consumers stay idempotent.
+- The broker's connection list names them: `opportunity-service.inbox consumer`, `opportunity-service.inbox sender`, `competition-service.inbox consumer`, `competition-service.inbox sender`.
+- The queues `opportunity.events`, `competition.events`, `identity.events`, `contract.events`, `notification.dispatch`, `audit.ingest` and `config.published` come from `infra/rabbitmq/definitions.json` and collect every event of their kind (`opportunity.#` and so on). No service in this revision reads them, so they only grow. They are not the inboxes: a marketplace service reads `<service>.inbox` only. Do not purge them without a recorded decision.
+- Open: storing an early cancellation (planned with the ledger branch's next migration), an audited replay procedure, declaring the queues before any event is sent.
 
 ## 4. Release and promotion (GitHub Actions)
 

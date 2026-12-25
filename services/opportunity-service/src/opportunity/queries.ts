@@ -59,6 +59,7 @@ export async function listMarketplace(viewerPartyId: string | null, opts: Market
   const rows = await query<OpportunityRow>(
     `SELECT ${SELECT_COLUMNS} FROM opportunity
       WHERE state = ANY($1::text[])
+        AND fee_conditions IS NOT NULL -- a record without bound fee conditions is restricted (D-155)
         AND ($2::text IS NULL OR competition_mode = $2)
         AND ($3::text IS NULL OR transaction_currency = $3)
         AND ($4::text IS NULL OR position(lower($4) IN lower(coalesce(title, ''))) > 0)

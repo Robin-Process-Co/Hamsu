@@ -87,6 +87,15 @@ check "with trading parties the same draft does not stop it" pass "$(migrate --c
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
 
+# From V8 on, a published record without fee conditions stops the release before any change.
+for entry in "opportunity|opportunity|$opportunity" "competition|competition_opportunity|$competition"; do
+  IFS='|' read -r -d '' d table sql <<<"$entry" || true
+  db "$d" -c "$sql"
+  check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
+  db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
+done
+
 # The final check of a deployment reads the synchronization state.
 synced() { { bash "$ROOT/infra/scripts/postdeploy-verify.sh" || true; } >"$WORK/out" 2>&1; says "postdeploy: OK opportunity configuration synchronization"; }
 state() { db opportunity -c "UPDATE config_sync_state SET last_error = $1, last_attempt_at = $2, last_synced_at = $3"; }

@@ -94,6 +94,16 @@ for service in "${SERVICES[@]}"; do
     log "service=${service} settings_rows=${settings} published_rows=${published}"
     [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
   fi
+  # From V8 on, a published record always carries its fee conditions (D-155). One without them
+  # can never be activated, offered on or allocated, so it stops the release for a decision.
+  if [[ "$service" != config && "$before" -ge 8 ]]; then
+    case "$service" in
+      opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;
+      competition) unbound="SELECT count(*) FROM competition_opportunity WHERE fee_conditions IS NULL" ;;
+    esac
+    unbound="$(psql_main -d "$service" -c "$unbound")"
+    [[ "$unbound" == 0 ]] || fail "${service}: ${unbound} records without bound fee conditions; nothing was changed"
+  fi
   OWNER[$service]="$owner"
   BEFORE[$service]="$before"
 done
