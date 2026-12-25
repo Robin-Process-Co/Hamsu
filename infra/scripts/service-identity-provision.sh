@@ -102,12 +102,12 @@ for service in "${SERVICES[@]}"; do
     # Through a pipe: the secret never lands in a variable, file or log here.
     kcadm get "clients/$id/client-secret" -r "$REALM" --fields value --format csv --noquotes | tr -d '\r\n' \
       | vault_cli kv put "$path" client_secret=- >/dev/null
-    # An empty value would be kept by every later run.
-    [[ -n "$(vault_cli kv get -field=client_secret "$path" </dev/null | tr -d '\r\n' | head -c 1)" ]] || fail "$client: empty secret stored; run again with --rotate-secrets"
     log "client=$client secret=stored_in_vault"
   else
     log "client=$client secret=unchanged"
   fi
+  # Also for a kept secret: an earlier run may have stopped after storing an empty value.
+  [[ -n "$(vault_cli kv get -field=client_secret "$path" </dev/null | tr -d '\r\n' | head -c 1)" ]] || fail "$client: empty secret stored; run again with --rotate-secrets"
 
   role="service-$service"
   printf 'path "secret/data/services/%s/client" {\n  capabilities = ["read"]\n}\n' "$service" | vault_cli policy write "$role" - >/dev/null
