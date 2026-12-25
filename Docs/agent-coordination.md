@@ -69,13 +69,7 @@ Deployment needs its own authorization (`agent.md` §11.7). `main` requires a pu
 
 ## 6. Owner decisions
 
-| # | Decision | Recommendation |
-|---|---|---|
-| O-1 | Alert subjects and texts, recipient groups and routes, ticket closure and organization access, 24/7 for critical tickets (`proposals/T15-communications.md` §3C) | Approve the proposed texts, groups and routes |
-| O-2 | SMS provider priority and failover | No automatic failover |
-| O-3 | Provider account actions for Finnotech and Magfa | List delivered to the owner directly |
-| O-4 | Create the notification command client, keys and grants (TD-002) | Approve when the Admin path is ready |
-| O-5 | Repository visibility | Private, together with a plan that keeps branch protection |
+Open owner decisions and actions are kept in one place only: `OWNER-DECISIONS.md` in the project root, a private local file that is never committed. Only MasterAgent writes it; agents send owner-level requests to MasterAgent. It holds open items only. When the owner answers: MasterAgent records the decision in its authoritative document, informs the affected agents, updates tasks, then removes the entry and recounts. Identifiers (`OD-NNN`) are never reused. It is reviewed when a request or answer arrives, before a report, and at the start and end of a coordination cycle; nothing synchronizes while no session is running.
 
 ## 7. Risks and blockers
 
