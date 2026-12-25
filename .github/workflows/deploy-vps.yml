@@ -248,6 +248,9 @@ jobs:
             $COMPOSE up -d postgres redis postgres-admin
             # Before any service is recreated, because they take the broker password from .env.
             bash infra/scripts/broker-provision.sh </dev/null
+            # The same for the databases, Redis and Keycloak. After a rollback to a revision without this
+            # script the settings stay valid.
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --prepare </dev/null; fi
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
@@ -258,6 +261,7 @@ jobs:
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
             # The bootstrap container reaches keycloak-admin on admin-idp-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --clients </dev/null; fi
             # 2) Identity after DB health; Nest may still need post-start time to bind.
             $COMPOSE up -d --build identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
