@@ -48,7 +48,7 @@ export async function listDeliveries(page: Page & { status?: string; incidentId?
     `SELECT n.notification_id AS "notificationId", n.event_type AS "eventType", n.incident_id AS "incidentId",
             n.channel, n.status, n.failure_code AS "failureCode", n.attempt_count AS "attemptCount",
             n.template_version AS "templateVersion", n.created_at AS "createdAt", c.label AS "recipientLabel",
-            n.cancelled_at AS "cancelledAt",
+            n.cancelled_at AS "cancelledAt", n.delivery_state AS "deliveryState",
             CASE n.channel WHEN 'sms' THEN c.phone_masked WHEN 'email' THEN c.email_masked END AS "recipient"
        FROM notification_record n LEFT JOIN operational_contact c ON c.contact_id = n.contact_id
       WHERE ($1::timestamptz IS NULL OR n.created_at < $1)

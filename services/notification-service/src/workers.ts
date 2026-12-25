@@ -4,7 +4,7 @@ import { parseSyncAlert } from "./alerts/contract";
 import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
-import { magfaSms } from "./delivery/magfa";
+import { reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
 import { beat } from "./ops/status";
@@ -33,7 +33,6 @@ export function startWorkers(): () => Promise<void> {
     (err) => logInfo("notification-service", "alert_consumer_unavailable", { error: String(err.message).slice(0, 200) }),
   );
 
-  const providers = { sms: magfaSms, email: smtpEmail };
   let cleanedAt = 0;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -41,7 +40,9 @@ export function startWorkers(): () => Promise<void> {
   const tick = async () => {
     try {
       await sendDueReminders();
-      await dispatchDue(providers);
+      // Read on every pass: a change in the Admin Panel applies without a restart.
+      await dispatchDue({ sms: await selectedSms(), email: smtpEmail });
+      await reconcileSms();
       await beat("delivery");
       await recordEscalations();
       if (attachmentPorts()) await rescanDue();

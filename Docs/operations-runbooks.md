@@ -355,6 +355,19 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
 
+**Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
+
+1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).
+2. The sender line is registered and approved, and confirmed as a service line (codes 8, 27 and 33 do not stop operational messages).
+3. Credentials entered through the Admin Panel reach Vault; no value appears in a page, log, audit record or deployment output.
+4. The Panel shows the credentials as delivered; the balance inquiry answers and is audited.
+5. With the Panel enable on and `MAGFA_SMS_ENABLED` still `"false"`, a queued SMS is not claimed.
+6. After the switch change is reviewed and deployed: one message to one consented test number; the record is `accepted` with a provider id.
+7. Its delivery report arrives (`delivery_state` = `delivered`); the handset is checked by its owner.
+8. One forced timeout: the record is `unknown`, is not resent, and `mid` reconciliation either finds it or leaves it `unknown`.
+9. Numbers, texts and credentials are absent from service logs.
+10. The open provider questions of `proposals/T15-communications.md` §3A.5 are answered or accepted as risks.
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 **Status 2026-12-24.**
