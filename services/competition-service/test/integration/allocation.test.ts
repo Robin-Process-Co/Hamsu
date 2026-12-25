@@ -176,7 +176,7 @@ test("bound Tiered tariff holds the allocation; Fixed is never substituted, even
 test("indivisible: automatic bidding changes the price only and a reserve is invited for the whole quantity (§2.3, §5.5A, D-039)", async () => {
   const c = await competition({ divisible: false }, [["1100", "100"], ["1300", "100"], ["1200", "100"]]);
   const partial = await submitOffer(actor(), offerBody(c.opportunityId, "1400", "50"), at(MID + 10));
-  assert.equal((partial.body as { status?: string }).status, "rejected");
+  assert.equal((partial.body as { reason?: string }).reason, "QUANTITY_MUST_COVER_WHOLE");
   await configureAutoBid(c.bidders[0], { opportunityId: c.opportunityId, limitPrice: "2000" }, at(MID + 1000));
   await runAutoBidCheck(await lease(AUTOBID_JOB, c.opportunityId), "w1", at(MID + 121_000));
   const versions = await query<{ unit_price: string; quantity: string }>(
