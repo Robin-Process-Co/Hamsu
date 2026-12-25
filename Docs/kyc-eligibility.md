@@ -349,12 +349,12 @@ The code keeps these apart: a provider result moves a case to `under_review` or 
 | Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | The meaning of `legalId` is unconfirmed |
 | Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | No approved step uses it |
 | Death status | `kyc:death-status-inquiry:get` | None | Yes | No approved step uses it |
-| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Not used: foreign persons are verified by hand in the MVP; automated checks are deferred (D-209, D-210) |
+| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Optional, when the applicant gives the code (D-220); supporting evidence for the reviewer; not built into the journey yet |
 | Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | No approved step uses it |
 | Chapar messaging | `messaging:chapar:post` | None | Locked | No approved step uses it |
 | National card OCR | `kyc:ocr-verification:post` | None | Yes | Optional candidate (D-139) |
 
-Foreign individuals and companies are part of the MVP (D-209, D-210). Their manual review is approved and not built: until it is released, identity-service refuses reviewer actions on their cases (D-144). They use an Iranian mobile number with mandatory SMS verification.
+Foreign individuals and companies are part of the MVP (D-209, D-210). The passport and document path is always open to them; an inquiry neither approves nor rejects (D-220). Their manual review is approved and not built: until it is released, identity-service refuses reviewer actions on their cases (D-144). They use an Iranian mobile number with mandatory SMS verification.
 
 ### 14.3 What both journeys still need
 

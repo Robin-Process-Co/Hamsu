@@ -49,7 +49,7 @@ Custody of the first three follows Decision D-194. Its state is reported to the 
 - Credentials live in Vault. The Panel writes them and never reads them back.
 - The remote account should only be able to add files. A copy is complete when the remote size and hash agree.
 - A changed destination is audited and reported to the recipients of critical alerts, and it is used only after a successful connection test.
-- The independent backup server is a condition of production (D-187 item 6). CI tests both protocols against real servers in containers.
+- The independent backup server is a condition of production (D-187 item 6). CI is to test both protocols against real servers in containers.
 
 ## 5. Restore
 
@@ -116,13 +116,13 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 
 ## 9. Tests
 
-| Level | What it shows |
+| Level | What it is to show |
 |---|---|
 | Simulated | Refusal of invalid plans, unknown actions, wrong host key or certificate, a full disk, a changed file |
 | Isolated, real software | PostgreSQL, object store, Vault, SFTP and FTPS servers in CI: complete set, loss of everything, recovery from the set and the private key alone |
 | Real | Remote copy to the independent server and a complete exercise there |
 
-The three levels are reported separately. The exercise measures the time against the recovery target of four hours.
+None of these tests exists yet. The three levels will be reported separately. The exercise is to measure the time against the recovery target of four hours.
 
 ## 10. Order of work
 
