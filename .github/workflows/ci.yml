@@ -122,6 +122,15 @@ jobs:
           MAIN_URL: http://127.0.0.1:3000
           ADMIN_URL: http://127.0.0.1:3100
         run: node infra/scripts/ltr-field-regression.e2e.mjs
+      - name: Admin pages after a command with an unknown outcome
+        if: always()
+        env:
+          ADMIN_URL: http://127.0.0.1:3101
+          SESSION_PORT: "3199"
+        run: |
+          (cd admin && ADMIN_MIDDLEWARE_ORIGIN=http://127.0.0.1:3199 nohup npx next start -p 3101 > /tmp/admin-outcome.log 2>&1 &)
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3101/login && break; sleep 1; done
+          node infra/scripts/admin-unknown-outcome.e2e.mjs
 
   keycloak-login-provider:
     runs-on: ubuntu-latest
@@ -177,9 +186,19 @@ jobs:
             | python3 infra/security/check-keycloak-tracing.py infra/security/keycloak-trivy-exception.json
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/security/check-postgres-pins.py docker-compose.dev.yml .github/workflows/deploy-vps.yml
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-financial-switches.py --source .
           python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
+
+  edge-hostnames:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - run: bash infra/scripts/edge-hostname.integration.sh
 
   network-backup-drill:
     runs-on: ubuntu-latest
@@ -192,6 +211,8 @@ jobs:
           bash -n infra/scripts/network-hardening-backup.sh
           bash -n infra/scripts/network-hardening-restore-verify.sh
           bash -n infra/scripts/network-hardening-backup.test.sh
+          bash -n infra/scripts/predeploy-backup.sh
+          bash -n infra/scripts/postdeploy-verify.sh
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
@@ -264,6 +285,21 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # The broker image and digest of docker-compose.dev.yml, for the restart test of held payment events.
+      rabbitmq:
+        image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
+        env:
+          RABBITMQ_DEFAULT_USER: hamsu
+          RABBITMQ_DEFAULT_PASS: test
+        ports:
+          - 5672:5672
+          # Management API, used by one test to close a connection from outside.
+          - 15672:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
     env:
       REDIS_URL: redis://localhost:6379
       # Verified 2026-12-22 against the Flyway release notes and Docker Hub (D-132).
@@ -276,12 +312,14 @@ jobs:
         with:
           node-version: "26.15.1"
           cache: npm
-      - name: Create the competition database
-        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
+      - name: Create the competition and config databases
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE config"
       - name: Flyway — V1 baseline, upgrade, repeat and validate
         run: |
           set -euo pipefail
-          for service in opportunity competition; do
+          for service in opportunity competition config; do
             fly() {
               docker run --rm --network host \
                 -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
@@ -313,12 +351,18 @@ jobs:
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/upgrade-verify.sql | grep -q "upgrade verified"
       - run: npm install
       - run: npm run build:shared
-      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service
-      - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
+      - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
+      - name: Config service integration tests
+        run: npm run test:integration -w @hamsu/config-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/config
       - name: Opportunity service integration tests
         run: npm run test:integration -w @hamsu/opportunity-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/opportunity
+          RABBITMQ_URL: amqp://hamsu:test@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Competition service integration tests
         run: npm run test:integration -w @hamsu/competition-service
         env:
@@ -334,10 +378,52 @@ jobs:
         run: |
           npm ci
           node src/lib/market-admin-policy.test.cjs
+          node src/lib/config-admin-policy.test.cjs
+
+  # The migration script of deploy-vps, from the versions of the release before.
+  marketplace-flyway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Deployment migration script with real PostgreSQL
+        run: bash infra/scripts/marketplace-flyway.integration.sh
+      - name: Access inventory with real PostgreSQL
+        run: bash infra/scripts/access-inventory.test.sh
+      - name: Release readiness with real PostgreSQL and RabbitMQ
+        run: bash infra/scripts/release-readiness.test.sh
+      - name: Storage credentials with the pinned object storage
+        run: bash infra/scripts/storage-access.test.sh
 
   # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
   # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
   # users; every credential is generated in the job and never printed.
+  service-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - run: npm install
+      - run: npm run build:shared
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - name: Service identities with real Keycloak and Vault
+        run: bash infra/scripts/service-identity.integration.sh
+
   admin-operator-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -416,9 +502,24 @@ jobs:
             -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
       - run: npm ci
         working-directory: admin
+      - name: Identity read role with real PostgreSQL
+        run: bash infra/scripts/identity-read-role.test.sh
       - name: Admin KYC and support commands
         working-directory: admin
         run: node src/lib/kyc-review.integration.test.cjs
+        env:
+          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
+          IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity
+      - name: Admin sessions, sign-out and a silent identity provider
+        if: always()
+        working-directory: admin
+        run: |
+          code=0
+          for t in admin-idp-outage.integration d133-idp-lookup-failclosed d133-singleton-failclosed.integration d133-session-gates.integration d133-report-auth.integration d133-secrets-surfaces.integration; do
+            echo "== $t"; node "src/lib/$t.test.cjs" || code=1
+          done
+          exit $code
         env:
           ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
           IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity

@@ -34,6 +34,9 @@ export type OpportunityRow = {
   withdrawal_deadline: Date | null;
   rule_version: string | null;
   bound_config_version_id: string | null;
+  /** Decision D-155: set once at publication. */
+  fee_conditions: Record<string, unknown> | null;
+  fee_config_version_id: string | null;
   parameters_locked_at: Date | null;
   submitted_at: Date | null;
   published_at: Date | null;
@@ -103,7 +106,8 @@ export const SELECT_COLUMNS = `
   transaction_currency, price_unit, quantity_unit, qcap::text, qmin::text, quantity_step::text, base_price::text,
   price_step::text, max_price_step::text, price_weight::text, quantity_weight::text, min_allocation_quantity::text,
   min_total_allocation::text, max_winner_count, full_completion_required, automatic_extension_enabled, start_time,
-  end_time, withdrawal_deadline, rule_version, bound_config_version_id, parameters_locked_at, submitted_at,
+  end_time, withdrawal_deadline, rule_version, bound_config_version_id, fee_conditions, fee_config_version_id,
+  parameters_locked_at, submitted_at,
   published_at, parent_opportunity_id, is_remainder, closure_reason, row_version::text, created_at, updated_at,
   category_id, product_id, template_version_id, specification_values, specification_snapshot, document_requirements,
   packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code, delivery_country,
@@ -159,6 +163,7 @@ export function opportunityView(row: OpportunityRow, viewerPartyId: string | nul
     endTime: iso(row.end_time),
     withdrawalDeadline: iso(row.withdrawal_deadline),
     ruleVersion: row.rule_version,
+    feeConditions: row.fee_conditions,
     parametersLockedAt: iso(row.parameters_locked_at),
     publishedAt: iso(row.published_at),
     isRemainder: row.is_remainder,
@@ -238,6 +243,8 @@ export function parameterPayload(row: OpportunityRow) {
     end_time: iso(row.end_time),
     withdrawal_deadline: iso(row.withdrawal_deadline),
     rule_version: row.rule_version,
+    // Decision D-155: the announced fee conditions and the configuration version they came from.
+    fee_conditions: row.fee_conditions,
     // Whether an offer needs the participant's compliance to be complete first (D-148).
     participant_compliance_required: participantComplianceRequired(row.specification_snapshot),
   };

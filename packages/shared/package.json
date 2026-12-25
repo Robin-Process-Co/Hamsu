@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/admin-command.test.cjs"
+    "test": "node --test test/admin-command.test.cjs test/keep-consumer.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

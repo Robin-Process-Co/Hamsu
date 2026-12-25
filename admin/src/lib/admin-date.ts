@@ -12,15 +12,17 @@ const ADMIN_TIME_ZONE = "Asia/Tehran";
 export interface AdminDateTimeOptions {
   /** Include seconds, for delivery and audit records where order within a minute matters. */
   seconds?: boolean;
+  /** English screen: Gregorian calendar and Latin digits (design-system.md §7.5). Tehran time either way. */
+  english?: boolean;
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
-function formatterFor(seconds: boolean): Intl.DateTimeFormat {
-  const key = seconds ? "s" : "m";
+function formatterFor(seconds: boolean, english = false): Intl.DateTimeFormat {
+  const key = `${seconds ? "s" : "m"}${english ? "e" : ""}`;
   let formatter = formatters.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat(ADMIN_LOCALE, {
+    formatter = new Intl.DateTimeFormat(english ? "en-GB" : ADMIN_LOCALE, {
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -40,7 +42,7 @@ export function formatAdminDateTime(value: string | null | undefined, options: A
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return formatterFor(Boolean(options.seconds)).format(date);
+  return formatterFor(Boolean(options.seconds), Boolean(options.english)).format(date);
 }
 
 const dateOnlyFormatter = new Intl.DateTimeFormat(ADMIN_LOCALE, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });

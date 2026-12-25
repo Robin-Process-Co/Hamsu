@@ -5,7 +5,7 @@ import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
 import {
   cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
-  runActivation, runEnd,
+  REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
 import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
 import { approveOpportunity, rejectOpportunity } from "../../src/opportunity/review";
@@ -284,18 +284,199 @@ test("Automatic Extension remainder: published directly, once per parent, no cha
   await assert.rejects(query("UPDATE opportunity SET automatic_extension_enabled = TRUE WHERE opportunity_id = $1", [child.opportunity_id]), /opportunity_remainder_no_chain/);
 });
 
-test("remainder: not published when the option is off, the schedule is unconfigured or a minimum cannot hold", async () => {
-  await fresh();
+test("remainder: not published when the option is off or a minimum cannot hold", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60 });
   const off = await active(actor(), { automaticExtensionEnabled: false });
   await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: off, remaining_quantity: "40" }));
-  const noSchedule = await active(actor(), { automaticExtensionEnabled: true });
-  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: noSchedule, remaining_quantity: "40" }));
-  await setConfig({ "remainder.start_delay_minutes": 30 });
   const tooSmall = await active(actor(), { automaticExtensionEnabled: true, minimumQuantity: "50" });
   await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: tooSmall, remaining_quantity: "40" }));
   assert.equal(await count("opportunity WHERE is_remainder"), 0);
+  assert.equal(await count("scheduled_job WHERE job_type = $1", [REMAINDER_JOB]), 0);
   const notes = await query<{ reason: string }>("SELECT reason FROM opportunity_state_history WHERE reason LIKE 'remainder_not_published%' ORDER BY occurred_at");
-  assert.deepEqual(notes.map((n) => n.reason.split(":")[1]), ["schedule_configuration_unavailable", "inherited_minimum_exceeds_remaining_quantity"]);
+  assert.deepEqual(notes.map((n) => n.reason.split(":")[1]), ["inherited_minimum_exceeds_remaining_quantity"]);
+});
+
+test("remainder D-158: starts 60 minutes after creation, runs for the parent's duration and the delay is configurable", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60 });
+  const first = await active(actor(), { automaticExtensionEnabled: true });
+  const before = Date.now();
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: first, remaining_quantity: "40" }));
+  const child = async (parent: string) => (await query<{ start_time: Date; end_time: Date; published_at: Date }>(
+    "SELECT start_time, end_time, published_at FROM opportunity WHERE parent_opportunity_id = $1", [parent]))[0];
+  const one = await child(first);
+  assert.equal(one.start_time.getTime() - one.published_at.getTime(), 60 * 60_000);
+  assert.ok(Math.abs(one.published_at.getTime() - before) < 30_000);
+  const parentRow = (await query<{ start_time: Date; end_time: Date }>("SELECT start_time, end_time FROM opportunity WHERE opportunity_id = $1", [first]))[0];
+  // A new opportunity with its own window; the parent's competition is not extended (D-025).
+  assert.equal(one.end_time.getTime() - one.start_time.getTime(), parentRow.end_time.getTime() - parentRow.start_time.getTime());
+
+  await setConfig({ "remainder.start_delay_minutes": 15 });
+  const second = await active(actor(), { automaticExtensionEnabled: true });
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: second, remaining_quantity: "40" }));
+  const two = await child(second);
+  assert.equal(two.start_time.getTime() - two.published_at.getTime(), 15 * 60_000);
+});
+
+test("remainder: unavailable or stale configuration leaves one durable pending operation that is retried without duplicates", async () => {
+  await fresh();
+  const parent = await active(actor(), { automaticExtensionEnabled: true });
+  const request = () => onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: parent, remaining_quantity: "40" }));
+  await request();
+  await request(); // redelivery
+  assert.equal(await count("opportunity WHERE is_remainder"), 0);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status = 'pending'", [REMAINDER_JOB, parent]), 1);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_pending:configuration_unavailable'", [parent]), 1);
+
+  // Still unavailable: the job fails and stays for the next attempt.
+  const job = await lease(REMAINDER_JOB, parent);
+  await assert.rejects(runRemainder(job, "w1"), /waiting for configuration/);
+  assert.equal(await count("opportunity WHERE is_remainder"), 0);
+  await query("UPDATE scheduled_job SET status = 'pending', lease_owner = NULL WHERE job_id = $1", [job.jobId]);
+
+  // The delay is published but synchronization is 900 s old: still waiting.
+  await setConfig({ "remainder.start_delay_minutes": 60 });
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp() - interval '900 seconds'");
+  const stale = await lease(REMAINDER_JOB, parent);
+  await assert.rejects(runRemainder(stale, "w1"), /waiting for configuration/);
+  await query("UPDATE scheduled_job SET status = 'pending', lease_owner = NULL WHERE job_id = $1", [stale.jobId]);
+
+  // Recovery.
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp()");
+  await runRemainder(await lease(REMAINDER_JOB, parent), "w1");
+  assert.equal(await count("opportunity WHERE parent_opportunity_id = $1", [parent]), 1);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status IN ('pending', 'leased')", [REMAINDER_JOB]), 0);
+  // A late duplicate of the event or the job changes nothing.
+  await request();
+  assert.equal(await count("opportunity WHERE parent_opportunity_id = $1", [parent]), 1);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status IN ('pending', 'leased')", [REMAINDER_JOB]), 0);
+});
+
+const feeOf = async (id: string) => (await query<{ fee_conditions: Record<string, unknown> | null; fee_config_version_id: string | null }>(
+  "SELECT fee_conditions, fee_config_version_id FROM opportunity WHERE opportunity_id = $1", [id]))[0];
+const versionOf = async (key: string) => (await query<{ config_version_id: string }>("SELECT config_version_id FROM config_local_read_model WHERE setting_key = $1", [key]))[0].config_version_id;
+
+test("fee conditions D-155: bound at publication, announced in the event, unchanged by later configuration, activation and allocation", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60 });
+  const organizer = actor();
+  const id = await pendingOpportunity(organizer, { automaticExtensionEnabled: true });
+  // Before publication nothing is bound: a change made now applies to this opportunity.
+  assert.deepEqual(await feeOf(id), { fee_conditions: null, fee_config_version_id: null });
+  await setConfig({ "fees.fixed_percent": "1.5", "allocation.response_deadline_hours": "12" });
+  const boundVersion = await versionOf("fees.tariff_model");
+  await approveOpportunity(id, "approver-1", null);
+  const bound = await feeOf(id);
+  assert.deepEqual(
+    [bound.fee_conditions!.tariffModel, bound.fee_conditions!.fixedPercent, bound.fee_conditions!.responseDeadlineHours, bound.fee_conditions!.signatureDeadlineHours, bound.fee_config_version_id],
+    ["fixed", "1.5", "12", "24", boundVersion],
+  );
+  const [event] = await events("opportunity.published", id);
+  assert.deepEqual(event.fee_conditions, bound.fee_conditions);
+
+  // After publication: a later version changes nothing for this opportunity.
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "3", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1" });
+  assert.deepEqual(await feeOf(id), bound);
+  // During the Active competition (D-069 lock for the other parameters) and after it ends.
+  await shiftSchedule(id, -1000, 3_600_000);
+  await runActivation(await lease(ACTIVATE_JOB, id), "w1");
+  await setConfig({ "fees.fixed_percent": "4" });
+  assert.deepEqual(await feeOf(id), bound);
+  const locked = (await query<{ published_parameters: { fee_conditions: unknown } }>("SELECT published_parameters FROM opportunity WHERE opportunity_id = $1", [id]))[0];
+  assert.deepEqual(locked.published_parameters.fee_conditions, bound.fee_conditions);
+  // The database refuses a rewrite.
+  await assert.rejects(query("UPDATE opportunity SET fee_conditions = '{}'::jsonb WHERE opportunity_id = $1", [id]), /bound and cannot change/);
+
+  // An opportunity published now takes the new conditions.
+  const later = await published(actor());
+  assert.equal((await feeOf(later)).fee_conditions!.fixedPercent, "4");
+
+  // A remainder is a new publication: it binds the conditions in force when it is created, not the parent's.
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: "40" }));
+  const child = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM opportunity WHERE parent_opportunity_id = $1", [id]))[0];
+  assert.equal((await feeOf(child.opportunity_id)).fee_conditions!.fixedPercent, "4");
+  assert.deepEqual(await feeOf(id), bound);
+});
+
+test("tariff D-159: an incomplete Tiered model refuses publication, Fixed is never substituted; a complete one is bound as published", async () => {
+  await fresh({ "fees.tariff_model": "tiered" });
+  const id = await pendingOpportunity(actor());
+  assert.equal(await code(approveOpportunity(id, "approver-1", null)), "CONFIGURATION_UNAVAILABLE");
+  assert.equal(await state(id), "Pending approval");
+  assert.deepEqual(await feeOf(id), { fee_conditions: null, fee_config_version_id: null });
+  assert.equal(await count("opportunity_approval WHERE opportunity_id = $1", [id]), 0); // the refused approval left nothing behind
+
+  await setConfig({ "fees.tiered_schedule": [{ upTo: "1000", percent: "2" }, { upTo: null, percent: "1" }] });
+  assert.equal(await code(approveOpportunity(id, "approver-1", null)), "CONFIGURATION_UNAVAILABLE"); // window still missing
+  await setConfig({ "fees.tiered_window_days": 30 });
+  await approveOpportunity(id, "approver-1", null);
+  const bound = (await feeOf(id)).fee_conditions!;
+  assert.deepEqual([bound.tariffModel, bound.fixedPercent, bound.tieredWindowDays, bound.tieredSchedule],
+    ["tiered", null, 30, [{ upTo: "1000", percent: "2" }, { upTo: null, percent: "1" }]]);
+
+  await setConfig({ "fees.tariff_model": "fixed" });
+  await query("DELETE FROM config_local_read_model WHERE setting_key = 'fees.fixed_percent'");
+  const noRate = await pendingOpportunity(actor());
+  assert.equal(await code(approveOpportunity(noRate, "approver-1", null)), "CONFIGURATION_UNAVAILABLE");
+});
+
+test("duration D-158: 240 and 1440 minutes are accepted at the exact boundaries, one minute outside is refused", async () => {
+  await fresh({ "policy.min_duration_minutes": 240, "policy.max_duration_minutes": 1440 });
+  const organizer = actor();
+  const attempt = async (minutes: number) => {
+    const start = Date.now() + 5 * 3_600_000;
+    const draft = await createDraft(organizer, draftInput({ startTime: new Date(start).toISOString(), endTime: new Date(start + minutes * 60_000).toISOString() }));
+    return code(submitDraft(organizer, draft.opportunityId, draft.rowVersion));
+  };
+  assert.deepEqual([await attempt(239), await attempt(240), await attempt(1440), await attempt(1441)],
+    ["DURATION_OUT_OF_RANGE", "ok", "ok", "DURATION_OUT_OF_RANGE"]);
+  // The range is duration, not lead time: a start five hours ahead with a four-hour window passes both.
+  await query("DELETE FROM config_local_read_model WHERE setting_key = 'policy.max_duration_minutes'");
+  assert.equal(await attempt(240), "CONFIGURATION_UNAVAILABLE");
+});
+
+test("outage D-157: at 900 s publication and activation stop, bound work continues, recovery restores them", async () => {
+  await fresh();
+  const running = await active(actor());
+  const waiting = await published(actor());
+  const pending = await pendingOpportunity(actor());
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp() - interval '895 seconds'");
+  const justInTime = await pendingOpportunity(actor());
+  assert.equal((await approveOpportunity(justInTime, "approver-1", null)).state, "Published");
+
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp() - interval '900 seconds'");
+  assert.equal(await code(approveOpportunity(pending, "approver-1", null)), "CONFIGURATION_STALE");
+  assert.equal(await state(pending), "Pending approval");
+  await shiftSchedule(waiting, -1000, 3_600_000);
+  const job = await lease(ACTIVATE_JOB, waiting);
+  await assert.rejects(runActivation(job, "w1"), (e: DomainError) => e.code === "CONFIGURATION_STALE");
+  assert.equal(await state(waiting), "Published");
+  // An Active competition keeps its bound rules and still ends on time.
+  await forceEndNow(running);
+  await runEnd(await lease(END_JOB, running), "w1");
+  assert.equal(await state(running), "Ended");
+  // Document authorization and other controls are not relaxed: drafts still need a valid session actor.
+  assert.equal(await code(updateDraft(actor(), pending, "1", { title: "x" })), "NOT_FOUND");
+
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp()");
+  await query("UPDATE scheduled_job SET status = 'pending', lease_owner = NULL WHERE job_id = $1", [job.jobId]);
+  await runActivation(await lease(ACTIVATE_JOB, waiting), "w1");
+  assert.equal(await state(waiting), "Active");
+  assert.equal((await approveOpportunity(pending, "approver-1", null)).state, "Published");
+});
+
+test("daily limit D-158: the platform day is the Asia/Tehran calendar day, not the server's or UTC's", async () => {
+  await fresh({ "publishing.platform_timezone": "Asia/Tehran" });
+  const organizer = actor();
+  await published(organizer);
+  const day = await query<{ platform_day: string; tehran: string }>(
+    `SELECT platform_day::text, (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS tehran
+       FROM organizer_publication_day WHERE organizer_party_id = $1`, [organizer.partyId]);
+  assert.equal(day[0].platform_day, day[0].tehran);
+  // 20:30 UTC is 00:00 in Tehran (UTC+03:30): the calendar day changes there, whatever the server zone.
+  const edge = await query<{ before: string; after: string; utc: string }>(
+    `SELECT (timestamptz '2026-12-24 20:29:59+00' AT TIME ZONE 'Asia/Tehran')::date::text AS before,
+            (timestamptz '2026-12-24 20:30:00+00' AT TIME ZONE 'Asia/Tehran')::date::text AS after,
+            (timestamptz '2026-12-24 20:30:00+00' AT TIME ZONE 'UTC')::date::text AS utc`);
+  assert.deepEqual(edge[0], { before: "2026-12-24", after: "2026-12-25", utc: "2026-12-24" });
 });
 
 test("marketplace: only published and active opportunities; filters, sort and cursor pagination", async () => {

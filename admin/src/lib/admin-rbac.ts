@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { query } from "./admin-db";
+import { query, withAdminTransaction } from "./admin-db";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
 
@@ -36,6 +36,18 @@ export const CATALOG_PUBLISH = "catalog:publish";
 /** Permission Catalog key — review opportunity documents before publication (D-149). */
 export const OPPORTUNITY_DOCUMENT_REVIEW = "opportunity_document:review";
 
+/** Permission Catalog key — view settings, drafts, published versions, audit and synchronization status (D-154). */
+export const CONFIG_VIEW = "config:view";
+
+/** Permission Catalog key — create, edit, submit and withdraw configuration drafts (D-154). */
+export const CONFIG_MANAGE = "config:manage";
+
+/** Permission Catalog key — approve or reject a configuration draft written by someone else (D-154). */
+export const CONFIG_APPROVE = "config:approve";
+
+/** Permission Catalog key — publish approved configuration drafts as a new version (D-154). */
+export const CONFIG_PUBLISH = "config:publish";
+
 /**
  * Keys that may be explicitly granted via the permission-management page.
  * Holding a grantable key does not authorize administering grants.
@@ -53,6 +65,11 @@ export const GRANTABLE_PERMISSION_KEYS: readonly string[] = [
   CATALOG_MANAGE,
   CATALOG_PUBLISH,
   OPPORTUNITY_DOCUMENT_REVIEW,
+  // D-154: grant-only and independent of each other. Absent from the day-one defaults below.
+  CONFIG_VIEW,
+  CONFIG_MANAGE,
+  CONFIG_APPROVE,
+  CONFIG_PUBLISH,
 ];
 
 /** Day-one defaults for built-in `super_admin` (`rbac.md` §15). Not granted by other titles. */
@@ -349,24 +366,28 @@ export async function grantPermission(input: {
   }
 
   const grantId = randomUUID();
-  await query(
-    `INSERT INTO admin_permission_grant (
-       grant_id, grantee_keycloak_user_id, permission_key,
-       granted_by_keycloak_user_id, granted_at, revoked_at
-     ) VALUES ($1,$2,$3,$4,NOW(),NULL)`,
-    [grantId, grantee, input.permissionKey, input.actor.keycloakUserId],
-  );
+  // The grant and its audit record are written together or not at all.
+  await withAdminTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO admin_permission_grant (
+         grant_id, grantee_keycloak_user_id, permission_key,
+         granted_by_keycloak_user_id, granted_at, revoked_at
+       ) VALUES ($1,$2,$3,$4,NOW(),NULL)`,
+      [grantId, grantee, input.permissionKey, input.actor.keycloakUserId],
+    );
 
-  await writeAdminAudit({
-    adminActorId: input.actor.keycloakUserId,
-    action: "admin.permission.grant",
-    status: "success",
-    targetResourceId: `${input.permissionKey}:${grantee}`,
-    ipAddress: input.ipAddress,
-    detail: {
-      permissionKey: input.permissionKey,
-      granteeKeycloakUserId: grantee,
-    },
+    await writeAdminAudit({
+      adminActorId: input.actor.keycloakUserId,
+      action: "admin.permission.grant",
+      status: "success",
+      targetResourceId: `${input.permissionKey}:${grantee}`,
+      ipAddress: input.ipAddress,
+      detail: {
+        permissionKey: input.permissionKey,
+        granteeKeycloakUserId: grantee,
+      },
+      client,
+    });
   });
 
   return {
@@ -387,30 +408,33 @@ export async function revokePermission(input: {
   if (!(await sessionIsSuperAdminSingleton(input.actor))) {
     throw new Error("FORBIDDEN_GRANT_ADMIN");
   }
-  const { rows } = await query<{
-    grant_id: string;
-    permission_key: string;
-    grantee_keycloak_user_id: string;
-  }>(
-    `UPDATE admin_permission_grant
-     SET revoked_at = NOW()
-     WHERE grant_id = $1 AND revoked_at IS NULL
-     RETURNING grant_id, permission_key, grantee_keycloak_user_id`,
-    [input.grantId],
-  );
-  const row = rows[0];
-  if (!row) throw new Error("GRANT_NOT_FOUND");
+  await withAdminTransaction(async (client) => {
+    const { rows } = await client.query<{
+      grant_id: string;
+      permission_key: string;
+      grantee_keycloak_user_id: string;
+    }>(
+      `UPDATE admin_permission_grant
+       SET revoked_at = NOW()
+       WHERE grant_id = $1 AND revoked_at IS NULL
+       RETURNING grant_id, permission_key, grantee_keycloak_user_id`,
+      [input.grantId],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("GRANT_NOT_FOUND");
 
-  await writeAdminAudit({
-    adminActorId: input.actor.keycloakUserId,
-    action: "admin.permission.revoke",
-    status: "success",
-    targetResourceId: `${row.permission_key}:${row.grantee_keycloak_user_id}`,
-    ipAddress: input.ipAddress,
-    detail: {
-      permissionKey: row.permission_key,
-      granteeKeycloakUserId: row.grantee_keycloak_user_id,
-      grantId: row.grant_id,
-    },
+    await writeAdminAudit({
+      adminActorId: input.actor.keycloakUserId,
+      action: "admin.permission.revoke",
+      status: "success",
+      targetResourceId: `${row.permission_key}:${row.grantee_keycloak_user_id}`,
+      ipAddress: input.ipAddress,
+      detail: {
+        permissionKey: row.permission_key,
+        granteeKeycloakUserId: row.grantee_keycloak_user_id,
+        grantId: row.grant_id,
+      },
+      client,
+    });
   });
 }

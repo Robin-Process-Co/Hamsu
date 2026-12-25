@@ -4,11 +4,13 @@ import type { PoolClient } from "pg";
 import { fromNumeric, parseDecimal } from "../domain/decimal";
 import type { EventHandler } from "../infra/amqp";
 import { CONFIG_KEYS, readConfig, requireConfig } from "../infra/config";
+import { requireSynchronizedConfig } from "../infra/config-sync";
 import { query, withTransaction } from "../infra/db";
-import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
+import { badRequest, conflict, DomainError, notFound, unavailable } from "../infra/errors";
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { currentFeeConditions, feeConditionColumns } from "./fee-conditions";
 import { ownerView, parameterPayload, SELECT_COLUMNS, type OpportunityRow } from "./model";
 import {
   ACTIVATE_JOB, announcePublished, dbNow, END_JOB, loadOpportunity, recordHistory, transition, type TransitionActor,
@@ -126,6 +128,9 @@ export async function runActivation(job: Job, workerId: string): Promise<void> {
     if (!row || row.state !== "Published") return finishJob(db, job, workerId);
     const now = await dbNow(db);
     if (now.getTime() < row.start_time!.getTime()) throw new Error("Activation job ran before the scheduled start");
+    // Decision D-157: no activation on configuration that was not confirmed recently. The job
+    // stays pending and runs again after synchronization recovers.
+    await requireSynchronizedConfig(db);
 
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
     if (typeof rules.value !== "string" || !rules.value) throw new Error("competition.rule_version is not valid");
@@ -211,25 +216,28 @@ export const onClosedAllocated: EventHandler = async (envelope) => {
   });
 };
 
+export const REMAINDER_JOB = "opportunity_remainder";
+
 /**
  * Automatic Extension remainder (Decisions D-008–D-010): one new opportunity for the
  * remaining quantity, created directly in `Published`, never from a remainder itself and
- * never twice for one parent. It does not consume the organizer's daily quota.
+ * never twice for one parent. It does not consume the organizer's daily quota and it is a
+ * new opportunity, not an extension of the parent's competition (Decision D-025).
  *
- * The remainder's schedule is not defined by the documents. It starts the published delay
- * after creation and runs for the parent's duration; without that published delay nothing
- * is created. A remainder whose inherited minimums cannot hold for the remaining quantity
- * is not published either. Both cases are recorded on the parent's history.
+ * It starts the published delay after creation (Decision D-158) and runs for the parent's
+ * duration. As a new publication it binds the fee conditions in force when it is created
+ * (Decision D-155). A remainder whose inherited minimums cannot hold for the remaining
+ * quantity is not published; that is recorded on the parent's history.
+ *
+ * When the configuration it needs is missing or stale the request is not dropped:
+ * `config_unavailable` is returned and the caller keeps a pending job that tries again.
  */
-export const onRemainderRequested: EventHandler = async (envelope) => {
-  const parentId = idOf(envelope.payload);
-  const remaining = parseDecimal(String(envelope.payload.remaining_quantity ?? ""));
-  if (!remaining || !remaining.isPositive()) throw new Error("Event has no remaining_quantity");
-  await withTransaction(async (db) => {
+async function createRemainder(db: PoolClient, parentId: string, remaining: NonNullable<ReturnType<typeof parseDecimal>>): Promise<"done" | "config_unavailable"> {
+  {
     const parent = await loadOpportunity(db, parentId, true);
-    if (!parent || parent.is_remainder || !parent.automatic_extension_enabled) return;
+    if (!parent || parent.is_remainder || !parent.automatic_extension_enabled) return "done";
     const existing = await query("SELECT 1 FROM opportunity WHERE parent_opportunity_id = $1", [parentId], db);
-    if (existing.length > 0) return;
+    if (existing.length > 0) return "done";
 
     const skip = async (reason: string) => {
       const noted = await query(
@@ -238,6 +246,7 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
         db,
       );
       if (noted.length === 0) await recordHistory(db, parentId, parent.state, parent.state, SYSTEM, reason);
+      return "done" as const;
     };
     const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
       .some((value) => fromNumeric(value)?.gt(remaining));
@@ -245,14 +254,26 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
     if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
       return skip("remainder_not_published:remaining_quantity_off_grid");
     }
-    const delay = await readConfig<unknown>(CONFIG_KEYS.remainderStartDelayMinutes, db);
-    const delayMinutes = Number(delay?.value);
-    if (!delay || !Number.isFinite(delayMinutes) || delayMinutes < 0) {
-      return skip("remainder_not_published:schedule_configuration_unavailable");
-    }
-    const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-
     const now = await dbNow(db);
+    let delayMinutes: number;
+    let rules: { value: unknown };
+    let fees: Awaited<ReturnType<typeof currentFeeConditions>>;
+    try {
+      await requireSynchronizedConfig(db);
+      const delay = await readConfig<unknown>(CONFIG_KEYS.remainderStartDelayMinutes, db);
+      delayMinutes = Number(delay?.value);
+      if (!delay || !Number.isFinite(delayMinutes) || delayMinutes < 0) {
+        throw unavailable("CONFIGURATION_UNAVAILABLE", "The remainder start delay is not published");
+      }
+      rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
+      if (typeof rules.value !== "string" || !rules.value) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
+      fees = await currentFeeConditions(db, now);
+    } catch (err) {
+      if (!(err instanceof DomainError) || err.getStatus() !== 503) throw err;
+      await skip("remainder_pending:configuration_unavailable");
+      return "config_unavailable";
+    }
+
     const start = new Date(now.getTime() + Math.round(delayMinutes * 60000));
     const duration = parent.end_time!.getTime() - parent.start_time!.getTime();
     const end = new Date(start.getTime() + duration);
@@ -267,6 +288,7 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
           max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
           max_winner_count, full_completion_required, automatic_extension_enabled, start_time, end_time,
           withdrawal_deadline, rule_version, published_at, parent_opportunity_id, is_remainder, created_at, updated_at,
+          fee_conditions, fee_config_version_id,
           category_id, product_id, template_version_id, specification_values, specification_snapshot,
           document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
           delivery_country, delivery_province, delivery_city, delivery_location, delivery_start, delivery_end,
@@ -275,7 +297,7 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
               transaction_currency, price_unit, quantity_unit, $2, qmin, quantity_step, base_price, price_step,
               max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
               max_winner_count, full_completion_required, FALSE, $3, $4, $5, $6, $7, opportunity_id, TRUE,
-              clock_timestamp(), clock_timestamp(),
+              clock_timestamp(), clock_timestamp(), $9::jsonb, $10::uuid,
               -- The remainder keeps the parent's bound specification and terms unchanged (D-010, D-146).
               category_id, product_id, template_version_id, specification_values, specification_snapshot,
               document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
@@ -285,10 +307,10 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
        ON CONFLICT (parent_opportunity_id) DO NOTHING
        RETURNING ${SELECT_COLUMNS}`,
       [id, remaining.toDecimal(), start.toISOString(), end.toISOString(), withdrawal?.toISOString() ?? null,
-        String(rules.value), now.toISOString(), parentId],
+        String(rules.value), now.toISOString(), parentId, ...Object.values(feeConditionColumns(fees))],
       db,
     );
-    if (!rows[0]) return;
+    if (!rows[0]) return "done";
     await inheritDocuments(db, parentId, id);
     // D-010 audit: parent reference, trigger and the reason human approval was skipped.
     await recordHistory(
@@ -296,8 +318,41 @@ export const onRemainderRequested: EventHandler = async (envelope) => {
       `automatic_extension_remainder; parent=${parentId}; human approval skipped under D-010 (option approved with the parent)`,
     );
     await announcePublished(db, rows[0], SYSTEM);
+    return "done";
+  }
+}
+
+function remainingQuantity(value: unknown) {
+  const remaining = parseDecimal(String(value ?? ""));
+  if (!remaining || !remaining.isPositive()) throw new Error("Event has no remaining_quantity");
+  return remaining;
+}
+
+export const onRemainderRequested: EventHandler = async (envelope) => {
+  const parentId = idOf(envelope.payload);
+  const remaining = remainingQuantity(envelope.payload.remaining_quantity);
+  await withTransaction(async (db) => {
+    if ((await createRemainder(db, parentId, remaining)) === "done") return;
+    // Durable pending operation: one job per parent, retried until the configuration is back.
+    const waiting = await query(
+      "SELECT 1 FROM scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status IN ('pending', 'leased')",
+      [REMAINDER_JOB, parentId], db,
+    );
+    if (waiting.length === 0) {
+      await scheduleJob(db, { jobType: REMAINDER_JOB, aggregateId: parentId, payload: { remaining_quantity: remaining.toDecimal() }, runAt: await dbNow(db) });
+    }
   });
 };
+
+/** Retries a remainder that waited for configuration. Throwing keeps the job pending for the next attempt. */
+export async function runRemainder(job: Job, workerId: string): Promise<void> {
+  const outcome = await withTransaction(async (db) => {
+    const result = await createRemainder(db, job.aggregateId!, remainingQuantity(job.payload.remaining_quantity));
+    if (result === "done") await finishJob(db, job, workerId);
+    return result;
+  });
+  if (outcome !== "done") throw new Error("remainder is waiting for configuration");
+}
 
 /**
  * Decision D-151: records who holds a finalized allocation, so that party alone is shown the

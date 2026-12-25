@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { query, withAdminTransaction } from "./admin-db";
-import { writeAdminAudit } from "./admin-audit";
+import { reportLostRecord, writeAdminAudit } from "./admin-audit";
 import { openSealed, seal } from "./crypto-box";
 import {
   clearIdpRequiredActions,
@@ -16,6 +16,8 @@ import {
   resetUserPassword,
   verifyAdminPassword,
 } from "./admin-idp";
+import { PASSWORD_OUTCOME_UNKNOWN } from "./panel-write";
+import { keepSessionAlive } from "./operator-token";
 import { generateTotpSecret, totpOtpauthUrl, verifyTotp } from "./totp";
 
 export type SessionState = "setup_password" | "setup_totp" | "active";
@@ -53,7 +55,9 @@ export async function ensureSingletonRow(input: {
   try {
     supers = await listSuperAdminUsers();
   } catch (err) {
-    const code = (err as { code?: string }).code || "IDP_SUPER_ADMIN_LIST_FAILED";
+    // A timeout carries a numeric code of its own.
+    const given = (err as { code?: unknown }).code;
+    const code = typeof given === "string" ? given : "IDP_SUPER_ADMIN_LIST_FAILED";
     throw Object.assign(
       new Error("Unable to verify Super Admin singleton against Admin IdP"),
       { code },
@@ -691,10 +695,11 @@ export async function loadSession(
     last_activity_at: Date;
     revoked_at: Date | null;
     access_token_ciphertext: string | null;
+    renewable: boolean;
     username: string | null;
   }>(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
-            revoked_at, access_token_ciphertext, username
+            revoked_at, access_token_ciphertext, refresh_token_ciphertext IS NOT NULL AS renewable, username
      FROM admin_auth_session WHERE session_id = $1`,
     [sid],
   );
@@ -733,7 +738,12 @@ export async function loadSession(
     if (!row.username || row.state !== "active") return null;
     username = row.username;
     if (!allowSessionTestFixture()) {
-      const idpUser = await findUserById(row.keycloak_user_id);
+      let idpUser;
+      try {
+        idpUser = await findUserById(row.keycloak_user_id);
+      } catch {
+        return null; // Refused while the account cannot be checked; the session itself is kept.
+      }
       if (!idpUser || !idpUser.enabled) {
         await revokeSessionRow(sid);
         return null;
@@ -743,19 +753,28 @@ export async function loadSession(
     }
   }
 
-  await query(
+  let accessToken = row.access_token_ciphertext ? openSealed(row.access_token_ciphertext) : null;
+  if (row.renewable) {
+    const kept = await keepSessionAlive(sid, accessToken);
+    if ("ended" in kept) {
+      await revokeSessionRow(sid);
+      return null;
+    }
+    accessToken = kept.token;
+  }
+
+  const { rowCount } = await query(
     `UPDATE admin_auth_session SET last_activity_at = NOW() WHERE session_id = $1 AND revoked_at IS NULL`,
     [sid],
   );
+  if (!rowCount) return null; // Signed out while this request was running.
 
   return {
     sessionId: row.session_id,
     keycloakUserId: row.keycloak_user_id,
     username,
     state: row.state,
-    accessToken: row.access_token_ciphertext
-      ? openSealed(row.access_token_ciphertext)
-      : null,
+    accessToken,
   };
 }
 
@@ -798,16 +817,44 @@ export async function changePassword(input: {
     password: input.currentPassword,
   });
   if (!verify.ok) {
-    return { ok: false, code: "INVALID_CREDENTIALS", message: "Current password is incorrect" };
+    if (verify.code === "IDP_UNAVAILABLE") return verify;
+    return { ok: false, code: "INVALID_CREDENTIALS", message: "رمز عبور فعلی نادرست است." };
   }
 
+  const unconfirmed = {
+    ok: false,
+    code: "OUTCOME_UNKNOWN",
+    message: PASSWORD_OUTCOME_UNKNOWN,
+  } as const;
   try {
     await resetUserPassword(input.session.keycloakUserId, input.newPassword);
   } catch (err) {
-    if ((err as { code?: string }).code !== "PASSWORD_POLICY") throw err;
+    if ((err as { code?: string }).code !== "PASSWORD_POLICY") return unconfirmed;
     return { ok: false, code: "VALIDATION", message: PASSWORD_POLICY_MESSAGE };
   }
+  // From here on the password has changed: no failure below may be reported as "not changed".
+  try {
+    return await finishPasswordChange(input);
+  } catch {
+    return unconfirmed; // The step stays open: older sessions may still exist.
+  }
+}
+
+/** What follows an accepted new password: every older session ends, and the setup session goes on. */
+async function finishPasswordChange(input: { session: AdminSession; newPassword: string }): Promise<{ ok: true }> {
+  // Dropped before the sign-out, so that a page read in between has nothing to renew.
+  await query(
+    `UPDATE admin_auth_session SET access_token_ciphertext = NULL, refresh_token_ciphertext = NULL
+     WHERE session_id = $1`,
+    [input.session.sessionId],
+  );
   await logoutAllUserSessions(input.session.keycloakUserId);
+  // Keep this setup session; revoke others, before the step counts as done.
+  await query(
+    `UPDATE admin_auth_session SET revoked_at = NOW()
+     WHERE keycloak_user_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
+    [input.session.keycloakUserId, input.session.sessionId],
+  );
 
   await query(
     `UPDATE admin_super_admin_singleton
@@ -815,24 +862,30 @@ export async function changePassword(input: {
      WHERE keycloak_user_id = $1`,
     [input.session.keycloakUserId],
   );
-  await query(
+  // The sign-out above ended the tokens of this setup session as well. It continues with those of
+  // the new password; otherwise the first command after setup would find no session to act in.
+  const renewed = await passwordGrant({
+    username: input.session.username,
+    password: input.newPassword,
+  }).catch(() => null);
+  const tokens = renewed?.ok ? renewed.tokens : null;
+  const stored = await query(
     `UPDATE admin_auth_session SET state = 'setup_totp',
-      access_token_ciphertext = NULL, refresh_token_ciphertext = NULL
-     WHERE session_id = $1`,
-    [input.session.sessionId],
+      access_token_ciphertext = $2, refresh_token_ciphertext = $3
+     WHERE session_id = $1 AND revoked_at IS NULL RETURNING session_id`,
+    [
+      input.session.sessionId,
+      tokens?.access_token ? seal(tokens.access_token) : null,
+      tokens?.refresh_token ? seal(tokens.refresh_token) : null,
+    ],
   );
-  // Keep this setup session; revoke others.
-  await query(
-    `UPDATE admin_auth_session SET revoked_at = NOW()
-     WHERE keycloak_user_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
-    [input.session.keycloakUserId, input.session.sessionId],
-  );
+  if (stored.rows.length === 0 && tokens?.refresh_token) await logoutRefreshToken(tokens.refresh_token);
 
   await writeAdminAudit({
     adminActorId: input.session.keycloakUserId,
     action: "admin.setup.password_change",
     status: "success",
-  });
+  }).catch(reportLostRecord("admin.setup.password_change"));
   return { ok: true };
 }
 
@@ -912,9 +965,7 @@ export async function verifyTotpEnrollment(input: {
     return {
       ok: false,
       code: "IDP_OTP_REGISTER_FAILED",
-      message: `Authenticator code was valid but Admin IdP could not store the TOTP credential (${String(
-        (err as Error)?.message || err,
-      ).slice(0, 220)})`,
+      message: "کد درست بود، اما ثبت آن در سامانهٔ هویت تأیید نشد. در همین صفحه کد تازهٔ برنامه را دوباره وارد کنید.",
     };
   }
   await query(
@@ -944,29 +995,57 @@ export async function verifyTotpEnrollment(input: {
   return { ok: true };
 }
 
-export async function logoutSession(session: AdminSession | null): Promise<void> {
-  if (!session) return;
-  const { rows } = await query<{ refresh_token_ciphertext: string | null }>(
-    `SELECT refresh_token_ciphertext FROM admin_auth_session WHERE session_id = $1`,
-    [session.sessionId],
+/** `null`: the panel held nothing to end at the identity provider. */
+export type SignOutResult = { identityProviderSignedOut: boolean | null };
+
+/**
+ * Ends a panel session by its id. It needs no valid session and no answer from the identity
+ * provider: during an outage an operator must still be able to leave. The provider's session is
+ * ended afterwards, and the result says whether the provider confirmed that.
+ */
+export async function endSession(sessionId: string | undefined | null): Promise<SignOutResult> {
+  const sid = String(sessionId || "").trim();
+  if (!SESSION_ID_RE.test(sid)) return { identityProviderSignedOut: null };
+  const { rows } = await query<{ keycloak_user_id: string; refresh_token_ciphertext: string | null }>(
+    `UPDATE admin_auth_session SET revoked_at = COALESCE(revoked_at, NOW())
+     WHERE session_id = $1 RETURNING keycloak_user_id, refresh_token_ciphertext`,
+    [sid],
   );
-  const sealed = rows[0]?.refresh_token_ciphertext;
-  if (sealed) {
+  const row = rows[0];
+  if (!row) return { identityProviderSignedOut: null };
+  let identityProviderSignedOut: boolean | null = null;
+  if (row.refresh_token_ciphertext) {
     try {
-      await logoutRefreshToken(openSealed(sealed));
+      identityProviderSignedOut = await logoutRefreshToken(openSealed(row.refresh_token_ciphertext));
     } catch {
-      /* ignore */
+      identityProviderSignedOut = false;
     }
   }
-  await query(
-    `UPDATE admin_auth_session SET revoked_at = NOW() WHERE session_id = $1`,
-    [session.sessionId],
-  );
+  // The session is over; a lost audit row must not be reported as a failed sign-out.
   await writeAdminAudit({
-    adminActorId: session.keycloakUserId,
+    adminActorId: row.keycloak_user_id,
     action: "admin.logout",
     status: "success",
-  });
+    detail: { panelSession: "ended", identityProvider: identityProviderSignedOut === null ? "none" : identityProviderSignedOut ? "confirmed" : "unconfirmed" },
+  }).catch(() => console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action: "admin.logout" })));
+  return { identityProviderSignedOut };
+}
+
+export async function logoutSession(session: AdminSession | null): Promise<SignOutResult> {
+  return endSession(session?.sessionId);
+}
+
+/**
+ * Asks the identity provider whether the operator's account still exists and is enabled, for writes
+ * the panel makes itself. Commands to a service prove the same with their operator token.
+ */
+export async function operatorStanding(session: AdminSession): Promise<"confirmed" | "refused" | "unavailable"> {
+  if (allowSessionTestFixture()) return "confirmed";
+  try {
+    return (await findUserById(session.keycloakUserId))?.enabled ? "confirmed" : "refused";
+  } catch {
+    return "unavailable";
+  }
 }
 
 export async function assertNotPromoteSecondSuperAdmin(candidateUserId: string): Promise<void> {

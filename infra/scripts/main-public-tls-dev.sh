@@ -3,7 +3,8 @@
 #   TLS_PROFILE=main  (default): https://app-hamsu.com/ (D-135)
 #   TLS_PROFILE=admin           : https://norvex407.site/ (Admin domain decision), via admin-public-tls-dev.sh
 # check: DNS only. prepare: edge files, no certbot. issue: certificate after DNS matches.
-# legacy-redirect (admin only): send the old sslip Admin hostname to the canonical one.
+# refresh: re-render the HTTP and HTTPS servers from the templates, for the canonical name only.
+# No other public name is ever rendered: retired and unknown names are refused by edge.conf.
 # A profile never touches the other plane's hostname, certificate, or containers.
 # Does not print environment values or private keys.
 set -euo pipefail
@@ -35,15 +36,8 @@ tls_init() {
     echo "BLOCKER: ${prefix}_PUBLIC_HOST does not match the approved host"
     return 2
   fi
-  # Previous development hostname kept for transition (Admin only).
-  LEGACY_HOST="$(awk -F= -v k="${prefix}_LEGACY_HOST" '$1==k {print $2}' "$CONFIG_FILE")"
   PLANE="$plane"
   PLACEHOLDER="__${prefix}_PUBLIC_HOST__"
-  if [[ "$plane" == main ]]; then
-    TRANSITION_RE='server_name app\..*\.sslip\.io;'
-  else
-    TRANSITION_RE='server_name admin\..*\.sslip\.io;'
-  fi
   MAIN_HOST="$cfg_host"
   APPROVED_IPV4="$cfg_ip"
   if ! [[ "$APPROVED_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
@@ -475,28 +469,15 @@ https_is_live() {
   grep -q "server_name ${MAIN_HOST};" "$HTTPS_CONF" || return 1
 }
 
-# The development sslip HTTPS server must stay up until the canonical
-# certificate is active. A missing app-hamsu.com certificate is not a reason
-# to replace that working server with the disabled stub.
+# A working server of the canonical name is kept. A file that serves only another name is not.
 main_https_active() {
   [[ -f "$HTTPS_CONF" ]] || return 1
+  grep -q "server_name ${MAIN_HOST};" "$HTTPS_CONF" || return 1
   grep -q "ssl_certificate " "$HTTPS_CONF" || return 1
   grep -q "Placeholder until" "$HTTPS_CONF" && return 1
   grep -q "Placeholder when" "$HTTPS_CONF" && return 1
   grep -q "disabled until" "$HTTPS_CONF" && return 1
   return 0
-}
-
-transition_https_conf() {
-  printf '%s\n' "$ROOT/var/nginx/hamsu/${PLANE}-https-sslip.conf"
-}
-
-preserve_transition_https() {
-  local dest
-  dest="$(transition_https_conf)"
-  if [[ -f "$HTTPS_CONF" ]] && grep -q "$TRANSITION_RE" "$HTTPS_CONF" && ! grep -q "server_name ${MAIN_HOST};" "$HTTPS_CONF"; then
-    cp -a "$HTTPS_CONF" "$dest"
-  fi
 }
 
 backup_tree() {
@@ -542,14 +523,8 @@ restore_cron() {
   fi
 }
 
-# Admin keeps the previous hostname's HTTP server (ACME + redirect) next to the
-# canonical one, so that name never falls through to the Main default server.
 render_http() {
   sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
-  if [[ -n "${LEGACY_HOST:-}" ]]; then
-    printf '\n' >> "$HTTP_CONF"
-    sed "s/${PLACEHOLDER}/${LEGACY_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" >> "$HTTP_CONF"
-  fi
 }
 
 render_https() {
@@ -603,7 +578,6 @@ prepare_edge() {
   tls_init
   acquire_lock || return 1
   backup_tree
-  preserve_transition_https
   if main_https_active; then
     apply_edge_files keep || return 1
   else
@@ -727,15 +701,8 @@ write_cron() {
 
 activate_https() {
   local previous="${BACKUP_DIR}/https-before-activate.conf"
-  local transition
   cp -a "$HTTPS_CONF" "$previous"
-  preserve_transition_https
   render_https
-  transition="$(transition_https_conf)"
-  if [[ -f "$transition" ]] && ! grep -q "$TRANSITION_RE" "$HTTPS_CONF"; then
-    printf '\n' >> "$HTTPS_CONF"
-    cat "$transition" >> "$HTTPS_CONF"
-  fi
   if ! nginx_test; then
     cp -a "$previous" "$HTTPS_CONF"
     if ! nginx_test; then
@@ -767,7 +734,6 @@ issue_cert() {
     return 1
   fi
   backup_tree
-  preserve_transition_https
   if main_https_active; then
     render_http
     if ! nginx_test; then
@@ -813,87 +779,9 @@ issue_cert() {
   fi
 }
 
-# D-136.10: keep the already issued development origin available through environment
-# configuration. This path never issues app-hamsu.com and never renews the Admin certificate.
-issue_development_origin() {
-  ROOT="${HAMSU_ROOT:-${ROOT:-/opt/hamsu}}"
-  COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
-  mkdir -p "$ROOT/var/nginx/hamsu" "$ROOT/var/certbot/www" "$ROOT/var/certbot/conf"
-  local observed dash host certbot cert_live
-  observed="${MAIN_PUBLIC_IP:-$(public_ip)}"
-  [[ -n "$observed" ]] || { echo "FAIL: could not detect public IPv4"; return 1; }
-  dash="${observed//./-}"
-  host="${MAIN_DEV_PUBLIC_HOST:-app.${dash}.sslip.io}"
-  if [[ "$host" == "app-hamsu.com" ]]; then
-    echo "BLOCKER: development issuance cannot target the canonical host"
-    return 2
-  fi
-  certbot="${CERTBOT_IMAGE:-hamsu/certbot:5.12.1}"
-  echo "main_tls_dev: host=${host}"
-  docker image inspect "$certbot" >/dev/null 2>&1 \
-    || docker build --pull=false -t "$certbot" "$ROOT/infra/docker/certbot" >/dev/null
-  docker run --rm \
-    -v "$ROOT/var/certbot/www:/var/www/certbot" \
-    -v "$ROOT/var/certbot/conf:/etc/letsencrypt" \
-    "$certbot" \
-    certonly --webroot -w /var/www/certbot \
-    --cert-name "$host" \
-    -d "$host" \
-    --agree-tos --register-unsafely-without-email --non-interactive \
-    --keep-until-expiring
-  cert_live="$ROOT/var/certbot/conf/live/${host}"
-  [[ -f "$cert_live/fullchain.pem" && -f "$cert_live/privkey.pem" ]] || {
-    echo "FAIL: development certificate files missing after certbot"
-    return 1
-  }
-  sed "s/__MAIN_PUBLIC_HOST__/${host}/g" \
-    "$ROOT/infra/nginx/main-https.conf.template" > "$ROOT/var/nginx/hamsu/main-https.conf"
-  "${COMPOSE[@]}" exec -T edge-proxy nginx -t
-  "${COMPOSE[@]}" exec -T edge-proxy nginx -s reload
-  echo "main_tls_dev: PASS"
-  echo "MAIN_DEV_REGISTER_URL=https://${host}/auth/register"
-}
-
-# Admin transition: after the canonical Admin hostname is verified, the previous
-# sslip hostname keeps its own certificate but only redirects ordinary navigation.
-# The query string is dropped so codes, tokens, or OTPs never cross hosts.
-legacy_redirect() {
-  local previous
-  tls_init
-  if [[ "$PLANE" != admin || -z "${LEGACY_HOST:-}" ]]; then
-    echo "BLOCKER: legacy-redirect applies only to the Admin profile with a recorded legacy host"
-    return 2
-  fi
-  acquire_lock || return 1
-  https_is_live || { echo "BLOCKER: canonical Admin HTTPS is not active"; return 1; }
-  [[ -s "$ROOT/var/certbot/conf/live/${LEGACY_HOST}/fullchain.pem" ]] || {
-    echo "BLOCKER: legacy certificate missing; nothing to redirect"
-    return 1
-  }
-  backup_tree
-  previous="${BACKUP_DIR}/https-before-legacy-redirect.conf"
-  cp -a "$HTTPS_CONF" "$previous"
-  render_https
-  printf '\n' >> "$HTTPS_CONF"
-  sed -e "s/__ADMIN_LEGACY_HOST__/${LEGACY_HOST}/g" -e "s/__ADMIN_PUBLIC_HOST__/${MAIN_HOST}/g" \
-    "$ROOT/infra/nginx/admin-legacy-redirect.conf.template" >> "$HTTPS_CONF"
-  if ! nginx_test; then
-    cp -a "$previous" "$HTTPS_CONF"
-    echo "FAIL: nginx -t rejected the legacy redirect; previous file restored; not reloaded; backup retained at ${BACKUP_DIR}"
-    return 1
-  fi
-  if ! nginx_reload; then
-    cp -a "$previous" "$HTTPS_CONF"
-    nginx_test && nginx_reload || true
-    echo "FAIL: reload failed; previous file restored; backup retained at ${BACKUP_DIR}"
-    return 1
-  fi
-  echo "admin_tls_legacy_redirect: PASS ${LEGACY_HOST} -> ${ORIGIN}"
-}
-
-# Re-renders the active HTTPS server from the current template (for example after a route
-# limit changes), keeping the transition server. Backup, nginx -t and reload are verified;
-# any failure restores the previous file. No certificate, DNS or environment change.
+# Re-renders both servers of the canonical name from the current templates. This is also the step
+# that drops a retired name from an earlier rendering. Backup, nginx -t and reload are verified;
+# any failure restores the previous files. No certificate, DNS or environment change.
 refresh_https() {
   tls_init
   acquire_lock || return 1
@@ -902,7 +790,15 @@ refresh_https() {
     return 1
   fi
   backup_tree
-  activate_https || return 1
+  render_http
+  if ! activate_https; then
+    if [[ -f "$BACKUP_DIR/hamsu/${HTTP_CONF##*/}" ]]; then
+      cp -a "$BACKUP_DIR/hamsu/${HTTP_CONF##*/}" "$HTTP_CONF"
+    else
+      rm -f "$HTTP_CONF"
+    fi
+    return 1
+  fi
   echo "${PLANE}_tls_refresh: PASS ${MAIN_HOST}"
 }
 
@@ -912,11 +808,9 @@ main() {
     check) check_dns ;;
     prepare) prepare_edge ;;
     issue) issue_cert ;;
-    dev-issue) issue_development_origin ;;
-    legacy-redirect) legacy_redirect ;;
     refresh) refresh_https ;;
     *)
-      echo "usage: $0 {check|prepare|issue|dev-issue|legacy-redirect|refresh}" >&2
+      echo "usage: $0 {check|prepare|issue|refresh}" >&2
       return 1
       ;;
   esac

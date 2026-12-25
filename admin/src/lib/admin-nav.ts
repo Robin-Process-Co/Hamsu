@@ -22,7 +22,7 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -35,7 +35,8 @@ export type AdminAccessRule =
         | "identity:users:view"
         | "identity:organizations:view"
         | "kyc:queue:view"
-        | "catalog:view";
+        | "catalog:view"
+        | "config:view";
     }
   | {
       type: "anyPermission";
@@ -52,7 +53,8 @@ export type AdminDestination = {
     | "smtp"
     | "permission-grants"
     | "finnotech"
-    | "market-catalog";
+    | "market-catalog"
+    | "config";
   href: string;
   label: string;
   description: string;
@@ -174,6 +176,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "services",
     groupId: "system",
     access: { type: "permission", key: "finnotech:manage" },
+  },
+  {
+    // D-154: shown only to an operator who holds config:view through an explicit grant.
+    id: "config",
+    href: "/system/configuration",
+    label: "پیکربندی عملیاتی",
+    description: "مقادیر منتشرشده، پیش‌نویس‌ها، تأیید و انتشار تنظیمات.",
+    icon: "settings",
+    groupId: "system",
+    access: { type: "permission", key: "config:view" },
   },
 ];
 

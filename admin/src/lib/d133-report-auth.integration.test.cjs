@@ -1,15 +1,15 @@
 /**
  * D-133 authenticated authorization against production handlers.
- * Requires ADMIN_DB_URL + IDENTITY_DATABASE_URL (isolated disposable DBs).
+ * Requires ADMIN_DB_URL + IDENTITY_DATABASE_URL (seeding) + IDENTITY_DATABASE_READ_URL (isolated disposable DBs).
  * Does not create a second super_admin or talk to Keycloak.
  */
 const assert = require("assert");
 const { randomUUID } = require("crypto");
 const path = require("path");
 
-if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL) {
+if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL || !process.env.IDENTITY_DATABASE_READ_URL) {
   console.error(
-    "d133-report-auth.integration.test.cjs: ADMIN_DB_URL and IDENTITY_DATABASE_URL required",
+    "d133-report-auth.integration.test.cjs: ADMIN_DB_URL, IDENTITY_DATABASE_URL and IDENTITY_DATABASE_READ_URL required",
   );
   process.exit(1);
 }
@@ -167,14 +167,15 @@ async function run() {
 
   // Track list invocations via thin wrapper counter on the module used by tests;
   // handler binds its own import — prove non-invocation via missing IDENTITY failure:
-  // temporarily break IDENTITY_DATABASE_URL for denied path.
-  const savedIdentityUrl = process.env.IDENTITY_DATABASE_URL;
+  // temporarily break IDENTITY_DATABASE_READ_URL for denied path.
+  const savedIdentityUrl = process.env.IDENTITY_DATABASE_READ_URL;
 
   // --- 403 without permission; must not reach identity list ---
-  // Reload handler+list with IDENTITY_DATABASE_URL unset: if list ran, response would be 503.
+  // Reload handler+list with IDENTITY_DATABASE_READ_URL unset: if list ran, response would be 503.
   {
-    delete process.env.IDENTITY_DATABASE_URL;
+    delete process.env.IDENTITY_DATABASE_READ_URL;
     for (const rel of [
+      "./identity-read-db.ts",
       "./registration-email-delivery.ts",
       "../pages/api/communications/registration-email-delivery.ts",
     ]) {
@@ -190,8 +191,9 @@ async function run() {
     await deniedHandler(mockReq({ sessionId: opSession }), res);
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "FORBIDDEN");
-    process.env.IDENTITY_DATABASE_URL = savedIdentityUrl;
+    process.env.IDENTITY_DATABASE_READ_URL = savedIdentityUrl;
     for (const rel of [
+      "./identity-read-db.ts",
       "./registration-email-delivery.ts",
       "../pages/api/communications/registration-email-delivery.ts",
     ]) {

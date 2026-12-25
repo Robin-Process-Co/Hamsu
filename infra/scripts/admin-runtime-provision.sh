@@ -14,8 +14,10 @@
 #   2b. Keycloak hamsu-admin: confidential client hamsu-admin-market-command (same shape, audience
 #      hamsu-marketplace-command), secret in Vault KV secret/dev/admin/market-command. Admin to
 #      opportunity-service and competition-service only; nothing is shared with the KYC client.
+#   2c. The same for config-service: client hamsu-admin-config-command, audience hamsu-config-command,
+#      secret/dev/admin/config-command (D-153).
 #
-# Options: --rotate-kyc-secret / --rotate-market-secret (regenerate in Keycloak, then Vault),
+# Options: --rotate-kyc-secret / --rotate-market-secret / --rotate-config-secret (regenerate in Keycloak, then Vault),
 #          --rotate-read-password.
 # Every container entry point is overridable for isolated verification:
 #   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, APPROLE_DIR, READ_DB_HOST.
@@ -43,11 +45,13 @@ MARKET_AUDIENCE="hamsu-marketplace-command"
 ROTATE_KYC=0
 ROTATE_READ=0
 ROTATE_MARKET=0
+ROTATE_CONFIG=0
 for arg in "$@"; do
   case "$arg" in
     --rotate-kyc-secret) ROTATE_KYC=1 ;;
     --rotate-read-password) ROTATE_READ=1 ;;
     --rotate-market-secret) ROTATE_MARKET=1 ;;
+    --rotate-config-secret) ROTATE_CONFIG=1 ;;
     *) echo "admin_runtime_provision: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -112,6 +116,8 @@ provision_command_client() {
 provision_command_client "$CLIENT_ID" "$AUDIENCE" kyc-command-audience secret/dev/admin/kyc-command "$ROTATE_KYC" kyc_command
 provision_command_client "$MARKET_CLIENT_ID" "$MARKET_AUDIENCE" market-command-audience secret/dev/admin/market-command \
   "$ROTATE_MARKET" market_command
+provision_command_client hamsu-admin-config-command hamsu-config-command config-command-audience secret/dev/admin/config-command \
+  "$ROTATE_CONFIG" config_command
 
 # ---- 3. Identity read role ------------------------------------------------------------------
 has_read=0

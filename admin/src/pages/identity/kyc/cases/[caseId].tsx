@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
@@ -80,6 +80,7 @@ const ERROR_TEXT: Record<string, string> = {
   SIGNING_KEYS_STALE: "انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.",
   COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   KYC_COMMAND_UNAVAILABLE: "ارتباط با سرویس هویت فعلاً برقرار نیست. تغییری اعمال نشد.",
+  COMMAND_OUTCOME_UNKNOWN: "پاسخ سرویس هویت دریافت نشد و ممکن است اقدام انجام شده باشد. پیش از تکرار، وضعیت پرونده را بررسی کنید.",
   IDENTITY_READ_UNAVAILABLE: "خواندن پرونده ممکن نشد. تغییری اعمال نشد.",
   NOT_FOUND: "پرونده پیدا نشد.",
   FORBIDDEN: "مجوز این اقدام موجود نیست.",
@@ -92,6 +93,8 @@ export default function KycCasePage() {
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Apart from `error`: a failed read must not replace what is known about a command. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -101,6 +104,7 @@ export default function KycCasePage() {
 
   const load = useCallback(async () => {
     if (!caseId) return;
+    setLoadError(null);
     try {
       const res = await fetch(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}`);
       const body = await res.json().catch(() => ({}));
@@ -117,13 +121,15 @@ export default function KycCasePage() {
         return;
       }
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بارگذاری پرونده ممکن نشد.");
+        setDetail(null);
+        setLoadError(`خواندن پرونده ممکن نشد (${res.status}).`);
         return;
       }
       setDetail(body.case);
       setCaps(body.capabilities);
     } catch {
-      setError("سرویس پرونده در دسترس نیست.");
+      setDetail(null);
+      setLoadError("خواندن پرونده ممکن نشد.");
     }
   }, [caseId]);
 
@@ -131,7 +137,12 @@ export default function KycCasePage() {
     void load();
   }, [load]);
 
+  const sending = useRef(false);
+
+  /** After any refusal or lost answer the case is read again, so a repeat acts on its present state. */
   async function act(path: string, payload: Record<string, unknown>, success: string) {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -144,8 +155,13 @@ export default function KycCasePage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         const code = typeof body.code === "string" ? body.code : "";
-        setError(ERROR_TEXT[code] || `اقدام انجام نشد (${res.status}).`);
+        if (code === "COMMAND_OUTCOME_UNKNOWN" || (!ERROR_TEXT[code] && res.status >= 500)) {
+          await outcomeUnknown();
+          return;
+        }
+        setError(ERROR_TEXT[code] || `درخواست پذیرفته نشد (${res.status}).`);
         setConfirming(null);
+        await load();
         return;
       }
       setNotice(success);
@@ -153,11 +169,19 @@ export default function KycCasePage() {
       setConfirming(null);
       await load();
     } catch {
-      setError("سرویس در دسترس نیست. تغییری اعمال نشد.");
-      setConfirming(null);
+      await outcomeUnknown();
     } finally {
+      sending.current = false;
       setBusy(false);
     }
+  }
+
+  /** The case is hidden until it was read again; the typed reason stays. */
+  async function outcomeUnknown() {
+    setError(ERROR_TEXT.COMMAND_OUTCOME_UNKNOWN);
+    setConfirming(null);
+    setDetail(null);
+    await load();
   }
 
   const actionable = detail?.status === "under_review";
@@ -179,6 +203,14 @@ export default function KycCasePage() {
         {notFound ? <StatusBanner tone="error">پرونده پیدا نشد.</StatusBanner> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
+        {loadError ? (
+          <>
+            <StatusBanner tone="error">{loadError}</StatusBanner>
+            <div>
+              <Button variant="secondary" onClick={() => void load()}>خواندن دوبارهٔ پرونده</Button>
+            </div>
+          </>
+        ) : null}
         {detail ? (
           <>
             <Panel title="خلاصه پرونده">

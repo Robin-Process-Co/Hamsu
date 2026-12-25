@@ -248,6 +248,8 @@ export type CompetitionState = {
   minTotalAllocation: string | null;
   maxWinnerCount: number | null;
   fullCompletionRequired: boolean;
+  /** Published automatic-bid limits; a null value means it is not published. */
+  automaticBidPolicy?: { defaultIntervalSeconds: number | null; minIntervalSeconds: number | null };
   startTime: string;
   endTime: string;
   withdrawalDeadline: string | null;
@@ -392,3 +394,6 @@ export type OfferInput = {
 export type OfferAck =
   | { status: "accepted"; versionNo: number; registrationNumber: string; submissionTime: string; rank: number | null }
   | { status: "rejected"; reason: string; submissionTime: string };
+
+/** Published attachment limits in bytes, 1 MB = 1,048,576 bytes (Decision D-156). Null: not published. */
+export type DocumentLimits = { maxFileBytes: number | null; maxTotalBytes: number | null };

@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { marketApi, newIdempotencyKey } from "@/lib/market/api";
-import { compareDecimal, formatDecimal, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
+import { compareDecimal, formatDecimal, formatInteger, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
@@ -284,7 +284,8 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
 }
 
 function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ack" | "onAck">) {
-  const { t } = useTranslation("market");
+  const { t, i18n } = useTranslation("market");
+  const formatCount = (value: number) => formatInteger(value, i18n.language);
   const instruction = mine.automaticBidding;
   const [limit, setLimit] = useState(instruction?.limitPrice ?? "");
   const [interval, setIntervalText] = useState(instruction ? String(instruction.intervalSeconds) : "");
@@ -292,7 +293,18 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
   const [error, setError] = useState<unknown>(null);
   const parsedLimit = limit ? parseDecimal(limit) : null;
   const parsedInterval = interval ? parseDecimal(interval) : null;
-  const intervalValid = interval === "" || (parsedInterval !== null && /^[1-9]\d{0,4}$/.test(parsedInterval));
+  const minInterval = competition.automaticBidPolicy?.minIntervalSeconds ?? null;
+  const defaultInterval = competition.automaticBidPolicy?.defaultIntervalSeconds ?? null;
+  const intervalWhole = interval === "" || (parsedInterval !== null && /^[1-9]\d{0,8}$/.test(parsedInterval));
+  const intervalBelowMin = intervalWhole && interval !== "" && minInterval !== null && Number(parsedInterval) < minInterval;
+  const intervalValid = intervalWhole && !intervalBelowMin;
+  const intervalError = !intervalWhole
+    ? t("market:form.invalidValue")
+    : intervalBelowMin ? t("market:autobid.intervalBelowMinimum", { seconds: formatCount(minInterval!) }) : undefined;
+  const intervalHelp = [
+    defaultInterval !== null ? t("market:autobid.intervalDefault", { seconds: formatCount(defaultInterval) }) : t("market:autobid.intervalHelp"),
+    minInterval !== null ? t("market:autobid.intervalMinimum", { seconds: formatCount(minInterval) }) : null,
+  ].filter(Boolean).join(" ");
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -362,11 +374,11 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
             id="autobid-interval"
             label={t("market:autobid.intervalSeconds")}
             optionalLabel={t("market:optional")}
-            helpText={t("market:autobid.intervalHelp")}
+            helpText={intervalHelp}
             inputMode="numeric"
             isolateLtr
             value={interval}
-            error={intervalValid ? undefined : t("market:form.invalidValue")}
+            error={intervalError}
             onChange={(event) => setIntervalText(event.target.value)}
           />
         </div>

@@ -99,6 +99,24 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 | Evidence layers | **Host verify** (`/opt/hamsu/var/smtp-readiness/dev-host-verify.md`) + matching `SMTP_SECURE_STORAGE_READY=1` / revision opens the Admin credential gate only. **Admin UI verify** (`dev-admin-ui-smtp-verify.md` via `vault-smtp-admin-ui-verify-check.sh`) requires authenticated save + test-email + controlled sink **receipt**. Transport acceptance alone is not sink receipt; neither is registration OTP proof. |
 | Vault image Trivy | Pinned `hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4` under temporary exception **`SE-132-VAULT-2.2.2-18c03dcc`** ([Hamsu#6](https://github.com/Robin-Process-Co/Hamsu/issues/6); expires `2027-01-13T18:22:16Z`). Daily monitor: `vault-d132-monitor.yml`. A green Vault job is **passed with a temporary Vault D-132 exception**, not a clean scan. |
 
+#### 1.2.4 notification-service secrets (D-122, architecture §8.4)
+
+`notification-service` has no SMTP password in `docker-compose.dev.yml`. Both of its secrets come from Vault through `vault-agent-notification`, in a volume that only this pair mounts (read-only in the service).
+
+| Topic | Procedure / contract |
+|---|---|
+| Provision | `bash infra/scripts/notification-vault-provision.sh` on the authorized host; `deploy-vps` runs it on every deployment, because the bootstrap removes every Vault container. Idempotent; prints outcomes only. |
+| Access | AppRole `notification-runtime`, policy `notification-runtime-read`: read on `secret/dev/main/smtp` and `secret/dev/main/notification-contact-keys`, nothing else. Tokens last 15 min, 1 h at most. Its files are in `var/vault/approle-notification/`, outside `var/vault/approle/`, which other containers mount whole. |
+| SMTP password | Written only in Admin (D-128). A replaced value reaches the service in about a minute, without a restart. |
+| Contact keyring | `CONTACT_KEYS_FILE` JSON: `active`, `keys`, `index`. Created once with check-and-set on version 0. **Losing it makes stored contacts unreadable**, so a tested Vault backup (§1.2.3) comes before the first real contact is stored. |
+| Rotate a contact key | `--rotate-contact-key` adds a key and makes it active. Older keys stay, so stored values remain readable. `index` never changes, because duplicate detection depends on it. |
+| Rotate the AppRole secret ID | `--rotate-secret-id` issues a new one, restarts the Agent and destroys every earlier one. |
+| Vault sealed or stopped | The rendered files stay, so the last value remains in use. After a first start against a sealed Vault there are no files: the service has neither password nor keys and sends nothing. Unseal; the Agent recovers by itself. |
+| Old plaintext file | `--legacy-report` compares `infra/secrets/smtp_password` with Vault and prints one state: `absent_or_empty`, `placeholder`, `same_as_vault` or `differs_from_vault`. It changes nothing. `same_as_vault` means that the live password also lies on disk in plaintext: replace it in Admin first, check a sign-in code, then clear the file with owner authorization. |
+| Evidence | Workflow `vault-smtp-lab`, job `notification-secrets`: the deployed Compose files, policy, Agent and script against a file-backed Vault, with synthetic values. It does not prove the development host. |
+
+This delivers secrets only. It does not activate email delivery by `notification-service`.
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
@@ -137,7 +155,7 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 ### 1.6 Public development Admin Panel access (HTTPS)
 
-**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). The canonical Admin URL is **`https://norvex407.site/`** (D-143), recorded in `infra/nginx/admin-public.env`. The earlier development hostname `admin.149-33-57-212.sslip.io` is kept only as a transition redirect. The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). Until that name resolves to this server, the IP `:80` server block still serves the PWA. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
+**Authorized development path:** Admin is published on a **separate HTTPS hostname** via edge-proxy (`443`) with Let's Encrypt certificates (`infra/scripts/admin-public-tls-dev.sh`). The canonical Admin URL is **`https://norvex407.site/`** (D-143), recorded in `infra/nginx/admin-public.env`. The earlier development hostname `admin.149-33-57-212.sslip.io` is retired and is refused without a redirect (D-143 amendment, 2026-12-24). The main application’s canonical host is `app-hamsu.com` (D-135, §1.7). The server IP and every other name are refused over HTTP and HTTPS. Admin application containers stay on the Docker network; port **3100** is **not** required on the public interface.
 
 Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COOKIE_SECURE=true` so session cookies use the `Secure` attribute. Login posts to same-origin Admin APIs; the Admin IdP remains server-side.
 
@@ -159,14 +177,29 @@ Set `ADMIN_PANEL_ORIGIN` / `ADMIN_PUBLIC_URL` to the HTTPS origin and `ADMIN_COO
 
 `admin-public-tls-dev.sh` runs the shared TLS implementation (`main-public-tls-dev.sh`) with `TLS_PROFILE=admin`. It has the same `check`, `prepare` and `issue` modes and the same authoritative DNS, AA-flag, AAAA and parent-CAA checks, backup, `nginx -t` gate and rollback as §1.7. It uses the hardened `hamsu/certbot:5.12.1` image, `--cert-name norvex407.site` and the shared lock. It never recreates `edge-proxy` or `admin-panel` and never touches the Main certificate or Main files.
 
-- `prepare` renders HTTP servers for `norvex407.site` and the legacy sslip name (ACME, GET/HEAD redirect to HTTPS, `403` for any other method). It keeps the working Admin HTTPS server.
-- `issue` issues `norvex407.site` only. It renders the Admin HTTPS server with the legacy sslip server appended, then writes `ADMIN_PUBLIC_HOST`, `ADMIN_PUBLIC_URL`, `ADMIN_PANEL_ORIGIN` and `ADMIN_COOKIE_SECURE=true` to `.env`. It runs a scoped renewal dry-run and installs the shared renewal schedule (§1.7).
+- `prepare` renders the HTTP server for `norvex407.site` (ACME, GET/HEAD redirect to HTTPS, `403` for any other method). It keeps the working Admin HTTPS server.
+- `issue` issues `norvex407.site` only. It renders the Admin HTTPS server, then writes `ADMIN_PUBLIC_HOST`, `ADMIN_PUBLIC_URL`, `ADMIN_PANEL_ORIGIN` and `ADMIN_COOKIE_SECURE=true` to `.env`. It runs a scoped renewal dry-run and installs the shared renewal schedule (§1.7).
 - After `issue`, recreate admin-panel alone so it reads the new origin: `docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --no-deps --no-build --pull never --force-recreate admin-panel`. Confirm the image ID, mounts, ports and networks are unchanged.
-- `legacy-redirect` runs only after the new host is verified. It replaces the legacy sslip HTTPS server with a redirect-only server: GET and HEAD go to the same path on `norvex407.site` without the query string, other methods get `403`, and nothing is proxied to Admin. The legacy certificate stays.
+- `refresh` renders the HTTP and HTTPS servers again from the templates, for the canonical name only, behind `nginx -t` with rollback. It removes a retired name left by an earlier rendering. The deploy workflow runs it for both planes. Certificate files are not touched.
 
 No Keycloak realm or client change is needed, because Admin sign-in is a server-side call to the Admin IdP. Super Admin credentials, TOTP and RBAC are not touched.
 
 **Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA. There was no CAA at `norvex407.site` or `site`, and Google and Cloudflare agreed. The responses carried no CDN proxy headers. An exact-content ACME probe passed from the VPS and from outside, with plain nginx headers, then was removed and returned `404`. HTTP-01 issued `norvex407.site` (Let's Encrypt YE1, 2026-12-20 to 2027-03-20, SAN `norvex407.site` only). admin-panel alone was recreated from image `sha256:048b13fb…`, and no other container changed. The Main certificate fingerprint was unchanged. Backups are `/opt/hamsu/var/backups/admin-tls-20261220T175457Z` (old Admin templates and scripts, `edge.conf`, `var/nginx/hamsu`, `.env`, the old cron file, the admin-panel image ID) and the `edge-20261220T1755*` directories written by the script. After external acceptance, `legacy-redirect` ran. The sslip Admin host now answers GET with `301` to the same path on `norvex407.site` without the query string, and POST with `403`. It keeps its certificate (fingerprint unchanged). The renewal schedule replaced the main-only cron. Both scoped dry-runs passed, and a no-change run renewed nothing and did not reload the edge.
+
+**Hostname retirement (D-143 amendment, 2026-12-24).** Prepared in the repository; not deployed. The redirect described above stays live until an authorized deployment. After it, check from outside the server:
+
+| Check | Expected |
+|---|---|
+| `https://app-hamsu.com/`, `https://norvex407.site/login` | `200` |
+| `http://` and `https://` of `admin.149-33-57-212.sslip.io`, `app.149-33-57-212.sslip.io`, `149.33.57.212`, and an unknown `Host` | No HTTP answer; TLS handshake refused; no `Location` |
+| `norvex407.site` as `Host` on a TLS connection opened for `app-hamsu.com` | `421` |
+| `/api/v1/auth/session` with `Origin: https://example.com` | `403`, no `Access-Control-Allow-Origin` |
+| `https://norvex407.site/login` headers | CSP with `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| Scoped renewal dry-run for both names | Pass |
+
+CI runs the same rules on the real edge and Kong images: `infra/scripts/edge-hostname.integration.sh`. To roll back, restore `edge.conf` and `var/nginx/hamsu` from the backup that `refresh` wrote, run `nginx -t`, and reload.
+
+The live realms keep any redirect URI that an earlier import created. Compare the `hamsu-admin-panel` and Main clients with the realm files before you remove an entry; that change needs its own authorization.
 
 **Rollback (Admin only).** Restore `var/nginx/hamsu/admin-http.conf` and `admin-https.conf` from the backup, run `nginx -t`, and reload `edge-proxy`. Restore the four Admin keys in `.env` from the backup, then recreate admin-panel alone with the command above. Restore the old Admin templates and scripts from `infra-nginx/` and `infra-scripts/` in the backup if needed. Keep `var/certbot/conf`, including both Admin certificates and the Main certificate. Leave Main files, the Main certificate, the renewal schedule and identity-service alone.
 
@@ -174,7 +207,7 @@ No Keycloak realm or client change is needed, because Admin sign-in is a server-
 
 **Canonical URL:** `https://app-hamsu.com/` at the domain root. No development subdomain and no `/dev` path. Admin has its own hostname and certificate (§1.6, D-143). `HAMSU_APP_ENV` stays `development`.
 
-**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The development IP on port 80 still serves the PWA. The edge proxies only `/api/v1/` to Kong.
+**Plane isolation.** `infra/nginx/edge.conf` has an HTTPS `default_server` with `ssl_reject_handshake on` and no certificate. Admin is selected only by its own `server_name`. `app-hamsu.com` has no HTTPS server until `main-public-tls-dev.sh issue` renders one, so that name cannot receive Admin content before or during certificate provisioning. The server IP and unknown names get no answer on port 80 (D-143 amendment). The edge proxies only `/api/v1/` to Kong.
 
 **Script:** `infra/scripts/main-public-tls-dev.sh`
 
@@ -202,7 +235,7 @@ The CAA preflight queries the requested hostname on every authoritative nameserv
 - The edge is reloaded only when the certificate fingerprint on disk changed. A marker `var/certbot/<name>.reload-pending` is written first. The reload runs only after `nginx -t` passes. The marker is cleared only when the served certificate matches the disk. A failed `nginx -t`, reload or served check leaves the marker for the next run.
 - A failed renewal keeps the current certificate and writes `var/certbot/<name>.last-failure`.
 - `monitor` checks every approved name. It reports days left (bands `WARN_30D`, `WARN_14D`, `WARN_7D`, `CRITICAL_3D`, `EXPIRED`), served versus disk fingerprint, served chain validity, a pending reload, the last failure, and a missing schedule line. It only logs: syslog tag `hamsu-certbot` (`journalctl -t hamsu-certbot`). It sends no email or SMS.
-- The sslip Main and Admin transition certificates are not on the schedule and are not renewed. Retiring them needs owner approval.
+- The sslip Main and Admin certificates are not on the schedule, are not renewed and, after the D-143 amendment is deployed, are served to no one. Deleting their files needs owner approval.
 - Fixture tests: `infra/scripts/certbot-renewal.test.sh` (no network, no Docker, no ACME) and `main-public-tls-dev.test.sh`. CI runs both.
 
 **Executed 2026-12-20.** Authoritative `d.ns.arvancdn.ir` and `q.ns.arvancdn.ir` answered A `149.33.57.212` with the AA flag. There was no AAAA record and no CAA at the name or at `com`. The edge was prepared, and an external probe confirmed the exact content of a temporary ACME file, which was then removed. HTTP-01 issued `app-hamsu.com` (Let's Encrypt YE2, valid 2026-12-20 to 2027-03-20, SAN `app-hamsu.com` only). The renewal dry-run passed and `/etc/cron.d/hamsu-main-certbot` was installed. identity-service alone was recreated from its existing image. On startup it set the Keycloak main client redirect to `https://app-hamsu.com/api/v1/auth/oidc/callback`, set web origin, root and base URL to `https://app-hamsu.com`, set the post-logout URI to `https://app-hamsu.com/auth/login`, and kept PKCE S256. The sslip development HTTPS server stays in `main-https.conf` for transition. Sign-in on it no longer works, because the client accepts only the canonical redirect. The Admin certificate fingerprint was unchanged. Backups are under `/opt/hamsu/var/backups/edge-08j-20261220T170333Z` (also `kc-client.json` with the secret removed) and the `edge-2026122*` directories written by the script.
@@ -263,9 +296,9 @@ This plan is the authorized review of the published ports. It does not change th
 
 **6. Order.** Start databases and wait for their health checks, then Redis, RabbitMQ, and object storage, then both Keycloak containers, then identity and the other services, then Kong, then reload the edge and confirm Kong can resolve `identity-service`.
 
-**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both the main IP homepage and the Admin hostname answer.
+**7. Health.** Use the existing Compose health checks for Postgres, Redis, RabbitMQ, and identity-service. Kong is ready when the edge receives a response from `/api/v1/`. The edge is ready when `nginx -t` succeeds and both `https://app-hamsu.com/` and `https://norvex407.site/login` answer.
 
-**8. Admin regression.** `https://admin.149-33-57-212.sslip.io/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
+**8. Admin regression.** `https://norvex407.site/login` returns `200` with `X-Hamsu-Plane: admin` and the existing certificate name. `127.0.0.1:3100` still answers only on localhost. An unknown HTTPS name still receives the handshake rejection.
 
 **9. Rollback.** Restore the previous `ports:` entries and recreate the same services in the same order. Do not delete volumes. If the edge cached an old address, reload it after the restored containers are healthy.
 
@@ -283,11 +316,11 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
    `bash infra/scripts/admin-runtime-provision.sh`
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
-   - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read; `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
+   - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read, and on six columns of `registration_email_delivery_attempt` for the e-mail delivery report (D-133; not the request identifiers); `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
    - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
-4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately.
+4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately; after a read-password rotation restart `admin-panel` as well, because it keeps its connections and the URL it read first.
 5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save (§1.11).
 
 ### 1.11 Finnotech Vault store (D-139 amendment 2026-12-21)
@@ -308,7 +341,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity` and `competition` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (V1 to V5).
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition` and `config` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql`. `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -383,12 +416,22 @@ The Main application maps a gateway 413 on this route to the localized `DOCUMENT
 | Client | Can | Cannot (enforced by Keycloak) |
 |---|---|---|
 | `hamsu-admin-idp-reader` | Read accounts, the `super_admin` holders and admin events | Change anything |
-| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. Residual: `manage` also allows disabling the Super Admin |
+| `hamsu-admin-singleton-setup` | Password, TOTP, required actions and sign-out of the one Super Admin | Touch another account, map roles, create users, list role holders. `manage` also allows disabling or deleting the Super Admin, so the client is closed outside setup (below) |
 
 - The script stops without a change unless exactly one `super_admin` holder exists. If the Super Admin account is ever replaced, run it again: the permission names the account.
+- **The setup client is closed outside setup.** The script enables it only while the Super Admin has no authenticator, and disables it otherwise. While it is disabled, Keycloak refuses its secret and every token issued before. Daily sign-in, sign-out and TOTP do not use it.
+  - First setup and D-131 recovery need it open. The recovery script opens it. After the new authenticator is registered, run `admin-idp-clients-provision.sh` again (or deploy); the last line must say `setup_open=false`.
+  - Between those two moments its secret could still disable or delete the account. Admin events name the client; no alert exists yet.
 - It also sets the realm policy: temporary lockout after five failures (60 s steps, 15 minutes at most), single-use TOTP codes, admin events without request bodies, and passwords of at least 14 characters, different from the username and the last five. Stored passwords stay valid; the policy applies to the next change, including a D-131 recovery password.
 - Replace both secrets with `--rotate-secrets`, then run `admin-runtime-provision.sh`. Setup and sign-in fail closed in between.
 - Without the delivered files, Admin sign-in is refused. There is no fallback to the administrator.
+- While an operator uses the panel, the Admin backend renews the identity provider's session at most once a minute, so both 30-minute idle limits count the same activity. The limits themselves are unchanged. A session the identity provider has ended also ends in the panel, at the next page read.
+- **Identity provider without an answer (proposed values, for owner review):** one call waits at most 10 s, and 5 s at sign-out. Page reads renew at most four sessions at a time, on database connections of their own; after one attempt without an answer, page reads leave the provider alone for one minute. They extend no session lifetime. An answer that arrives after the limit is lost; if it carried a renewed token, the next renewal is refused and the operator signs in again.
+  - The Super Admin keeps reading. Other operators are refused, because their account cannot be checked, but their session is not ended.
+  - No command is sent, and the panel refuses its own writes (grants, SMTP, Finnotech) with `IDENTITY_UNAVAILABLE`.
+  - Sign-out ends the panel session at once. `POST /api/auth/logout` answers `identityProviderSignedOut: false`, and the audit record says `unconfirmed`, when the provider did not confirm the end of its own session. That one then ends by its idle limit.
+- **Unknown outcome:** when a command may have been executed but no usable answer arrived, the page says so, and nothing is sent a second time by itself. The KYC and marketplace pages read the present state again before a repeat is possible. The settings and grants pages report an unconfirmed save as such: grants are read again at once, and for SMTP and Finnotech the operator reloads the page. A Finnotech save against an older version is refused.
+- **Audit of panel writes:** a grant or revocation and its audit record are written in one transaction. For settings kept in Vault, a lost audit record is logged as `admin_audit_write_failed` and does not turn a stored change into a reported failure.
 - The provisioner client for operator accounts (D-164) is created together with operator management, not before it is used.
 
 **Key rotation.** Never activate a key that has not been delivered.
@@ -410,7 +453,41 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Verification.** CI job `admin-operator-contract` runs `infra/scripts/admin-operator-contract.integration.sh` with the pinned Keycloak and Vault images.
 
-**Rollback.** Redeploy the previous revision; it still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+**Rollback.** See §1.15: after the migrations, a plain redeployment of the previous revision is refused. The previous code still reads the administrator password from its environment, and the new clients and realm policy do not disturb it. The panel client's 60-second lifetime and token exchange setting are harmless to it as long as its session token is not used after a minute. The table `operator_token_use` can stay.
+
+### 1.15 Release and rollback on the development server
+
+**Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
+1. CI and dependency checks of that SHA, then the environment policy.
+2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+   - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
+3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
+4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
+   - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
+
+Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
+
+**Financial hold.** `competition-service` and `contract-service` are the services that create or move financial records. The release stops them before its first change and starts them from the new commit when everything else is done. If a step fails or the run is ended, they are stopped again and stay stopped, also after a restart of the server; a connection that is cut hard is described below. The hold leaves the file `var/release-unfinished` on the server, and only `after=PASS` removes it. Do not remove it by hand. Stopping removes nothing: records, scheduled work, unsent events and queues wait unchanged. Competitions do not close and no invoice is issued meanwhile; overdue work runs after the start.
+
+| Log line | Meaning | What to do |
+|---|---|---|
+| `release_state=consistent` | One revision runs everywhere, everything financial is off | Nothing |
+| `release_state=incomplete`, `contained … incomplete_release` | An earlier run did not finish (the file is still there, or revisions differ), or a service is down. The financial services are stopped | The release goes on by itself. Nothing else |
+| `running service=… financial=on=…`, `contained … switched_on`, release refused | A container really ran with a financial capability on | 1. Do not start the service by hand. 2. Find out who set the value: the server `.env`, a Compose change, or a container started by hand. 3. Compare the invoice, payment and queue counts in the same log with the previous release; a difference is an incident for the owner, and nothing is corrected, replayed or deleted before a decision. 4. Remove the cause and dispatch the intended commit again. It finds the service stopped and replaces it |
+| `competitions or reservations are open`, release refused | Stopping `competition-service` would take time from the participants, and no rule extends a deadline (D-025). Nothing was stopped | Wait until none is open. Whether a release may run in between is an owner decision |
+| `configuration does not keep …`, release refused | The new release would start with a value that is not approved | Remove it from the named service and dispatch again |
+| `FAIL` after the services were replaced, `contained … release_not_verified` or `release_in_progress` | The release did not finish | Correct the cause and dispatch the same commit again |
+| `still runs and could not be stopped`, `HOLD NOT CONFIRMED` | The hold is not in place | Highest urgency: `docker stop` the containers of the two services on the host, then dispatch again |
+| `before=PASS`, `started=PASS` | Steps on the way; the release is not complete | Nothing |
+| `after=PASS` | The release is complete | Nothing |
+
+The connection to the server can be cut so hard that the run cannot set the hold at its end. Until the end of step 4 they are stopped anyway. After that they run the new commit with the checked configuration, and the next release stops them because of the file. A run without `after=PASS` is therefore never a completed release: dispatch it again. The checks find containers by their Compose labels: a container that somebody starts by hand under another name is not seen, so never start one.
+
+**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
+- **Preferred:** a forward fix through a pull request.
+- **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
 
@@ -574,7 +651,7 @@ This resets **application access** for the existing singleton Super Admin. It do
 ### 5.1 Prerequisites
 
 1. Privileged shell on the target Linux host (Compose project root, typically `/opt/hamsu`).
-2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured.
+2. Admin IdP (`keycloak-admin`) and Admin DB (`postgres-admin`) healthy; Admin Panel env configured. The realm administrator's password is in the operator's shell as `KEYCLOAK_ADMIN_ADMIN_PASSWORD`; `admin-panel` no longer holds it (D-164).
 3. Explicit confirmation of **target environment** (`development` | `stage` | `production` label required by the script).
 4. Do **not** run destructive recovery against an active production administrator solely as a smoke test—use an isolated environment.
 
@@ -588,7 +665,7 @@ chmod +x scripts/admin-super-admin-recover.sh
 
 The script writes the temporary password to a mode-restricted operator file path it prints (for example under `/opt/hamsu/var/admin-recovery/`). It must not print the password to CI logs or ordinary application logs.
 
-In **development**, the temporary password is the known development bootstrap value so the mandatory setup journey (password change → TOTP QR enrollment) can be exercised without an out-of-band handoff. In **stage/production**, the temporary password is cryptographically random and must be read only from the operator file (D-131). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
+The temporary password is cryptographically random in every environment, development included, and must be read only from the operator file (D-131). It is never the development bootstrap value, which the realm policy refuses as well (D-164). Recovery always removes prior TOTP credentials and Admin sessions; the next sign-in must enter **setup**, never a step-up TOTP challenge for an already-enrolled authenticator.
 
 ### 5.3 Secure handling of temporary credentials
 

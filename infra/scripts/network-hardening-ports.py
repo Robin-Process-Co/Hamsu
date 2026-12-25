@@ -28,6 +28,7 @@ if profile == "dev":
         "competition-service",
         "contract-service",
         "notification-service",
+        "vault-agent-notification",
         "audit-service",
         "config-service",
         "vault-agent-identity",

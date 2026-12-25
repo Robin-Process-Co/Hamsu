@@ -42,3 +42,9 @@ template {
   destination = "/run/secrets/admin_idp_singleton_setup_secret"
   perms       = "0400"
 }
+
+template {
+  source      = "/vault/agent/config-command-client-secret.ctmpl"
+  destination = "/run/secrets/config_command_client_secret"
+  perms       = "0400"
+}

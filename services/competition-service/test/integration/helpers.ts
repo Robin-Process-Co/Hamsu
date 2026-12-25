@@ -48,6 +48,15 @@ export async function resetDb(): Promise<void> {
   );
   await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");
   await query("ALTER SEQUENCE autobid_queue_entry_seq RESTART WITH 1");
+  await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
+  // A small published minimum so interval tests can use short intervals; D-158 tests publish 60.
+  await setConfig({ "autobid.min_interval_seconds": 5 });
+}
+
+/** Returns the synchronization state to "nothing applied". */
+export async function resetConfigSync(): Promise<void> {
+  await query("DELETE FROM config_local_read_model");
+  await query("UPDATE config_sync_state SET applied_version_no = 0, applied_config_version_id = NULL, last_synced_at = NULL, last_attempt_at = NULL, last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
 }
 
 export async function setConfig(values: Record<string, unknown>): Promise<void> {
@@ -61,13 +70,19 @@ export async function setConfig(values: Record<string, unknown>): Promise<void> 
   }
 }
 
-/** Documented defaults, supplied here as published configuration (never as code constants). */
+/** Published configuration competition-service itself reads (Decision D-158). */
 export const DEFAULT_CONFIG = {
-  "allocation.response_deadline_hours": 24,
-  "allocation.signature_deadline_hours": 24,
-  "fees.tariff_model": "fixed",
-  "fees.fixed_percent": "1.0",
+  "autobid.default_interval_seconds": 120,
+  "autobid.min_interval_seconds": 5,
 };
+
+export const BOUND_VERSION_ID = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+/** Fee conditions as opportunity-service binds them at publication (Decision D-155). */
+export const feeConditions = (extra: Record<string, unknown> = {}) => ({
+  tariffModel: "fixed", fixedPercent: "1.0", tieredWindowDays: null, tieredSchedule: null,
+  responseDeadlineHours: "24", signatureDeadlineHours: "24", configVersionId: BOUND_VERSION_ID,
+  boundAt: new Date(START - 3_600_000).toISOString(), ...extra,
+});
 
 export type Published = { opportunityId: string; organizerPartyId: string };
 
@@ -90,7 +105,7 @@ export async function publish(overrides: Record<string, unknown> = {}): Promise<
       min_allocation_quantity: null, min_total_allocation: null, max_winner_count: null,
       full_completion_required: false, automatic_extension_enabled: false, is_remainder: false,
       start_time: new Date(START).toISOString(), end_time: new Date(END).toISOString(),
-      withdrawal_deadline: null, rule_version: "rules-1", ...overrides,
+      withdrawal_deadline: null, rule_version: "rules-1", fee_conditions: feeConditions(), ...overrides,
     },
   });
   return { opportunityId, organizerPartyId };

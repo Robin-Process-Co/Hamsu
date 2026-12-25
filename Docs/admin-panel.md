@@ -48,6 +48,8 @@ Decision D-138 proposes a later Main-user policy editor. It is not a live screen
 
 Decision D-139 places Finnotech credential administration at System Configuration → External Services → Finnotech, route `/system/external-services/finnotech`, under `finnotech:manage`. Per the D-139 amendment of 2026-12-21, the screen stores the Finnotech bundle (client ID, write-only client secret, access and refresh tokens, caller national ID, environment, SMS sender and template, service toggles) in Vault KV v2 with check-and-set, through the `finnotech-admin` AppRole. `identity-service` reads the same entry through `finnotech-identity` and has no other credential source. Its sections are connection details, token management, service status, SMS settings and change history (versions with changed field names, rollback, and audit rows for `audit:view` holders). A Vault failure fails closed. The screen does not publish an access-policy matrix, approve KYC, or enable a live provider call. The Proposed verification-provider route `/identity/config/providers` is not a second operational destination for that credential screen.
 
+Decisions D-153 and D-154 place operational configuration at System Configuration → Operational configuration, route `/system/configuration`, shown only to an operator holding `config:view`. The screen has five sections: settings by category with their published values; drafts with change comparison, approval and publication; published versions with their changes, authors and approvers; the configuration audit history; and consumer synchronization status. Drafts need `config:manage`, decisions `config:approve`, publication `config:publish`; none is held by default. An author cannot decide on their own draft, an edit voids an approval, and a published version is never edited or deleted: restoring a value is a new draft, approval and publication. A setting whose value has no approved decision is shown as awaiting an owner decision and cannot be drafted. **Decision D-160:** the screen is Persian only and right to left, like the rest of the Admin Panel; identifiers and Latin values are shown in left-to-right runs, and the English texts are kept only as a resource. Each published version shows, per change, the original author, every later editor, the approver with the approved revision and time, and the full action history of its draft. **Decisions D-158 and D-159:** no setting awaits an owner decision; the Tiered tariff window and schedule are edited here (tiers with an upper volume bound in IRR and a rate, last tier unbounded) and carry no pre-filled value.
+
 Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.
 
 Pilot values and appendix examples are configuration inputs only where adopted by the relevant rule owner. They do not become production defaults merely because they appear in an example.
@@ -137,6 +139,29 @@ The administrative interface supports:
 - Access to decision history and required reasons.
 
 **Decision D-141 — final KYC approve/reject only:** The Admin backend checks the operator’s current `kyc:decide` grant (D-076) on every final decision. A visible button, a browser header, or a stale claim is not enough. Denial and an unreachable permission check are different failures. Neither sends a command, and the case stays unchanged. If the permission query fails while the Admin session row itself is valid, the session gate still treats the operator as signed in so the decide route can report unavailability rather than a missing session. An authorized command goes to `POST /internal/identity/kyc/final-decision` with the Vault-backed Admin IdP client `hamsu-admin-kyc-command`. The operator id on that command comes from the Admin session. The panel does not write identity business tables (D-059).
+
+**Decision D-161 (2026-12-24):** Admin command calls carry the calling service's own client token and a verifiable token of the acting operator. A service takes the operator from that token, never from a stated id, and audits both. Until implemented, the D-141 statement "the operator id comes from the Admin session" describes a stated id that does not yet meet D-161.
+
+**Decision D-162 (2026-12-24):** Suspending an operator stops its new actions and revokes its sessions. An approval it gave while valid stays valid. Publication needs an active, authenticated operator with the effective publication permission. Any edit voids an approval for the modified revision. No automatic or ad-hoc invalidation of approvals exists.
+Amended 2026-12-24: offboarding follows the same rule.
+
+**Decision D-164 (2026-12-24):** The approved architecture replaces the master-realm credential in the Admin application with these clients:
+- a singleton-only setup client
+- a read-only reconciliation client that proves exactly one `super_admin`
+- an FGAP-limited provisioner
+
+The Admin application offers no operator deletion. The provisioner's residual deletion capability is to be covered by admin events, reconciliation and an alert marker.
+
+Status: not deployed. The Admin application holds the master-realm credential until phase P1 is deployed. The provisioner does not exist yet, and the residual risks are not accepted (`proposals/admin-operator-lifecycle.md` §15.10, §15.13).
+
+**Decision D-165 (2026-12-24):** The approved architecture for enforcing D-056 uses:
+- single-key claims
+- a non-exportable Vault Transit HMAC
+- server-side recording of the singleton's identifiers
+
+Claims are kept after offboarding. An ordinary Main account is not a trading identity. The Super Admin may not trade in any role or through another account (amendment of 2026-12-24). Operator creation follows `D056_UNDETERMINED` (`proposals/admin-operator-lifecycle.md` §15.6).
+
+Status: not implemented. D-056 is not enforced in code until phase P5, and the point where the trading flow checks it is not approved.
 
 The eligibility document determines document requirements, representative authority, review conditions, and the consequences of a decision.
 
@@ -252,7 +277,7 @@ Provide version-controlled fee-rule administration under **Decision D-027**:
 - **Global model switch:** select the active platform-wide model — `Fixed` or `Tiered`. The selection applies uniformly across the entire platform once defined; it is not per-opportunity. **Decision D-048 documented go-live default: `Fixed`.** Admin may switch to `Tiered` at any time.
 - **Fixed model (Decision D-042):** configure the single global **Fixed percentage** of allocation fee basis (IRR-converted when required). **Decision D-040:** that same percentage applies to both organizer and participant sides. **Decision D-046 documented default: 1.0%** (Admin-overridable).
 - **Decision D-044:** Do not expose MVP fee-engine controls for min/max caps, discounts, exemptions, tax lines, or late charges.
-- **Tiered model:** configure rolling evaluation window `X` and volume tier boundaries with fee percentage/multiplier per tier. **Decision D-041:** one shared Tiered schedule for both sides. **Decision D-043:** ordinary bands `(min, max]`; base `[0, max_1]`; final `(min_n, ∞)`. **Decision D-046 / D-047 documented defaults:** `X` = **30 calendar days**; brackets **`[0, 5B]`**, **`(5B, 15B]`**, **`(15B, 50B]`**, **`(50B, ∞)`** IRR (B = 1,000,000,000); tier rates **1.0% / 0.8% / 0.6% / 0.4%**. All are Admin-overridable before or after go-live.
+- **Tiered model:** configure rolling evaluation window `X` and volume tier boundaries with fee percentage/multiplier per tier. **Decision D-041:** one shared Tiered schedule for both sides. **Decision D-043:** ordinary bands `(min, max]`; base `[0, max_1]`; final `(min_n, ∞)`. **Decision D-046 / D-047 documented defaults:** `X` = **30 calendar days**; brackets **`[0, 5B]`**, **`(5B, 15B]`**, **`(15B, 50B]`**, **`(50B, ∞)`** IRR (B = 1,000,000,000); tier rates **1.0% / 0.8% / 0.6% / 0.4%**. All are Admin-overridable before or after go-live. **Decisions D-166, D-170:** the window is counted in complete `Asia/Tehran` calendar days; the screen offers the owner's defaults (30 days and the four-tier IRR schedule) as a documented value that fills a draft, which still needs approval by another operator and publication.
 - **Volume ledger (Decision D-028):** volume is tracked per party in `IRR` (FX-normalized). An allocation amount is included only after the parent opportunity is `Closed, allocated` **and** that party’s fee for that allocation is fully settled. Organizer and participant ledgers are independent. The panel may expose authorized volume/tier inspection views without inventing numeric thresholds.
 - **Tier snapshot (Decision D-029):** invoicing under Tiered uses prior settled volume only; the allocation being invoiced does not affect its own tier. Party-facing dashboards must show the party’s current fee tier.
 
