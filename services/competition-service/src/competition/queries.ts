@@ -62,7 +62,7 @@ function publicParameters(c: Competition) {
  * Competition state for an authorized viewer. `serverTime` is the only clock the client may
  * use for the countdown (competition-rules.md §4.5). No party identifier is returned.
  */
-export async function getCompetitionState(opportunityId: string, viewerPartyId: string, participantAllowed: boolean) {
+export async function getCompetitionState(opportunityId: string, viewerPartyId: string | null, participantAllowed: boolean) {
   const competition = await loadCompetition(getPool(), opportunityId);
   if (!competition) throw notFound("Competition not found");
   const clock = await dbClock(getPool());
@@ -104,7 +104,7 @@ async function publishedSeconds(key: string): Promise<number | null> {
  * Anonymous ranking snapshot (§8, Decision D-113): alias, price, quantity, scores and rank.
  * The only identity-related field is `mine`, computed for the caller alone.
  */
-export async function getRanking(opportunityId: string, viewerPartyId: string) {
+export async function getRanking(opportunityId: string, viewerPartyId: string | null) {
   const version = await query<{ lock_version: string }>(
     "SELECT lock_version::text FROM competition_lock WHERE opportunity_id = $1",
     [opportunityId],
@@ -147,7 +147,7 @@ export async function getRanking(opportunityId: string, viewerPartyId: string) {
 }
 
 /** The caller's own offer on one opportunity, with its full version and rejection history (§17). */
-export async function getMyOffer(partyId: string, opportunityId: string) {
+export async function getMyOffer(partyId: string | null, opportunityId: string) {
   const heads = await query<{
     offer_id: string;
     status: string;
@@ -252,7 +252,7 @@ export async function getMyOffer(partyId: string, opportunityId: string) {
 }
 
 /** M04 "My Offers": the caller's offers across opportunities, newest first. */
-export async function listMyOffers(partyId: string, opts: { limit: unknown; cursor: unknown; status?: unknown }) {
+export async function listMyOffers(partyId: string | null, opts: { limit: unknown; cursor: unknown; status?: unknown }) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const status = opts.status === undefined || opts.status === "" ? null : String(opts.status);
@@ -393,7 +393,7 @@ function allocationView(r: AllocationView, includeParty: boolean) {
  * Allocations of one opportunity. A participant sees only its own rows. The organizer sees
  * every row by alias only: identity stays masked through provisional selection (§8).
  */
-export async function listAllocations(opportunityId: string, viewerPartyId: string) {
+export async function listAllocations(opportunityId: string, viewerPartyId: string | null) {
   const competition = await loadCompetition(getPool(), opportunityId);
   if (!competition) throw notFound("Competition not found");
   const organizer = competition.organizerPartyId === viewerPartyId;
@@ -412,7 +412,7 @@ export async function listAllocations(opportunityId: string, viewerPartyId: stri
 }
 
 /** The caller's own platform-fee invoices. One party never sees the other side's invoice (§2). */
-export async function listMyInvoices(partyId: string, opts: { limit: unknown; cursor: unknown }) {
+export async function listMyInvoices(partyId: string | null, opts: { limit: unknown; cursor: unknown }) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const rows = await query<{

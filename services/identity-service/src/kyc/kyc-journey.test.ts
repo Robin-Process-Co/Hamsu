@@ -299,6 +299,7 @@ async function run() {
   const ni = await seedUser("non_iranian_individual", "ni1");
   await seedMobile(ni, "+4915112345678");
   const ni2 = await seedUser("non_iranian_individual", "ni2");
+  await rejectsCode(() => kyc.submitPassport(ni, { countryOfIssuance: "DEU", passportNumber: "c01x00t47" }), "VALIDATION");
   const pass = await kyc.submitPassport(ni, { countryOfIssuance: "de", passportNumber: "c01x00t47" });
   assert.deepEqual(pass, { identityStatus: "under_review", mobileStatus: "under_review" });
   await rejectsCode(() => kyc.submitPassport(ni2, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "DUPLICATE_PASSPORT");

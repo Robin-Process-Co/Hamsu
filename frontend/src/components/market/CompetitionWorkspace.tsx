@@ -5,12 +5,13 @@ import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
-import { marketApi, newIdempotencyKey } from "@/lib/market/api";
+import { useKeepsTypedText } from "@/lib/auth/sessionHold";
+import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import { compareDecimal, formatDecimal, formatInteger, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
-import { useLoad } from "@/lib/market/useLoad";
+import { isOutcomeUnknown, isRefusal, useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
 import { Check } from "./MarketFields";
 import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
@@ -125,6 +126,9 @@ type OfferFormProps = {
   onAck: (ack: OfferAck | null) => void;
 };
 
+/** The competition is read again, so that the new rules are shown and can be accepted. */
+const rulesChanged = (err: unknown) => isMarketApiError(err) && err.code === "RULES_NOT_ACCEPTED";
+
 function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFormProps) {
   const { t } = useTranslation("market");
   const current = mine.versions.find((v) => v.effective) ?? null;
@@ -132,9 +136,12 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
   const [quantity, setQuantity] = useState(current?.quantity ?? (competition.divisible ? "" : competition.quantityCap));
   const [allOrNothing, setAllOrNothing] = useState(current?.allOrNothing ?? false);
   const [minAcceptable, setMinAcceptable] = useState(current?.minAcceptableQuantity ?? "");
-  const [accepted, setAccepted] = useState(false);
+  /** The rule version that was ticked: a change of the rules needs a new consent. */
+  const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
+  const accepted = acceptedVersion !== null && acceptedVersion === competition.ruleVersion;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  useKeepsTypedText(price !== "" || (competition.divisible && quantity !== (current?.quantity ?? "")) || minAcceptable !== (current?.minAcceptableQuantity ?? ""));
   // One key per distinct submission: an identical retry after a lost answer is replayed, not doubled.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
 
@@ -175,6 +182,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
     } catch (err) {
       // The key is kept: pressing submit again with the same values asks for the same answer.
       setError(err);
+      if (isOutcomeUnknown(err) || rulesChanged(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -270,7 +278,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
         </p>
       ) : null}
 
-      <Check id="offer-rules" label={t("market:offer.acceptRules")} checked={accepted} required onChange={setAccepted} />
+      <Check id="offer-rules" label={t("market:offer.acceptRules")} checked={accepted} required onChange={(on) => setAcceptedVersion(on ? competition.ruleVersion : null)} />
       <p className={styles.note}>
         <a href="#conditions">{t("market:offer.readRules")}</a> {t("market:offer.serverDecides")}
       </p>
@@ -291,6 +299,7 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
   const [interval, setIntervalText] = useState(instruction ? String(instruction.intervalSeconds) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  useKeepsTypedText(limit !== (instruction?.limitPrice ?? "") || interval !== (instruction ? String(instruction.intervalSeconds) : ""));
   const parsedLimit = limit ? parseDecimal(limit) : null;
   const parsedInterval = interval ? parseDecimal(interval) : null;
   const minInterval = competition.automaticBidPolicy?.minIntervalSeconds ?? null;
@@ -314,6 +323,7 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
       await onChanged();
     } catch (err) {
       setError(err);
+      if (isOutcomeUnknown(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -532,7 +542,8 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   }, [ready]);
 
   if (competition.loading && !state) return <LoadingBlock label={t("market:loading")} />;
-  if (competition.error || !state) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
+  // A refresh that merely failed keeps the page and what was typed in it; a refusal does not.
+  if (!state || isRefusal(competition.error)) return <ErrorBlock error={competition.error} onRetry={() => void competition.reload()} />;
 
   const refreshAll = async () => {
     await Promise.all([competition.reload(), mine.reload(), allocations.reload()]);
@@ -552,6 +563,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       await refreshAll();
     } catch (err) {
       setWithdrawError(err);
+      if (isOutcomeUnknown(err)) await refreshAll();
     } finally {
       setWithdrawing(false);
     }
@@ -646,6 +658,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         <Link href={`/market/${opportunityId}`}>{t("market:actions.viewTerms")}</Link>
       </nav>
 
+      {competition.error ? <Alert tone="warning">{t("market:workspace.stale")}</Alert> : null}
       {state.status === "cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
       {state.status === "closed_no_winner" ? (
         <Alert tone="info">
@@ -766,7 +779,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       </div>
 
       {participant && state.status === "open" && !exited && !blocked ? (
-        <div className={styles.mobileBar}>
+        <div className={styles.mobileBar} data-bottom-bar>
           <span>
             {current && mine.data?.offer?.rank
               ? <>{t("market:fields.rank")}: <Amount value={String(mine.data.offer.rank)} /></>

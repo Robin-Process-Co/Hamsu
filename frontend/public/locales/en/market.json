@@ -331,6 +331,7 @@
     "showLess": "Show fewer"
   },
   "workspace": {
+    "stale": "The competition state could not be refreshed and may be out of date. It is retried automatically.",
     "title": "Competition",
     "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
     "sections": "Sections of this competition",
@@ -447,18 +448,27 @@
     "showAll": "Show all {{n}} entries"
   },
   "errors": {
-    "UNEXPECTED": "Something went wrong on our side. Nothing was changed. Try again.",
+    "UNEXPECTED": "Something went wrong on our side. If you had sent a request, check its state before trying again.",
+    "UNAUTHORIZED": "This request was not carried out because your session had ended.",
+    "SESSION_HELD": "This request was not sent. Check the message at the top of the page first.",
     "NETWORK": "No answer from the server. Check your connection and try again.",
     "NOT_FOUND": "This item does not exist or you cannot see it.",
     "VALIDATION_FAILED": "Some values are not valid. Check them and try again.",
     "INTERVAL_BELOW_MINIMUM": "The checking interval is below the allowed minimum.",
     "CSRF_TOKEN_INVALID": "Your session needs to be refreshed. Reload the page and try again.",
     "IDENTITY_UNAVAILABLE": "Your session could not be checked right now. Try again shortly.",
-    "PARTICIPATION_CONTEXT_UNAVAILABLE": "Your eligibility could not be checked right now, so this action is not available.",
+    "PARTICIPATION_CONTEXT_UNAVAILABLE": "Your account could not be checked right now. Try again shortly.",
+    "TRADING_PARTY_NOT_ESTABLISHED": "Your account does not have access to this yet. See your verification status.",
     "PARTICIPATION_NOT_ALLOWED": "Your account cannot submit offers now. See your verification status.",
     "ORGANIZER_NOT_ALLOWED": "Your account cannot create or publish opportunities now. See your verification status.",
     "ORGANIZER_CANNOT_PARTICIPATE": "You organize this opportunity and cannot submit an offer in it.",
     "RULES_NOT_ACCEPTED": "The competition rules changed. Reload the page and accept the current rules.",
+    "CONFIGURATION_INVALID": "A required platform setting is not valid, so this action is paused.",
+    "CONSTRAINT_VIOLATED": "Some values do not fit together. Check them and try again.",
+    "SPECIFICATION_INVALID": "Some technical specifications are not valid. Check them and try again.",
+    "DECLARATION_INVALID": "Some declarations are not valid. Check them and try again.",
+    "NOT_OPEN_FOR_OFFERS": "This opportunity is not open for offers.",
+    "FEE_CONDITIONS_NOT_BOUND": "This competition is restricted and does not accept offers.",
     "CONFIGURATION_UNAVAILABLE": "A required platform setting is not available, so this action is paused.",
     "CURRENCY_NOT_ALLOWED": "This currency is not on the allowed list.",
     "DRAFT_INCOMPLETE": "The draft is not complete. Fix the listed items and send it again.",
@@ -487,7 +497,8 @@
     "DOCUMENT_SCAN_PENDING": "The document's safety check has not finished.",
     "DOCUMENT_INFECTED": "The document is unsafe and was not accepted.",
     "DOCUMENT_STORAGE_UNAVAILABLE": "Document storage is unavailable. Try again shortly.",
-    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
+    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete.",
+    "MARKET_READ_ONLY": "This action is not active yet and nothing was sent."
   },
   "yours": "Your opportunity",
   "modeHint": {
@@ -679,5 +690,12 @@
     "beforeOffer": "This opportunity has required declarations or documents. Offers are not accepted until they are complete.",
     "complete_link": "Complete requirements"
   },
-  "listSeparator": ", "
+  "listSeparator": ", ",
+  "readOnly": {
+    "title": "The marketplace is view-only for now",
+    "body": "Creating opportunities, submitting offers and taking part in competitions are not active for any account. Seeing these pages does not mean that your account may trade.",
+    "verification": "Verification status",
+    "participation": "Taking part is not possible for now.",
+    "opportunitiesEmpty": "Creating opportunities is not active yet."
+  }
 }

@@ -110,6 +110,11 @@ Document exceptions in `Docs/security-exceptions.md` with: component, affected v
 
 Distinguish **configured**, **built**, and **deployed** versions in reports. Do not claim enforcement, an upgrade, a clean scan, or deployment without direct evidence from the authorized remote environment or CI.
 
+### 9.7 Secret protection (D-184)
+
+- GitHub secret scanning and push protection stay enabled. Never bypass a push protection block, disable a check or weaken branch protection; report a block to the coordinator.
+- Treat an exposed credential as compromised and follow D-184 item 3. Never reproduce a secret value anywhere.
+
 ## 10. Required workflow
 
 For each task:
@@ -249,7 +254,7 @@ These principles apply to every development task:
 - Every task requires a merge-readiness assessment.
 - Completed work must not silently accumulate across overlapping pull requests.
 - Merge and deployment are independent operations.
-- Merge requires owner authorization; owner acceptance of a feature within the task is that authorization when §11.8 conditions hold.
+- Merge requires owner authorization; owner acceptance of a feature within the task is that authorization when §11.8 conditions hold. Technical documentation follows D-214 (below).
 - Deployment requires separate owner authorization.
 - Verify `main` after every authorized merge.
 - Never lose previously accepted functionality.
@@ -258,6 +263,8 @@ These principles apply to every development task:
 Recommended `main` protection, not activated without separate owner approval: require pull requests; require successful CI; require security checks; require review; disallow force pushes; disallow branch deletion; prevent unauthorized bypass.
 
 A merge to `main` must not deploy the shared VPS. For `vps-development`, owner authorization for a deployment covers retries of the same SHA within the task. Dispatch explicitly from `main` with an exact commit SHA on `main`. Require successful CI and D-132 checks for that SHA and enforce a main-only environment policy. No additional GitHub reviewer click is required for development. Keep production approvals unchanged.
+
+**Technical documentation (D-214).** MasterAgent may update, reconcile and merge technical documentation through Pull Requests without a separate owner approval, after review and the required CI and security checks. Documentation edits never change an approved owner policy, keep decision history and keep confidential information out of the public repository. This does not extend to code, configuration, workflows or deployment.
 
 ### 11.8 Feature Delivery and Branch Lifecycle
 
@@ -270,6 +277,7 @@ A merge to `main` must not deploy the shared VPS. For `vps-development`, owner a
   has already approved the merge within the task.
 - Never merge with failed required CI or security checks.
 - Never merge unreviewed changes.
+- Technical documentation merges under D-214 (§11.7) need no separate owner authorization.
 - Merge only through GitHub Pull Requests.
 - Never push directly to main.
 - Verify main HEAD, accepted functionality and CI

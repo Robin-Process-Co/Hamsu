@@ -40,7 +40,9 @@ A legal entity has a company account and follows the company identity-verificati
 - The representative’s authority must be verified before the company can submit an offer.
 - A company account and its authorized representative are treated as one verified actor for the applicable transaction.
 
-**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). Natural-person opaque party id is **`user_account_id`**; legal-entity party id is **`organization_id`**. Authoritative schema: `data-models.md`.
+**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). The party id of a person or a legal entity is the generated `trading_party_id` (D-172). Authoritative schema: `data-models.md`.
+
+**Decision D-172 — Canonical trading party:** one verified person or legal entity of any nationality is one party. It exists only after the case that proves its official identifier is approved, and stays the same when accounts, documents, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
 
 ### Actor
 
@@ -166,10 +168,10 @@ A foreign user may submit an offer only after all of the following are complete:
 - Foreign users are not excluded from the MVP.
 - Foreign (non-Iranian) individuals follow the registration and support-review path in `user-registration-authentication.md` §§2.3 and 9 (journeys RA2 / RA11).
 - Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions.
-- No general recorded-video, video-call, or Iranian-mobile-number requirement is approved for all non-Iranian applicants.
+- No general recorded-video or video-call requirement is approved for non-Iranian applicants. During the MVP they use an Iranian mobile number with mandatory SMS verification, and their identity is reviewed manually (D-209, D-210). The mobile step is not built yet.
 - Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
 - Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
-- Passport uniqueness uses `country_of_issuance` + `passport_number`; renewal preserves stable `user_account_id` after continuity review.
+- Passport uniqueness uses `country_of_issuance` (two-letter code) + `passport_number`; renewal preserves stable `user_account_id` and trading party after continuity review (D-172).
 - The admin panel manages the foreign-document workflow.
 - The workflow must identify the current review status and the next required action.
 - Foreign users remain view-only for trading until the full verification path is approved.

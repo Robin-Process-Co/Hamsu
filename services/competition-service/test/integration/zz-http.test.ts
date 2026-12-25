@@ -132,6 +132,67 @@ test("http: an ineligible participant is refused; identity decides, not the brow
   assert.equal(JSON.stringify(res.body).includes("fee_debt"), false);
 });
 
+test("http: an account without a trading party looks at a competition and can do nothing else (D-172)", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  account("visitor", false);
+  accounts.get("visitor")!.context.partyId = null;
+  await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) });
+  const state = await call(`/api/v1/competitions/${id}`, { session: "visitor" });
+  assert.deepEqual([state.status, state.body.viewerIsOrganizer, state.body.viewerCanParticipate], [200, false, false]);
+  const ranking = await call(`/api/v1/competitions/${id}/ranking`, { session: "visitor" });
+  assert.deepEqual([ranking.status, ranking.body.entries.map((e: any) => e.mine)], [200, [false]]);
+  for (const path of ["/api/v1/offers", "/api/v1/invoices", `/api/v1/competitions/${id}/allocations`]) {
+    const list = await call(path, { session: "visitor" });
+    assert.deepEqual([list.status, list.body.items], [200, []], path);
+  }
+  const commands: Array<[string, string, unknown]> = [
+    ["POST", "/api/v1/offers", offer(id, "1200")], ["POST", "/api/v1/offers/withdraw", { opportunityId: id }],
+    ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }], ["DELETE", `/api/v1/offers/automatic-bidding/${id}`, undefined],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirm`, undefined], ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
+  ];
+  for (const [method, path, body] of commands) {
+    const answer = await call(path, { method, session: "visitor", body });
+    assert.deepEqual([answer.status, answer.body.code], [403, "TRADING_PARTY_NOT_ESTABLISHED"], `${method} ${path}`);
+  }
+  assert.equal((await query("SELECT 1 FROM offer_version")).length, 1);
+});
+
+test("http: while participation is closed a party cannot leave either; its own restriction does not stop it (D-195)", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  assert.equal((await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) })).status, 201);
+  const leaving: Array<[string, string, unknown]> = [
+    ["POST", "/api/v1/offers/withdraw", { opportunityId: id }], ["DELETE", `/api/v1/offers/automatic-bidding/${id}`, undefined],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
+  ];
+  const others: Array<[string, string, unknown]> = [
+    ["POST", "/api/v1/offers", offer(id, "1200")], ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirm`, undefined],
+  ];
+  const refuse = (reason: string) => {
+    const { context } = accounts.get("alice")!;
+    context.organizer = { allowed: false, reasons: [reason] };
+    context.participant = { allowed: false, reasons: [reason] };
+  };
+  const offers = async () => JSON.stringify(await query("SELECT * FROM offer ORDER BY 1"));
+  const before = await offers();
+  refuse("PARTICIPATION_NOT_ACTIVATED");
+  for (const [method, path, body] of [...leaving, ...others]) {
+    const answer = await call(path, { method, session: "alice", body });
+    assert.deepEqual([answer.status, answer.body.code], [403, "PARTICIPATION_NOT_ALLOWED"], `${method} ${path}`);
+  }
+  assert.equal(await offers(), before);
+  assert.equal((await query("SELECT 1 FROM offer_version")).length, 1);
+  refuse("fee_debt");
+  for (const [method, path, body] of leaving) {
+    const answer = await call(path, { method, session: "alice", body });
+    assert.notEqual(answer.body?.code, "PARTICIPATION_NOT_ALLOWED", `${method} ${path}`);
+  }
+});
+
 test("http idempotency D-062: replay returns the original answer; a changed body conflicts", async () => {
   await start();
   const id = await openCompetition();

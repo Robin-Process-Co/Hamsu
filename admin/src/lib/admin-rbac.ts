@@ -322,8 +322,7 @@ export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]
             granted_by_keycloak_user_id, granted_at
      FROM admin_permission_grant
      WHERE revoked_at IS NULL
-     ORDER BY granted_at DESC
-     LIMIT 200`,
+     ORDER BY granted_at DESC`,
   );
   return rows.map((r) => ({
     grantId: r.grant_id,
@@ -334,6 +333,9 @@ export async function listActivePermissionGrants(): Promise<PermissionGrantRow[]
     effective: explicitGrantAllowed(r.permission_key),
   }));
 }
+
+/** One change of access at a time: what a change checks is still true when it is written. */
+const LOCK_ACCESS_CHANGES = "SELECT pg_advisory_xact_lock(hashtextextended('admin_permission_grant', 0))";
 
 export async function grantPermission(input: {
   actor: AdminSession;
@@ -353,21 +355,21 @@ export async function grantPermission(input: {
     throw new Error("CANNOT_GRANT_SELF");
   }
 
-  const existing = await query<{ grant_id: string }>(
-    `SELECT grant_id FROM admin_permission_grant
-     WHERE grantee_keycloak_user_id = $1
-       AND permission_key = $2
-       AND revoked_at IS NULL
-     LIMIT 1`,
-    [grantee, input.permissionKey],
-  );
-  if (existing.rows[0]) {
-    throw new Error("GRANT_ALREADY_ACTIVE");
-  }
-
   const grantId = randomUUID();
   // The grant and its audit record are written together or not at all.
   await withAdminTransaction(async (client) => {
+    await client.query(LOCK_ACCESS_CHANGES);
+    const existing = await client.query<{ grant_id: string }>(
+      `SELECT grant_id FROM admin_permission_grant
+       WHERE grantee_keycloak_user_id = $1
+         AND permission_key = $2
+         AND revoked_at IS NULL
+       LIMIT 1`,
+      [grantee, input.permissionKey],
+    );
+    if (existing.rows[0]) {
+      throw new Error("GRANT_ALREADY_ACTIVE");
+    }
     await client.query(
       `INSERT INTO admin_permission_grant (
          grant_id, grantee_keycloak_user_id, permission_key,
@@ -400,6 +402,10 @@ export async function grantPermission(input: {
   };
 }
 
+/**
+ * Ends the permission, not only the named row: every active grant of the same key to the same
+ * account is revoked, so a second row stored earlier cannot keep the permission alive.
+ */
 export async function revokePermission(input: {
   actor: AdminSession;
   grantId: string;
@@ -409,6 +415,7 @@ export async function revokePermission(input: {
     throw new Error("FORBIDDEN_GRANT_ADMIN");
   }
   await withAdminTransaction(async (client) => {
+    await client.query(LOCK_ACCESS_CHANGES);
     const { rows } = await client.query<{
       grant_id: string;
       permission_key: string;
@@ -416,7 +423,11 @@ export async function revokePermission(input: {
     }>(
       `UPDATE admin_permission_grant
        SET revoked_at = NOW()
-       WHERE grant_id = $1 AND revoked_at IS NULL
+       WHERE revoked_at IS NULL
+         AND (grantee_keycloak_user_id, permission_key) IN (
+           SELECT grantee_keycloak_user_id, permission_key FROM admin_permission_grant
+           WHERE grant_id::text = $1 AND revoked_at IS NULL
+         )
        RETURNING grant_id, permission_key, grantee_keycloak_user_id`,
       [input.grantId],
     );
@@ -432,7 +443,8 @@ export async function revokePermission(input: {
       detail: {
         permissionKey: row.permission_key,
         granteeKeycloakUserId: row.grantee_keycloak_user_id,
-        grantId: row.grant_id,
+        grantId: input.grantId,
+        revokedGrantIds: rows.map((r) => r.grant_id),
       },
       client,
     });
