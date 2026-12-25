@@ -151,13 +151,14 @@ rows() {
 }
 # Which events wait in an outbox. "attempts" stays 0 while the broker refuses the login. No payload.
 # A synchronization alert may go out unheard. Any other event may not: while no consumer runs, the broker
-# confirms and drops what no queue receives.
+# confirms and drops what no queue receives. An unfinished release was checked when it began and may be completed.
 unsent_types() {
-  local type count attempts
+  local type count attempts waiting
+  waiting=$(sql "$1" "SELECT concat_ws(' ', event_type, count(*), max(attempt_count)) FROM outbox_message WHERE published_at IS NULL GROUP BY event_type ORDER BY event_type")
   while read -r type count attempts; do
     if [[ -n "$type" ]]; then echo "readiness: unsent database=$1 event=$type count=$count attempts=$attempts"; fi
-    if [[ -n "$type" && "$type" != config.sync_* ]]; then refused="${refused:+$refused; }$1 holds unsent events of type $type, and no consumer would receive them"; fi
-  done < <(sql "$1" "SELECT concat_ws(' ', event_type, count(*), max(attempt_count)) FROM outbox_message WHERE published_at IS NULL GROUP BY event_type ORDER BY event_type")
+    if [[ -n "$type" && "$type" != config.sync_* && "$release_state" == consistent ]]; then refused="${refused:+$refused; }$1 holds unsent events of type $type, and no consumer would receive them"; fi
+  done <<<"$waiting"
 }
 declare -A exists
 for database in opportunity competition config contract; do

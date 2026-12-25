@@ -82,6 +82,9 @@ if [[ "$(state)" == "$before" ]]; then echo "PASS no record and no message was c
 if [[ "$(real ps -q --status running | wc -l)" == 8 ]]; then echo "PASS a consistent release is left alone"; else echo "FAIL a service was stopped"; FAIL=1; fi
 db -d competition -c "UPDATE outbox_message SET event_type = 'allocation.finalized'"
 refused "an event that nobody would receive" "competition holds unsent events of type allocation.finalized"
+db -d competition -c "ALTER TABLE outbox_message RENAME COLUMN attempt_count TO renamed"
+refused "events that cannot be read" "database competition cannot be read"
+db -d competition -c "ALTER TABLE outbox_message RENAME COLUMN renamed TO attempt_count"
 db -d competition -c "UPDATE outbox_message SET event_type = 'config.sync_test'"
 config '{"FINANCIAL_ONE_ENABLED":"true"}' '{}'; refused "a switch set to true" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"False-secret-ci"}' '{}'; refused "an ambiguous switch" "competition-service: FINANCIAL_ONE_ENABLED is not off"
