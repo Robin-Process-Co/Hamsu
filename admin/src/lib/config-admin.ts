@@ -354,8 +354,8 @@ export async function actOnDraft(
  * 3. On success the drafts become `published`. When the outcome is unknown the mark stays, and
  *    repeating the same publication resolves it: config-service is first asked what that id
  *    did. The mark is removed, and the drafts are free again, only when no version can exist
- *    under the id: it was never sent before and was refused now, or config-service states
- *    that no version carries it.
+ *    under the id: it was never sent before, or its content is refused now, which refuses a
+ *    late first delivery too. "Not found" is true only for its moment: it frees nothing.
  */
 export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
   if (access.permission !== CONFIG_PUBLISH) return fail(403, "FORBIDDEN", "Publication needs config:publish");
@@ -501,7 +501,7 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
   };
   const undetermined = async (reason: string, extra: Record<string, unknown> = {}): Promise<ConfigOutcome> => {
     await configAudit(req, actor, "publish", "failure", null, { reason, draftIds, publicationId: claim.publicationId, ...extra });
-    return fail(503, "PUBLICATION_OUTCOME_UNKNOWN", "The configuration service did not confirm the publication. Publish the same drafts again to finish it.");
+    return fail(503, "PUBLICATION_OUTCOME_UNKNOWN", "The configuration service did not confirm the publication. Check the state first; if it is not finished, publish the same drafts again.");
   };
 
   if (claim.retried) {
@@ -512,10 +512,12 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
     if (earlier.status === 401) return earlier;
     if (!(earlier.status === 404 && earlier.body.code === "PUBLICATION_NOT_FOUND")) return undetermined("earlier_outcome_unavailable");
   }
-  // From here no version exists under the id: it is new, or config-service just said so.
+  // From here no version exists under the id: it is new, or config-service just said so. An earlier
+  // delivery of a retried id may still arrive, so only a refusal of its content frees that id.
   // config-service lets the publisher read the version a publication is built on.
   const current = await service(access, "GET", "/current");
   if (current.status !== 200) {
+    if (claim.retried) return current.status === 401 ? current : undetermined("current_version_unavailable");
     await release();
     await configAudit(req, actor, "publish", "failure", null, { reason: "current_version_unavailable", draftIds, publicationId: claim.publicationId });
     return current.status === 503 || current.status === 401 ? current : fail(502, "CONFIG_SERVICE_ANSWER_INVALID", "The current version could not be read. Nothing was published.");
@@ -529,8 +531,9 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
   if (published.body.code === "OPERATOR_TOKEN_REPLAYED") return undetermined("operator_token_replayed", { expectedVersionNo });
   // A refusal is an answer of config-service itself (it carries a code) or of this backend before anything was sent.
   if (published.status >= 400 && published.status < 500 && typeof published.body.code === "string") {
-    // A definite refusal of an id under which nothing was published: the drafts are free again.
-    await release();
+    // A definite refusal: the drafts are free again. One about the caller says nothing about an earlier delivery.
+    const aboutCaller = published.status === 401 || published.status === 403;
+    if (!(claim.retried && aboutCaller)) await release();
     await configAudit(req, actor, "publish", "failure", null, { reason: published.body.code, draftIds, publicationId: claim.publicationId, expectedVersionNo });
     return published;
   }

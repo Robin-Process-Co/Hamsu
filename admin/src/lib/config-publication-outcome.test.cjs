@@ -104,6 +104,32 @@ const posts = () => sent.filter((c) => c.method === "POST");
   assert.equal(result.status, 200);
   assert.equal(posts()[0].body.publicationId, second);
 
+  // "Not found" is true only for its moment: a retried id is kept when the state cannot be read or the
+  // caller is refused, and freed only by a refusal that a late first delivery would get too.
+  const NOT_FOUND = [404, { code: "PUBLICATION_NOT_FOUND" }];
+  for (const [answers_, code, kept] of [
+    [[[503, {}]], "PUBLICATION_OUTCOME_UNKNOWN", true],
+    [[[401, { code: "OPERATOR_TOKEN_INVALID" }]], "OPERATOR_TOKEN_INVALID", true],
+    [[CURRENT, [403, { code: "FORBIDDEN" }]], "FORBIDDEN", true],
+    [[CURRENT, [401, { code: "OPERATOR_TOKEN_INVALID" }]], "OPERATOR_TOKEN_INVALID", true],
+    [[CURRENT, REPLAYED], "PUBLICATION_OUTCOME_UNKNOWN", true],
+    [[CURRENT, [409, { code: "CONFIG_VERSION_CONFLICT" }]], "CONFIG_VERSION_CONFLICT", false],
+    [[CURRENT, [409, { code: "NO_CHANGE" }]], "NO_CHANGE", false],
+  ]) {
+    reset();
+    await publish(CURRENT, REPLAYED);
+    const held = draft.publication_id;
+    result = await publish(NOT_FOUND, ...answers_);
+    assert.equal(result.body.code, code);
+    assert.equal(draft.publication_id, kept ? held : null, code);
+  }
+  // A new id was never sent: a state that cannot be read, or a refused caller, frees the drafts.
+  for (const list of [[[503, {}]], [CURRENT, [403, { code: "FORBIDDEN" }]]]) {
+    reset();
+    await publish(...list);
+    assert.equal(draft.publication_id, null);
+  }
+
   // A real refusal still frees the drafts, and any other unproven answer still holds them.
   reset();
   result = await publish(CURRENT, [409, { code: "CONFIG_VERSION_CONFLICT" }]);
