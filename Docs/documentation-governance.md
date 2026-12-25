@@ -3231,11 +3231,12 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed (OD-033, first approval)
 - **Approver:** Product owner (explicit instruction "OD-033 — Part 1: Ineligible Remainder Quantity")
 - **Decision:**
-  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible. A remaining quantity off the inherited quantity grid is also not published, as `opportunity-publishing.md` states.
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
   2. The one-time Automatic Extension of that opportunity chain counts as consumed.
   3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
   4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
   5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
 - **Effect:** Approves policy. Implements and activates nothing.
 
