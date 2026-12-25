@@ -127,6 +127,32 @@ test("http: an organizer under review cannot create or submit, and the reason is
   assert.equal(await count("opportunity"), 0);
 });
 
+test("http: an account that identity does not allow as organizer is refused on create, edit and submit, and nothing of its draft changes", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  assert.equal(created.status, 201);
+  const id = created.body.opportunityId;
+  const before = await state(id);
+  // Identity now answers that this account may not act as organizer: verification is not complete, for example.
+  accounts.get("org")!.context.organizer = { allowed: false, reasons: ["KYC_NOT_VERIFIED"] };
+  const refused = {
+    create: await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() }),
+    edit: await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", key: randomUUID(), body: { title: "Changed" }, headers: { "if-match": "1" } }),
+    submit: await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", key: randomUUID(), headers: { "if-match": "1" } }),
+  };
+  for (const [command, res] of Object.entries(refused)) {
+    assert.deepEqual([res.status, res.body.code], [403, "ORGANIZER_NOT_ALLOWED"], command);
+    assert.equal(JSON.stringify(res.body).includes("KYC_NOT_VERIFIED"), false, `${command}: the reason is not leaked`);
+  }
+  assert.equal(await count("opportunity"), 1);
+  assert.equal(await state(id), before);
+  assert.equal(await count("opportunity WHERE title = 'Changed'"), 0);
+  // Reading its own draft is not a command and stays possible.
+  assert.equal((await call(`/api/v1/opportunities/${id}`, { session: "org" })).status, 200);
+  assert.equal((await call("/api/v1/opportunities/mine", { session: "org" })).status, 200);
+});
+
 test("http internal: no token, a forged token, a wrong audience or a wrong client are refused", async () => {
   await fresh();
   account("org");
