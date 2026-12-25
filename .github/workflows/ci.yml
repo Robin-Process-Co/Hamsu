@@ -291,6 +291,8 @@ jobs:
           RABBITMQ_DEFAULT_PASS: test
         ports:
           - 5672:5672
+          # Management API, used by one test to close a connection from outside.
+          - 15672:15672
         options: >-
           --health-cmd "rabbitmq-diagnostics -q ping"
           --health-interval 10s
@@ -448,6 +450,7 @@ jobs:
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
           RABBITMQ_URL: amqp://hamsu:test@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Contract service integration tests
         run: npm run test:integration -w @hamsu/contract-service
         env:

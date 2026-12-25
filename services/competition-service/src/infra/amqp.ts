@@ -6,22 +6,37 @@ const EXCHANGE = "hamsu.domain";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Channel = any;
 
-async function openChannel(): Promise<{ channel: Channel; close: () => Promise<void> }> {
+async function openChannel(connectionName?: string): Promise<{ channel: Channel; close: () => Promise<void>; onGone: (fn: () => void) => void }> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  const connection = await amqp.connect(url);
-  const channel = await connection.createConfirmChannel();
-  await channel.assertExchange(EXCHANGE, "topic", { durable: true });
-  return {
-    channel,
-    close: async () => {
-      await channel.close().catch(() => undefined);
-      await connection.close().catch(() => undefined);
-    },
+  const connection = await amqp.connect(url, connectionName ? { clientProperties: { connection_name: connectionName } } : undefined);
+  // Without a listener an "error" event of the connection or the channel ends the process.
+  connection.on("error", () => undefined);
+  const close = async () => {
+    await connection.close().catch(() => undefined);
   };
+  try {
+    const channel = await connection.createConfirmChannel();
+    channel.on("error", () => undefined);
+    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+    return {
+      channel,
+      close: async () => {
+        await channel.close().catch(() => undefined);
+        await close();
+      },
+      onGone: (fn) => {
+        channel.on("close", fn);
+        connection.on("close", fn);
+      },
+    };
+  } catch (err) {
+    await close();
+    throw err;
+  }
 }
 
 /** Publisher for the outbox poller: persistent messages, broker-confirmed. */
@@ -85,13 +100,21 @@ export async function startConsumer(opts: {
   onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => void;
   /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
   onClosed?: () => void;
+  /** Shown by the broker for this connection. */
+  connectionName?: string;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
-  const { channel, close } = await openChannel();
-  channel.on("error", () => undefined);
-  channel.on("close", () => opts.onClosed?.());
+  const { channel, close, onGone } = await openChannel(opts.connectionName);
+  let gone = false;
+  onGone(() => {
+    if (gone) return;
+    gone = true;
+    opts.onClosed?.();
+  });
+  // A failed declaration or binding closes its connection: a retry must not leave one open each time.
+  try {
   const dlq = `${opts.queue}.dlq`;
   await channel.assertQueue(dlq, { durable: true });
   await channel.assertQueue(opts.queue, {
@@ -128,6 +151,15 @@ export async function startConsumer(opts: {
       );
     });
   await channel.prefetch(1);
+  // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
+  // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
+  const settle = (answer: () => void) => {
+    try {
+      answer();
+    } catch {
+      /* channel closed: the message is redelivered */
+    }
+  };
   const deliver = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
     if (!message) {
       // The broker cancelled the consumer (its queue was removed, for example): the channel is closed so that the caller reconnects.
@@ -150,17 +182,67 @@ export async function startConsumer(opts: {
         // message comes from a binding of an older version. It is reported, then acknowledged.
         opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null });
       }
-      channel.ack(message);
+      settle(() => channel.ack(message));
     } catch (err) {
       opts.onFailure?.({
         eventType: envelope?.event_type ?? null,
         eventId: envelope?.event_id ?? null,
         error: String((err as Error)?.message ?? err).slice(0, 300),
       });
-      channel.nack(message, false, true);
+      settle(() => channel.nack(message, false, true));
     }
   };
   await channel.consume(opts.queue, deliver);
   if (held?.apply) await channel.consume(held.queue, deliver);
+  } catch (err) {
+    await close();
+    throw err;
+  }
   return close;
+}
+
+/**
+ * Keeps one consumer connected. At most one connection attempt runs at a time; a consumer that
+ * is gone is started again after `retryMs`; a close clears only its own handle, never a newer
+ * one. The returned stop waits for an attempt in progress and closes what it produced.
+ */
+export function keepConsumer(
+  start: (onClosed: () => void) => Promise<() => Promise<void>>,
+  onError: (err: Error) => void,
+  retryMs = 5000,
+): () => Promise<void> {
+  let stopped = false;
+  let current: { close: () => Promise<void> } | null = null;
+  let attempt: Promise<void> | null = null;
+  const connect = (): Promise<void> => {
+    if (stopped || current || attempt) return attempt ?? Promise.resolve();
+    attempt = (async () => {
+      let gone = false;
+      const own: { close: () => Promise<void> } = { close: async () => undefined };
+      try {
+        own.close = await start(() => {
+          gone = true;
+          if (current === own) current = null;
+        });
+        // Stopped or already gone while it was starting: it is closed, not kept.
+        if (stopped || gone) await own.close().catch(() => undefined);
+        else current = own;
+      } catch (err) {
+        onError(err as Error);
+      } finally {
+        attempt = null;
+      }
+    })();
+    return attempt;
+  };
+  void connect();
+  const timer = setInterval(() => void connect(), retryMs);
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await attempt;
+    const last = current;
+    current = null;
+    await last?.close().catch(() => undefined);
+  };
 }

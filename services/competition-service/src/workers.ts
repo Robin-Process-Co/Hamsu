@@ -5,7 +5,7 @@ import {
 } from "./competition/closure";
 import { eventHandlers, heldPaymentEvents } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
-import { createPublisher, startConsumer } from "./infra/amqp";
+import { createPublisher, keepConsumer, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
@@ -78,29 +78,25 @@ export async function startWorkers(): Promise<() => Promise<void>> {
     await publisher?.close().catch(() => undefined);
   });
 
-  let closeConsumer: (() => Promise<void>) | null = null;
-  const connectConsumer = async () => {
-    if (closeConsumer) return;
-    // Read once per connection: the payment events are applied only while their switch is on, and held otherwise.
-    const handlers = eventHandlers();
-    const held = heldPaymentEvents(INBOX);
-    closeConsumer = await startConsumer({
-      queue: INBOX,
-      bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
-      handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
-      held,
-      onUnhandled: (message) => log("event_without_handler", message),
-      // A channel that is gone is opened again by the loop below.
-      onClosed: () => { closeConsumer = null; },
-      onFailure: (failure) => log("event_delivery_failed", failure),
-      maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
-    });
-  };
-  stops.push(loop("consumer", 5000, connectConsumer));
-  stops.push(async () => {
-    await closeConsumer?.();
-  });
-  await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
+  // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
+  stops.push(keepConsumer(
+    (onClosed) => {
+      // Read once per connection: the payment events are applied only while their switch is on, and held otherwise.
+      const handlers = eventHandlers();
+      return startConsumer({
+        queue: INBOX,
+        connectionName: `${INBOX} consumer`,
+        bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
+        handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
+        held: heldPaymentEvents(INBOX),
+        onUnhandled: (message) => log("event_without_handler", message),
+        onClosed,
+        onFailure: (failure) => log("event_delivery_failed", failure),
+        maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
+      });
+    },
+    (err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }),
+  ));
 
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
