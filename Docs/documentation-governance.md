@@ -3167,3 +3167,15 @@ This section records explicit product-owner decisions that amend documentation a
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
 **Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-216 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+
+### D-217 — Runtime secret verification and rotation
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-030 — Owner Approval Update")
+- **Decision:**
+  1. Agent1 may inspect the runtime secrets of the development server and replace any that are not adequate, with verified backups and approved maintenance procedures.
+  2. Agent4 accepts the result independently.
+  3. Secret values are never reproduced, and no result is claimed without runtime evidence.
+- **Affected documents:** operations records; this Decision Log.
+- **Effect:** Authorizes operational work. Completion is tracked separately.
