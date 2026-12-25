@@ -126,7 +126,11 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
 export const onOpportunityCancelled: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   await withTransaction(async (db) => {
-    if (!(await lockCompetition(db, opportunityId))) return;
+    // opportunity-service cancels only what it has published, so an unknown competition means that the
+    // publication has not been applied yet. Acknowledging the cancellation here would lose it, and the
+    // publication would then open the competition. It is refused instead, like an early activation: the
+    // broker delivers it again, and after the delivery limit it is dead-lettered, not dropped.
+    if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     const changed = await query(
       `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()
         WHERE opportunity_id = $1 AND phase = 'open' RETURNING opportunity_id`,
