@@ -2895,6 +2895,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. The owner specified no default count here; the MasterAgent recommendation is not an approval. Published opportunities and running competitions are not altered. No publication or trading is activated.
 - **Technical determination TD-011 (MasterAgent, as delegated):** each approval request records the policy version effective at submission and finishes under it; a material revision restarts it; an approval counts only while its author still holds the authority at publication; a configuration change never approves, rejects or publishes by itself; with no effective policy, publication cannot be approved.
 - **Open:** the initial count. `admin-panel.md` §2 states a default of one approver and `rbac.md` states that this default is not adopted; no decision record settles it.
+- **Amendment (2026-12-25, owner approval of OD-011):** the initial count is one independent approver; see D-218.
 - **Affected documents:** `admin-panel.md`; `rbac.md`; `opportunity-publishing.md`; configuration inventory (`proposals/CFG-first-publication.md`); API documentation; this Decision Log.
 - **Effect:** Approves configurability (completes D-193's open approver item except the initial value). Implementation and release are separate.
 
@@ -3136,3 +3137,16 @@ This section records explicit product-owner decisions that amend documentation a
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
 **Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-216 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+
+### D-218 — Default approver count for opportunity publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-011 — Default Opportunity Approver Count")
+- **Decision:**
+  1. The default for opportunity publication is one independent approver. An organizer cannot approve their own opportunity (D-018).
+  2. The Super Admin changes the count in the Admin Panel without code change or redeployment (D-200). A change does not retroactively affect published opportunities.
+  3. Configuration changes and approval actions are recorded in the Audit Log.
+  4. The Super Admin authority over administrative content (D-199) is unchanged.
+- **Affected documents:** `admin-panel.md`; `rbac.md`; this Decision Log.
+- **Effect:** Closes the initial count left open by D-200. Implementation and release are separate.
