@@ -506,3 +506,17 @@ change. The text says that the status changed and asks the user to sign in.
 
 **Needs.** The identity event and contact resolution (Agent1), approved fa-IR
 texts. Channels and languages for these and the passport notices are OD-037.
+
+## Cancellation for maintenance (D-227) — proposal, nothing built
+
+When an opportunity is cancelled because its start fell within maintenance, the
+organizer and the affected users are told, with that reason.
+
+The owner of the opportunity (Agent2's services) publishes one event: event id,
+opportunity id, the reason code, the planned start and the recipient account
+ids, decided by the publisher. notification-service sends once per event and
+account and does not work out who is affected. A later maintenance change sends
+nothing by itself.
+
+**Needs.** The event (Agent2), account contact resolution (Agent1), approved
+fa-IR texts. Channels are not settled by this note.
