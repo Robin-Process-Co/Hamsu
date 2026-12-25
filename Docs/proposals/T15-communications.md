@@ -100,11 +100,13 @@ Email and in-app subjects are carried over from the earlier drafts and are **not
 | publication and activation | both | both-operation text |
 | one of the two | that one | that single text |
 | empty | none | the notice without a restriction for `competition-service`; no approved text for `opportunity-service` |
-| missing, not a list, an unknown or repeated name, `restriction_active` disagreeing, any entry from `competition-service` | **unknown** | none (`NO_APPROVED_TEXT`) |
+| missing, not a list, an unknown or repeated name, `restriction_active` disagreeing, any entry from `competition-service` | **unknown** | `config.sync_blocked.unknown` (draft until published) |
 
 The incident, its 300-second warning, reminder, recovery and cancellation are unaffected. CFG §14.4 rule 10 is still to be corrected on PR #40 by Agent2; this service already follows the rule above. Both producers on that branch send the list on every event.
 
 ## 2A. Message, recipient and escalation matrix for owner approval
+
+**Update (REQ-47, relayed by MasterAgent):** every text below for the `config.sync_*` keys and `contact.verification`, marked P or given only in English, is now approved and stored as a draft (migration V18). The payment, identity and support rows have no producer yet and are not registered.
 
 Nothing here grants a permission, names a recipient, publishes a text or activates a route. **Status:** A = wording approved by the owner; P = proposed, not approved. No template of this table is published. Publication needs one writer and a different publisher.
 
@@ -119,10 +121,10 @@ For a row with no separate SMS text the SMS text is the body. The in-app notific
 | `config.sync_blocked.publication` | none | A: توقف موقت انتشار فرصت‌های جدید | New opportunity publication temporarily stopped | A, with a separate A SMS | Body: Because synchronization of valid settings has failed for more than 900 seconds, publication of new opportunities is temporarily stopped. Technical review and recovery are required. SMS: Hamsu: publication of new opportunities is temporarily stopped because of a persistent synchronization failure. |
 | `config.sync_blocked.activation` | none | A: توقف موقت فعال‌سازی رقابت‌های جدید | New competition activation temporarily stopped | A, with a separate A SMS | Body: Because synchronization of valid settings has failed for more than 900 seconds, activation of new competitions is temporarily stopped. Technical review and recovery are required. SMS: Hamsu: activation of new competitions is temporarily stopped because of a persistent synchronization failure. |
 | `config.sync_blocked.unrestricted` | none | A: اختلال پایدار در همگام‌سازی تنظیمات سرویس رقابت‌ها | Persistent synchronization failure in the competition service | A, with a separate A SMS | Body: Configuration synchronization of the competition service has failed for more than 900 seconds. This event itself applies no operational restriction there. The cause must be reviewed and valid synchronization restored. SMS: Hamsu: configuration synchronization of the competition service has failed for more than 15 minutes. This alone stops no running competition. Technical review is required. |
-| critical with unknown restriction (**no key yet**) | service_name | P: اختلال پایدار در همگام‌سازی تنظیمات | Persistent configuration synchronization failure | P: همسو: همگام‌سازی تنظیمات سرویس {{service_name}} بیش از ۱۵ دقیقه با اختلال مواجه شده است. وضعیت محدودیت عملیاتی مشخص نیست. بررسی فنی ضروری است. | Hamsu: configuration synchronization of {{service_name}} has failed for more than 15 minutes. Whether operations are restricted is unknown. Technical review is required. |
+| critical with unknown restriction (`config.sync_blocked.unknown`) | service_name | A: اختلال پایدار در همگام‌سازی تنظیمات | Persistent configuration synchronization failure | A: همسو: همگام‌سازی تنظیمات سرویس {{service_name}} بیش از ۱۵ دقیقه با اختلال مواجه شده است. وضعیت محدودیت عملیاتی مشخص نیست. بررسی فنی ضروری است. | Hamsu: configuration synchronization of {{service_name}} has failed for more than 15 minutes. Whether operations are restricted is unknown. Technical review is required. |
 | `config.sync_reminder` | service_name, started_at | P: یادآوری: اختلال همگام‌سازی پیکربندی ادامه دارد | Reminder: synchronization failure continues | A (§2) | Hamsu: synchronization of {{service_name}}, failing since {{started_at}}, is still failing. Please check the service. |
 | `config.sync_recovered` | service_name, recovered_at, version_no | P: رفع شد: همگام‌سازی پیکربندی برقرار است | Resolved: configuration synchronization restored | A (§2) | Hamsu: the synchronization failure of {{service_name}} was resolved at {{recovered_at}}. Current valid version: {{version_no}}. |
-| `contact.verification` | code | P: کد تأیید همسو | Hamsu verification code | A (registered draft) | A (registered draft, not publishable yet: only `fa-IR` publishes) |
+| `contact.verification` | code | A: کد تأیید همسو | Hamsu verification code | A (registered draft) | A (registered draft, publishable; only `fa-IR` is delivered) |
 | `payment.confirmed` | none | P: تأیید پرداخت | Payment confirmed | P: پرداخت شما تأیید شد. برای مشاهده وارد همسو شوید. | Your payment was confirmed. Sign in to Hamsu to view it. |
 | `payment.confirmation_withdrawn` | none | P: تغییر وضعیت پرداخت | Payment status changed | P: تأیید پرداخت شما برداشته شد. برای مشاهده وارد همسو شوید. | The confirmation of your payment was withdrawn. Sign in to Hamsu to view it. |
 | identity (received, information needed, approved, rejected) | none | P: وضعیت درخواست شما | Your application | P: وضعیت درخواست شما تغییر کرد. برای مشاهده وارد همسو شوید. | Your application changed. Sign in to Hamsu to view it. |
@@ -430,3 +432,103 @@ No SMS provider setting is read: the Magfa adapter (§3A.3) is off unless `MAGFA
 
 Evidence: the `communications-review` CI artifact (screenshots at 320, 390, 768, 1024, 1280, 1440, 1920 and `results.json`). Disabled: uploads, retry, publication, verification sending, every activation. Known limits: synthetic data; no automated accessibility audit; Persian only in Admin; full-page screenshots show the sticky header mid-page.
 
+## Before retention cleanup is ever switched on (D-197)
+
+`RETENTION_CLEANUP_ENABLED` stays `false`. It may be enabled only when both hold: a hold route exists, and records in the D-197 categories, including tickets and access history about administrative offboarding, are excluded or held. The periods are D-178 (delivery records 180 days, closed tickets two years).
+
+## Dependency record (D-132, checked 2026-12-25)
+
+Sources: the npm registry and the OSV database. The notification service pins the versions the repository already uses; the lockfile and the dependency-security workflow cover them.
+
+| Package | Selected | Latest upstream | OSV advisories for the selected version |
+|---|---|---|---|
+| nodemailer | 10.6.6 (same as identity-service) | 11.2.0 | none listed |
+| amqplib | 2.4.4 (same as the other services) | 2.4.5 | none listed |
+| @nestjs/swagger | 12.1.3 (same as the other services) | 12.2.0 | none listed |
+
+Staying behind the latest release needs the owner's approval under agent.md §9.1; it is not recorded. Upgrading is a repository-wide change for all services together.
+
+
+## Approval notices for the catalogue (D-200, noted, not built)
+
+- A stage is pending an approval.
+- A request is rejected.
+- The one-hour reminder of D-021.
+
+Recipients follow the configured approver roles, never a fixed list. No event, text or route exists yet.
+
+## Automatic remainder publication (D-203, noted, not built)
+
+The catalogue entry that applies is "Opportunity Status Changes" (`notifications.md` §2 and §4), for the parties that section already names. No new recipient or channel is added. The notification service delivers no marketplace event today.
+
+## Advance passport expiry notices (D-221) — proposal, nothing built
+
+D-221 asks for notices before a passport expires, sent through this notification
+system, with a schedule set in the Admin Panel. No default schedule is approved.
+
+**Blocker.** The expiry date is not collected (`international-identity.md` §10,
+item 8). `trading_party_identifier.expires_on` exists but the application never
+asks for it, so no notice can fire until identity-service records the date.
+
+**Proposed default schedule** (needs owner approval): 180, 90, 30 and 7 days
+before the expiry date and on the day itself, at 10:00 Asia/Tehran. If several
+points are already past when a date is first recorded, only the latest is sent.
+
+**Admin setting.** One to eight distinct offsets of 0–365 days, draft then
+publish with audit, approval as for support policy. Nothing is sent until a
+schedule is published.
+
+**Ownership.** identity-service records the date and publishes it (account id,
+document reference, date; also replaced or withdrawn). notification-service keeps
+only that, computes what is due daily and sends once per document and offset. A
+new passport cancels the old notices. Contact details are asked from identity at
+send time and not copied. The text carries no passport number or country.
+
+**Channels today.** Nothing from this system is live. In unmerged drafts: e-mail
+(SMTP, off), Magfa SMS (off, never run against the provider), Admin in-app for
+operational alerts only. Finnotech general SMS is unavailable and the Main PWA
+has no notification centre. The `account` recipient exists only in the schema.
+
+**Open.** Which channels; language for foreign parties (delivery is Persian,
+D-097); the effect of an expired passport on participation is not part of D-221.
+
+## Identity status change notices (D-222) — proposal, nothing built
+
+Affected users are told when their identity status changes (revocation,
+re-verification required, reactivation after re-verification; D-223). The text carries no evidence detail and no
+identifier, as D-178 item 18 already requires for verification notices.
+
+It uses the same path as the passport notices: identity-service publishes the
+account id, the kind of change and an event id; notification-service sends once
+per event to the affected account only, with contact details resolved at send
+time. Unlike the passport notices there is no schedule: the notice follows the
+change. The text says that the status changed and asks the user to sign in.
+
+**Needs.** The identity event and contact resolution (Agent1), approved fa-IR
+texts. Channels and languages for these and the passport notices are OD-037.
+
+## Cancellation for maintenance (D-227) — proposal, nothing built
+
+When an opportunity is cancelled because its start fell within maintenance, the
+organizer and the affected users are told, with that reason.
+
+The owner of the opportunity (Agent2's services) publishes one event: event id,
+opportunity id, the reason code, the planned start and the recipient account
+ids, decided by the publisher. notification-service sends once per event and
+account and does not work out who is affected. A later maintenance change sends
+nothing by itself.
+
+**Needs.** The event (Agent2), account contact resolution (Agent1), approved
+fa-IR texts. Channels are not settled by this note.
+
+## Restriction notices (D-229) — proposal, nothing built
+
+Affected users are told when a restriction from passport expiry or identity
+revocation applies to their activity. It follows the D-222 path: the service
+that applies the restriction publishes an event id, the account ids and the kind
+of restriction; notification-service sends once per event and account. The text
+carries no evidence detail and no identifier, and names no restriction the event
+does not list.
+
+**Needs.** The event from the service that applies the restriction (to be
+confirmed), contact resolution (Agent1), approved fa-IR texts.

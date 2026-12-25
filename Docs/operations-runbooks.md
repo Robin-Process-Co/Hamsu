@@ -366,6 +366,14 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
 
+**After a restore of the notification database.** A record that was waiting when the backup was taken may already have been sent. With `notification-service` stopped:
+
+1. Keep every send switch off.
+2. Count, then apply, with the service image and its database settings: `node dist/ops/after-restore.js`, then `node dist/ops/after-restore.js --confirm`. Waiting records become `unknown` (`RESTORED`), open verification codes are void, and open incidents get no reminder.
+3. Named, confirmed step: purge or keep holding the queue `notification.config-sync`; a redelivered event can recreate an alert that already went out.
+4. Before switching sends on, re-check what returned to an older state: contacts, routes, group members, ticket access, the SMS provider's enabled flag, template and policy publications, retention holds. Run retention again.
+5. Wait out the longest operator token lifetime before Admin writes are reopened.
+
 **Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
 
 1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).

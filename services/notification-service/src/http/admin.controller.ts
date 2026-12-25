@@ -2,7 +2,10 @@ import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { adminAuthority, type Permission } from "../admin/authority";
 import { listDeliveries, listIncidents } from "../admin/monitoring";
-import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/templates";
+import {
+  listTemplates, previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory,
+  type Channel, type TemplateLocale,
+} from "../admin/templates";
 import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
@@ -140,7 +143,37 @@ export class AdminController {
     const id = await operator(req, "communications:templates_manage");
     return {
       version: await saveDraft(id, {
-        templateKey, channel, subject: body?.subject, body: String(body?.body ?? ""), expectedVersion: Number(body?.expectedVersion),
+        templateKey, channel, locale: body?.locale as TemplateLocale | undefined,
+        subject: body?.subject, body: String(body?.body ?? ""), expectedVersion: Number(body?.expectedVersion),
+      }),
+    };
+  }
+
+  @Get("templates/:key/:channel/history")
+  async history(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Query("locale") locale?: TemplateLocale) {
+    await operator(req, "communications:view");
+    return templateHistory({ templateKey, channel, locale });
+  }
+
+  /** Renders a text with synthetic values only. Nothing is stored or sent. */
+  @Post("templates/:key/:channel/preview")
+  async preview(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    await operator(req, "communications:view");
+    const sms = channel === "sms";
+    const out = previewTemplate(
+      templateKey, sms ? null : String(body?.subject ?? "").slice(0, 200), String(body?.body ?? "").slice(0, 4000),
+      body?.locale as TemplateLocale | undefined,
+    );
+    return { ...out, sms: sms ? smsLength(out.body) : null };
+  }
+
+  @Post("templates/:key/:channel/restore")
+  async restore(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    const id = await operator(req, "communications:templates_manage");
+    return {
+      version: await restoreVersion(id, {
+        templateKey, channel, locale: body?.locale as TemplateLocale | undefined,
+        version: Number(body?.version), expectedVersion: Number(body?.expectedVersion),
       }),
     };
   }
@@ -152,7 +185,7 @@ export class AdminController {
     if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
       throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
     }
-    await publishDraft(id, { templateKey, channel }, Number(body?.version));
+    await publishDraft(id, { templateKey, channel, locale: body?.locale as TemplateLocale | undefined }, Number(body?.version));
   }
 
   @Get("support/tickets")

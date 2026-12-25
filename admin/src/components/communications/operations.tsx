@@ -37,6 +37,7 @@ const FAILURES: Record<string, string> = {
   NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
   SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد", TEMPLATE_NOT_APPROVED: "متن تأیید نشده است",
   TEMPLATE_SUPERSEDED: "متن با نسخهٔ تازه جایگزین شده", NO_APPROVED_TEXT: "برای این وضعیت متن تأییدشده‌ای نیست",
+  RESTORED: "پس از بازیابی پشتیبان ارسال نشد",
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
 };
 
