@@ -246,7 +246,7 @@ for (const width of WIDTHS) {
       }
       if (slug === "saved") {
         await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
-        await must(page.getByText("ثبت شد.", { exact: true }));
+        await must(page.getByRole("status").filter({ hasText: "ثبت شد." }));
       }
     });
   }
