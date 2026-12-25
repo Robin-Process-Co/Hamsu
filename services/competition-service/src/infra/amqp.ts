@@ -2,6 +2,7 @@ import type { Envelope, Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
+const CONNECT_TIMEOUT_MS = 10_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Channel = any;
@@ -12,7 +13,11 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  const connection = await amqp.connect(url, connectionName ? { clientProperties: { connection_name: connectionName } } : undefined);
+  // A connect that never answers would otherwise hang its caller, and a shutdown waiting for it.
+  const connection = await amqp.connect(url, {
+    timeout: CONNECT_TIMEOUT_MS,
+    ...(connectionName ? { clientProperties: { connection_name: connectionName } } : {}),
+  });
   // Without a listener an "error" event of the connection or the channel ends the process.
   connection.on("error", () => undefined);
   const close = async () => {
@@ -102,6 +107,8 @@ export async function startConsumer(opts: {
   onClosed?: () => void;
   /** Shown by the broker for this connection. */
   connectionName?: string;
+  /** Test seam only: hands out the channel, so that a test can make the broker close it. */
+  onChannel?: (channel: Channel) => void;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
@@ -111,8 +118,11 @@ export async function startConsumer(opts: {
   onGone(() => {
     if (gone) return;
     gone = true;
+    // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
+    void close();
     opts.onClosed?.();
   });
+  opts.onChannel?.(channel);
   // A failed declaration or binding closes its connection: a retry must not leave one open each time.
   try {
   const dlq = `${opts.queue}.dlq`;
@@ -199,50 +209,4 @@ export async function startConsumer(opts: {
     throw err;
   }
   return close;
-}
-
-/**
- * Keeps one consumer connected. At most one connection attempt runs at a time; a consumer that
- * is gone is started again after `retryMs`; a close clears only its own handle, never a newer
- * one. The returned stop waits for an attempt in progress and closes what it produced.
- */
-export function keepConsumer(
-  start: (onClosed: () => void) => Promise<() => Promise<void>>,
-  onError: (err: Error) => void,
-  retryMs = 5000,
-): () => Promise<void> {
-  let stopped = false;
-  let current: { close: () => Promise<void> } | null = null;
-  let attempt: Promise<void> | null = null;
-  const connect = (): Promise<void> => {
-    if (stopped || current || attempt) return attempt ?? Promise.resolve();
-    attempt = (async () => {
-      let gone = false;
-      const own: { close: () => Promise<void> } = { close: async () => undefined };
-      try {
-        own.close = await start(() => {
-          gone = true;
-          if (current === own) current = null;
-        });
-        // Stopped or already gone while it was starting: it is closed, not kept.
-        if (stopped || gone) await own.close().catch(() => undefined);
-        else current = own;
-      } catch (err) {
-        onError(err as Error);
-      } finally {
-        attempt = null;
-      }
-    })();
-    return attempt;
-  };
-  void connect();
-  const timer = setInterval(() => void connect(), retryMs);
-  return async () => {
-    stopped = true;
-    clearInterval(timer);
-    await attempt;
-    const last = current;
-    current = null;
-    await last?.close().catch(() => undefined);
-  };
 }

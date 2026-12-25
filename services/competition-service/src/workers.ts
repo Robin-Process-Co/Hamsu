@@ -5,7 +5,8 @@ import {
 } from "./competition/closure";
 import { eventHandlers, heldPaymentEvents } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
-import { createPublisher, keepConsumer, startConsumer } from "./infra/amqp";
+import { keepConsumer } from "@hamsu/shared";
+import { createPublisher, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
