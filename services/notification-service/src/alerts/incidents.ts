@@ -23,7 +23,8 @@ export const UNRESTRICTED_TEMPLATE = "config.sync_blocked.unrestricted";
  * claims a stop or its absence.
  */
 function criticalTemplate(service: string, operations: string[] | null, unclear: boolean): string | null {
-  if (unclear || !operations) return null;
+  // Never claims a restriction it cannot confirm.
+  if (unclear || !operations) return "config.sync_blocked.unknown";
   if (!operations.length) return service === "competition-service" ? UNRESTRICTED_TEMPLATE : null;
   if (operations.length === 2) return "config.sync_blocked";
   return operations[0] === PUBLICATION ? "config.sync_blocked.publication" : "config.sync_blocked.activation";

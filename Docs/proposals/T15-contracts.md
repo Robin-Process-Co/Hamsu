@@ -50,7 +50,10 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 | POST `groups`, `groups/:id/members`, `groups/:id/active` | same | `{name}` / `{contactId,member}` / `{active}` | `DUPLICATE`, `NOT_FOUND` | membership repeats are harmless; audited; grants no permission |
 | GET, POST `routes` | `…view`, `…channels_manage` | `{eventType,groupId,channel,enabled}`; event types are the three `config.sync_*` | `VALIDATION_FAILED` | repeat harmless; audited |
 | GET `templates` | `…view` | → key, channel, locale, version, status, subject, body | — | read |
-| POST `templates/:key/:channel/draft` | `…templates_manage` | `{subject?,body,expectedVersion}` → `{version}` | `VERSION_CONFLICT`, `TEMPLATE_VARIABLE_NOT_ALLOWED` | new revision |
+| POST `templates/:key/:channel/draft` | `…templates_manage` | `{locale?,subject?,body,expectedVersion}` → `{version}`; `locale` `fa-IR` (default) or `en-US` | `VERSION_CONFLICT`, `TEMPLATE_VARIABLE_NOT_ALLOWED` | new revision |
+| GET `templates/:key/:channel/history` | `…view` | `locale` → all revisions, newest first; no operator identities | — | read |
+| POST `templates/:key/:channel/preview` | `…view` | `{locale?,subject?,body}` → `{subject,body,sms}`; `sms` = `{characters,encoding,segments}` | `TEMPLATE_VARIABLE_NOT_ALLOWED` | synthetic values; nothing stored or sent |
+| POST `templates/:key/:channel/restore` | `…templates_manage` | `{locale?,version,expectedVersion}` → `{version}` | `NOT_FOUND`, `VERSION_CONFLICT` | new draft; writers of the old text stay editors; publication is separate |
 | POST `templates/:key/:channel/publish` | `…templates_publish` | `{version}` | `SELF_PUBLICATION`, `PUBLICATION_DISABLED`, `VERSION_CONFLICT` | operator token used once; disabled `TEMPLATE_PUBLICATION_ENABLED` |
 | GET `support/tickets`, `/:id` | `support:view` | assigned tickets only; conversation with notes, history, targets, `escalations` | `NOT_FOUND` | read |
 | GET `support/unassigned` | `support:assign` | reference, status, targets; no subject or text | — | read |

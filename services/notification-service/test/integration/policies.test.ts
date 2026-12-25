@@ -679,7 +679,9 @@ test("restrictions: missing, invalid or contradicting lists are unknown and clai
     await reset();
     await recipient();
     await apply(syncEnvelope("config.sync_blocked", overrides));
-    assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === "NO_APPROVED_TEXT" && r.body === ""), JSON.stringify(overrides));
+    // An unknown restriction has its own text, unpublished here; an empty list of this service has none.
+    const code = restricted === null ? "TEMPLATE_NOT_APPROVED" : "NO_APPROVED_TEXT";
+    assert.ok((await critical()).every((r) => r.status === "failed" && r.failure_code === code && r.body === ""), JSON.stringify(overrides));
     const [incident] = (await listIncidents()) as { restricted: boolean | null; blockedAt: Date | null }[];
     assert.ok(incident.blockedAt);
     assert.equal(incident.restricted, restricted, JSON.stringify(overrides));
