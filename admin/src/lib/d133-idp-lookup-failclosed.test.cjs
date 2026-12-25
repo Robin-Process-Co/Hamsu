@@ -37,9 +37,10 @@ async function run() {
   delete require.cache[require.resolve("./admin-auth-service.ts")];
   const { loadSession } = require("./admin-auth-service.ts");
   const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+  const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
   // Keep real singleton untouched if present — use a non-SA principal only.
   const opId = `op-lookup-${randomUUID()}`;
   const sessionId = randomUUID();
@@ -130,7 +131,7 @@ async function run() {
   assert.equal(await loadSession(sessionId3), null);
 
   idp.findUserById = originalFind;
-  await query(`DELETE FROM admin_auth_session WHERE session_id IN ($1,$2,$3)`, [
+  await ownerQuery(`DELETE FROM admin_auth_session WHERE session_id IN ($1,$2,$3)`, [
     sessionId,
     sessionId2,
     sessionId3,

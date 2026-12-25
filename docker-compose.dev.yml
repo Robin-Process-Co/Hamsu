@@ -535,7 +535,9 @@ services:
       # Override container hostname so Next listens on all dual-network interfaces.
       HOSTNAME: "0.0.0.0"
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
-      ADMIN_DB_URL: postgres://hamsu_admin:${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}@postgres-admin:5432/admin
+      # The panel's login of its own database cannot change an audit record (D-190). It is a delivered
+      # file (Vault); the owner's password never reaches this container. Empty fails closed.
+      ADMIN_DB_URL_FILE: ${ADMIN_DB_URL_FILE:-}
       ADMIN_IDP_URL: ${ADMIN_IDP_URL:-http://keycloak-admin:8080}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}

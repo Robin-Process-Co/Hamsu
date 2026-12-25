@@ -87,6 +87,8 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
 **Plane:** Administrative only (D-057). Main-app services never connect here.
 
+**Tables and login (D-190).** `infra/postgres/admin-schema.sql` holds the tables. The owner of the database applies it at every release; the panel creates and changes no table. The panel signs in as `hamsu_admin_runtime` (`infra/postgres/admin-runtime-role.sql`), which has no `DELETE` on any table. `admin_panel_audit`, `admin_config_approval` and `admin_config_draft_event` can only be added to and read. In `admin_permission_grant` only `revoked_at` can be changed. The panel refuses to work with a login that could change those three tables.
+
 ### 1.1 `admin_config_draft`
 
 - `draft_id` UUID PK
@@ -147,6 +149,8 @@ Indexes: `(draft_id, occurred_at)`.
 - `detail` JSONB NULL
 
 Indexes: `(timestamp)`; `(admin_actor_id, timestamp)`.
+
+Append-only: the panel's login has only `SELECT` and `INSERT`, and a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for the owner of the database as well. A superuser of the database server could still switch the trigger off; keeping a copy outside this server is not decided.
 
 ### 1.4 Admin IdP–related state
 

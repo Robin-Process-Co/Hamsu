@@ -7,7 +7,7 @@
 # state of the contract database, which gate the financial migrations.
 # The findings never stop a deployment. An unreadable server or a failed query does.
 # Overridable for tests: MAIN_PG, ADMIN_PG (command prefixes that run psql), REPORT, and the declared
-# names MAIN_ACCOUNT, MAIN_READER, ADMIN_ACCOUNT.
+# names MAIN_ACCOUNT, MAIN_READER, ADMIN_ACCOUNT, ADMIN_RUNTIME.
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
@@ -15,10 +15,11 @@ COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/dock
 MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
 ADMIN_PG="${ADMIN_PG:-$COMPOSE exec -T postgres-admin psql -U hamsu_admin}"
 REPORT="${REPORT:-$ROOT/var/backups/access-inventory.txt}"
-# As declared in docker-compose.dev.yml and infra/postgres/identity-read-role.sql.
+# As declared in docker-compose.dev.yml and infra/postgres/{identity-read-role,admin-runtime-role}.sql.
 MAIN_ACCOUNT="${MAIN_ACCOUNT:-hamsu}"
 MAIN_READER="${MAIN_READER:-hamsu_identity_read}"
 ADMIN_ACCOUNT="${ADMIN_ACCOUNT:-hamsu_admin}"
+ADMIN_RUNTIME="${ADMIN_RUNTIME:-hamsu_admin_runtime}"
 
 umask 077
 WORK=$(mktemp -d)
@@ -75,15 +76,15 @@ mv "$REPORT.new" "$REPORT"
 # differ <lines to look at> <lines that are declared>: how many are not declared.
 differ() { grep -E "$1" "$OUT" | grep -cvE "$2" || true; }
 compare() {
-  local plane="$1" account="$2" reader="$3"
+  local plane="$1" account="$2" reader="$3" privileges="$4"
   echo "access: $plane differs_from_repository" \
     "roles=$(differ "^$plane role " "^$plane role ($account superuser=t|$reader superuser=f.* createdb=f.* createrole=f.* replication=f.* bypassrls=f.* member_of=-$)")" \
     "sessions=$(differ "^$plane sessions " "^$plane sessions [^ ]+ ($account|$reader) ")" \
     "owners=$(differ "^$plane database [^ ]+ (tables )?owner=" " owner=$account( |$)")" \
-    "grants=$(differ "^$plane database [^ ]+ (column_)?grants " " (column_)?grants $reader SELECT=[0-9]+$")"
+    "grants=$(differ "^$plane database [^ ]+ (column_)?grants " " (column_)?grants $reader( ($privileges)=[0-9]+)+$")"
 }
-compare main "$MAIN_ACCOUNT" "$MAIN_READER"
-compare admin "$ADMIN_ACCOUNT" "-"
+compare main "$MAIN_ACCOUNT" "$MAIN_READER" SELECT
+compare admin "$ADMIN_ACCOUNT" "$ADMIN_RUNTIME" "SELECT|INSERT|UPDATE"
 echo "access: contract_database present=$(grep -c '^main database contract owner=' "$OUT" || true) migrated=$(grep -c '^main database contract migrations=' "$OUT" || true) tables=$(sed -nE 's/^main database contract tables .*count=([0-9]+)$/\1/p' "$OUT" | awk '{n += $1} END {print n + 0}')"
 echo "access: invoice_rows=$(sed -nE 's/^main database [^ ]+ rows invoice=([0-9]+)$/\1/p' "$OUT" | awk '{n += $1} END {print NR ? n : "no_table"}')"
 echo "access: PASS read_only=yes"
