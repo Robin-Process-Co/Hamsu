@@ -238,12 +238,6 @@ test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead 
   assert.equal(await count("scheduled_job WHERE job_type = $1", [ALLOCATION_RESUME_JOB]), 0);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
-  // A cancellation is the way out of that hold.
-  await onOpportunityCancelled({
-    event_id: "00000000-0000-4000-8000-000000000002", event_type: "opportunity.cancelled", timestamp: "", aggregate_id: legacy.opportunityId,
-    actor_id: null, anonymous_alias: null, correlation_id: null, schema_version: 1, payload: { opportunity_id: legacy.opportunityId },
-  });
-  assert.equal((await outcome(legacy.opportunityId)).phase, "cancelled");
   const noRate = await competition({ fee_conditions: feeConditions({ fixedPercent: null }) }, [["1300", "60"]]);
   await end(noRate.opportunityId);
   assert.equal((await outcome(noRate.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");

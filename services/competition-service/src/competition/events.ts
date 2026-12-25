@@ -122,19 +122,14 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
   });
 };
 
-/**
- * Cancellation stops the competition; offer history stays as evidence. A competition held
- * for missing fee conditions has no other way out, so a cancellation closes it too.
- */
+/** Cancellation stops the competition; offer history stays as evidence. */
 export const onOpportunityCancelled: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) return;
     const changed = await query(
       `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()
-        WHERE opportunity_id = $1
-          AND (phase = 'open' OR (outcome = 'allocating' AND finalization_hold_reason = 'fee_conditions_not_bound'))
-        RETURNING opportunity_id`,
+        WHERE opportunity_id = $1 AND phase = 'open' RETURNING opportunity_id`,
       [opportunityId],
       db,
     );
