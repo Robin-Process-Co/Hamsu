@@ -532,3 +532,35 @@ does not list.
 
 **Needs.** The event from the service that applies the restriction (to be
 confirmed), contact resolution (Agent1), approved fa-IR texts.
+
+## Notification policy (D-230) — approved by the owner, nothing built
+
+Recorded from MasterAgent's relay of the owner instruction "OD-037 —
+Notification Policy". It replaces the proposed defaults in the sections above.
+
+- Passport reminders 180, 90, 30 and 7 days before expiry and on the date.
+- Channels: in-app, e-mail and SMS, each subject to approved activation.
+- Persian and English by the language the user selected, not by nationality.
+  D-097 (Persian delivery) has to be reconciled for these notices.
+- Super Admin sets schedules, channels and both language templates in the Admin
+  Panel, without a code change or deployment.
+- No duplicates; old-passport reminders stop after a verified renewal; sending,
+  delivery status and failures are recorded.
+- Identity status, remainder not published and maintenance cancellation notices
+  use the same infrastructure. No live external delivery before activation.
+
+**Missing for in-app delivery in the Main PWA** (checked in the code):
+
+- M08 is `deferred` with no route; `NotificationCenter` is presentational only
+  and not connected to the API.
+- The inbox API (`/api/v1/notifications`) is a draft in the unmerged stack,
+  behind `NOTIFICATION_CENTER_ENABLED` (off). Kong already routes the path.
+- Nothing produces notices for an account yet (no events from the owners).
+
+**Language preference.** None is stored. The language is chosen per visit (URL
+prefix and `ui_locales` at sign-in). identity-service would have to keep the
+selected language and return it with the contact details at send time.
+
+**Also needed.** The expiry date and the renewal and status events (Agent1), the
+remainder and maintenance events (Agent2), account contact resolution (Agent1),
+templates for both languages.
