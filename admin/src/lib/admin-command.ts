@@ -131,8 +131,11 @@ export function useKeepsTypedText(typed: boolean): void {
   }, [typed]);
 }
 
+/** True when an open form of the page holds typed text. */
+export const hasTypedText = (): boolean => typedForms.size > 0;
+
 /** True when leaving for the sign-in page would lose text that may be kept. */
-export const keepsPage = (): boolean => hold.phase !== "none" || typedForms.size > 0;
+export const keepsPage = (): boolean => hold.phase !== "none" || hasTypedText();
 
 /** A page read was answered with 401. A page that keeps text stays; any other page goes to sign-in. */
 export function readUnauthenticated(): void {
@@ -153,7 +156,7 @@ export type CommandReply =
   | { kind: "ok"; body: Record<string, unknown> }
   /** Certainly not executed. `message` is null when the caller should name the code itself. */
   | { kind: "refused"; status: number; code: string | null; message: string | null }
-  /** Not sent: another command of this page is still on its way. */
+  /** Not sent: another command, perhaps of a page left meanwhile, is still on its way. */
   | { kind: "busy"; message: string }
   /**
    * The notice above the page explains it; `message` is empty when that notice is new. `cause` says

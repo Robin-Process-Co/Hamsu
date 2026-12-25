@@ -20,7 +20,7 @@ import {
   MODE_LABELS,
   labelOf,
   marketTs, MARKET_REASON_LABELS, marketNumber, marketScore, shortId } from "../../../lib/market-admin-labels";
-import { useKeepsTypedText } from "../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type RankingRow = {
@@ -74,6 +74,7 @@ type Detail = {
 };
 
 function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () => void }) {
+  const signedOut = useCommandHold().phase === "signed_out";
   const [reason, setReason] = useState("");
   const [impact, setImpact] = useState("");
   useKeepsTypedText(reason !== "" || impact !== "");
@@ -100,7 +101,7 @@ function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () 
   }
 
   return (
-    <Panel title={`ابطال استثنایی پیشنهاد ${props.row.alias}`}>
+    <Panel title={signedOut ? "ابطال استثنایی پیشنهاد" : `ابطال استثنایی پیشنهاد ${props.row.alias}`}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       <TextArea label="دلیل ابطال" value={reason} rows={2} maxLength={2000} onChange={(e) => setReason(e.target.value)} />
       <TextArea
@@ -125,6 +126,8 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [exact, setExact] = useState(false);
+  // Records are not shown without a session; the typed reason stays.
+  const signedOut = useCommandHold().phase === "signed_out";
   const [section, setSection] = useState("ranking");
   const rows = useRowDetails();
   const ranking = usePaged(data?.ranking ?? [], 8);
@@ -144,6 +147,8 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
   ];
   return (
     <div className={styles.stack}>
+      {signedOut ? null : (
+      <>
       <Panel title="وضعیت رقابت">
         <h2 className={styles.subject}><bdi>{data.title || "فرصت بدون عنوان"}</bdi></h2>
         <dl className={styles.summaryGrid}>
@@ -318,8 +323,10 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       ) : null}
         </div>
       </Panel>
+      </>
+      )}
 
-      {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
+      {notice && !signedOut ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
       {mayInvalidate && target ? (
         <Invalidate
           opportunityId={data.opportunityId}

@@ -166,8 +166,11 @@ export default function KycCasePage() {
     setError(null);
     setNotice(null);
     const reply = await sendAdminCommand(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}/${path}`, payload);
-    if (reply.kind === "busy") return; // the command on its way finishes here
     setBusy(false);
+    if (reply.kind === "busy") {
+      setError(reply.message); // a command of another page is on its way: nothing was sent here
+      return;
+    }
     setConfirming(null);
     if (reply.kind === "held") {
       setError(reply.message || null);

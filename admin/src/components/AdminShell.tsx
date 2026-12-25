@@ -29,7 +29,7 @@ import {
   writeOpenGroups,
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
-import { leaveHeldPage, useCommandHold } from "../lib/admin-command";
+import { hasTypedText, leaveHeldPage, useCommandHold } from "../lib/admin-command";
 import { announceSignOut, clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
 import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
@@ -575,8 +575,9 @@ export function AdminShellView(props: {
               </Button>
             </div>
           ) : null}
-          {/* A failed re-check hides an opened page but keeps it mounted, so typed text survives. */}
-          <div className={styles.content} hidden={access.phase === "error" && !props.landing}>
+          {/* A failed re-check hides an opened page but keeps it mounted, so typed text survives. Without a
+              session the page is hidden too, unless it shows typed text; such a page hides its records itself. */}
+          <div className={styles.content} hidden={(access.phase === "error" && !props.landing) || (signedOut && !hasTypedText())}>
             {access.phase === "error" && !props.landing && !wasReady.current ? null : props.children}
           </div>
         </main>

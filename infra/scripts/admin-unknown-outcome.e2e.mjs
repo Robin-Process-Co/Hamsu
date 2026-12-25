@@ -25,7 +25,7 @@ await new Promise((resolve) => session.listen(Number(process.env.SESSION_PORT), 
 const browser = await chromium.launch();
 let failed = 0;
 
-/** `answers`: "METHOD path" → a list of answers, the last one repeated. An answer is [status, body] or "lost". */
+/** `answers`: "METHOD path" → a list of answers, the last one repeated. An answer is [status, body], "lost", or a function that resolves to one. */
 async function scenario(name, url, answers, run) {
   const context = await browser.newContext();
   await context.addCookies([{ name: "hamsu_admin_session", value: ID, url: ADMIN }]);
@@ -36,8 +36,9 @@ async function scenario(name, url, answers, run) {
     const key = `${route.request().method()} ${new URL(route.request().url()).pathname}`;
     sent.push(key);
     const list = answers[key];
-    if (key === "GET /api/auth/me" || !list) return route.fulfill({ status: key === "GET /api/auth/me" ? 200 : 404, json: key === "GET /api/auth/me" ? ME : {} });
-    const next = list.length > 1 ? list.shift() : list[0];
+    if (!list) return route.fulfill({ status: key === "GET /api/auth/me" ? 200 : 404, json: key === "GET /api/auth/me" ? ME : {} });
+    let next = list.length > 1 ? list.shift() : list[0];
+    if (typeof next === "function") next = await next();
     return next === "lost" ? route.abort() : route.fulfill({ status: next[0], json: next[1] });
   });
   const text = () => page.locator("main").innerText();
@@ -155,6 +156,68 @@ await scenario("marketplace: the warning survives a failed read", `/marketplace/
     expect(t.count(`POST ${OPP}/approve`) === 1, "no repeat before the state was read");
     expect((await t.page.getByRole("button", { name: "بررسی کردم" }).count()) === 0, "no confirmation before the state was read");
   });
+{
+  let release;
+  const slow = new Promise((resolve) => { release = () => resolve([200, {}]); });
+  await scenario("KYC: a slow command of another page blocks one attempt, says so, and does not lock the page", `/marketplace/opportunities/${ID}`,
+    { ...market([opportunity]), [`POST ${OPP}/approve`]: [() => slow], [`GET ${KYC}`]: [kycCase("under_review")], [`POST ${KYC}/decision`]: [[200, {}]] },
+    async (t) => {
+      await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+      await t.page.evaluate((url) => window.next.router.push(url), `/identity/kyc/cases/${ID}`); // the page is left, not reloaded
+      await t.sees("s***@example.invalid");
+      await decide(t);
+      await t.sees("درخواست قبلی هنوز در حال ارسال است و این درخواست ارسال نشد.");
+      expect(t.count(`POST ${KYC}/decision`) === 0, "nothing sent");
+      expect((await t.page.locator("main textarea").inputValue()) === "synthetic reason", "the reason is kept");
+      const confirm = t.page.getByRole("button", { name: "تأیید ثبت" });
+      expect(await confirm.isEnabled(), "the button is usable again");
+      const answered = t.page.waitForEvent("requestfinished", (r) => r.url().endsWith("/approve"));
+      release();
+      await answered;
+      await confirm.click();
+      await t.sees("تصمیم نهایی ثبت شد.");
+      expect(t.count(`POST ${KYC}/decision`) === 1 && t.count(`POST ${OPP}/approve`) === 1, "each command sent once");
+    });
+}
+const endedSession = (answers) => () => {
+  answers["GET /api/auth/me"] = [[401, { code: "UNAUTHORIZED" }]];
+  return [401, { code: "UNAUTHORIZED" }];
+};
+{
+  const COMP = `/api/marketplace/competitions/${ID}`;
+  const answers = {
+    "GET /api/marketplace/capabilities": [[200, { commands: { "competition.view": allowed, "offer.invalidate": allowed } }]],
+    [`GET ${COMP}`]: [[200, {
+      opportunityId: ID, title: "Synthetic cargo", priceUnit: "USD", quantityUnit: "t", quantityCap: "100", basePrice: "10", mode: "auction", transactionCurrency: "USD",
+      startTime: "2026-12-01T08:00:00Z", endTime: "2026-12-30T08:00:00Z", phase: "open", outcome: null, outcomeReason: null, holdReason: null, remainderRequestedQuantity: null,
+      serverTime: "2026-12-02T08:00:00Z", allocations: [], invoices: [],
+      ranking: [{ rank: 1, alias: "P-77", participantPartyId: ID, offerId: ID, score: "1", unitPrice: "12", quantity: "100", submissionTime: "2026-12-02T08:00:00Z", registrationNumber: "SYN-1", automatic: false }],
+    }]],
+  };
+  answers[`POST ${COMP}/offers/${ID}/invalidate`] = [endedSession(answers)];
+  await scenario("competition: without a session the typed text stays and no record does", `/marketplace/competitions/${ID}`, answers, async (t) => {
+    await t.sees("Synthetic cargo");
+    await t.page.getByRole("button", { name: "ابطال", exact: true }).click();
+    await t.page.getByLabel("دلیل ابطال").fill("synthetic reason");
+    await t.page.getByLabel("اثر بر محاسبات").fill("synthetic impact");
+    await t.page.getByRole("button", { name: "ثبت ابطال" }).click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    expect(!/Synthetic cargo|P-77|SYN-1/.test(await t.text()), "no title, participant or offer");
+    expect((await t.page.locator("main table").count()) === 0, "no table");
+    expect((await t.page.getByLabel("دلیل ابطال").inputValue()) === "synthetic reason", "the text is kept");
+  });
+}
+{
+  const answers = market([opportunity]);
+  answers[`POST ${OPP}/approve`] = [endedSession(answers)];
+  await scenario("marketplace: without a session and typed text the page shows only the notice", `/marketplace/opportunities/${ID}`, answers, async (t) => {
+    const approve = t.page.getByRole("button", { name: "تأیید انتشار" });
+    await approve.click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    await approve.waitFor({ state: "hidden" });
+    expect(!(await t.text()).includes("Synthetic"), "no record");
+  });
+}
 const CONFIG = "/api/config/overview";
 const PUBLISH = "/api/config/publications";
 const draft = {

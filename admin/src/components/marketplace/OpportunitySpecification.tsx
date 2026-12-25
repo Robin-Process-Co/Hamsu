@@ -5,7 +5,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import {
   REVIEW_STATUS_LABELS, SCAN_STATUS_LABELS, labelOf, marketBytes, marketNumber, marketTs,
 } from "../../lib/market-admin-labels";
-import { useKeepsTypedText } from "../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch, useMarketLoad } from "../../lib/use-market-admin";
 import { StatusTag } from "./CatalogControls";
 import styles from "./marketplace.module.css";
@@ -171,6 +171,7 @@ type AdminDocument = {
 
 function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged: () => void }) {
   const { item } = props;
+  const signedOut = useCommandHold().phase === "signed_out";
   const [reason, setReason] = useState("");
   useKeepsTypedText(reason !== "");
   const [busy, setBusy] = useState(false);
@@ -195,6 +196,12 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
     else props.onChanged();
   }
 
+  // Without a session only a typed reason is shown, not the document it is about.
+  if (signedOut) {
+    return reason === "" ? null : (
+      <TextArea label="دلیل رد (فقط برای رد)" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} />
+    );
+  }
   return (
     <details className={styles.disclosure}>
       <summary>
@@ -254,6 +261,7 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
  */
 export function DocumentReview(props: { opportunityId: string; pending: boolean }) {
   const { data, loading, error, reload } = useMarketLoad<{ items: AdminDocument[] }>(`/documents?opportunityId=${props.opportunityId}`);
+  const signedOut = useCommandHold().phase === "signed_out";
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
@@ -262,11 +270,12 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
   const open = organizer.filter((d) => d.reviewStatus !== "approved").length;
   return (
     <div className={styles.stack}>
-      {organizer.length === 0 ? (
+      {signedOut ? <p className={styles.muted}>فهرست اسناد پس از ورود دوباره نمایش داده می‌شود.</p> : null}
+      {organizer.length === 0 ? (signedOut ? null :
         <p className={styles.muted}>برگزارکننده سندی پیوست نکرده است.</p>
       ) : (
         <>
-          {props.pending && open > 0 ? (
+          {props.pending && open > 0 && !signedOut ? (
             <StatusBanner tone="warning">
               {marketNumber(open)} سند هنوز تأیید نشده است. تا تأیید همه‌ی اسناد، انتشار فرصت قابل تأیید نیست.
             </StatusBanner>
@@ -278,7 +287,7 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
           </div>
         </>
       )}
-      {participant.length > 0 ? (
+      {participant.length > 0 && !signedOut ? (
         <div>
           <h3 className={styles.sectionTitle}>مدارک شرکت‌کنندگان ({marketNumber(participant.length)})</h3>
           <p className={styles.muted}>این مدارک به برگزارکننده و سایر شرکت‌کنندگان نمایش داده نمی‌شود.</p>
