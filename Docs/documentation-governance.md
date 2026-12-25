@@ -2584,3 +2584,23 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** representative activation; several companies per account; the review procedure, permissions, accepted documents and register codes for foreign parties; the procedure and permissions for joining two parties found to be one; every item of `proposals/international-identity.md` §10; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
 - **Affected documents:** `proposals/trading-party-identity.md`; `proposals/international-identity.md`; `proposals/financial-services-identity-contract.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E to §2.2H, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
 - **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
+
+### D-181 — Typed form input after a session ends
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "TASK16 revised plan approval", §2: "I approve D-181 as the authoritative decision identifier for secure form-input preservation after session expiration")
+- **Decision:** applies to the Admin Panel and the Main PWA.
+  1. Eligible, non-sensitive input that was not sent may stay in volatile page or application memory after the session ended.
+  2. It is never written to browser storage: no localStorage, sessionStorage, IndexedDB, cookies or URL.
+  3. Passwords, OTP codes, tokens, sensitive identity information and document attachments are never kept.
+  4. An expired session never appears authenticated. Signing in again is explicit.
+  5. Before the input may be sent again, the same user or operator, the current permissions and the current state of the resource are verified.
+  6. Kept input is cleared on explicit sign-out, a change of account, closing the page or a failed authorization.
+  7. No command is ever repeated automatically. An unknown outcome is reconciled with the authoritative state before the user may repeat the command.
+  8. Where a full navigation destroys the memory, the input is lost. That is a known limit, not a reason for persistent storage or another sign-in flow.
+- **Implementation notes (not part of the decision):** a form opts in with `useKeepsTypedText`; the pages are held by `admin/src/lib/admin-command.ts` and `frontend/src/lib/auth/sessionHold.ts`. Signing in happens in a new tab, because a navigation in the same tab would destroy the memory. In Main only the opportunity form, the offer form and the automatic-bidding form opt in. Identity verification, registration, sign-in and recovery do not, on purpose (item 3).
+- **Known limits of the implementation (not part of the decision):** the hold after an unknown outcome is memory of one browser tab. A reload, or another tab of the same operator, does not have it. In the Admin Panel it covers the marketplace, KYC and configuration commands; permission grants and the SMTP and Finnotech settings are sent outside it.
+- **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
+- **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
+- **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.

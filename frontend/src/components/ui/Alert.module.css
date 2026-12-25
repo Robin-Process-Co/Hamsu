@@ -52,3 +52,11 @@
   background: var(--color-success-bg);
   border-color: color-mix(in srgb, var(--color-success-fg) 24%, transparent);
 }
+
+.message > p {
+  margin: 0;
+}
+
+.message > p + p {
+  margin-block-start: var(--space-3);
+}

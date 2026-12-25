@@ -9,13 +9,14 @@ import styles from "@/components/market/market.module.css";
 import { marketApi } from "@/lib/market/api";
 import { marketIdProps } from "@/lib/market/pageProps";
 import type { Opportunity } from "@/lib/market/types";
-import { useLoad } from "@/lib/market/useLoad";
+import { isRefusal, useLoad } from "@/lib/market/useLoad";
 
 function EditDraft({ opportunityId }: { opportunityId: string }) {
   const { t } = useTranslation("market");
   const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
   if (loading && !data) return <LoadingBlock label={t("market:loading")} />;
-  if (error || !data) return <ErrorBlock error={error} onRetry={() => void reload()} />;
+  // A refresh that merely failed keeps the form and what was typed in it; a refusal does not.
+  if (!data || isRefusal(error)) return <ErrorBlock error={error} onRetry={() => void reload()} />;
   // Only the organizer's own draft is editable; anything else falls back to the read view.
   if (data.state !== "Draft" || !data.viewerIsOrganizer || !data.rowVersion) {
     return <OpportunityDetail opportunityId={opportunityId} manage />;

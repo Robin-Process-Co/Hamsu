@@ -6,6 +6,7 @@
  * Idempotency-Key that stays the same across retries of the same user action.
  */
 import { fetchBrowserSession } from "@/lib/auth/api";
+import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { marketErrorCode } from "./error-code";
 import type { DocumentLimits,
@@ -65,12 +66,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
+    // A held page sends nothing until its user has seen the fresh state and confirmed it.
+    if (isHeld()) throw new MarketApiError("SESSION_HELD", 0);
     // The token is read just before the command so an expired session is seen as 401 here.
     let csrf: string;
     try {
       csrf = (await fetchBrowserSession()).csrfToken;
     } catch (err) {
       const unauthorized = (err as { code?: string } | null)?.code === "UNAUTHORIZED";
+      if (unauthorized) sessionEnded();
       throw new MarketApiError(unauthorized ? "UNAUTHORIZED" : "NETWORK", unauthorized ? 401 : 0);
     }
     headers["X-Hamsu-CSRF"] = csrf;
@@ -100,6 +104,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (response.ok || options.accept?.includes(response.status)) return payload as T;
   const body = (payload ?? {}) as { code?: unknown; details?: unknown };
   const code = marketErrorCode(response.status, body, options.tooLargeCode);
+  if (code === "UNAUTHORIZED" && method !== "GET") sessionEnded();
   throw new MarketApiError(code, response.status, body.details as Record<string, unknown> | undefined);
 }
 
@@ -174,10 +179,10 @@ export const marketApi = {
 
   listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
     request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),
-  /** A rule rejection (422) is a normal answer: the server recorded it and says why. */
   /**
    * A refused offer is an answer, not a failure: the server replies 422 with `code: "OFFER_REJECTED"`
-   * and the reason, which is mapped here to the `rejected` acknowledgement the form shows.
+   * and the reason, which is mapped here to the `rejected` acknowledgement the form shows. Any other
+   * 422, such as `RULES_NOT_ACCEPTED`, was not judged or recorded as an offer and stays an error.
    */
   submitOffer: async (input: OfferInput, idempotencyKey: string): Promise<OfferAck> => {
     const answer = await request<OfferAck | { code: string; reason: string; serverTime: string }>(
@@ -185,6 +190,7 @@ export const marketApi = {
       { method: "POST", body: input, idempotencyKey, accept: [422] },
     );
     if ("status" in answer) return answer;
+    if (answer.code !== "OFFER_REJECTED") throw new MarketApiError(marketErrorCode(422, answer), 422);
     return { status: "rejected", reason: answer.reason, submissionTime: answer.serverTime };
   },
   withdrawOffer: (opportunityId: string, idempotencyKey: string) =>
