@@ -13,7 +13,7 @@ if (process.env.HAMSU_ADMIN_IDP_LIVE_TEST !== "1") {
   process.exit(0);
 }
 
-for (const k of ["ADMIN_DB_URL", "ADMIN_IDP_URL", "IDENTITY_DATABASE_URL"]) {
+for (const k of ["ADMIN_DB_URL", "ADMIN_IDP_URL", "IDENTITY_DATABASE_URL", "IDENTITY_DATABASE_READ_URL"]) {
   if (!process.env[k]) {
     console.error(`d133-idp-enablement.live: missing ${k}`);
     process.exit(1);

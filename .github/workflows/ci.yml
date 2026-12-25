@@ -502,6 +502,8 @@ jobs:
             -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
       - run: npm ci
         working-directory: admin
+      - name: Identity read role with real PostgreSQL
+        run: bash infra/scripts/identity-read-role.test.sh
       - name: Admin KYC and support commands
         working-directory: admin
         run: node src/lib/kyc-review.integration.test.cjs
