@@ -495,7 +495,8 @@
     "DOCUMENT_SCAN_PENDING": "The document's safety check has not finished.",
     "DOCUMENT_INFECTED": "The document is unsafe and was not accepted.",
     "DOCUMENT_STORAGE_UNAVAILABLE": "Document storage is unavailable. Try again shortly.",
-    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
+    "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete.",
+    "MARKET_READ_ONLY": "This action is not active yet and nothing was sent."
   },
   "yours": "Your opportunity",
   "modeHint": {
@@ -687,5 +688,12 @@
     "beforeOffer": "This opportunity has required declarations or documents. Offers are not accepted until they are complete.",
     "complete_link": "Complete requirements"
   },
-  "listSeparator": ", "
+  "listSeparator": ", ",
+  "readOnly": {
+    "title": "The marketplace is view-only for now",
+    "body": "Creating opportunities, submitting offers and taking part in competitions are not active for any account. Seeing these pages does not mean that your account may trade.",
+    "verification": "Verification status",
+    "participation": "Taking part is not possible for now.",
+    "opportunitiesEmpty": "Creating opportunities is not active yet."
+  }
 }

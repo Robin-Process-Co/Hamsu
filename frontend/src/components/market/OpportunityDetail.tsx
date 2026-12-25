@@ -8,6 +8,7 @@ import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
+import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import type { DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
@@ -43,6 +44,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
 
   const item = data;
   const owner = manage && item.viewerIsOrganizer;
+  const commands = owner && MARKET_COMMANDS_ENABLED;
 
   async function submit() {
     if (!item.rowVersion) return;
@@ -101,12 +103,12 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           </div>
         </div>
         <div className={styles.actions}>
-          {COMPETITION_STATES.has(item.state) ? (
+          {MARKET_COMMANDS_ENABLED && COMPETITION_STATES.has(item.state) ? (
             <Link className={styles.linkButton} href={`/market/${item.opportunityId}/compete`}>
               {t(item.viewerIsOrganizer ? "market:actions.watchCompetition" : item.state === "Active" ? "market:actions.enterCompetition" : "market:actions.viewResult")}
             </Link>
           ) : null}
-          {!manage && item.viewerIsOrganizer ? (
+          {MARKET_COMMANDS_ENABLED && !manage && item.viewerIsOrganizer ? (
             <Link className={styles.linkButtonSecondary} href={`/opportunities/${item.opportunityId}`}>{t("market:actions.manage")}</Link>
           ) : null}
         </div>
@@ -116,7 +118,8 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         <Alert tone="info" title={t("market:eligibility.title")}>
           <span className={styles.eligibility}>
             <span>
-              {t(item.viewerIsOrganizer ? "market:errors.ORGANIZER_CANNOT_PARTICIPATE"
+              {t(!MARKET_COMMANDS_ENABLED ? "market:readOnly.participation"
+                : item.viewerIsOrganizer ? "market:errors.ORGANIZER_CANNOT_PARTICIPATE"
                 : item.state === "Published" ? "market:detail.notStarted" : "market:eligibility.open")}
             </span>
             {item.state === "Published"
@@ -157,7 +160,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
             </FoldSection>
           </div>
         </Panel>
-      ) : owner && item.state === "Draft" ? (
+      ) : commands && item.state === "Draft" ? (
         <Alert tone="info">{t("market:detail.specificationOnSubmit")}</Alert>
       ) : null}
 
@@ -181,13 +184,13 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           ) : (
             <PublishedDocuments documents={documents} />
           )}
-          {owner && item.state === "Draft" && !item.isRemainder ? <p className={styles.note}>{t("market:documents.editInDraft")}</p> : null}
+          {commands && item.state === "Draft" && !item.isRemainder ? <p className={styles.note}>{t("market:documents.editInDraft")}</p> : null}
         </Panel>
       ) : null}
 
       {asksParticipants && spec ? (
         <Panel id="requirements" title={t("market:compliance.title")}>
-          {item.viewerIsOrganizer ? (
+          {item.viewerIsOrganizer || !MARKET_COMMANDS_ENABLED ? (
             <ul className={styles.problemList}>
               {spec.participantRequirements.map((r) => <li key={r.key}>{labelOf(r, locale)} — {t(r.required ? "market:required" : "market:optional")}</li>)}
               {spec.documentRequirements.filter((d) => d.party === "participant").map((d) => (
@@ -201,7 +204,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       ) : null}
 
       {/* No empty panel: it appears only while an action, or the result of one, exists. */}
-      {owner && ((item.state === "Draft" && !item.isRemainder) || CANCELLABLE.has(item.state) || actionError || problems.length > 0) ? (
+      {commands && ((item.state === "Draft" && !item.isRemainder) || CANCELLABLE.has(item.state) || actionError || problems.length > 0) ? (
         <Panel id="manage" title={t("market:manage.title")}>
           <div className={styles.stack}>
             {actionError ? <Alert tone="error"><ErrorText error={actionError} /></Alert> : null}

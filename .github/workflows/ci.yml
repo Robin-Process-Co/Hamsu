@@ -372,7 +372,9 @@ jobs:
         run: |
           npm ci
           npm run lint:tests
-          node --import ./src/test/register-hooks.mjs --test src/lib/market/market.test.ts src/components/market/market.render.test.ts
+          NEXT_PUBLIC_MARKET_PREVIEW=1 node --import ./src/test/register-hooks.mjs --test src/lib/market/market.test.ts src/components/market/market.render.test.ts
+          # An ordinary build: the marketplace only reads (Decision D-195).
+          node --import ./src/test/register-hooks.mjs --test src/components/market/market.readonly.test.ts
       - name: Admin marketplace policy test
         working-directory: admin
         run: |
