@@ -709,7 +709,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  scroll-margin-block-start: 84px;
 }
 
 .groupTitle {
@@ -742,10 +741,6 @@
 .positionTitle {
   margin: 0;
   font-size: 1rem;
-}
-
-.panel {
-  scroll-margin-block-start: 84px;
 }
 
 .rules {
@@ -805,7 +800,7 @@
 
 .step {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: var(--touch-min);
 }
 
 .step button {
@@ -1331,20 +1326,27 @@
   }
 }
 
-/* Six stages on the narrowest phones: tighter gaps keep every number inside the row. */
-@media (max-width: 360px) {
+/* Six equal stages on a phone, each a full touch target. The heading below names the current one. */
+@media (max-width: 480px) {
   .steps {
     gap: var(--space-1);
+  }
+
+  .step[data-state="current"] {
+    flex: 1 1 0;
+  }
+
+  .step[data-state="current"] .stepName {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .step button {
     justify-content: center;
     padding-inline: 0;
-  }
-
-  .stepNumber {
-    width: 24px;
-    height: 24px;
-    font-size: 0.8125rem;
   }
 }

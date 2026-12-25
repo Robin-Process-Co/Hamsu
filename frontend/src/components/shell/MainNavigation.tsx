@@ -66,7 +66,7 @@ function tooltipHandlers(compact: boolean, label: string, onTooltip?: (request: 
 }
 
 function NavLink({ item, pathname, compact, onTooltip, onNavigate }: ItemProps) {
-  const { t } = useTranslation(["navigation"]);
+  const { t, i18n } = useTranslation(["navigation"]);
   const active = isActive(item, pathname);
   const Icon = NAV_ICONS[item.icon];
   const label = t(`navigation:${item.labelKey}`);
@@ -88,7 +88,7 @@ function NavLink({ item, pathname, compact, onTooltip, onNavigate }: ItemProps) 
       {item.readOnly && compact ? <span className="visually-hidden">{t("navigation:readOnly")}</span> : null}
       {item.badge !== null ? (
         <span className={styles.navBadge}>
-          {item.badge}
+          {item.badge.toLocaleString(i18n.language === "en" ? "en-US" : "fa-IR")}
           <span className="visually-hidden"> {t("navigation:unread")}</span>
         </span>
       ) : null}

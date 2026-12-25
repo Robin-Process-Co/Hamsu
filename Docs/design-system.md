@@ -637,7 +637,7 @@ If the outcome is unknown after a network interruption, show an uncertain or pen
 | Validation failure | Explain the specific correction near the affected input |
 | Service failure | Preserve input and provide a safe recovery action |
 | Access denied | Explain the restriction without exposing protected information |
-| Session expiry | Explain the need to sign in again and handle sensitive drafts safely |
+| Session expiry | Explain the need to sign in again. Typed input is kept only as Decision D-181 allows: eligible forms, page memory only, no automatic resend |
 | Offline | Identify unavailable operations and offer connection recovery |
 | Unknown submission outcome | Retrieve status before enabling potentially duplicate consequential actions |
 

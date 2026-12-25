@@ -195,7 +195,17 @@ No Keycloak realm or client change is needed, because Admin sign-in is a server-
 | `norvex407.site` as `Host` on a TLS connection opened for `app-hamsu.com` | `421` |
 | `/api/v1/auth/session` with `Origin: https://example.com` | `403`, no `Access-Control-Allow-Origin` |
 | `https://norvex407.site/login` headers | CSP with `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| `https://app-hamsu.com/` headers | The same two; paths under `/realms/` and `/resources/` keep the rules of the identity provider |
 | Scoped renewal dry-run for both names | Pass |
+
+**Framing on Main, assessment of 2026-12-25.**
+
+- Purpose: a page inside a frame of another site can be covered, so that a signed-in user presses something they do not see. Session cookies are `SameSite=Lax`, which limits this from other sites, but is not a rule about framing. The header states the rule directly, as Admin does.
+- Scope: every Main response from the edge, refused requests included. Only framing is restricted. Scripts, styles, forms and connections keep their behaviour, and a wider policy would be a separate change with its own test.
+- Compatibility: no Main page shows itself or another page in a frame.
+- Identity provider: `/realms/` and `/resources/` get no header from the edge. Two different rules on one response would let the stricter one win and could stop a sign-in step. The edge neither adds to nor removes from the identity provider's own security headers.
+- Not covered: this does not replace the origin check, the CSRF token or `SameSite`.
+- Acceptance: CI proves the headers on the real edge image. After a release, the row above and a real sign-in page are checked on the public name.
 
 CI runs the same rules on the real edge and Kong images: `infra/scripts/edge-hostname.integration.sh`. To roll back, restore `edge.conf` and `var/nginx/hamsu` from the backup that `refresh` wrote, run `nginx -t`, and reload.
 
