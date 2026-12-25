@@ -40,7 +40,9 @@ With any of these missing the affected path refuses to work; there is no fallbac
 The first publication uses the same workflow as every later one. Nothing is written to a database by hand.
 
 1. Agent1 deploys `config-service`, creates the configuration command client and delivers its secret (owner authorization required).
-2. The owner names at least two Admin operators other than the singleton Super Admin. The Super Admin cannot grant to itself and holds no `config:*` key until D-189 is released (`rbac.md` §12.1); nobody approves their own draft either way.
+**Decision D-193** ends the need for a second person for the Super Admin. Once D-189 and D-193 are released, the Super Admin carries out steps 4 to 6 alone and steps 2 and 3 fall away. Until then the steps below apply.
+
+2. The owner names at least two Admin operators other than the singleton Super Admin. The Super Admin cannot grant to itself and holds no `config:*` key until D-189 is released (`rbac.md` §12.1).
 3. The Super Admin grants, on `/security/permissions`: operator A — `config:view`, `config:manage`; operator B — `config:view`, `config:approve`, `config:publish`. Every grant is audited.
 4. Operator A creates one draft per setting of §5.1 and sends each for approval.
 5. Operator B reviews the comparison and approves. B cannot approve a draft B wrote or edited.

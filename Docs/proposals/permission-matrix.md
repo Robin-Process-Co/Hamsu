@@ -1,14 +1,14 @@
-# Permission matrix (D-185, D-189 to D-191)
+# Permission matrix (D-185, D-189 to D-193)
 
 **Status: reference for the registry, draft.** This document registers nothing, grants nothing and activates nothing. Runtime authority comes only from the code catalog, never from this text.
 
-Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-191 in PR #65.
+Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-193 in PR #65.
 
 | Part | Content | Permissions |
 |---|---|---|
 | A | Approved and registered on `main` | 23 |
-| B | Approved operation, not registered on `main` yet | 31 |
-| C | **Not approved** | 10 |
+| B | Approved operation, not registered on `main` yet | 34 |
+| C | **Not approved** | 7 |
 
 ## How to read it
 
@@ -18,7 +18,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 - **Deployed** refers to `main` 76a0db2. "Refused" means that the function is there and refuses everyone.
 - **Origin:** "earlier decision" was approved under this name; "derived" names an operation that was already approved (D-191 item 2); "new authority" needs the owner.
 - No permission follows from another one, from a role title or from a wildcard.
-- The Super Admin never trades. A person never approves their own work, whatever rights they hold.
+- The Super Admin never trades. A person never approves their own work. The one exception is platform configuration under D-193, which the audit marks as self-approval.
 
 ## A. Approved and registered
 
@@ -89,8 +89,8 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `config:view` | none | delegable; suggested: Configuration author, approver, publisher | no | read only | no | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 | `config:manage` | `config:view` | delegable; suggested: Configuration author | no | cannot approve own draft (D-153) | no | Admin; config validates | yes | yes | yes | yes | yes | earlier decision; D-154 |
-| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | never one's own draft; no exception for the first publication | yes, not the author | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
-| `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; whether the publisher must be a third person is open | open (OD-011) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | never one's own draft; no exception for the first publication | ordinary administrators: yes, not the author, unless the workflow says otherwise; Super Admin: no (D-193) | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; whether the publisher must be a third person is open | as the workflow says; Super Admin: no (D-193) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 
 ### Finance and audit
 
@@ -156,13 +156,19 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 |---|---|---|---|---|---|
 | `invoice:view` | مشاهدهٔ فاکتورها | View invoices | Read fee invoices | all invoices; confidential fields of D-179 excluded | financial |
 | `payment_correction:view` | مشاهدهٔ اصلاح پرداخت‌ها | View payment corrections | Read corrections with reason and operator | all corrections | financial |
+| `invoice:export` | خروجی فاکتورها | Export invoices | Export invoices | as `invoice:view`, with limits | financial |
+| `payment_correction:export` | خروجی اصلاح پرداخت‌ها | Export payment corrections | Export corrections | as `payment_correction:view` | financial |
 | `competition_hold:view` | مشاهدهٔ رقابت‌های متوقف | View held competitions | Read held competitions | held competitions | confidential |
+| `competition:monitor` | نظارت بر رقابت‌ها | Monitor competitions | Watch active competitions: state, time left, permitted activity | active competitions, without identities or confidential data | internal |
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `invoice:view` | none | delegable; suggested: Finance officer, Auditor | no | read only | no | planned: contract | no | no | no | no | no | earlier decision; D-179, D-185 |
 | `payment_correction:view` | none | delegable; suggested: Finance officer, Auditor | no | does not follow from `payment:confirm` | no | planned: contract | no | no | no | no | no | earlier decision; D-179, D-185 |
+| `invoice:export` | `invoice:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
+| `payment_correction:export` | `payment_correction:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
 | `competition_hold:view` | none | delegable; suggested: Marketplace officer | no | no release or override | no | planned: competition | no | no | no | no | no | earlier decision; D-179, D-185 |
+| `competition:monitor` | none | delegable; suggested: Marketplace supervisor | no | read only, no intervention; D-056 | no | refused for everyone | yes | no | to change: the present answer holds identities | yes, refused | refusal | earlier decision; D-192 |
 
 ### Publication of opportunities
 
@@ -214,23 +220,17 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 ## C. Not approved
 
-### Closed until the owner decides (D-191)
+### Disabled for everyone, the Super Admin included (D-192)
 
 | Key | Persian name | English name | Operation | Resource scope | Sensitivity |
 |---|---|---|---|---|---|
-| `competition:monitor` | نظارت بر رقابت‌ها | Monitor competitions | Watch competitions | all competitions and offers with identities | confidential |
 | `offer:invalidate` | ابطال پیشنهاد | Invalidate an offer | Invalidate an offer in an exceptional case | one offer; changes the ranking | confidential, financial effect |
-| `invoice:export` | خروجی فاکتورها | Export invoices | Export invoices | as `invoice:view`, with limits | financial |
-| `payment_correction:export` | خروجی اصلاح پرداخت‌ها | Export payment corrections | Export corrections | as `payment_correction:view` | financial |
 | `participant_evidence:view` | مشاهدهٔ مدارک شرکت‌کنندگان | View participant evidence | Open documents that participants handed in | documents of one competition | confidential |
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `competition:monitor` | none | nobody | no | D-056; replaces the working name `competition:view` | no | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; none; OD-010 |
-| `offer:invalidate` | `competition:monitor` | nobody | no | reason; second approver open | open | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; none; OD-010 |
-| `invoice:export` | `invoice:view` | nobody | no | independent of reading | no | none | no | no | no | no | no | new authority; none; D-185 |
-| `payment_correction:export` | `payment_correction:view` | nobody | no | independent of reading | no | none | no | no | no | no | no | new authority; none; D-185 |
-| `participant_evidence:view` | none | nobody | no | confidential between competitors | no | refused | no | no | no | no | no | new authority; D-149 (open), D-191 |
+| `offer:invalidate` | `competition:monitor` | nobody | no | needs approved commercial, legal and operational rules first | to be decided | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; D-192 |
+| `participant_evidence:view` | none | nobody | no | confidential between competitors; needs a policy of its own | no | refused | no | no | no | no | no | new authority; D-148, D-192 |
 
 ### Named only in the documents of PR #45, not decided
 
@@ -261,9 +261,9 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 Open for the owner:
 
-1. The five rights of part C that are closed: monitoring of competitions, invalidation of offers, the two financial exports, and whether an administrator may see participant evidence at all.
-2. The five rights named only in PR #45, among them opening identity documents.
-3. Must the publisher of a configuration be a person other than author and approver (OD-011)?
+1. The five rights named only in PR #45, among them opening identity documents.
+2. Does the authority of D-193 item 1 also cover catalog templates (D-150), message templates and support policies? Until then the author does not publish these.
+3. How many approvers does an opportunity need (OD-011)? `admin-panel.md` and `rbac.md` disagree.
 4. Who gives the independent clearance `operator_coi:clear` while there is one administrator?
 
 ## E. Authority that is deliberately not a permission

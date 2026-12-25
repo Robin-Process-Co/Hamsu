@@ -8,7 +8,9 @@ Compiled 2026-12-25 from `origin/main` 76a0db2016ba56bc403234905c4949d4d16f548a.
 
 **Proposed content of the first publication:** the 20 mandatory settings, with `fees.tariff_model` = `fixed`. The two Tiered settings keep their approved values and are proposed to be left out. `config-service` refuses the Tiered model at publication today, with or without them (`TIERED_NOT_AVAILABLE`, tested in `store.test.ts`).
 
-**Outstanding for the owner:** the number of approvers per opportunity, and how the first publication is approved while there is one administrator (OD-011).
+**Outstanding for the owner:** the number of approvers per opportunity (OD-011).
+
+**Who publishes:** D-193 lets the Super Admin write, approve and publish alone. The first publication therefore waits for the release of D-189 and D-193, not for a second person. The findings below describe the code of today.
 
 ## How to read the table
 
@@ -26,6 +28,8 @@ Short references:
 These answers are the same for all 22 settings:
 
 - **Permission (column "Perm." = P).** Draft, edit, submit, withdraw: `config:manage`. Approve or reject: `config:approve`, by someone who neither wrote nor edited the draft. Publish: `config:publish`. Seeing the screen: `config:view`. No key implies another. Sources: D-154 (gov:2254-2257), D-153 item 8 (gov:2240), `admin/src/lib/config-admin-policy.ts:22-24,48-51`.
+- **Place in the Admin Panel.** System Configuration → Operational configuration (`/system/configuration`), for all 22 settings.
+- **Workflow.** Super Admin: alone, marked as self-approved. Others: independent approval until the Super Admin sets another workflow (D-193, TD-007; `rbac.md` §12.2). Not implemented yet.
 - **Default = none.** No service contains a fallback value. The registry only repeats the documented value so that the screen can fill a draft with it (D-153 item 6, gov:2238; `opp/infra/config.ts:11-13`; `comp/infra/config.ts:11-12`).
 - **Names.** The Persian and English setting names come from the registry (`labelFa`, `labelEn`), which the screen displays (`ConfigScreen.tsx:792`). The locale file `admin/src/lib/config-i18n.ts` holds the other screen texts, not the setting names. No name is missing.
 - **When a change takes effect.** A consumer applies a new version on the `config.published` event, at start, or at the 60-second reconciliation (D-157, gov:2302). The timing column states what happens to objects that already exist.
@@ -72,7 +76,7 @@ These answers are the same for all 22 settings:
 
 - The PROPOSED setting is `publishing.required_approver_count`.
 - No setting is delegated: no document hands any of these 22 values to a technical owner.
-- No setting is without a value. The open question is about the procedure: how the first publication is approved while there is a single administrator (D-186 item 3, gov-sms:2632).
+- No setting is without a value. The question of D-186 item 3, how one administrator can publish, is answered by D-193.
 
 ## What the first publication cannot do without, and why
 

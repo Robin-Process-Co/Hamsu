@@ -770,7 +770,7 @@ Existing accounts using conflicting legacy identifiers require reviewed mappings
 
 Until this is released, permissions are granted one by one, and the Super Admin holds only the rights marked as day-one defaults in §15.
 
-**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. Passages in §15 that exclude `super_admin` from a key (D-149, D-154) end with the release; for everyone else they stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, the ban on approving one's own work, or a switched-off function.
+**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. Passages in §15 that exclude `super_admin` from a key (D-149, D-154) end with the release; for everyone else they stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving one's own work is open to it only for platform configuration (§12.2).
 
 **Roles.** A role is a name, a description and a set of approved permissions. Its identifier never changes. The code knows no role name. A role that was ever assigned is deactivated, never deleted.
 
@@ -784,7 +784,16 @@ Until this is released, permissions are granted one by one, and the Super Admin 
 
 **Audit.** Each change records actor, target, state before and after, time, effective change, outcome and the reason where one is required. The panel's database identity can add audit records and cannot change or delete them.
 
-**Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
+**Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189 and approval workflow of §12.2; after this the first publication needs no second person. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
+
+### 12.2 Approval workflow of platform configuration (Decision D-193; approved, not implemented)
+
+- **Super Admin:** writes, approves and publishes alone, always. The audit and the version show "self-approved" and never "independently approved".
+- **Others:** the workflow in force says whether an independent approval is needed, which roles give it and who publishes. Until the Super Admin sets one, independent approval is needed (TD-007). Holding several roles does not avoid it.
+- **Workflow versions** are never changed or deleted. Only the Super Admin creates one; the audit records it.
+- **A pending draft** is judged by the workflow in force at the moment of publication. An approval that no longer satisfies it does not count. Finished publications stay as they are.
+- **Unchanged:** validation, preview of values and effect, a new sign-in confirmation for sensitive operations, versions, history and rollback by a new version.
+- **Outside this rule:** payments and corrections, KYC and KYB, trading, D-056, D-165, D-018, confidential data, competitions, security-sensitive operations and every activation switch.
 
 ## 13. Enforcement and Audit
 
@@ -1082,7 +1091,7 @@ Possession of a general support role, ticket access, or document view does **not
 | `config:approve` | Approve or reject a configuration draft written by someone else |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant. D-189 ends the exclusion of `super_admin` when it is released (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited.
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant. D-189 ends the exclusion of `super_admin` when it is released (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
 
 Because the singleton Super Admin cannot grant to itself, the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
 
