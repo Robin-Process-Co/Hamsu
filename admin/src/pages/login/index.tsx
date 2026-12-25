@@ -390,6 +390,16 @@ export default function AdminLoginPage() {
           </>
         )}
         {message ? <StatusBanner tone={messageTone}>{message}</StatusBanner> : null}
+        {!message && step === "credentials" && router.query.session === "refused" ? (
+          <StatusBanner tone="warning">
+            سامانهٔ هویت نشست شما را دیگر نپذیرفت. درخواست آخر انجام نشد و متن واردشده پاک شد. برای ادامه دوباره وارد شوید.
+          </StatusBanner>
+        ) : null}
+        {!message && step === "credentials" && router.query.identity_session === "unconfirmed" ? (
+          <StatusBanner tone="warning">
+            از پنل خارج شدید، ولی سامانهٔ هویت پایان نشست خود را تأیید نکرد. آن نشست ممکن است تا پایان مهلت خود باز بماند.
+          </StatusBanner>
+        ) : null}
       </form>
     </AuthLayout>
   );

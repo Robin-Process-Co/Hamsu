@@ -27,7 +27,18 @@ http_200() { [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1")" =
 config_synced() {
   [[ "$(sql "$1" "SELECT COALESCE(last_error, 'nothing_published') = 'nothing_published' AND last_attempt_at > now() - interval '3 minutes' FROM config_sync_state")" == t ]]
 }
+# Events are sent within seconds; an older one means that the service cannot reach or use the broker.
+events_leave() { [[ "$(sql "$1" "SELECT count(*) FROM outbox_message WHERE published_at IS NULL AND created_at < now() - interval '1 minute'")" == 0 ]]; }
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
+# The Admin panel holds a login of the identity database that reads and cannot write, and no other one.
+identity_reader_reads_only() {
+  [[ "$($COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -At -f - <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]
+}
+# The application prefers IDENTITY_DATABASE_READ_URL to the file, so it has to be empty here.
+ADMIN_LOGIN='const e=process.env;if(e.IDENTITY_DATABASE_URL||e.IDENTITY_DATABASE_READ_URL)process.exit(1);
+const url=require("fs").readFileSync(e.IDENTITY_DATABASE_READ_URL_FILE,"utf8").trim();
+process.exit(new URL(url).username==="hamsu_identity_read"?0:1)'
+admin_uses_identity_reader() { $COMPOSE exec -T admin-panel node -e "$ADMIN_LOGIN"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
 for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
@@ -45,7 +56,14 @@ check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
+for database in opportunity competition config; do check "$database events leave the outbox" events_leave "$database"; done
+check "Admin identity login reads only" identity_reader_reads_only
+check "admin-panel uses that login and no other" admin_uses_identity_reader
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
+
+# Which identity checks are switched on in Admin. Names only, no call to the provider, never a failure.
+PROVIDER='require("@hamsu/shared").loadFinnotechRuntimeConfig().then(c=>c?"settings=complete switched_on="+(Object.keys(c.services).filter(k=>c.services[k]).join(",")||"none"):"settings=incomplete",()=>"settings=unreadable").then(t=>process.stdout.write(t,()=>process.exit()))'
+echo "postdeploy: identity_provider $($COMPOSE exec -T identity-service node -e "$PROVIDER" </dev/null 2>/dev/null || echo "settings=unknown")"
 
 # Facts later migrations depend on: counts only.
 for table in invoice competition_lock; do

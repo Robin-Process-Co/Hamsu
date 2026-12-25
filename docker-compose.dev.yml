@@ -75,7 +75,10 @@ services:
   rabbitmq:
     image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
     <<: *service-common
+    # RabbitMQ keeps its data under this name; without it every new container starts an empty node.
+    hostname: rabbitmq
     environment:
+      # No effect while definitions.json is loaded at boot: broker-provision.sh creates the login.
       RABBITMQ_DEFAULT_USER: hamsu
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-dev-rabbit-change-me}
     volumes:
@@ -547,9 +550,8 @@ services:
       ADMIN_PUBLIC_HOST: ${ADMIN_PUBLIC_HOST:-}
       REJECT_MAIN_KEYCLOAK_TOKENS: "true"
       IDENTITY_SUPPORT_API_BASE: ${IDENTITY_SUPPORT_API_BASE:-http://identity-service:3001}
-      # Controlled Admin read of identity PG for D-133 delivery report (D-054 Admin→main access).
-      IDENTITY_DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
-      # D-142 directory reads require a dedicated read-only role. Empty fails closed.
+      # Every Admin read of the identity database (D-133 report, D-142 directory) uses the dedicated
+      # read-only role. Empty fails closed.
       IDENTITY_DATABASE_READ_URL: ${IDENTITY_DATABASE_READ_URL:-}
       # D-141 final-KYC command client. The secret is a delivered file (Vault KV), never env.
       # Empty path fails closed: final decisions are unavailable.

@@ -1,13 +1,13 @@
 /**
  * Session validation gates through the real registration-email-delivery handler.
- * Requires ADMIN_DB_URL + IDENTITY_DATABASE_URL. Sets HAMSU_ADMIN_SESSION_TEST_FIXTURE=1.
+ * Requires ADMIN_DB_URL + IDENTITY_DATABASE_URL (seeding) + IDENTITY_DATABASE_READ_URL. Sets HAMSU_ADMIN_SESSION_TEST_FIXTURE=1.
  */
 const assert = require("assert");
 const { randomUUID } = require("crypto");
 const path = require("path");
 
-if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL) {
-  console.error("d133-session-gates: ADMIN_DB_URL and IDENTITY_DATABASE_URL required");
+if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL || !process.env.IDENTITY_DATABASE_READ_URL) {
+  console.error("d133-session-gates: ADMIN_DB_URL, IDENTITY_DATABASE_URL and IDENTITY_DATABASE_READ_URL required");
   process.exit(1);
 }
 
@@ -180,9 +180,10 @@ async function run() {
 
   // Setup incomplete (password) — must not run report list (IDENTITY unset → would 503)
   {
-    const saved = process.env.IDENTITY_DATABASE_URL;
-    delete process.env.IDENTITY_DATABASE_URL;
+    const saved = process.env.IDENTITY_DATABASE_READ_URL;
+    delete process.env.IDENTITY_DATABASE_READ_URL;
     for (const rel of [
+      "./identity-read-db.ts",
       "./registration-email-delivery.ts",
       "../pages/api/communications/registration-email-delivery.ts",
     ]) {
@@ -198,25 +199,26 @@ async function run() {
     await handler(mockReq(sa.sessionId), res);
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "SETUP_INCOMPLETE");
-    process.env.IDENTITY_DATABASE_URL = saved;
+    process.env.IDENTITY_DATABASE_READ_URL = saved;
     await query(`DELETE FROM admin_auth_session`);
     await query(`DELETE FROM admin_super_admin_singleton`);
   }
 
   // Setup incomplete (TOTP) — same gate, no report list
   {
-    const saved = process.env.IDENTITY_DATABASE_URL;
-    delete process.env.IDENTITY_DATABASE_URL;
+    const saved = process.env.IDENTITY_DATABASE_READ_URL;
+    delete process.env.IDENTITY_DATABASE_READ_URL;
     const sa = await seedSuperAdmin("setup_totp");
     const handler = require("../pages/api/communications/registration-email-delivery.ts").default;
     const res = mockRes();
     await handler(mockReq(sa.sessionId), res);
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "SETUP_INCOMPLETE");
-    process.env.IDENTITY_DATABASE_URL = saved;
+    process.env.IDENTITY_DATABASE_READ_URL = saved;
     await query(`DELETE FROM admin_auth_session`);
     await query(`DELETE FROM admin_super_admin_singleton`);
     for (const rel of [
+      "./identity-read-db.ts",
       "./registration-email-delivery.ts",
       "../pages/api/communications/registration-email-delivery.ts",
     ]) {
