@@ -268,6 +268,22 @@ export interface EventConsumerOptions<E extends PublishableEvent> {
   limits?: Partial<BrokerLimits>;
   /** Test seam only: hands out the channel, so that a test can make the broker close it. */
   onChannel?: (channel: Amqp) => void;
+  /** Pause before a refused event is handed back; `redeliveryDelayMs()` when not given. */
+  redeliveryDelayMs?: number;
+}
+
+/**
+ * How long a refused event waits before it is handed back to the broker (`EVENT_REDELIVERY_DELAY_MS`,
+ * 3000 ms when unset). A quorum queue redelivers at once, so without a pause an event whose
+ * dependency arrives seconds later uses up its delivery limit and is dead-lettered. A value that is
+ * not a whole number from 0 to 60000 stops the consumer from starting.
+ */
+export function redeliveryDelayMs(): number {
+  const raw = process.env.EVENT_REDELIVERY_DELAY_MS;
+  if (raw === undefined || raw === "") return 3000;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 60_000) throw new Error("EVENT_REDELIVERY_DELAY_MS is not valid");
+  return value;
 }
 
 /**
@@ -283,11 +299,28 @@ export async function startEventConsumer<E extends PublishableEvent>(
   opts: EventConsumerOptions<E>,
 ): Promise<() => Promise<void>> {
   const limits = { ...DEFAULT_BROKER_LIMITS, ...opts.limits };
+  // Read before anything is opened: an invalid setting must not leave a connection behind.
+  const delayMs = opts.redeliveryDelayMs ?? redeliveryDelayMs();
   const { channel, close, onGone } = await openBrokerChannel(access, { connectionName: opts.connectionName, signal: opts.signal, limits });
   let gone = false;
+  /** Pauses in progress. They end when the channel is gone, so that a stop never waits for one. */
+  const pauses = new Set<() => void>();
+  const pause = (): Promise<void> =>
+    delayMs <= 0 || gone
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          const end = () => {
+            clearTimeout(timer);
+            pauses.delete(end);
+            resolve();
+          };
+          const timer = setTimeout(end, delayMs);
+          pauses.add(end);
+        });
   onGone(() => {
     if (gone) return;
     gone = true;
+    for (const end of [...pauses]) end();
     // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
     void close();
     opts.onClosed?.();
@@ -342,7 +375,10 @@ export async function startEventConsumer<E extends PublishableEvent>(
         eventId: envelope?.event_id ?? null,
         error: String((err as Error)?.message ?? err).slice(0, 300),
       });
-      settle(() => channel.nack(message, false, true));
+      // Prefetch is 1, so the pause also holds the next message back: order is kept.
+      await pause();
+      // On a channel that is gone the broker has the message again already.
+      if (!gone) settle(() => channel.nack(message, false, true));
     }
   };
   const declare = async () => {

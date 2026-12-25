@@ -390,6 +390,9 @@ services:
       CONFIG_RECONCILE_SECONDS: "60"
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
+      # No financial capability is approved for activation. Literals, so that no host variable can switch one on.
+      FINANCIAL_PAYMENT_EVENTS_ENABLED: "false"
+      FINANCIAL_INVOICE_DETAIL_READ_ENABLED: "false"
     # No host publish. Kong reaches competition-service:3003 on backend-net.
     depends_on:
       postgres:
@@ -406,6 +409,8 @@ services:
       NODE_ENV: development
       SERVICE_NAME: contract-service
       PORT: "3004"
+      # No financial capability is approved for activation: the payment publisher does not start.
+      FINANCIAL_PAYMENT_PUBLISHER_ENABLED: "false"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/contract
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/3
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672

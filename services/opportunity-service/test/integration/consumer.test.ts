@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { createServer, connect as connectTcp, type Socket } from "node:net";
-import { keepConsumer } from "@hamsu/shared";
+import { keepConsumer, redeliveryDelayMs } from "@hamsu/shared";
 import { createPublisher, startConsumer } from "../../src/infra/amqp";
 import { getPool, query } from "../../src/infra/db";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
@@ -282,5 +282,102 @@ test("event consumer, real broker: one connection at a time; a connection closed
     for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("event consumer, real broker: a refused event is handed back after a pause, so a dependency of seconds is met before the delivery limit; without the pause it is dead-lettered; a stop does not wait for the pause", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  const savedDelay = process.env.EVENT_REDELIVERY_DELAY_MS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // The setting: 3000 ms when unset, refused when it is not a number of milliseconds in range.
+  delete process.env.EVENT_REDELIVERY_DELAY_MS;
+  assert.equal(redeliveryDelayMs(), 3000);
+  for (const bad of ["abc", "-1", "1.5", "60001"]) {
+    process.env.EVENT_REDELIVERY_DELAY_MS = bad;
+    assert.throws(() => redeliveryDelayMs(), /EVENT_REDELIVERY_DELAY_MS/);
+  }
+  process.env.EVENT_REDELIVERY_DELAY_MS = "250";
+  assert.equal(redeliveryDelayMs(), 250);
+  delete process.env.EVENT_REDELIVERY_DELAY_MS;
+
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  admin.on("error", () => undefined);
+  connection.on("error", () => undefined);
+  const publisher = await createPublisher();
+  const queues: string[] = [];
+  const stops: Array<() => Promise<void>> = [];
+  const LIMIT = 5;
+  const READY_AFTER_MS = 1500;
+  const until = async (what: string, check: () => Promise<boolean> | boolean, tries = 200) => {
+    for (let i = 0; i < tries; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  /** One consumer whose handler refuses its event until `READY_AFTER_MS` after the first delivery. */
+  const scenario = async (delayMs: number | undefined) => {
+    const run = randomUUID();
+    const inbox = `opportunity-service.inbox.test-${run}`;
+    const eventType = `test.redelivery.${run}`;
+    queues.push(inbox, `${inbox}.dlq`);
+    const attempts: number[] = [];
+    let applied = 0;
+    const stop = await startConsumer({
+      queue: inbox, bindings: [eventType], maxDeliveries: LIMIT, redeliveryDelayMs: delayMs,
+      handlers: {
+        [eventType]: async () => {
+          attempts.push(Date.now());
+          if (Date.now() - attempts[0] < READY_AFTER_MS) throw new Error("what this event depends on is not there yet");
+          applied++;
+        },
+      },
+    });
+    stops.push(stop);
+    const envelope: Envelope = {
+      event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+      actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+    };
+    await publisher.publish(envelope);
+    const deadLetters = async () => (await admin.checkQueue(`${inbox}.dlq`)).messageCount as number;
+    const waiting = async () => (await admin.checkQueue(inbox)).messageCount as number;
+    return { attempts, applied: () => applied, deadLetters, waiting, stop };
+  };
+  try {
+    // Without a pause the broker redelivers at once: the limit is used up long before the dependency is met.
+    const immediate = await scenario(0);
+    await until("the event is dead-lettered without a pause", async () => (await immediate.deadLetters()) === 1);
+    assert.equal(immediate.applied(), 0);
+    assert.ok(immediate.attempts.length >= LIMIT, `deliveries: ${immediate.attempts.length}`);
+    assert.ok(immediate.attempts[immediate.attempts.length - 1] - immediate.attempts[0] < READY_AFTER_MS, "the limit was reached before the dependency could be met");
+
+    // With a pause of 500 ms the same event is applied on a later delivery and nothing is dead-lettered.
+    const paused = await scenario(500);
+    await until("the event is applied after its dependency is met", () => paused.applied() === 1);
+    assert.ok(paused.attempts.length >= 3 && paused.attempts.length <= LIMIT, `deliveries: ${paused.attempts.length}`);
+    for (let i = 1; i < paused.attempts.length; i++) {
+      assert.ok(paused.attempts[i] - paused.attempts[i - 1] >= 450, `delivery ${i + 1} came ${paused.attempts[i] - paused.attempts[i - 1]} ms after the one before`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual([paused.applied(), await paused.deadLetters(), await paused.waiting()], [1, 0, 0]);
+
+    // A stop during a long pause returns promptly; the event was not acknowledged and stays in the queue.
+    const stopping = await scenario(30_000);
+    await until("the first delivery of the third event", () => stopping.attempts.length === 1);
+    const before = Date.now();
+    await stopping.stop();
+    assert.ok(Date.now() - before < 5000, `the stop took ${Date.now() - before} ms`);
+    await until("the unacknowledged event is back in its queue", async () => (await stopping.waiting()) === 1);
+    assert.deepEqual([stopping.applied(), await stopping.deadLetters()], [0, 0]);
+  } finally {
+    for (const stop of stops) await stop().catch(() => undefined);
+    await publisher.close();
+    for (const queue of queues) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+    if (savedDelay === undefined) delete process.env.EVENT_REDELIVERY_DELAY_MS; else process.env.EVENT_REDELIVERY_DELAY_MS = savedDelay;
   }
 });
