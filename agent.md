@@ -327,6 +327,7 @@ Branch lifecycle:
 - Read-only assessments require no commit, push or merge.
 - Never sacrifice correctness, testing, security or
   verification to reduce token consumption.
+
 ## 12. Multi-agent coordination (Decision D-182)
 
 MasterAgent is the coordinating session for Agent1 to Agent4. The record of roles, tasks, requests and the integration queue is `Docs/agent-coordination.md`.
