@@ -52,11 +52,11 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | 1 | #64 | Agent4 | READY TO MERGE | owner word |
 | 1 | #49 | Agent4 | UNDER REVIEW | independent review and owner word |
 | 1 | #70 | Agent1 | UNDER REVIEW | review, owner word |
-| 2 | #66 | Agent1 | READY TO MERGE | owner word |
-| 2 | #73 | Agent2 | UNDER REVIEW | Agent1 review |
-| 2 | #62 | Agent2 | IN DEVELOPMENT | after #66; real-broker tests |
-| 2 | #67, #63 | Agent2 | CI PASSED | tests only; after #62 |
-| 3 | #45 | Agent1 | IN DEVELOPMENT | one release check to add, then owner word |
+| 3 | #66 | Agent1 | READY TO MERGE | owner word |
+| 3 | #73 | Agent2 | UNDER REVIEW | Agent1 review |
+| 3 | #62 | Agent2 | IN DEVELOPMENT | after #66; real-broker tests |
+| 3 | #67, #63 | Agent2 | CI PASSED | tests only; after #62 |
+| 2 | #45 | Agent1 | IN DEVELOPMENT | one release check to add, then owner word |
 | 4 | #72 | Agent1 | UNDER REVIEW | checks, review, owner word |
 | 5 | #44 | Agent2 | CI PASSED | owner authorization; financial switches stay off |
 | 6 | #46, then #68, then #69 | Agent3 | UNDER REVIEW | stacked; #69 screen missing; sending stays off |
@@ -66,8 +66,8 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | Release | Content | Also needed |
 |---|---|---|
 | A | #58, #64, #49, #70 | backup taken by the release, independent acceptance |
-| B | #66, #73, #62, #67, #63 | event delivery verified on the server |
-| C | #45, then the view-only marketplace pages switch | owner decision on the pages |
+| B | #45, then the view-only marketplace pages switch (D-195) | owner word in the executing session |
+| C | #66, #73, #62, #67, #63 | event delivery verified on the server |
 | D | #72 | recovery drill |
 | E | #44 | financial switches off |
 | F | #46, #68, #69 | sending off |
