@@ -132,7 +132,8 @@ function fetchAccess(
       }
       const me = body as Record<string, unknown>;
       if (me.state === "setup_password" || me.state === "setup_totp") {
-        publish(EMPTY);
+        // It may be another account than the one whose records this page shows.
+        clearAdminAccess();
         void getRouter().replace(
           me.state === "setup_password" ? "/setup/password" : "/setup/totp",
         );
