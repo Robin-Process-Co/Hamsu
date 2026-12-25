@@ -342,6 +342,32 @@ The architecture's production promotion process uses manual approval by two appr
 
 Recovery evidence must demonstrate the documented RPO/RTO scope and monthly restore-drill requirement. A successful backup job alone is not a successful restore.
 
+### 6.5 External operational dependencies (2026-12-25)
+
+| Dependency | State | Blocks | Does not block |
+|---|---|---|---|
+| Server in Iran (IranAccess restrictions) | Not provisioned; owner provisions it when the project is ready | Live Iranian provider calls and live identity acceptance | Implementation, deployment preparation, simulated tests, unrelated releases |
+| Independent backup server (D-187) | Owner provides it before production | Remote backup verification and production recovery acceptance | Backup and restore implementation and isolated tests |
+| Finnotech services for mobile ownership match, SMS and company signing authority | Not contracted | Those operations only | As above |
+| Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
+| Magfa live connectivity and delivery acceptance | Waits for the Iranian server | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off |
+
+**Interface availability (owner instruction 2026-12-25).** Completed capabilities, including marketplace, contract, communication and support screens, are integrated and deployed wherever technically possible. Availability of a screen is not authorization to operate: identity eligibility and financial and trading activation gates are unchanged, unverified users cannot trade, and synthetic data is never shown as real.
+
+### 6.6 Pre-launch gates
+
+- [ ] **Make the repository private (D-183)** before the official public launch. Evaluate first: subscription need and cost (owner approval), branch protection, CI/CD availability and limits, deployment access and credentials, secret scanning and push protection, collaborators and permissions, and sensitive information already exposed while public.
+
+- [ ] **Disaster recovery (D-187)** before production operation: independent backup server provisioned; secure remote connectivity; off-server recovery-key custody; real remote backup verified; Vault backup and recovery verified; isolated end-to-end recovery exercise completed and documented.
+
+### 6.7 Recorded release approvals
+
+- **2026-12-25, PR #58 (anti-framing headers):** the product owner approves merge and controlled deployment. Required first: PR #56 and PR #57 deployed and verified; the branch synchronized with the latest `main`; mandatory CI and dependency-security green on the exact final SHA; independent security and compatibility review; existing Keycloak security policies preserved. After deployment: deployed SHA, containers and health verified, and independent acceptance of headers, anti-framing, Main/Admin isolation, registration, login, OTP, password recovery and logout, with untested flows marked NOT TESTED. A failed gate stops the release. Activation restrictions are unchanged.
+
+- **2026-12-25, default communication templates:** the product owner approves the default templates proposed in TASK 15 (`Docs/proposals/T15-communications.md` as of commit `3f46535c`): Persian and English e-mail subjects and bodies, SMS texts, organization contact verification, critical alerts whose operational restriction is unknown, and configuration-synchronization warning, reminder and recovery messages. Templates are managed in the Admin Panel; maker-checker publication and existing permissions stay; nothing is granted automatically; templates cannot change OTP security, mandatory notification rules or recipient authorization; an unknown restriction is never described as confirmed. Approval of content publishes nothing and enables no delivery. Routine wording changes use the Admin workflow and need no owner request. The D-178 amendment is recorded with TASK 15.
+
+- **2026-12-25, support ticket lifecycle and organization access** (recorded here without a decision identifier)**:** the product owner approves (1) closure manually by an authorized support operator, by the requester confirming the resolution, and automatically after inactivity following resolution; states Open, In progress, Waiting for response, Resolved, Closed, using the existing state model; (2) automatic closure 72 hours after resolution without a requester response, and reopening up to 7 days after closure, both configurable in the Admin Panel under the existing configuration governance (versioning, validation, approval, publication, audit) and never applied to an unresolved ticket; closure is deterministic, idempotent and audited; (3) every active, authorized representative of an organization sees that organization's tickets, their messages, attachments and history, without a per-ticket grant; membership and authority are checked on the server, revoked representatives lose access, personal tickets stay separate, and visibility grants no operator or administrative permission. The ticket retention policy is unchanged. The D-178 amendment and the TASK 15, TASK 17, RBAC and lifecycle documents are updated with the TASK 15 implementation.
+
 ## 7. Dependency-aware progression
 
 1. **Establish traceability and foundations.** Record source provenance, build the technical foundation, and keep unresolved behavior visible.
