@@ -1922,8 +1922,8 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     assert.match(String(held[0].last_error), /^EVENT_UNROUTABLE/);
     assert.deepEqual([reports.length, reports[0]?.event, reports[0]?.eventId, broken], [1, "payment_event_unroutable", held[0].event_id, 0]);
 
-    // Held invoices do not fill the batch: with a batch of one, the event that was already tried and refused
-    // is not chosen before an event that was never tried.
+    // Held invoices do not fill the batch: with a batch of one, the event that was refused as unroutable
+    // is not chosen before a later event of another invoice.
     assert.equal(await publishPending(async () => { throw new Error("EVENT_UNROUTABLE: no queue is bound (test)"); }, 1), 0);
     assert.deepEqual((await outbox()).map((o) => [o.status, o.attempt_count]), [["pending", 2], ["published", 1]]);
     const third = await contractPool.query(

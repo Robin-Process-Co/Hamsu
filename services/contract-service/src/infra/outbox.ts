@@ -62,8 +62,8 @@ export type Publisher = (envelope: Envelope) => Promise<void>;
  *
  * Order is kept per aggregate (one invoice): a pass takes only the oldest pending row of each
  * invoice, so an event the broker cannot route (`EVENT_UNROUTABLE`) holds back the later rows of
- * its own invoice only. Rows that were never tried come first, so held invoices cannot fill the
- * batch and keep the others waiting. Any other failure says that the connection cannot be trusted: the pass ends, so
+ * its own invoice only. Events whose last attempt was refused as unroutable come after all others, so held invoices
+ * cannot fill the batch and keep the others waiting; otherwise the order is that of creation. Any other failure says that the connection cannot be trusted: the pass ends, so
  * its transaction and row locks are not kept open for one time limit per row.
  */
 export async function publishPending(publish: Publisher, batchSize = 50): Promise<number> {
@@ -88,7 +88,7 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
             SELECT 1 FROM outbox_message earlier
              WHERE earlier.aggregate_id = o.aggregate_id AND earlier.status = 'pending'
                AND (earlier.created_at, earlier.outbox_id) < (o.created_at, o.outbox_id))
-        ORDER BY o.attempt_count, o.created_at, o.outbox_id
+        ORDER BY (o.last_error LIKE 'EVENT_UNROUTABLE%') IS TRUE, o.created_at, o.outbox_id
         LIMIT $1
         FOR UPDATE OF o SKIP LOCKED`,
       [batchSize],
