@@ -520,3 +520,15 @@ nothing by itself.
 
 **Needs.** The event (Agent2), account contact resolution (Agent1), approved
 fa-IR texts. Channels are not settled by this note.
+
+## Restriction notices (D-229) — proposal, nothing built
+
+Affected users are told when a restriction from passport expiry or identity
+revocation applies to their activity. It follows the D-222 path: the service
+that applies the restriction publishes an event id, the account ids and the kind
+of restriction; notification-service sends once per event and account. The text
+carries no evidence detail and no identifier, and names no restriction the event
+does not list.
+
+**Needs.** The event from the service that applies the restriction (to be
+confirmed), contact resolution (Agent1), approved fa-IR texts.
