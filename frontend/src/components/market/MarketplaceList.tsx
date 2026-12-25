@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi, type MarketplaceQuery } from "@/lib/market/api";
 import { labelOf, productName } from "@/lib/market/catalog";
@@ -143,7 +144,7 @@ export function MarketplaceList() {
     } catch (err) {
       if (id !== run.current) return;
       if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        void routerRef.current.replace("/auth/login?expired=1");
+        void routerRef.current.replace(signInPath());
         return;
       }
       setError(err);

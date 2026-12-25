@@ -1,6 +1,6 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
@@ -13,6 +13,7 @@ import { TextArea } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
 type Detail = DeliveryTerms & {
@@ -75,8 +76,19 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   const mayApprove = pending && canRun(capabilities, "opportunity.approve");
   const mayReject = pending && canRun(capabilities, "opportunity.reject");
   const mayCancel = CANCELLABLE.includes(item.state) && canRun(capabilities, "opportunity.cancel");
-  if (!mayApprove && !mayReject && !mayCancel) {
-    return <p className={styles.muted}>در وضعیت فعلی و با مجوزهای شما، عملیاتی روی این فرصت در دسترس نیست.</p>;
+  const mayAct = mayApprove || mayReject || mayCancel;
+  useEffect(() => {
+    if (!mayAct) setReason(""); // the right or the state behind this text is gone
+  }, [mayAct]);
+  useKeepsTypedText(reason !== "");
+  if (!mayAct) {
+    return (
+      <>
+        {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
+        <p className={styles.muted}>در وضعیت فعلی و با مجوزهای شما، عملیاتی روی این فرصت در دسترس نیست.</p>
+      </>
+    );
   }
 
   async function run(action: "approve" | "reject" | "cancel", success: string) {
@@ -103,7 +115,7 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   }
 
   return (
-    <form onSubmit={(event: FormEvent) => event.preventDefault()}>
+    <form className={styles.stack} onSubmit={(event: FormEvent) => event.preventDefault()}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
       {mayReject || mayCancel ? (
@@ -139,12 +151,16 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
 
 function DetailView(props: { id: string; capabilities: MarketCapabilities | null }) {
   const { data, loading, error, reload } = useMarketLoad<Detail>(`/opportunities/${props.id}`);
+  // Records are not shown without a session; typed reasons stay.
+  const signedOut = useCommandHold().phase === "signed_out";
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
   const unit = data.quantityUnit ? ` ${data.quantityUnit}` : "";
   return (
     <div className={styles.stack}>
+      {signedOut ? null : (
+      <>
       <Panel title={data.title || "بدون عنوان"}>
         <dl className={styles.terms}>
           <Term label="وضعیت" value={labelOf(OPPORTUNITY_STATE_LABELS, data.state)} />
@@ -177,6 +193,8 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       <Panel title="محصول، مشخصات و شرایط تحویل">
         <SpecificationReview specification={data.specification} terms={data} />
       </Panel>
+      </>
+      )}
       <Panel title="اسناد پیوست">
         <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
           <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} />
@@ -185,7 +203,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       <Panel title="عملیات">
         <Actions item={data} capabilities={props.capabilities} onDone={reload} />
       </Panel>
-      {data.cancellation ? (
+      {data.cancellation && !signedOut ? (
         <Panel title="لغو">
           <dl className={styles.terms}>
             <Term label="زمان" value={marketTs(data.cancellation.at)} />
@@ -194,7 +212,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           </dl>
         </Panel>
       ) : null}
-      {data.approvals.length > 0 ? (
+      {data.approvals.length > 0 && !signedOut ? (
         <Panel title="تصمیم‌های بررسی">
           <div className={styles.tableWrap} role="region" aria-label="سوابق تأیید" tabIndex={0}>
             <table className={`${styles.table} ${styles.cards}`} role="table">
@@ -220,7 +238,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           </div>
         </Panel>
       ) : null}
-      {data.history.length > 0 ? (
+      {data.history.length > 0 && !signedOut ? (
         <Panel title="تاریخچه‌ی وضعیت">
           <div className={styles.tableWrap} role="region" aria-label="تاریخچه‌ی وضعیت" tabIndex={0}>
             <table className={`${styles.table} ${styles.cards}`} role="table">

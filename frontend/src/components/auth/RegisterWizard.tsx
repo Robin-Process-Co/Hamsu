@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
@@ -139,6 +139,12 @@ export function RegisterWizard() {
       cancelled = true;
     };
   }, [router.isReady, router.query.request, step]);
+
+  // A refused step takes the reader to the first field that needs attention.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (Object.keys(fieldErrors).length > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [fieldErrors]);
 
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
@@ -441,7 +447,7 @@ export function RegisterWizard() {
   }
 
   return (
-    <>
+    <div ref={form} className={fieldStyles.stack}>
       {formError ? (
         <Alert tone="error" title={t("common:integrationGapTitle")}>
           {formError}
@@ -449,15 +455,15 @@ export function RegisterWizard() {
       ) : null}
       {emailDeliveryFailed ? (
         <Alert tone="error" title={t("auth:emailDeliveryFailedTitle")}>
-          <p style={{ margin: 0 }}>{t("auth:emailDeliveryFailedBody")}</p>
-          <p style={{ margin: "0.75rem 0 0" }}>
+          <p>{t("auth:emailDeliveryFailedBody")}</p>
+          <p>
             <Link href="/auth/support">{t("auth:openSupport")}</Link>
           </p>
         </Alert>
       ) : null}
       {duplicateConflict ? (
         <Alert tone="warning" title={t("auth:duplicateConflictTitle")}>
-          <p style={{ margin: 0 }}>
+          <p>
             {t(
               duplicateField === "email"
                 ? "auth:duplicateEmailBody"
@@ -468,7 +474,7 @@ export function RegisterWizard() {
                     : "auth:duplicateConflictBody",
             )}
           </p>
-          <p style={{ margin: "0.75rem 0 0" }}>
+          <p>
             <Link href={recoveryPaths?.passwordRecoveryPath || "/auth/recover/password"}>
               {t("auth:forgotPassword")}
             </Link>
@@ -481,14 +487,14 @@ export function RegisterWizard() {
       ) : null}
 
       {resolvingContinuation && step === "category" ? (
-        <p className={fieldStyles.help} style={{ margin: 0 }}>
+        <p className={fieldStyles.help}>
           {t("auth:continuationChecking")}
         </p>
       ) : null}
 
       {step === "category" && !resolvingContinuation ? (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <p className={fieldStyles.help} style={{ margin: 0 }}>
+        <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
+          <p id="reg-question" className={fieldStyles.question}>
             {t("auth:categoryTitle")}
           </p>
           <Button
@@ -518,8 +524,8 @@ export function RegisterWizard() {
       ) : null}
 
       {step === "origin" ? (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <p className={fieldStyles.help} style={{ margin: 0 }}>
+        <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
+          <p id="reg-question" className={fieldStyles.question}>
             {t("auth:individualOriginTitle")}
           </p>
           <Button
@@ -552,7 +558,7 @@ export function RegisterWizard() {
 
       {step === "details" ? (
         <form onSubmit={onSubmitDetails} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className={fieldStyles.stack}>
             {category === "individual" && origin === "iranian" ? (
               <>
                 <TextField
@@ -777,7 +783,7 @@ export function RegisterWizard() {
 
       {step === "emailOtp" ? (
         <form onSubmit={onSubmitOtp} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className={fieldStyles.stack}>
             <Alert tone="info" title={t("auth:emailOtpTitle")}>
               {t("auth:emailOtpSubtitle")}
             </Alert>
@@ -835,7 +841,7 @@ export function RegisterWizard() {
           }
         >
         <form onSubmit={onSubmitPassword} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className={fieldStyles.stack}>
             <Alert tone="info" title={t("auth:createPasswordTitle")}>
               {t("auth:createPasswordSubtitle")}
             </Alert>
@@ -870,8 +876,8 @@ export function RegisterWizard() {
 
       {step === "accountReady" ? (
         <Alert tone="info" title={t("auth:accountReadyTitle")}>
-          <p style={{ margin: 0 }}>{t("auth:accountReadyBody")}</p>
-          <p style={{ margin: "0.75rem 0 0" }}>
+          <p>{t("auth:accountReadyBody")}</p>
+          <p>
             <Link href="/auth/login">{t("auth:goToSignIn")}</Link>
           </p>
         </Alert>
@@ -882,7 +888,7 @@ export function RegisterWizard() {
           {t("auth:registrationCompleteBody")}
         </Alert>
       ) : null}
-    </>
+    </div>
   );
 }
 

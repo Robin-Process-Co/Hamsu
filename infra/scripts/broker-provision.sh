@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. Prints states only.
+#
+#   broker-provision.sh --check   changes nothing: refuses if the node change below would lose messages
+#   broker-provision.sh           password in .env, broker running, login present and proven
+#
+# The broker loads its queues from definitions.json at boot, and a new node that does so creates no
+# default user (rabbitmq.com/docs/3.13/access-control). RABBITMQ_DEFAULT_USER therefore has no effect.
+# RabbitMQ keeps its data under the host name. Compose fixes that name, so the login and the messages
+# survive a new container; the first start under the fixed name begins with an empty node.
+# Overridable for tests: HAMSU_ROOT, COMPOSE.
+set -euo pipefail
+umask 077
+
+ROOT="${HAMSU_ROOT:-/opt/hamsu}"
+COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+ENV_FILE="$ROOT/.env"
+NAME=hamsu
+NODE_NAME=rabbit@rabbitmq
+fail() { echo "broker: FAIL - $*" >&2; exit 1; }
+# Every call has a limit: a release must stop with a message, never wait for ever.
+ctl() { timeout 90 $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@"; }
+# A command that takes a password. The container holds the value of .env already, so it is neither sent
+# there nor shown in a process list. No -q: with any further argument rabbitmqctl does not read its input.
+ctl_password() {
+  timeout 90 $COMPOSE exec -T rabbitmq sh -c 'printf "%s\n" "$RABBITMQ_DEFAULT_PASS" | rabbitmqctl "$@"' sh "$@" </dev/null
+}
+
+# A node of another name is left behind with everything in it.
+if [[ -n "$($COMPOSE ps -q --status running rabbitmq)" ]]; then
+  node=$(ctl eval 'atom_to_list(node()).' </dev/null 2>/dev/null | tr -d '"\r') || fail "the broker cannot be read"
+  if [[ "$node" != "$NODE_NAME" ]]; then
+    queues=$(ctl list_queues --no-table-headers messages </dev/null 2>/dev/null) || fail "the queues cannot be read"
+    waiting=$(awk '{ sum += $1 } END { print sum + 0 }' <<<"$queues")
+    [[ "$waiting" == 0 ]] || fail "messages=$waiting are waiting on the old node and would be left behind; an owner decision is needed"
+  fi
+elif [[ -n "$($COMPOSE ps -aq rabbitmq)" ]]; then
+  fail "the broker exists and does not run, so nobody can tell whether messages wait on it"
+fi
+if [[ "${1:-}" == --check ]]; then echo "broker: check=PASS"; exit 0; fi
+[[ $# == 0 ]] || fail "unknown option $1"
+
+# The placeholder of the repository is public and counts as no password.
+password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$ENV_FILE" | tail -1)
+if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
+  password=$(openssl rand -hex 24)
+  [[ "$password" =~ ^[0-9a-f]{48}$ ]] || fail "no password could be made"
+  # The copy has the owner and mode of the file and replaces it in one step, so a cut run leaves it whole.
+  trap 'rm -f "$ENV_FILE.next"' EXIT
+  cp -p "$ENV_FILE" "$ENV_FILE.next"
+  { grep -v '^RABBITMQ_PASSWORD=' "$ENV_FILE" || true; echo "RABBITMQ_PASSWORD=$password"; } >"$ENV_FILE.next"
+  mv -f "$ENV_FILE.next" "$ENV_FILE"
+  echo "broker: password=created"
+fi
+
+# Also gives the container the password above, if it has another one.
+timeout 240 $COMPOSE up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1 </dev/null || fail "the broker did not start"
+ctl await_startup --timeout 60 </dev/null >/dev/null 2>&1 || fail "the broker did not finish its start"
+users=$(ctl list_users --no-table-headers </dev/null) || fail "the users cannot be read"
+if ! awk '{ print $1 }' <<<"$users" | grep -qx "$NAME"; then
+  ctl_password add_user "$NAME" >/dev/null 2>&1 || fail "the login could not be created"
+  echo "broker: login=created"
+elif ! ctl_password authenticate_user "$NAME" >/dev/null 2>&1; then
+  ctl_password change_password "$NAME" >/dev/null 2>&1 || fail "the password could not be set"
+  echo "broker: login=password_set"
+fi
+ctl set_permissions -p / "$NAME" '.*' '.*' '.*' </dev/null >/dev/null || fail "the permissions could not be set"
+ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does not work"
+echo "broker: PASS"
