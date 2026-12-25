@@ -187,7 +187,7 @@ jobs:
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/security/check-postgres-pins.py docker-compose.dev.yml .github/workflows/deploy-vps.yml
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
-            | python3 infra/security/check-financial-switches.py .
+            | python3 infra/security/check-financial-switches.py --source .
           python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml

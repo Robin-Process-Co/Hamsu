@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Refuse a rendered Compose configuration in which a financial capability is not switched off.
 
-Usage: docker compose ... config --format json | check-financial-switches.py [repository root]
+Usage: docker compose ... config --format json | check-financial-switches.py [--source <repository root>]
 
 No financial capability is approved for activation. A release is refused when
 - a service gets a FINANCIAL_* value other than empty or "false";
-- a service reads a FINANCIAL_*_ENABLED switch in its source that Compose does not set to "false"
-  for it: an absent switch is off in the code, but nothing then shows that this was intended;
+- with --source: the source of a component names a FINANCIAL_*_ENABLED switch, in whatever way, that
+  Compose does not set to "false" for it. An absent switch is off in the code, but nothing then shows
+  that this was intended. CI runs this on the exact commit; the server does not, because a file that
+  a later release removed can still lie there;
 - EVENT_DEDUP_TTL_SECONDS has a value: none is approved, and event consumers start with one.
 Only names are printed, never a value: the input holds credentials.
 """
@@ -15,10 +17,16 @@ import re
 import sys
 from pathlib import Path
 
-READS = re.compile(r"""(?:process\.env\.|["'])(FINANCIAL_[A-Z_]+_ENABLED)\b""")
+SWITCH = re.compile(r"\bFINANCIAL_(?:[A-Z0-9_]+_)?ENABLED\b")
+CODE = {".ts", ".tsx", ".js", ".cjs", ".mjs"}
 
 
-def problems(services: dict, root: Path) -> list[str]:
+def switches(source: Path) -> set[str]:
+    return {key for path in source.rglob("*") if path.suffix in CODE and ".test." not in path.name
+            for key in SWITCH.findall(path.read_text(encoding="utf-8"))}
+
+
+def problems(services: dict, root: "Path | None") -> list[str]:
     found = []
     environment = {}
     for name, service in services.items():
@@ -31,20 +39,33 @@ def problems(services: dict, root: Path) -> list[str]:
                 found.append(f"{name}: {key} is not off")
             if key == "EVENT_DEDUP_TTL_SECONDS" and value != "":
                 found.append(f"{name}: {key} has a value, and none is approved")
-    for source in sorted((root / "services").glob("*/src")):
-        name = source.parent.name
-        switches = {key for path in source.rglob("*.ts") for key in READS.findall(path.read_text(encoding="utf-8"))}
-        for key in sorted(switches):
+    if root is None:
+        return found
+    sources = {path.parent.name: path for path in sorted((root / "services").glob("*/src"))}
+    if not sources:
+        return found + ["no service source found"]
+    sources |= {"admin-panel": root / "admin/src", "frontend": root / "frontend/src"}
+    for name, source in sources.items():
+        for key in sorted(switches(source)):
             if environment.get(name, {}).get(key) != "false":
                 found.append(f'{name}: {key} is not declared as "false"')
+    # Which services a shared package would switch is not visible here, so it may name none.
+    for source in sorted((root / "packages").glob("*/src")):
+        found += [f"package {source.parent.name}: {key} belongs in a service" for key in sorted(switches(source))]
     return found
 
 
 if __name__ == "__main__":
-    rendered = json.load(sys.stdin).get("services") or {}
+    arguments = sys.argv[1:]
+    if arguments and (len(arguments) != 2 or arguments[0] != "--source"):
+        sys.exit("usage: check-financial-switches.py [--source <repository root>]")
+    try:
+        rendered = json.load(sys.stdin).get("services") or {}
+    except ValueError:
+        sys.exit("financial_switches: FAIL - Compose could not render the configuration")
     if not rendered:
         sys.exit("financial_switches: FAIL - no service in the configuration")
-    errors = problems(rendered, Path(sys.argv[1] if len(sys.argv) > 1 else "."))
+    errors = problems(rendered, Path(arguments[1]) if arguments else None)
     for error in errors:
         print(f"financial_switches: FAIL - {error}", file=sys.stderr)
     if errors:

@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # What a financial release must know about this host. Authorized Linux host or CI; read-only.
 #
-#   release-readiness.sh             switches, then the facts below; before a release changes anything
-#   release-readiness.sh --switches  switches only; after the release
+#   release-readiness.sh             before a release changes anything: configuration, then facts
+#   release-readiness.sh --switches  after the release: configuration and running containers
 #
-# Switches stop the release: every FINANCIAL_* switch must be off in the configuration that this
-# release would start (server .env included) and in the containers that run now.
-# Facts are printed only: databases, row counts and queues. marketplace-flyway-dev.sh --check decides
-# on them. A fact that cannot be read is an error. Deployment logs are public: names of this
+# Every FINANCIAL_* switch must be off in the configuration that the release starts, server .env
+# included, and afterwards in every application container. Before the release the running containers
+# are only reported: a release that turns a switch off or replaces a stopped service must be possible.
+# Not covered: competition-service issues an invoice when a competition closes, and has no switch for
+# that. What keeps it from happening is that nobody may take part yet; the invoice count shows it.
+#
+# The other facts (databases, row counts, queues) are printed and decide nothing here. The migration
+# check of a release refuses what its migrations cannot take; the rest is for the person who releases.
+# A database or broker that cannot be read is an error. Deployment logs are public: names of this
 # repository and counts are printed, never a value, a message or a row.
 # Overridable for tests: COMPOSE, MAIN_PG, RABBIT.
 set -euo pipefail
@@ -19,16 +24,20 @@ MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
 RABBIT="${RABBIT:-$COMPOSE exec -T rabbitmq rabbitmqctl}"
 fail() { echo "readiness: FAIL - $*" >&2; exit 1; }
 
-$COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py" "$ROOT" \
+$COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py" \
   || fail "the configuration does not keep every financial capability off"
 # Prints the names of the switches that are not off, inside the container; the values stay there.
 NOT_OFF='const e=process.env;process.stdout.write("on="+Object.keys(e).filter(k=>k.startsWith("FINANCIAL_")?!["","false"].includes(e[k]):k==="EVENT_DEDUP_TTL_SECONDS"&&e[k]!=="").join(","))'
-for service in opportunity-service competition-service contract-service notification-service admin-panel; do
-  state=$($COMPOSE exec -T "$service" node -e "$NOT_OFF" </dev/null 2>/dev/null) || fail "$service: the running container cannot be read"
-  [[ "$state" == "on=" ]] || fail "$service: running with ${state#on=}"
+problems=0
+for service in identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel; do
+  state=$($COMPOSE exec -T "$service" node -e "$NOT_OFF" </dev/null 2>/dev/null) || state=unreadable
+  if [[ "$state" != "on=" ]]; then problems=$((problems + 1)); echo "readiness: running service=$service financial=$state"; fi
 done
-echo "readiness: financial_switches=off configuration=ok running=ok"
-if [[ "${1:-}" == --switches ]]; then exit 0; fi
+echo "readiness: financial_switches configuration=off running_not_off=$problems"
+if [[ "${1:-}" == --switches ]]; then
+  [[ "$problems" == 0 ]] || fail "a container does not run with every financial capability off"
+  exit 0
+fi
 
 sql() { $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
 # Arguments: database, table, condition. "no_table" is not zero rows.

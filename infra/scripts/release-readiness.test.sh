@@ -10,8 +10,12 @@ trap 'docker rm -f "$P" "$Q" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 docker run -d --name "$P" -e POSTGRES_USER=root_ci -e POSTGRES_PASSWORD=server-secret-ci \
   postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae >/dev/null
 docker run -d --name "$Q" "$(sed -nE 's/^    image: (rabbitmq:.*)$/\1/p' "$ROOT/docker-compose.dev.yml")" >/dev/null
-for _ in $(seq 1 60); do docker exec "$P" psql -h 127.0.0.1 -U root_ci -d postgres -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
-for _ in $(seq 1 60); do docker exec "$Q" rabbitmqctl -q await_startup >/dev/null 2>&1 && break; sleep 1; done
+# The broker is watched from outside: a rabbitmqctl that runs before the server has written its Erlang
+# cookie creates one as root, and the server then ends.
+started() { for _ in $(seq 1 90); do if "${@:2}" >/dev/null 2>&1; then return; fi; sleep 1; done; echo "FAIL $1 did not start"; docker logs --tail 30 "$1"; exit 1; }
+broker_up() { docker logs "$Q" 2>&1 | grep 'Server startup complete'; }
+started "$P" docker exec "$P" psql -h 127.0.0.1 -U root_ci -d postgres -c 'SELECT 1'
+started "$Q" broker_up
 db() { docker exec -i "$P" psql -U root_ci -v ON_ERROR_STOP=1 -qAt "$@"; }
 db -d postgres -c "CREATE ROLE limited_ci LOGIN"
 for d in opportunity competition contract; do db -d postgres -c "CREATE DATABASE $d"; done
@@ -27,7 +31,7 @@ mq declare binding source=hamsu.domain destination=competition.payment-held rout
 mq publish exchange=hamsu.domain routing_key=contract.test payload=message-content-ci
 for _ in $(seq 1 20); do docker exec "$Q" rabbitmqctl -q list_queues name messages | grep -q 'contract.events.1$' && break; sleep 1; done
 
-SERVICES=(opportunity-service competition-service contract-service notification-service admin-panel)
+SERVICES=(identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel)
 cat >"$DIR/compose" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$1" == config ]]; then exec cat "$DIR/config.json"; fi
@@ -36,8 +40,8 @@ mapfile -t vars <"$DIR/env-$3"; shift 3
 exec env "${vars[@]}" "$@"
 STUB
 chmod +x "$DIR/compose"
-mkdir -p "$DIR/root/services/competition-service/src" "$DIR/root/services/contract-service/src"
-echo 'const on = process.env.FINANCIAL_ONE_ENABLED === "true"; // see FINANCIAL_COMMENT_ENABLED' >"$DIR/root/services/competition-service/src/a.ts"
+mkdir -p "$DIR/root/services/competition-service/src" "$DIR/root/services/contract-service/src" "$DIR/empty"
+echo 'const { FINANCIAL_ONE_ENABLED: on } = process.env;' >"$DIR/root/services/competition-service/src/a.ts"
 echo 'export const x = 1;' >"$DIR/root/services/contract-service/src/a.ts"
 config() { # competition environment, contract environment (JSON)
   printf '{"services":{"competition-service":{"environment":%s},"contract-service":{"environment":%s},"redis":{}}}' "$1" "$2" >"$DIR/config.json"; }
@@ -46,13 +50,13 @@ export HAMSU_ROOT="$DIR/root" COMPOSE="$DIR/compose" MAIN_PG="docker exec -i $P 
 SCRIPT="$ROOT/infra/scripts/release-readiness.sh"
 FAIL=0
 has() { if grep -qxF "readiness: $1" "$DIR/log"; then echo "PASS $1"; else echo "FAIL missing: $1"; FAIL=1; fi; }
-refused() { local out; if out=$(bash "$SCRIPT" 2>&1); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi
+refused() { local out; if out=$(bash "$SCRIPT" ${SCRIPT_ARG:-} 2>&1); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi
   if grep -q 'secret-ci' <<<"$out"; then echo "FAIL $1: a value was printed"; FAIL=1; fi; }
 state() { docker exec "$P" pg_dumpall -U root_ci | grep -v '^.\(un\)\?restrict' | sha256sum; docker exec "$Q" rabbitmqctl -q list_queues name messages messages_ready messages_unacknowledged | sort; }
 
 good; before=$(state)
 bash "$SCRIPT" 2>&1 | tee "$DIR/log"
-has "financial_switches=off configuration=ok running=ok"
+has "financial_switches configuration=off running_not_off=0"
 has "database=opportunity state=migrated version=8 tables=3"
 has "database=config state=missing"
 has "database=contract state=empty version=none tables=0"
@@ -63,17 +67,30 @@ has "payment_queues=1 payment_bindings=1"
 has "PASS read_only=yes"
 if grep -qE 'secret-ci|content-ci|root_ci' "$DIR/log"; then echo "FAIL the log holds a value, a row or a message"; FAIL=1; else echo "PASS the log holds names and counts only"; fi
 if [[ "$(state)" == "$before" ]]; then echo "PASS nothing was changed"; else echo "FAIL something changed"; FAIL=1; fi
+# The server check does not read sources, so files that an earlier release left there do not matter.
 if [[ "$(bash "$SCRIPT" --switches | wc -l)" == 2 ]]; then echo "PASS --switches reads no fact"; else echo "FAIL --switches"; FAIL=1; fi
 
 config '{"FINANCIAL_ONE_ENABLED":"true"}' '{}'; refused "a switch set to true" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"False-secret-ci"}' '{}'; refused "an ambiguous switch" "competition-service: FINANCIAL_ONE_ENABLED is not off"
-config '{}' '{}'; refused "a switch that the code reads and nobody declared" 'competition-service: FINANCIAL_ONE_ENABLED is not declared as "false"'
 config '{"FINANCIAL_ONE_ENABLED":"false"}' '{"FINANCIAL_OTHER":"secret-ci"}'; refused "another financial setting" "contract-service: FINANCIAL_OTHER is not off"
 config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"600"}' '{}'; refused "an unapproved event retention" "EVENT_DEDUP_TTL_SECONDS has a value"
 echo '{}' >"$DIR/config.json"; refused "an empty configuration" "no service in the configuration"
-good; echo "FINANCIAL_ONE_ENABLED=secret-ci" >"$DIR/env-contract-service"; refused "a running container with a switch" "contract-service: running with FINANCIAL_ONE_ENABLED"
-good; echo "EVENT_DEDUP_TTL_SECONDS=600" >"$DIR/env-opportunity-service"; refused "a running container with an event retention" "opportunity-service: running with EVENT_DEDUP_TTL_SECONDS"
-good; rm "$DIR/env-admin-panel"; refused "a container that cannot be read" "admin-panel: the running container cannot be read"
+# In a running container: reported before the release, refused after it.
+running() { # name, expected line
+  if bash "$SCRIPT" 2>&1 | grep -qxF "readiness: running service=$2"; then echo "PASS $1 is reported"; else echo "FAIL $1 is not reported"; FAIL=1; fi
+  SCRIPT_ARG=--switches refused "$1 after the release" "service=$2"; }
+good; echo "FINANCIAL_ONE_ENABLED=secret-ci" >"$DIR/env-contract-service"; running "a switch" "contract-service financial=on=FINANCIAL_ONE_ENABLED"
+good; echo "EVENT_DEDUP_TTL_SECONDS=600" >"$DIR/env-opportunity-service"; running "an event retention" "opportunity-service financial=on=EVENT_DEDUP_TTL_SECONDS"
+good; rm "$DIR/env-admin-panel"; running "a stopped container" "admin-panel financial=unreadable"
+# The source check, as CI runs it.
+source_check() { # name, expected exit code, expected text, root
+  local out rc=0; out=$(python3 "$ROOT/infra/security/check-financial-switches.py" --source "$4" <"$DIR/config.json" 2>&1) || rc=$?
+  if [[ "$rc" == "$2" ]] && grep -qF "$3" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: rc=$rc $out"; FAIL=1; fi; }
+good; source_check "a declared switch" 0 "financial_switches: OK" "$DIR/root"
+config '{}' '{}'; source_check "a switch that the code reads and nobody declared" 1 'competition-service: FINANCIAL_ONE_ENABLED is not declared as "false"' "$DIR/root"
+source_check "a missing source tree" 1 "no service source found" "$DIR/empty"
+good; mkdir -p "$DIR/root/packages/shared/src"; echo '"FINANCIAL_TWO_ENABLED"' >"$DIR/root/packages/shared/src/a.ts"
+source_check "a switch in a shared package" 1 "package shared: FINANCIAL_TWO_ENABLED belongs in a service" "$DIR/root"
 good; MAIN_PG="docker exec -i $P psql -U nobody_ci" refused "an unreadable database" "database postgres cannot be read"
 MAIN_PG="docker exec -i $P psql -U limited_ci" refused "an unreadable table" "database opportunity cannot be read"
 RABBIT="docker exec $Q rabbitmqctl -n nobody@ci" refused "an unreadable broker" "the broker cannot be read"

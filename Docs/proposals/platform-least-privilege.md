@@ -106,8 +106,8 @@ The existing storage stays. Each consumer gets a bucket and an identity of its o
 Each step is a release of its own, passes CI and keeps the previous path until the next step has been accepted.
 
 1. **Evidence.** Inventory at the deployment gate: roles, owners, sessions, migration versions, invoice count.
-2. **Boundary between the planes.** Admin report through the read-only role; `postgres-admin` leaves the network of the main services.
-3. **Schema changes out of the services.** identity-service and the Admin panel no longer change their schema at start; a one-shot job of the deployment does. identity-service keeps its own ledger (`schema_bootstrap`, by file name). It is not converted to Flyway: three applied files share the version V7, which Flyway refuses, and applied migrations are never renamed. The same applicator runs as a job instead. The same release teaches the migration scripts to accept both the present owner and `<svc>_owner`, and to act as the owner when they create objects.
+2. **Boundary between the planes.** Admin report through the read-only role; `postgres-admin` leaves the network of the main services; `infra/scripts/network-hardening-ports.py`, which expects it there, changes in the same release.
+3. **Schema changes out of the services.** identity-service and the Admin panel no longer change their schema at start; a one-shot job of the deployment does. identity-service keeps its own ledger (`schema_bootstrap`, by file name). It is not converted to Flyway: three applied files share the version V7, which Flyway refuses, and applied migrations are never renamed. The same applicator runs as a job instead, and the job fails the release on any error: today identity-service logs a failed schema change and keeps running. That identity-service stays outside Flyway differs from D-084 and `architecture.md` §15.2 and needs an owner decision (§9). The same release teaches the migration scripts to accept both the present owner and `<svc>_owner`, and to act as the owner when they create objects.
 4. **Roles and ownership.** Only after step 3 is live and accepted. Create roles, move ownership object by object, apply the grants. The services still use the old account, so nothing changes for them.
 5. **Credential files.** Services read the connection from a file and change it without a restart.
 6. **Switch service by service:** config, contract, notification, audit, opportunity, competition, identity, Admin panel, then both Keycloaks. Each switch is verified before the next.
@@ -147,6 +147,7 @@ If an older revision is unavoidable after step 4, ownership is first given back 
 
 ## 9. Open for the owner
 
+- Whether identity-service may keep its own migration ledger. D-084 names Flyway for every service; the three applied files with version V7 prevent a plain conversion (step 3).
 - Whether the 90-day failure from §4 may stop a release, or only warn.
 - Who runs the rotation when no release is due.
 - Separate accounts for RabbitMQ and Redis.

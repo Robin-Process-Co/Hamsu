@@ -176,8 +176,8 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
-            # Every financial capability stays off, in what runs and in what this release would start.
-            # A revision from before this script has none; that must not stop a rollback to it.
+            # Every financial capability stays off in what this release would start. The file sync deletes
+            # nothing, so for an older revision these scripts are the ones of the last release.
             if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
