@@ -95,3 +95,31 @@ Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expir
 ## 8. Not built
 
 Live Admin screens calling §3, upload and download routes, escalation messages, identity and financial notifications, held-allocation messages, SMS adapters.
+
+## 9. Database access of the service (input for least privilege)
+
+Derived from the code; not yet enforced or tested with a restricted account. `UPDATE` lists the columns written. Every table with `DELETE` also needs `SELECT`.
+
+| Table | Access |
+|---|---|
+| `incident` | S, I, U(`failure_started_at`, `reminder_sent_at`, `restricted_operations`, `restriction_unclear`, `updated_at`, plus state columns written by the alert rules) |
+| `notification_record` | S, I, U(`attempt_count`, `claimed_at`, `failure_code`, `status`, `updated_at`), D (retention) |
+| `delivery_attempt`, `in_app_inbox_item` | I, D (retention); inbox also S, U(`read_at`) |
+| `event_inbox`, `communication_audit`, `retention_run` | I only (append only; audit rows are immutable by trigger) |
+| `operational_contact` | S, I, U(`active`, `row_version`, `updated_at`, address and verification columns) |
+| `recipient_group` | S, I, U(`active`) |
+| `recipient_group_member`, `alert_route` | S, I, D |
+| `contact_verification` | S, I, U(`consumed_at`, `failed_attempts`, `invalidated_at`, `send_outcome`) |
+| `notification_template`, `support_policy_version` | S, I, U(`status`, `published_at`, `published_by`); immutable once published |
+| `customer_ticket` | S, I, U (status, assignment, classification, target and timestamp columns, `row_version`), D (retention) |
+| `customer_ticket_message`, `customer_ticket_history`, `support_escalation` | S, I, D (retention); never updated |
+| `support_ticket_read` | S, I, U(`seq`), D |
+| `support_ticket_access` | S, I, U(`granted_at`, `granted_by`, `revoked_at`), D |
+| `support_attachment` | S, I, U(`status`, `scanned_at`, `signature_version`, `rescan_claimed_at`), D |
+| `support_attachment_scan`, `support_upload_slot` | S, I, D |
+| `retention_hold` | S, I, U(`released_at`) |
+| `worker_heartbeat` | S, I, U(`beat_at`) |
+| `operator_token_use` | S, I, D |
+
+- Sequences: `customer_ticket_number`, and the identity column of `customer_ticket_message`.
+- Row locks (`FOR UPDATE`, `SKIP LOCKED`): incidents, delivery, contacts, verification, tickets, attachments, retention. Advisory transaction locks: templates, verification, support policy, upload slots. A row lock needs `UPDATE` on at least one column of the locked table.
