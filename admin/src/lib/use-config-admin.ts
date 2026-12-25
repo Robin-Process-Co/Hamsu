@@ -7,7 +7,7 @@ export type ConfigResult<T> = { ok: true; data: T } | { ok: false; status: numbe
 /** Every list and record on the page reads again. */
 const OUTCOME_UNKNOWN_EVENT = "hamsu:config-outcome-unknown";
 /** Failures of a write after which the page cannot know whether the change was made. */
-const UNKNOWN_CODES = new Set(["COMMAND_OUTCOME_UNKNOWN", "PUBLICATION_OUTCOME_UNKNOWN"]);
+const UNKNOWN_CODES = new Set(["COMMAND_OUTCOME_UNKNOWN", "PUBLICATION_OUTCOME_UNKNOWN", "PUBLICATION_STATE_INCONSISTENT"]);
 const hasText = (code: string | null) => code !== null && `err_${code}` in CONFIG_TEXT.fa;
 
 /**
