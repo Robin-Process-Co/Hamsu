@@ -32,7 +32,11 @@ ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then
 identity_reader_reads_only() {
   [[ "$($COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -At -f - <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]
 }
-admin_has_no_identity_owner() { $COMPOSE exec -T admin-panel sh -c 'test -s "$IDENTITY_DATABASE_READ_URL_FILE" && test -z "${IDENTITY_DATABASE_URL:-}"'; }
+# The application prefers IDENTITY_DATABASE_READ_URL to the file, so it has to be empty here.
+ADMIN_LOGIN='const e=process.env;if(e.IDENTITY_DATABASE_URL||e.IDENTITY_DATABASE_READ_URL)process.exit(1);
+const url=require("fs").readFileSync(e.IDENTITY_DATABASE_READ_URL_FILE,"utf8").trim();
+process.exit(new URL(url).username==="hamsu_identity_read"?0:1)'
+admin_uses_identity_reader() { $COMPOSE exec -T admin-panel node -e "$ADMIN_LOGIN"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
 for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
@@ -51,7 +55,7 @@ check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 check "Admin identity login reads only" identity_reader_reads_only
-check "admin-panel holds no other identity login" admin_has_no_identity_owner
+check "admin-panel uses that login and no other" admin_uses_identity_reader
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
 
 # Facts later migrations depend on: counts only.

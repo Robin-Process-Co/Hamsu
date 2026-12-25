@@ -49,4 +49,19 @@ widened "a superuser" "ALTER ROLE reader_ci SUPERUSER" "ALTER ROLE reader_ci NOS
 widened "a membership" "CREATE ROLE writers_ci; GRANT writers_ci TO reader_ci" "REVOKE writers_ci FROM reader_ci"
 widened "no report" "REVOKE SELECT (status) ON $T FROM reader_ci" "GRANT SELECT (status) ON $T TO reader_ci"
 if [[ "$(root -v read_role=nobody_ci <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]; then echo "FAIL check: a missing role passes"; FAIL=1; else echo "PASS check: a missing role"; fi
+
+# The other half: which login the Admin container uses. The very program of postdeploy-verify.sh.
+program=$(sed -n "/^ADMIN_LOGIN='/,/'\$/p" "$ROOT/infra/scripts/postdeploy-verify.sh" | sed "1s/^ADMIN_LOGIN='//; \$s/'\$//")
+login=$(mktemp)
+uses() { # name, expected exit code, URL in the file, further environment
+  printf '%s\n' "$3" >"$login"; local rc=0
+  env -u IDENTITY_DATABASE_URL -u IDENTITY_DATABASE_READ_URL IDENTITY_DATABASE_READ_URL_FILE="$login" "${@:4}" node -e "$program" >/dev/null 2>&1 || rc=1
+  if [[ "$rc" == "$2" ]]; then echo "PASS login: $1"; else echo "FAIL login: $1"; FAIL=1; fi; }
+reader=postgresql://hamsu_identity_read:x@postgres:5432/identity; owner=postgresql://hamsu:x@postgres:5432/identity
+uses "the read login" 0 "$reader"
+uses "the owner in the file" 1 "$owner"
+uses "the owner in the preferred variable" 1 "$reader" IDENTITY_DATABASE_READ_URL="$owner"
+uses "the writable variable" 1 "$reader" IDENTITY_DATABASE_URL="$owner"
+uses "an empty file" 1 ""
+rm -f "$login"
 exit "$FAIL"
