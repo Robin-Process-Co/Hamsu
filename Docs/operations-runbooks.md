@@ -598,6 +598,17 @@ Because the variables have no default, ordinary Compose commands with an older o
 
 ---
 
+### 3.4 Marketplace event queues: refused events and dead-letter queues
+
+State of 2026-12-25. The consumers of `opportunity-service` and `competition-service` do not start while `EVENT_DEDUP_TTL_SECONDS` has no value, so nothing below runs on a server yet.
+
+- A handler that refuses an event hands it back to the broker. After `EVENT_MAX_DELIVERIES` deliveries (10 when unset) the broker moves it to the queue's `.dlq`. Nothing reads a `.dlq` queue and no replay tool exists.
+- Before an event is handed back the consumer waits `EVENT_REDELIVERY_DELAY_MS` (3000 ms). Compose does not pass this setting, so it is fixed at its default until Compose does. A value that is not digits from 0 to 60000 stops the consumer from starting.
+- The wait helps only when the cause lies outside the queue (configuration not served yet, a database that returns). A refused event returns to the head of its quorum queue: events behind it wait, about delay times limit (33 s at the defaults), until it is dead-lettered. Tested with a real broker in CI.
+- `opportunity.cancelled` for a competition that `competition-service` does not know is refused and ends in the `.dlq`. Nothing stores it.
+- **Never replay `opportunity.published` from a dead-letter queue without first checking, in the same queue and in `opportunity-service`, whether that opportunity was cancelled.** A publication replayed alone opens a competition for a cancelled opportunity. Do not purge, move or edit dead-lettered messages without a recorded decision.
+- Open: storing an early cancellation (planned with the ledger branch's next migration), an audited replay procedure, reconnection of a lost consumer in `competition-service` (comes with the shared consumer of the ledger branch).
+
 ## 4. Release and promotion (GitHub Actions)
 
 ### 4.1 Pipeline expectations

@@ -128,8 +128,11 @@ export const onOpportunityCancelled: EventHandler = async (envelope) => {
   await withTransaction(async (db) => {
     // opportunity-service cancels only what it has published, so an unknown competition means that the
     // publication has not been applied yet. Acknowledging the cancellation here would lose it, and the
-    // publication would then open the competition. It is refused instead, like an early activation: the
-    // broker delivers it again, and after the delivery limit it is dead-lettered, not dropped.
+    // publication would then open the competition. It is refused instead, like an early activation, and
+    // after the delivery limit it is dead-lettered, not dropped. Redelivery does not bring the publication:
+    // the outbox sends in order and the queue keeps order, so this happens only when the publication was
+    // itself dead-lettered or lost. Limit: nothing stores the early cancellation, so a publication replayed
+    // alone from the dead-letter queue would open a cancelled competition (operations-runbooks.md section 3.4).
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     const changed = await query(
       `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()

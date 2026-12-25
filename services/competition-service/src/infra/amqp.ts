@@ -64,9 +64,11 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 
 /**
  * Pause before a refused event is handed back to the broker. Without it the broker redelivers at once,
- * and an event that only waits for something a few seconds away (an earlier event, a configuration
- * version not served yet, a scheduled end) would use up its delivery limit within a moment and be
- * dead-lettered. `EVENT_REDELIVERY_DELAY_MS`, 3000 when unset; the wait before dead-lettering is
+ * and an event that only waits for something outside its queue and a few seconds away (a
+ * configuration version not served yet, a scheduled end, a database that is back in a moment) would
+ * use up its delivery limit within a moment and be dead-lettered. It does not help an event that
+ * waits for another event in the same queue: a refused event returns to the head of a quorum queue,
+ * so the one behind it is not delivered before the first is dead-lettered. `EVENT_REDELIVERY_DELAY_MS`, 3000 when unset; the wait before dead-lettering is
  * about this value times the delivery limit. A value that is not a whole number of milliseconds
  * from 0 to 60000 stops the consumer from starting.
  */

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, redeliveryDelayMs, startConsumer } from "../../src/infra/amqp";
-import type { Envelope } from "../../src/infra/outbox";
+import { getPool } from "../../src/infra/db";
+import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
 test("event consumer, real broker: one connection at a time; a connection closed from outside is replaced by one consumer; a closed channel ends no process; stop waits; a failed start leaves no connection", async () => {
@@ -317,4 +318,26 @@ test("event consumer, real broker: a refused event is handed back to the head of
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
   }
+});
+
+test("outbox: when sending an event fails, no later event is sent before it; the next pass sends them in their order", async () => {
+  const aggregateId = randomUUID();
+  const [first, second] = [`test.outbox.first.${aggregateId}`, `test.outbox.second.${aggregateId}`];
+  for (const eventType of [first, second]) await enqueueEvent(getPool(), { aggregateId, eventType, payload: {} });
+  const sent: string[] = [];
+  let failed = false;
+  const publish = async (envelope: Envelope) => {
+    if (envelope.aggregate_id !== aggregateId) return; // rows left by other tests
+    if (envelope.event_type === first && !failed) {
+      failed = true;
+      throw new Error("the broker did not confirm");
+    }
+    sent.push(envelope.event_type);
+  };
+  await publishPending(publish);
+  // The pass stops at the failure: the second event has not overtaken the first.
+  assert.deepEqual([failed, sent], [true, []]);
+  await publishPending(publish);
+  assert.deepEqual(sent, [first, second]);
+  // One sender only. Two senders with more pending rows than one batch are not covered by this.
 });
