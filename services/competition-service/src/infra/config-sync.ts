@@ -61,7 +61,7 @@ async function serviceToken(): Promise<string> {
     res = await fetch(tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: secret, scope: "config-read" }),
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: secret, scope: "hamsu-config-read" }),
       signal: AbortSignal.timeout(5000),
     });
   } catch {

@@ -13,7 +13,7 @@ Object.assign(process.env, {
   CONFIG_READ_OIDC_ISSUER: realm,
   CONFIG_READ_JWKS_URL: `${realm}/protocol/openid-connect/certs`,
   CONFIG_READ_AUDIENCE: "hamsu-config-read",
-  CONFIG_READ_CLIENTS: "svc-opportunity=opportunity-service,svc-competition=competition-service",
+  CONFIG_READ_CLIENTS: "svc-opportunity-service=opportunity-service,svc-competition-service=competition-service",
   CONFIG_READ_TOKEN_URL: `${realm}/protocol/openid-connect/token`,
 });
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
@@ -24,7 +24,7 @@ const token = async (url, form) => {
 };
 const own = (service, extra = {}) =>
   token(`${realm}/protocol/openid-connect/token`, {
-    grant_type: "client_credentials", client_id: `svc-${service}`, client_secret: readFileSync(secretFile(service), "utf8").trim(), ...extra,
+    grant_type: "client_credentials", client_id: `svc-${service}-service`, client_secret: readFileSync(secretFile(service), "utf8").trim(), ...extra,
   });
 const refusal = (value) => tokenReaderAuth(value && `Bearer ${value}`).then(() => "accepted", (err) => err.code);
 
@@ -38,7 +38,7 @@ for (const service of ["opportunity", "competition"]) {
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     try {
       process.env.CONFIG_SERVICE_URL = `http://127.0.0.1:${server.address().port}`;
-      process.env.CONFIG_READ_CLIENT_ID = `svc-${service}`;
+      process.env.CONFIG_READ_CLIENT_ID = `svc-${service}-service`;
       process.env.CONFIG_READ_CLIENT_SECRET_FILE = secretFile(service);
       const { httpConfigSource } = require(path.join(root, `services/${service}-service/dist/infra/config-sync.js`));
       await assert.rejects(httpConfigSource.fetchCurrent(), { code: "CONFIG_SERVICE_REFUSED" });
@@ -51,7 +51,7 @@ for (const service of ["opportunity", "competition"]) {
 }
 
 test("the token carries one audience and lives at most 300 s", async () => {
-  const claims = JSON.parse(Buffer.from((await own("opportunity", { scope: "config-read" })).token.split(".")[1], "base64url"));
+  const claims = JSON.parse(Buffer.from((await own("opportunity", { scope: "hamsu-config-read" })).token.split(".")[1], "base64url"));
   assert.deepEqual([claims.aud].flat(), ["hamsu-config-read"]);
   assert.ok(claims.exp - claims.iat <= 300);
   assert.equal(claims.realm_access, undefined);
@@ -75,9 +75,9 @@ test("a token of another realm, and no token, are refused", async () => {
 test("the clients allow no person to sign in", async () => {
   const secret = readFileSync(secretFile("opportunity"), "utf8").trim();
   const password = await token(`${realm}/protocol/openid-connect/token`, {
-    grant_type: "password", client_id: "svc-opportunity", client_secret: secret, username: "x", password: "x",
+    grant_type: "password", client_id: "svc-opportunity-service", client_secret: secret, username: "x", password: "x",
   });
   assert.equal(password.token, undefined);
-  const page = await fetch(`${realm}/protocol/openid-connect/auth?client_id=svc-opportunity&response_type=code&redirect_uri=http://127.0.0.1/`, { redirect: "manual" });
+  const page = await fetch(`${realm}/protocol/openid-connect/auth?client_id=svc-opportunity-service&response_type=code&redirect_uri=http://127.0.0.1/`, { redirect: "manual" });
   assert.equal(page.status, 400);
 });

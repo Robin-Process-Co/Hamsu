@@ -82,6 +82,18 @@ for service in "${SERVICES[@]}"; do
     [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
     before=0
   fi
+  # V8 binds fee conditions at publication and never afterwards, and the first synchronization
+  # replaces hand-placed settings. Existing rows need a decision of the owner first.
+  if [[ "$service" != config && "$before" -ge 2 && "$before" -lt 8 ]]; then
+    case "$service" in
+      opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
+      competition) published="SELECT count(*) FROM competition_opportunity" ;;
+    esac
+    settings="$(psql_main -d "$service" -c "SELECT count(*) FROM config_local_read_model")"
+    published="$(psql_main -d "$service" -c "$published")"
+    log "service=${service} settings_rows=${settings} published_rows=${published}"
+    [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
+  fi
   OWNER[$service]="$owner"
   BEFORE[$service]="$before"
 done

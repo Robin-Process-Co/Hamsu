@@ -22,6 +22,10 @@ check() {
 sql() { $COMPOSE exec -T postgres psql -U hamsu -d "$1" -v ON_ERROR_STOP=1 -At -c "$2" </dev/null; }
 has_table() { [[ "$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL")" == t ]]; }
 http_200() { [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1")" == 200 ]]; }
+# The service reached config-service with its own identity within the last three minutes.
+config_synced() {
+  [[ "$(sql "$1" "SELECT last_error IS NULL AND last_synced_at > now() - interval '3 minutes' FROM config_sync_state")" == t ]]
+}
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
@@ -39,6 +43,7 @@ check "identity-service ready" ready identity-service 3001
 check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
+for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
 
 # Facts later migrations depend on: counts only.

@@ -347,7 +347,7 @@ services:
       # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
       CONFIG_SERVICE_URL: http://config-service:3007
       CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
-      CONFIG_READ_CLIENT_ID: svc-opportunity
+      CONFIG_READ_CLIENT_ID: svc-opportunity-service
       CONFIG_RECONCILE_SECONDS: "60"
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
@@ -386,7 +386,7 @@ services:
       # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
       CONFIG_SERVICE_URL: http://config-service:3007
       CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
-      CONFIG_READ_CLIENT_ID: svc-competition
+      CONFIG_READ_CLIENT_ID: svc-competition-service
       CONFIG_RECONCILE_SECONDS: "60"
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
@@ -488,7 +488,7 @@ services:
       CONFIG_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
       CONFIG_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       CONFIG_READ_AUDIENCE: hamsu-config-read
-      CONFIG_READ_CLIENTS: svc-opportunity=opportunity-service,svc-competition=competition-service
+      CONFIG_READ_CLIENTS: svc-opportunity-service=opportunity-service,svc-competition-service=competition-service
     # No host publish. Kong reaches config-service:3007 on backend-net.
     depends_on:
       postgres:

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Identities of the main-plane services (D-163). Authorized Linux host only. Idempotent; no secret is printed.
 #
-#   1. Realm hamsu-services on the main Keycloak: no people, no sign-in pages, tokens of 300 s.
-#   2. One optional client scope per API, "<api>-read", which adds only that API's audience.
-#   3. One confidential client per service, "svc-<service>": client credentials only.
+#   1. Realm hamsu-services on the main Keycloak: no people, tokens of 300 s; the edge does not publish it.
+#   2. One optional client scope per API, "hamsu-<api>-read", which adds only that API's audience.
+#   3. One confidential client per service, "svc-<service>-service": client credentials only.
 #   4. Its secret goes from Keycloak straight into Vault, secret/services/<service>/client.
 #   5. One AppRole per service that reads only that path, and its Agent.
 #
@@ -66,22 +66,22 @@ ensure_scope() {
       -s 'attributes."include.in.token.scope"=true' >/dev/null
     scope=$(id_of client-scopes name "$1")
   fi
-  [[ -n "$scope" ]] || fail "scope $1 not found after create"
+  [[ -n "$scope" ]] || { echo "service_identity: scope $1 not found after create" >&2; return 1; }
   if ! kcadm get "client-scopes/$scope/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | tr -d '\r' | grep -qx audience; then
     kcadm create "client-scopes/$scope/protocol-mappers/models" -r "$REALM" -s name=audience -s protocol=openid-connect \
       -s protocolMapper=oidc-audience-mapper -s "config.\"included.custom.audience\"=$2" \
-      -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null
+      -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null || return 1
   fi
   echo "$scope"
 }
-config_read=$(ensure_scope config-read hamsu-config-read)
+config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
 
 # ---- 3 to 5. Clients, secrets, AppRoles --------------------------------------------------------
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 </dev/null || true
 vault_cli auth enable approle >/dev/null 2>&1 </dev/null || true
 umask 077
 for service in "${SERVICES[@]}"; do
-  client="svc-$service"
+  client="svc-$service-service"
   path="secret/services/$service/client"
   fresh="$ROTATE"
   shape=(-s enabled=true -s publicClient=false -s clientAuthenticatorType=client-secret -s serviceAccountsEnabled=true
@@ -102,6 +102,8 @@ for service in "${SERVICES[@]}"; do
     # Through a pipe: the secret never lands in a variable, file or log here.
     kcadm get "clients/$id/client-secret" -r "$REALM" --fields value --format csv --noquotes | tr -d '\r\n' \
       | vault_cli kv put "$path" client_secret=- >/dev/null
+    # An empty value would be kept by every later run.
+    [[ -n "$(vault_cli kv get -field=client_secret "$path" </dev/null | tr -d '\r\n' | head -c 1)" ]] || fail "$client: empty secret stored; run again with --rotate-secrets"
     log "client=$client secret=stored_in_vault"
   else
     log "client=$client secret=unchanged"
