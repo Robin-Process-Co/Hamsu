@@ -464,6 +464,7 @@ The deployment baseline also allows an external `.env` file injected through dep
 |---|---|
 | Write | Admin UI → Admin backend → Vault KV (`secret/data/…/smtp`) — password only; AppRole create/update; never returned to browser |
 | Read / deliver | identity-service ← Vault Agent template → `SMTP_PASSWORD_FILE` ← Vault → SMTP provider — Identity AppRole **read** only |
+| Read / deliver (notifications) | notification-service ← its own Vault Agent and volume → `SMTP_PASSWORD_FILE`, `CONTACT_KEYS_FILE`; AppRole `notification-runtime`, **read** only on those two paths (`operations-runbooks.md` §1.2.4) |
 | Non-secrets | host/port/user/from in Admin DB (+ optional overlay JSON) — not in Vault |
 | IdP | **Keycloak** remains both identity planes; Vault manages secrets only |
 

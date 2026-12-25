@@ -96,6 +96,10 @@ check "Main HTTP redirects to its own HTTPS, path and query kept" "https://$MAIN
 check "Admin HTTP redirects to its own HTTPS" "https://$ADMIN/login" "$(header location req "http://$ADMIN/login")"
 check "Admin HTTP refuses a body" 403 "$(code req -X POST "http://$ADMIN/api/auth/login")"
 check "Main identity provider paths still answer" IDP "$(body reqs "https://$MAIN/realms/hamsu-main/x")"
+for path in /realms/master /realms/master/protocol/openid-connect/token /realms/%6daster/x /realms//master/x \
+  /realms/hamsu-main/../master/x /realms/hamsu-main/%2e%2e/master/x /realms/hamsu-services/x /realms/hamsu-main-other/x; do
+  check "no other realm is public: $path" 404 "$(code reqs --path-as-is "https://$MAIN$path")"
+done
 
 echo "== every other name"
 for h in "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
