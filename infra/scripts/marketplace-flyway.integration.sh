@@ -99,7 +99,7 @@ for entry in "opportunity|opportunity|$opportunity" "competition|competition_opp
   db "$d" -c "$sql"
   check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
   db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
-  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
 done
 
 # The final check of a deployment reads the synchronization state.
