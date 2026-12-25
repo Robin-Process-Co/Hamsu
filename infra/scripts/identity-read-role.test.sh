@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# identity-read-role.sql against a disposable PostgreSQL, tested through a real login of the role:
+# the Admin panel reads the e-mail delivery report with it and can change nothing.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SQL="$ROOT/infra/postgres/identity-read-role.sql"
+P="hamsu-identity-read-$$"
+trap 'docker rm -f "$P" >/dev/null 2>&1 || true' EXIT
+docker run -d --name "$P" -e POSTGRES_USER=root_ci -e POSTGRES_PASSWORD=root-ci -e POSTGRES_DB=identity \
+  postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae >/dev/null
+for _ in $(seq 1 60); do docker exec "$P" psql -h 127.0.0.1 -U root_ci -d identity -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+root() { docker exec -i "$P" psql -U root_ci -d identity -v ON_ERROR_STOP=1 -qAt "$@"; }
+# The tables of the full-read list are placeholders; the report table is the real migration.
+grep -oE "'public\.[a-z_]+'" "$SQL" | tr -d "'" | while read -r t; do echo "CREATE TABLE $t (id INT);"; done | root
+root <"$ROOT/services/identity-service/flyway/sql/V5__registration_email_delivery_attempt.sql"
+root -c "CREATE TABLE unlisted (id INT)"
+for _ in 1 2; do root -v read_role=reader_ci -v read_password=reader-ci <"$SQL" >/dev/null; done
+
+FAIL=0
+as_reader() { docker exec -e PGPASSWORD=reader-ci -e PGOPTIONS='-c default_transaction_read_only=off' "$P" psql -h 127.0.0.1 -U reader_ci -d identity -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
+allowed() { if as_reader "$2" >/dev/null; then echo "PASS $1"; else echo "FAIL $1"; FAIL=1; fi; }
+denied() { local out; if out=$(as_reader "$2"); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qE 'permission denied|must be owner' <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi; }
+T=registration_email_delivery_attempt
+allowed "the report columns are readable" "SELECT attempt_id, recipient_email, attempted_at, status, error_code, error_detail FROM $T"
+allowed "the report can count" "SELECT COUNT(*) FROM $T"
+allowed "a directory table is readable" "SELECT * FROM user_account"
+denied "the request identifiers are not readable" "SELECT challenge_id FROM $T"
+denied "an unlisted table is not readable" "SELECT * FROM unlisted"
+denied "no insert" "INSERT INTO $T (attempt_id) VALUES (gen_random_uuid())"
+denied "no update" "UPDATE $T SET status = 'x'"
+denied "no delete" "DELETE FROM $T"
+denied "no truncate" "TRUNCATE user_account"
+denied "no trigger change" "ALTER TABLE user_account DISABLE TRIGGER ALL"
+denied "no new table" "CREATE TABLE mine (id INT)"
+denied "no privileged setting" "SET session_replication_role = replica"
+exit "$FAIL"
