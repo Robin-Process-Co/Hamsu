@@ -110,6 +110,11 @@ Document exceptions in `Docs/security-exceptions.md` with: component, affected v
 
 Distinguish **configured**, **built**, and **deployed** versions in reports. Do not claim enforcement, an upgrade, a clean scan, or deployment without direct evidence from the authorized remote environment or CI.
 
+### 9.7 Secret protection (D-184)
+
+- GitHub secret scanning and push protection stay enabled. Never bypass a push protection block, disable a check or weaken branch protection; report a block to the coordinator.
+- Treat an exposed credential as compromised and follow D-184 §3. Never reproduce a secret value anywhere.
+
 ## 10. Required workflow
 
 For each task:

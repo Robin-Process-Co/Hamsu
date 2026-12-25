@@ -2591,3 +2591,17 @@ This section records explicit product-owner decisions that amend documentation a
   4. Making the repository private is a mandatory pre-launch gate (`implementation-readiness.md` §6.6). Visibility is not changed before it.
 - **Affected documents:** `implementation-readiness.md` §6.6; this Decision Log.
 - **Effect:** Records policy. Changes no setting.
+
+### D-184 — Secret scanning, push protection and the exposure audit
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-008: Repository Security and Secret Protection")
+- **Decision:**
+  1. GitHub secret scanning and push protection are enabled and mandatory, during development and after the repository becomes private (D-183). No agent bypasses them or any existing security gate, grants an unauthorized exception, or weakens branch protection.
+  2. A comprehensive audit of accessible history, branches, tags, releases, pull requests, Actions logs and artifacts, evidence packages, configuration, provider documentation, deployment scripts and infrastructure documentation is carried out with approved tooling under D-132. No new dependency or external scanning service is introduced without approval.
+  3. An exposed credential is treated as compromised: scope is assessed, it is revoked and rotated through the authorized credential process, Vault references and services are updated and continuity verified, and sanitized evidence is recorded. Secret values are never reproduced. History rewriting, destructive cleanup and evidence removal need separate authorization.
+  4. The audit is independently verified. Reports state enabled controls, coverage, findings by severity, remediation, content that could not be inspected and remaining risks, and claim no coverage without evidence.
+  5. No paid subscription, add-on or service is bought without owner approval. A control the current plan cannot provide is reported with its alternatives.
+- **Affected documents:** `agent.md` §9.7; this Decision Log.
+- **Effect:** Secret scanning and push protection were enabled and read back on 2026-12-25. The audit is tracked separately.
