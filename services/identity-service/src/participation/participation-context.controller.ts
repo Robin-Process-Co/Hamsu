@@ -81,7 +81,7 @@ export class ParticipationContextController {
             type: "object", required: ["mappingId", "kind", "partyId", "effectiveAt"],
             properties: {
               mappingId: { type: "string", format: "uuid" },
-              kind: { type: "string", enum: ["party_join", "pre_contract_id"] },
+              kind: { type: "string", enum: ["party_join"] },
               partyId: { type: "string", format: "uuid" },
               effectiveAt: { type: "string", format: "date-time" },
             },

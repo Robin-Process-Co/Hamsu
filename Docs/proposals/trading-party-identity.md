@@ -161,10 +161,10 @@ Identity publishes no event for these changes; the answer is read each time.
 
 | Question | Evidence needed | Known today |
 |---|---|---|
-| Does any real financial record exist? | Row counts of `invoice` and `allocation` in PG-competition | Not read: SSH is down. The deployed market services refuse every organizer and participant command, because identity never served the context they need. Records could therefore only come from outside the application. This is an inference, not a count |
+| Does any real financial record exist? | Row counts of `invoice` and `allocation` in PG-competition | The release of 2026-12-25 counted 0 published opportunities, 0 competitions and 0 invoices. An allocation needs a competition. Drafts were not counted |
 | Is any real company or person approved without a party? | The assessment below | Not read |
 
-If both answers are "none", the requirement is closed. The proposal below then falls away, and the kind `pre_contract_id` is removed from V13 before the merge. If records exist, the owner decides again.
+The first answer closes the financial part, so the kind `pre_contract_id` was removed from V13 before the merge. The release that brings V12 counts again, drafts included, and stops before any change if an opportunity, competition, allocation or invoice exists (`marketplace-flyway-dev.sh --check`). The owner then decides. The second answer needs the assessment below.
 
 Migration V12 changes no existing record. A company or person approved before it therefore has no trading party until this runs. Until then no other record with the same national company identifier can be approved: the reviewer gets `TRADING_PARTY_ALREADY_EXISTS`.
 

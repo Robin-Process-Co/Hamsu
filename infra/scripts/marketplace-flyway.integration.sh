@@ -76,6 +76,14 @@ check "the check passes at the versions of the release before" "pass yes" "$(mig
 check "the check migrates nothing" "6 6 1" "$(versions)"
 latest=$(for d in opportunity competition config; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
 check "the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+# Trading parties (D-172): a record from before them stops the release, a draft too; later ones do not.
+draft="${opportunity/\'Published\'/\'Draft\'}"
+db opportunity -c "${draft/, 1, now(),/, 1, NULL,}"
+check "a draft from before trading parties stops the release" "stop yes" "$(migrate --check) $(says '1 rows of opportunity name parties')"
+db identity -c "CREATE TABLE schema_bootstrap (filename TEXT)" -c "INSERT INTO schema_bootstrap VALUES ('V11__earlier.sql')"
+check "an identity database without trading parties is told apart" "stop yes" "$(migrate --check) $(says '1 rows of opportunity name parties')"
+db identity -c "INSERT INTO schema_bootstrap VALUES ('V12__trading_party.sql')"
+check "with trading parties the same draft does not stop it" pass "$(migrate --check)"
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
 

@@ -393,7 +393,7 @@ UNIQUE (`identifier_scheme`, `issuing_country`, `jurisdiction`, `issuing_authori
 Identity migration V13; append-only; no route writes it.
 
 - `identity_resolution_case`: PK; `idempotency_key` UNIQUE; `signal`; one or two subject ids; opener and time.
-- `identity_resolution_proposal`: PK; case FK; `outcome` (`party_join` | `pre_contract_id` | `separate`); `recorded_id`, `canonical_party_id` (NULL for `separate`); `evidence_case_id` FK → `verification_case`; reason; proposer and time.
+- `identity_resolution_proposal`: PK; case FK; `outcome` (`party_join` | `separate`); `recorded_id`, `canonical_party_id` (NULL for `separate`); `evidence_case_id` FK → `verification_case`; reason; proposer and time.
 - `identity_resolution_decision`: proposal id PK and FK; `approved`; reason; `decided_by` ≠ `proposed_by`; time.
 - `trading_party_mapping`: `recorded_id` PK; `kind`; `canonical_party_id`; `mapping_id` UNIQUE (the approved proposal); `effective_at`. The target is canonical when the row is written; no cycle can form.
 

@@ -10,9 +10,9 @@ import { query } from "../db";
 export type ResolutionProposal = {
   /** Repeating a key returns the first case and proposal. */
   idempotencyKey: string;
-  signal: "identifier_conflict" | "conflicting_evidence" | "unrelated_documents" | "several_accounts" | "similar_details" | "pre_contract_id";
+  signal: "identifier_conflict" | "conflicting_evidence" | "unrelated_documents" | "several_accounts" | "similar_details";
   subjects: [string, string?];
-  outcome: { kind: "party_join" | "pre_contract_id"; recordedId: string; canonicalPartyId: string } | { kind: "separate" };
+  outcome: { kind: "party_join"; recordedId: string; canonicalPartyId: string } | { kind: "separate" };
   /** The verification case that holds the evidence; a signal alone is not enough. */
   evidenceCaseId: string;
   reason: string;
@@ -96,11 +96,11 @@ export type PartyResolution = {
   partyId: string | null;
   reason: "NO_APPROVED_MAPPING" | null;
   /** The approved steps from the recorded id to the party, in order; `mappingId` is the audit reference. */
-  steps: Array<{ mappingId: string; kind: "party_join" | "pre_contract_id"; partyId: string; effectiveAt: string }>;
+  steps: Array<{ mappingId: string; kind: "party_join"; partyId: string; effectiveAt: string }>;
 };
 
 export async function resolveRecordedParty(recordedId: string): Promise<PartyResolution> {
-  const { rows } = await query<{ mapping_id: string; kind: "party_join" | "pre_contract_id"; party_id: string; effective_at: Date }>(
+  const { rows } = await query<{ mapping_id: string; kind: "party_join"; party_id: string; effective_at: Date }>(
     `WITH RECURSIVE step AS (
        SELECT m.*, 1 AS n FROM trading_party_mapping m WHERE recorded_id = $1
        UNION ALL

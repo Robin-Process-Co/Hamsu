@@ -10,7 +10,7 @@ CREATE TABLE identity_resolution_case (
   idempotency_key TEXT NOT NULL UNIQUE,
   -- Why somebody looks at it. A signal is never evidence.
   signal TEXT NOT NULL CHECK (signal IN (
-    'identifier_conflict', 'conflicting_evidence', 'unrelated_documents', 'several_accounts', 'similar_details', 'pre_contract_id')),
+    'identifier_conflict', 'conflicting_evidence', 'unrelated_documents', 'several_accounts', 'similar_details')),
   first_subject_id UUID NOT NULL,
   second_subject_id UUID NULL,
   opened_by TEXT NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE identity_resolution_proposal (
   identity_resolution_proposal_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   identity_resolution_case_id UUID NOT NULL REFERENCES identity_resolution_case(identity_resolution_case_id),
   -- 'separate': the subjects stay distinct and nothing is mapped.
-  outcome TEXT NOT NULL CHECK (outcome IN ('party_join', 'pre_contract_id', 'separate')),
+  outcome TEXT NOT NULL CHECK (outcome IN ('party_join', 'separate')),
   recorded_id UUID NULL,
   canonical_party_id UUID NULL REFERENCES trading_party(trading_party_id),
   evidence_case_id UUID NOT NULL REFERENCES verification_case(verification_case_id),
@@ -52,7 +52,7 @@ CREATE TABLE identity_resolution_decision (
 -- services keep. The columns must equal the approved proposal.
 CREATE TABLE trading_party_mapping (
   recorded_id UUID PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('party_join', 'pre_contract_id')),
+  kind TEXT NOT NULL CHECK (kind = 'party_join'),
   canonical_party_id UUID NOT NULL,
   mapping_id UUID NOT NULL UNIQUE,
   approved BOOLEAN NOT NULL DEFAULT TRUE CHECK (approved),
@@ -70,27 +70,13 @@ CREATE FUNCTION trading_party_mapping_guard() RETURNS trigger LANGUAGE plpgsql A
 DECLARE
   target_type TEXT;
   source_type TEXT;
-  source_party UUID;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('trading_party_mapping'));
   IF EXISTS (SELECT 1 FROM trading_party_mapping WHERE recorded_id = NEW.canonical_party_id) THEN
     RAISE EXCEPTION 'the target party is not canonical' USING ERRCODE = 'restrict_violation';
   END IF;
   SELECT party_type INTO target_type FROM trading_party WHERE trading_party_id = NEW.canonical_party_id;
-  IF NEW.kind = 'party_join' THEN
-    SELECT party_type INTO source_type FROM trading_party WHERE trading_party_id = NEW.recorded_id;
-  ELSE
-    SELECT 'legal_entity', trading_party_id INTO source_type, source_party
-      FROM organization WHERE organization_id = NEW.recorded_id;
-    IF NOT FOUND THEN
-      SELECT 'natural_person', trading_party_id INTO source_type, source_party
-        FROM user_account WHERE user_account_id = NEW.recorded_id AND account_category <> 'legal_entity_operator';
-    END IF;
-    -- A record that has its own party cannot be mapped to a different one.
-    IF source_party IS NOT NULL AND source_party <> NEW.canonical_party_id THEN
-      RAISE EXCEPTION 'the record belongs to another party' USING ERRCODE = 'restrict_violation';
-    END IF;
-  END IF;
+  SELECT party_type INTO source_type FROM trading_party WHERE trading_party_id = NEW.recorded_id;
   IF source_type IS DISTINCT FROM target_type THEN
     RAISE EXCEPTION 'the recorded id is unknown or of another party type' USING ERRCODE = 'restrict_violation';
   END IF;

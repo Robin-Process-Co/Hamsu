@@ -126,27 +126,21 @@ async function run() {
   assert.equal(twice[0], twice[1]);
   assert.equal(await code(() => propose({ ...outcome, recordedId: p2, canonicalPartyId: p1 }, key)), "IDEMPOTENCY_KEY_REUSED");
 
-  // ---------- Ids recorded before the contract ----------
+  // ---------- Only parties are joined; every other id stays unmapped ----------
   const company = await party("legal_entity");
   assert.equal(await code(() => join(company, p1)), "MAPPING_REFUSED", "a company never becomes a person");
   const organization = uuidv4();
   await query(
     `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
      VALUES ($1,'Synthetic Co','IR','synthetic',NOW(),NOW())`, [organization]);
-  const old = async (recordedId: string, canonicalPartyId: string) =>
-    decide(await propose({ kind: "pre_contract_id", recordedId, canonicalPartyId }, { signal: "pre_contract_id" }));
   const unmapped = await resolveRecordedParty(organization);
   assert.deepEqual([unmapped.status, unmapped.partyId, unmapped.reason, unmapped.steps], ["unmapped", null, "NO_APPROVED_MAPPING", []]);
   const unknown = uuidv4();
   assert.deepEqual({ ...(await resolveRecordedParty(unknown)), recordedId: organization }, unmapped, "an unknown id is not told apart");
-  assert.equal(await code(() => old(unknown, company)), "MAPPING_REFUSED");
-  assert.equal(await code(async () => old(await account("legal_entity_operator"), company)), "MAPPING_REFUSED", "an operator account is no party");
-  assert.equal(await code(() => old(organization, p1)), "MAPPING_REFUSED");
+  assert.equal(await code(() => join(unknown, company)), "MAPPING_REFUSED");
   await query(`UPDATE organization SET trading_party_id = $2 WHERE organization_id = $1`, [organization, company]);
-  const otherCompany = await party("legal_entity");
-  assert.equal(await code(() => old(organization, otherCompany)), "MAPPING_REFUSED", "not away from its own party");
-  await old(organization, company);
-  assert.equal((await resolveRecordedParty(organization)).partyId, company);
+  assert.equal(await code(() => join(organization, company)), "MAPPING_REFUSED", "a record is no party, not even that of its own party");
+  assert.equal((await resolveRecordedParty(organization)).status, "unmapped");
 
   for (const table of ["identity_resolution_case", "identity_resolution_proposal", "identity_resolution_decision", "trading_party_mapping"]) {
     await assert.rejects(() => query(`DELETE FROM ${table}`), /immutable/, table);
