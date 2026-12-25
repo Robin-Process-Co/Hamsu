@@ -231,6 +231,13 @@ test("event consumer, real broker: one connection at a time; a connection closed
     //     delivered when the broker answers again. A second copy is allowed, a loss is not.
     await query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
     await admin.purgeQueue(inbox);
+    const openConnections = async () => {
+      const res = await fetch(`${process.env.RABBITMQ_MANAGEMENT_URL}/api/connections`, { headers: { authorization } });
+      assert.equal(res.status, 200);
+      return ((await res.json()) as Listed[]).length;
+    };
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    const connectionsBefore = await openConnections();
     const slow = await createPublisher({ ...limits, publishMs: 1500 });
     try {
       const aggregateId = randomUUID();
@@ -261,6 +268,9 @@ test("event consumer, real broker: one connection at a time; a connection closed
       frozen = false;
       await slow.close();
     }
+    // The connection given up at the deadline is gone at the broker too, and so is the one that replaced it.
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    assert.equal(await openConnections(), connectionsBefore, "no connection of the publisher is left at the broker");
     assert.deepEqual(rejections, []);
   } finally {
     await stop?.().catch(() => undefined);

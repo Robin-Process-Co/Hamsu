@@ -11,6 +11,7 @@ import * as contractAmqp from "../../../contract-service/src/infra/amqp";
 import * as contractDb from "../../../contract-service/src/infra/db";
 import { confirmPayment, setInvoiceReadPort, withdrawPaymentConfirmation } from "../../../contract-service/src/payment/payment-confirmation";
 import { commandOutcome, listPaymentRecords, resendPaymentEvents } from "../../../contract-service/src/payment/payment-records";
+import { publishPending } from "../../../contract-service/src/infra/outbox";
 import { publishOnce } from "../../../contract-service/src/workers";
 import { submitOffer } from "../../src/competition/offers";
 import {
@@ -1850,7 +1851,7 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
   });
   setPaymentRecordSource({ page: (input) => listPaymentRecords(input) });
   const period = { from: iso(Date.now() - HOUR), before: iso(Date.now() + HOUR) };
-  const outbox = async () => (await contractPool.query("SELECT event_id, event_type, status, attempt_count, last_error FROM outbox_message ORDER BY created_at, outbox_id")).rows as Array<{ event_id: string; event_type: string; status: string; attempt_count: number; last_error: string | null }>;
+  const outbox = async () => (await contractPool.query("SELECT event_id, event_type, status, attempt_count, last_error FROM outbox_message WHERE event_type <> 'test.order' ORDER BY created_at, outbox_id")).rows as Array<{ event_id: string; event_type: string; status: string; attempt_count: number; last_error: string | null }>;
 
   const inbox = `competition-service.inbox.test-${randomUUID()}`;
   const parking = heldPaymentEvents(inbox).queue;
@@ -1921,6 +1922,19 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     assert.match(String(held[0].last_error), /^EVENT_UNROUTABLE/);
     assert.deepEqual([reports.length, reports[0]?.event, reports[0]?.eventId, broken], [1, "payment_event_unroutable", held[0].event_id, 0]);
 
+    // Held invoices do not fill the batch: with a batch of one, the event that was already tried and refused
+    // is not chosen before an event that was never tried.
+    assert.equal(await publishPending(async () => { throw new Error("EVENT_UNROUTABLE: no queue is bound (test)"); }, 1), 0);
+    assert.deepEqual((await outbox()).map((o) => [o.status, o.attempt_count]), [["pending", 2], ["published", 1]]);
+    const third = await contractPool.query(
+      `INSERT INTO outbox_message (outbox_id, event_id, aggregate_id, event_type, schema_version, payload, headers, status, created_at)
+       SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'test.order', 1, '{}'::jsonb, headers, 'pending', clock_timestamp() FROM outbox_message LIMIT 1
+       RETURNING event_id`,
+    );
+    const chosen: string[] = [];
+    assert.equal(await publishPending(async (envelope) => { chosen.push(envelope.event_id); }, 1), 1);
+    assert.deepEqual(chosen, [third.rows[0].event_id]);
+
     // 4. The publisher dies after the broker confirmed and before the row was marked: the row stays pending and
     //    is published again with the same event id; the consumer applies it once.
     assert.equal(await pass(async (envelope) => { await producer.publish(envelope); throw new Error("the process ended before the row was marked"); }), 0);
@@ -1954,7 +1968,8 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     assert.equal((await reconcilePaymentRecords(getPool(), period)).consistent, true);
     // Delivered once more: the consumer has the fact and writes nothing.
     assert.equal(await resendPaymentEvents([lost.event_id, (await outbox())[0].event_id]), 2);
-    assert.equal(await pass(), 2);
+    // Both belong to one invoice: a pass takes the oldest pending event of an invoice, the next pass the following one.
+    assert.deepEqual([await pass(), await pass()], [1, 1]);
     await new Promise((resolve) => setTimeout(resolve, 800));
     assert.deepEqual([await count("invoice_settlement"), await count("volume_correction")], [2, 1]);
 

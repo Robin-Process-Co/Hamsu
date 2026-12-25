@@ -50,8 +50,10 @@ export function startWorkers(): () => Promise<void> {
       publisher ??= await createPublisher();
       let broken = false;
       let failed = false;
+      const current = publisher;
       const sent = await publishOnce(
-        publisher.publish,
+        // Stop ends the pass at the next row instead of waiting for every row's time limit.
+        (envelope) => (stopped ? Promise.reject(new Error("the publisher is stopping")) : current.publish(envelope)),
         () => { broken = true; },
         (event, extra = {}) => {
           const id = String(extra.eventId ?? "");
