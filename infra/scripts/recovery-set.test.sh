@@ -64,8 +64,10 @@ echo synthetic-secret >"$HOST/infra/secrets/one"; echo synthetic-role >"$HOST/va
 
 # ---- the recovery key: the private part is never on the host ----
 export GNUPGHOME="$WORK/owner"; mkdir -m 700 "$GNUPGHOME"
-gpg --batch --quiet --passphrase '' --quick-gen-key 'synthetic recovery' rsa3072 default never 2>/dev/null
+gpg --batch --quiet --passphrase '' --quick-gen-key 'synthetic recovery' default default never 2>/dev/null
 FPR="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+gpg --batch --quiet --passphrase '' --quick-gen-key 'synthetic signing only' rsa3072 sign never 2>/dev/null
+gpg --batch --armor --export 'synthetic signing only' >"$WORK/signing.asc"
 gpg --batch --armor --export "$FPR" >"$HOST/infra/recovery/public.asc"
 
 create() {
@@ -96,6 +98,7 @@ mkdir -p "$HOST/var/backups"
 refused "no recovery key" "no public recovery key" HAMSU_RECOVERY_PUBLIC_KEY="$WORK/absent.asc"
 gpg --batch --armor --export-secret-keys "$FPR" >"$WORK/private.asc"
 refused "a private key in place of the public one" "private key" HAMSU_RECOVERY_PUBLIC_KEY="$WORK/private.asc"
+refused "a key that cannot encrypt" "cannot encrypt" HAMSU_RECOVERY_PUBLIC_KEY="$WORK/signing.asc"
 refused "a service that is not running" "is not running" HAMSU_WRITER_CONTAINERS="$P-absent"
 refused "a pause that would take too long" "within 0.01 s\|too long" HAMSU_PAUSE_LIMIT_SECONDS=0.01
 docker pause "$P-writer" >/dev/null
