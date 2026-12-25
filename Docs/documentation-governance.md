@@ -690,6 +690,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
+- **Amendment (2026-12-25, D-203):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions; other applicable conditions are inherited.
 - **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
 
@@ -2875,3 +2876,21 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-013 (MasterAgent, as delegated):** an Automatic Extension remainder opportunity inherits the parent's bound versions, because D-009 already makes it inherit the parent's terms, rules and policies and it is published without a new organizer action (D-010). Before publication the versions are those effective at publication: a version that becomes effective while a record awaits approval must be accepted by the organizer before it can be published.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; identity, Admin Panel and API documentation; this Decision Log.
 - **Effect:** Closes the version-transition point of D-198.
+
+### D-203 — Automatic remainder publication without minimum-total and full-completion conditions
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-014, Part 3: Automatic Remainder Opportunity Publication")
+- **Decision:**
+  1. Valid concluded contracts stand; nothing is reversed, recalculated or removed from settled-volume or financial records, and no fee changes retroactively.
+  2. Reserve processing is completed first. Then, if Automatic Extension was enabled, the actual remaining quantity is published automatically, once per opportunity chain, without further administrative approval; if disabled, the remainder closes without a winner.
+  3. The remainder does not inherit Minimum Total Allocation or Full Completion Required. All other valid and applicable conditions are preserved; prices, fees, currencies, specifications, eligibility and obligations are not silently modified.
+  4. No manual hold arises only because a winner withdrew, a reservation expired, reserves were exhausted or the minimum or full completion can no longer be met. Security, financial, integrity, authorization and operational holds and mandatory prerequisites remain.
+  5. First-allocation requirements and indivisible opportunities are unchanged.
+  6. Publication is idempotent and safe under concurrency; one extension event creates one remainder; the chain records that the extension is consumed.
+  7. Audit records the parent, announced quantity, first outcome, concluded quantities, withdrawn or expired allocations, reserve outcome, final remainder, the extension setting, the undertaking acceptance reference, the two removed conditions, the remainder identifier, outcome or failure, consumption and times. It is a system action and records no human approval.
+  8. No trading or financial operation is activated.
+- **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
+- **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
+- **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.

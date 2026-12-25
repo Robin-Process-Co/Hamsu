@@ -302,6 +302,8 @@ This event does not finalize or cancel selected parent allocations and does not 
 
 **Evidence:** Decisions D-006, D-008, D-009, and D-010; `opportunity-publishing.md` Automatic Extension remainder publication path.
 
+**Decision D-203:** the remainder record omits the parent's Minimum Total Allocation and Full Completion Required conditions, keeps its other conditions and bound undertaking versions, and is created at most once per chain, idempotently.
+
 ### 4.12 Cancellation
 
 **Source-backed transitions (Decision D-024):**
@@ -486,6 +488,8 @@ When reserves are exhausted, rejected, or expired, independent eligible allocati
 An affected remainder may close without a winner. This does not authorize automatic cancellation of unrelated eligible allocations.
 
 The source does not specify a general rollback rule when the minimum total is lost after allocations have already been finalized. That case must not be implemented as an automatic reversal of finalized allocations.
+
+**Decisions D-198 and D-203:** the case where the minimum total or full completion is lost after some contracts were concluded is now specified: no reversal and no hold for this reason; the competition closes with its concluded allocations and the remainder follows 4.11A or closes without a winner.
 
 ### 6.7 Non-Payment After Signature
 
