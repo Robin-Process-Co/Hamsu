@@ -218,12 +218,12 @@ for (const width of WIDTHS) {
   // SMS provider page: the states the independent review asked for, one picture each.
   for (const [slug, state] of [
     ["not-configured", "تنظیم نشده"], ["configured-off", "تنظیم شده، ارسال خاموش"],
-    ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["no-permission", ""],
+    ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["saved", "تنظیم شده، ارسال خاموش"], ["no-permission", ""],
   ]) {
     await step(`admin-sms-providers-${slug}`, width, async (page) => {
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
-      await must(page.getByText("ارسال پیامک خاموش است.", { exact: false }));
+      await must(page.getByText("ارسال پیامک اعلان‌ها خاموش است.", { exact: false }));
       // The review switches are at the foot, which the review badge may cover: used from script.
       if (slug === "no-permission") {
         await page.locator("[data-review-keys] label").filter({ hasText: "communications:channels_manage" }).locator("input").evaluate((e) => e.click());
@@ -238,6 +238,15 @@ for (const width of WIDTHS) {
       if (slug === "refused" || slug === "unknown") {
         await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
         await must(page.getByText(slug === "refused" ? "ثبت نشد." : "نتیجهٔ ثبت مشخص نیست.", { exact: false }));
+        const save = page.getByRole("button", { name: "ثبت تنظیمات" });
+        if (!(await save.isDisabled())) throw new Error("save open before the state was read again");
+        await page.getByRole("button", { name: "خواندن وضعیت فعلی" }).click();
+        await must(page.getByText("وضعیت فعلی:", { exact: false }));
+        if (await save.isDisabled()) throw new Error("save still closed after the read");
+      }
+      if (slug === "saved") {
+        await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
+        await must(page.getByText("ثبت شد.", { exact: true }));
       }
     });
   }

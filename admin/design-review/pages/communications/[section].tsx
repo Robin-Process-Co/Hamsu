@@ -34,6 +34,8 @@ const DELIVERIES: Delivery[] = [
   delivery("d1", "in_app", "delivered", null, null, null),
   delivery("d2", "sms", "failed", "SMS_PROVIDER_NOT_CONFIGURED", "کشیک عملیات (نمونه)", "+98******0001"),
   delivery("d3", "email", "accepted", null, "کشیک عملیات (نمونه)", "o***@example.test"),
+  { ...delivery("d6", "sms", "accepted", null, "کشیک عملیات (نمونه)", "+98******0001"), deliveryState: "failed" },
+  { ...delivery("d7", "sms", "accepted", null, "سرپرست فنی (نمونه)", "+98******0002"), deliveryState: "delivered" },
   delivery("d4", "email", "pending", null, "سرپرست فنی (نمونه)", "t***@example.test"),
   { ...delivery("d5", "email", "cancelled", "SUPERSEDED_BY_RECOVERY", "کشیک عملیات (نمونه)", "o***@example.test"), cancelledAt: at(-0.5) },
 ];
@@ -140,7 +142,8 @@ export default function CommunicationsReview() {
               if (providerState === "unknown") throw new Error("synthetic lost answer");
               setProviders((all) => all.map((p) => (p.key === key ? { ...p, enabled: input.enabled, sender: input.sender, version: p.version + 1 } : p)));
             }}
-            onBalance={async () => ({ balance: "0" })} />
+            onBalance={async () => ({ balance: "0" })}
+            onReload={async () => undefined} />
         ) : null}
         {section === "sms-providers" ? (
           <fieldset className={styles.channel} data-review-states>

@@ -31,7 +31,7 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
             END AS "restricted",
             i.restricted_operations AS "restrictedOperations",
             i.reminder_sent_at AS "reminderSentAt",
-            COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('failed', 'expired', 'unknown'))::int AS "undelivered",
+            COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND (n.status IN ('failed', 'expired', 'unknown') OR n.delivery_state = 'failed'))::int AS "undelivered",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('pending', 'sending'))::int AS "pending"
        FROM incident i LEFT JOIN notification_record n ON n.incident_id = i.incident_id
       WHERE ($1::timestamptz IS NULL OR i.started_at < $1) AND (NOT $2::boolean OR i.recovered_at IS NULL)
