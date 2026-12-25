@@ -122,7 +122,7 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 | Isolated, real software | PostgreSQL, object store, Vault, SFTP and FTPS servers in CI: complete set, loss of everything, recovery from the set and the private key alone |
 | Real | Remote copy to the independent server and a complete exercise there |
 
-None of these tests exists yet. The three levels will be reported separately. The exercise is to measure the time against the recovery target of four hours.
+The three levels will be reported separately. The exercise is to measure the time against the recovery target of four hours.
 
 ## 10. Order of work
 
