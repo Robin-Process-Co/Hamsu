@@ -31,6 +31,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const { seal } = require("./crypto-box.ts");
@@ -201,7 +202,7 @@ async function run() {
 
   await ensureAdminSchema();
   for (const table of ["admin_panel_audit", "admin_permission_grant", "admin_auth_session", "admin_super_admin_singleton"]) {
-    await query(`DELETE FROM ${table}`);
+    await ownerQuery(`DELETE FROM ${table}`);
   }
   const saId = `sa-${randomUUID()}`;
   await query(
@@ -446,11 +447,11 @@ async function run() {
       return [res.statusCode, res.body.code];
     };
     identityReply = { status: 200, body: { decided: true } };
-    await query(`ALTER TABLE admin_panel_audit ADD CONSTRAINT refuse_success CHECK (status <> 'success') NOT VALID`);
+    await ownerQuery(`ALTER TABLE admin_panel_audit ADD CONSTRAINT refuse_success CHECK (status <> 'success') NOT VALID`);
     try {
       assert.deepEqual(await decide(), [200, undefined], "the decision was made, although its audit row was lost");
     } finally {
-      await query(`ALTER TABLE admin_panel_audit DROP CONSTRAINT refuse_success`);
+      await ownerQuery(`ALTER TABLE admin_panel_audit DROP CONSTRAINT refuse_success`);
     }
     identityReply = { status: 500, body: { statusCode: 500, message: "Internal server error" } };
     assert.deepEqual(await decide(), [504, "COMMAND_OUTCOME_UNKNOWN"]);

@@ -51,13 +51,14 @@ async function run() {
   process.env.ADMIN_IDP_URL = `http://127.0.0.1:${provider.address().port}`;
   process.env.ADMIN_OIDC_ISSUER = `${process.env.ADMIN_IDP_URL}/realms/hamsu-admin`;
   const { ensureAdminSchema, getAdminPool, query } = require("./admin-db.ts");
+  const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
   const auth = require("./admin-auth-service.ts");
   const { passwordGrant } = require("./admin-idp.ts");
   const tokens = require("./operator-token.ts");
   const { seal } = require("./crypto-box.ts");
   await ensureAdminSchema();
-  await query("DELETE FROM admin_auth_session");
-  await query("DELETE FROM admin_super_admin_singleton");
+  await ownerQuery("DELETE FROM admin_auth_session");
+  await ownerQuery("DELETE FROM admin_super_admin_singleton");
   const rootId = randomUUID();
   await query(`INSERT INTO admin_super_admin_singleton (singleton_key, keycloak_user_id, username, password_changed_at, totp_verified_at, created_at, updated_at)
     VALUES ('super_admin', $1, 'hamsuadmin', NOW(), NOW(), NOW(), NOW())`, [rootId]);
@@ -204,11 +205,11 @@ async function run() {
     const grant = () => grantPermission({ actor, granteeKeycloakUserId: grantee, permissionKey: SMTP_MANAGE });
     const active = async () => Number((await query("SELECT count(*) AS n FROM admin_permission_grant WHERE grantee_keycloak_user_id = $1 AND revoked_at IS NULL", [grantee])).rows[0].n);
     const withoutAudit = async (fn) => {
-      await query("ALTER TABLE admin_panel_audit RENAME TO admin_panel_audit_away");
+      await ownerQuery("ALTER TABLE admin_panel_audit RENAME TO admin_panel_audit_away");
       try {
         await assert.rejects(fn());
       } finally {
-        await query("ALTER TABLE admin_panel_audit_away RENAME TO admin_panel_audit");
+        await ownerQuery("ALTER TABLE admin_panel_audit_away RENAME TO admin_panel_audit");
       }
     };
     await withoutAudit(grant);
@@ -234,8 +235,8 @@ async function run() {
     }
   });
 
-  await query("DELETE FROM admin_auth_session");
-  await query("DELETE FROM admin_super_admin_singleton");
+  await ownerQuery("DELETE FROM admin_auth_session");
+  await ownerQuery("DELETE FROM admin_super_admin_singleton");
   provider.closeAllConnections();
   provider.close();
   await getAdminPool().end();
