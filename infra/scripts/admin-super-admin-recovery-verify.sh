@@ -57,21 +57,17 @@ $COMPOSE exec -T admin-panel node <<'NODE'
 const idp = (process.env.ADMIN_IDP_URL || "http://keycloak-admin:8080").replace(/\/$/, "");
 async function main() {
   const body = new URLSearchParams({
-    grant_type: "password",
-    client_id: "admin-cli",
-    username: process.env.KEYCLOAK_ADMIN_ADMIN_USER || "admin",
-    password:
-      process.env.KEYCLOAK_ADMIN_ADMIN_PASSWORD ||
-      process.env.KEYCLOAK_ADMIN_PASSWORD ||
-      "",
+    grant_type: "client_credentials",
+    client_id: "hamsu-admin-idp-reader",
+    client_secret: require("fs").readFileSync(process.env.ADMIN_IDP_READER_SECRET_FILE, "utf8").trim(),
   });
-  const tokRes = await fetch(`${idp}/realms/master/protocol/openid-connect/token`, {
+  const tokRes = await fetch(`${idp}/realms/hamsu-admin/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
   if (!tokRes.ok) {
-    console.log(`idp_master_token_ok=0 http=${tokRes.status}`);
+    console.log(`idp_reader_token_ok=0 http=${tokRes.status}`);
     process.exit(1);
   }
   const { access_token: token } = await tokRes.json();

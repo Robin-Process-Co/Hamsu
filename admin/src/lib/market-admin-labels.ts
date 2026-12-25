@@ -60,8 +60,15 @@ const ERROR_LABELS: Record<string, string> = {
   FORBIDDEN: "مجوز این عملیات برای حساب شما ثبت نشده است.",
   TEMPLATE_AUTHOR_CANNOT_PUBLISH: "شما این نسخه را ایجاد یا ویرایش کرده‌اید. انتشار آن باید به دست کاربر دیگری با مجوز انتشار انجام شود.",
   PERMISSION_LOOKUP_FAILED: "بررسی مجوز ممکن نشد. تغییری انجام نشد.",
+  OPERATOR_TOKEN_INVALID: "نشست شما معتبر نیست. دوباره وارد شوید.",
+  OPERATOR_MISMATCH: "درخواست با هویت حساب شما مطابقت ندارد و انجام نشد.",
+  OPERATOR_TOKEN_REPLAYED: "این درخواست قبلاً ارسال شده است. صفحه را تازه کنید.",
+  SIGNING_KEYS_STALE: "انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.",
+  COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   MARKET_COMMAND_UNAVAILABLE: "ارتباط با سرویس بازار برقرار نیست. تغییری انجام نشد.",
+  COMMAND_OUTCOME_UNKNOWN: "پاسخ سرویس دریافت نشد و ممکن است عملیات انجام شده باشد. پیش از تکرار، وضعیت فعلی را بررسی کنید.",
   MARKET_COMMAND_UNCONFIGURED: "سرویس بازار برای دریافت فرمان مدیریتی پیکربندی نشده است. تغییری انجام نشد.",
+  ADMIN_COMMAND_UNCONFIGURED: "سرویس مقصد برای دریافت فرمان مدیریتی پیکربندی نشده است. تغییری انجام نشد.",
   REASON_REQUIRED: "ثبت دلیل (۳ تا ۲۰۰۰ نویسه) الزامی است.",
   VALIDATION: "اطلاعات واردشده معتبر نیست.",
   NOT_FOUND: "موردی یافت نشد.",
@@ -87,7 +94,14 @@ const ERROR_LABELS: Record<string, string> = {
 /** Message for a failed request: a known stable code in Persian, otherwise a general line with the status. */
 export function marketErrorLabel(code: unknown, status: number): string {
   if (typeof code === "string" && ERROR_LABELS[code]) return ERROR_LABELS[code];
-  return refusalMessage(status) ?? `انجام درخواست ممکن نشد (${status}).`;
+  if (status === 0 || status >= 500) return ERROR_LABELS.COMMAND_OUTCOME_UNKNOWN;
+  return refusalMessage(status) ?? `درخواست پذیرفته نشد (${status}).`;
+}
+
+/** Message for a failed read. It never says anything about a change: a read makes none. */
+export function marketReadErrorLabel(code: string | null, status: number): string {
+  if (status === 0 || status >= 500 || !(code && ERROR_LABELS[code])) return `خواندن اطلاعات ممکن نشد${status ? ` (${status})` : ""}. صفحه را دوباره بارگذاری کنید.`;
+  return ERROR_LABELS[code];
 }
 
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {

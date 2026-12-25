@@ -5,8 +5,11 @@ import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { panelWriteError } from "../../lib/panel-write";
 import { Panel, panelStyles } from "../../components/ui/Panel";
 import { normalizeOtpInput } from "../../lib/otp-digits";
+
+const TOTP_OUTCOME_UNKNOWN = "نتیجه تأیید نشد و ممکن است کد ثبت شده باشد. در همین صفحه کد تازهٔ برنامه را دوباره وارد کنید.";
 
 export default function SetupTotpPage() {
   const router = useRouter();
@@ -62,6 +65,14 @@ export default function SetupTotpPage() {
     }
   }
 
+  /** After an answer that proves nothing: goes on if the server already finished this step. */
+  async function stepFinished(): Promise<boolean> {
+    const me = await fetch("/api/auth/me", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
+    const next = me?.state === "active" ? "/" : null;
+    if (next) void router.replace(next);
+    return next !== null;
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -75,12 +86,13 @@ export default function SetupTotpPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage(body.message || "کد نامعتبر است. راه‌اندازی کامل نشد.");
+        if (res.status >= 500 && (await stepFinished())) return;
+        setMessage(panelWriteError(res.status, body.message, "کد پذیرفته نشد.", TOTP_OUTCOME_UNKNOWN));
         return;
       }
       await router.replace("/");
     } catch {
-      setMessage("سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.");
+      if (!(await stepFinished())) setMessage(TOTP_OUTCOME_UNKNOWN);
     } finally {
       setBusy(false);
     }

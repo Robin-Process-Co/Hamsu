@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { readUnauthenticated, sendAdminCommand, useHoldRefresh } from "./admin-command";
-import { marketErrorLabel } from "./market-admin-labels";
+import { marketErrorLabel, marketReadErrorLabel } from "./market-admin-labels";
 
 export type MarketCapabilities = Record<string, { keyApproved: boolean; granted: boolean }>;
 
@@ -17,6 +17,7 @@ export async function marketFetch<T>(path: string, init?: { method?: "POST"; bod
   if (init?.method === "POST") {
     const reply = await sendAdminCommand(url, init.body);
     if (reply.kind === "ok") return { ok: true, data: reply.body as T };
+    if (reply.kind === "busy") return { ok: false, status: 409, code: null, message: reply.message };
     if (reply.kind === "held") return { ok: false, status: 0, code: null, message: reply.message };
     return { ok: false, status: reply.status, code: reply.code, message: reply.message ?? marketErrorLabel(reply.code, reply.status) };
   }
@@ -24,7 +25,7 @@ export async function marketFetch<T>(path: string, init?: { method?: "POST"; bod
   try {
     res = await fetch(url);
   } catch {
-    return { ok: false, status: 0, code: null, message: "ارتباط با پنل برقرار نشد." };
+    return { ok: false, status: 0, code: null, message: marketReadErrorLabel(null, 0) };
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401) {
@@ -33,7 +34,7 @@ export async function marketFetch<T>(path: string, init?: { method?: "POST"; bod
   }
   if (!res.ok) {
     const code = typeof body.code === "string" ? body.code : null;
-    return { ok: false, status: res.status, code, message: marketErrorLabel(code, res.status) };
+    return { ok: false, status: res.status, code, message: marketReadErrorLabel(code, res.status) };
   }
   return { ok: true, data: body as T };
 }
@@ -71,13 +72,15 @@ export function useMarketLoad<T>(path: string | null): {
   const [loading, setLoading] = useState(path !== null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  /** Only the latest read counts: an older one may show the state from before a command. */
+  const latest = useRef(0);
   useEffect(() => {
     if (path === null) return;
-    let live = true;
+    const read = ++latest.current;
     setLoading(true);
     setError(null);
     void marketFetch<T>(path).then((result) => {
-      if (!live) return;
+      if (read !== latest.current) return;
       if (result.ok) setData(result.data);
       else if (result.status !== 401) {
         setData(null);
@@ -86,19 +89,25 @@ export function useMarketLoad<T>(path: string | null): {
       setLoading(false);
     });
     return () => {
-      live = false;
+      latest.current += 1;
     };
   }, [path, tick]);
   // Data already on the page is dropped only on a definite answer; dropping it would unmount the forms.
   useHoldRefresh(async () => {
     if (path === null) return true;
+    const read = ++latest.current;
     const result = await marketFetch<T>(path);
+    if (read !== latest.current) return false; // the page moved on; that read decides
+    setLoading(false);
     if (result.ok) {
       setData(result.data);
       setError(null);
       return true;
     }
-    if (result.status !== 403 && result.status !== 404) return false;
+    if (result.status !== 403 && result.status !== 404) {
+      if (data === null && result.status !== 401) setError(result.message);
+      return false;
+    }
     setData(null);
     setError(result.message);
     return true;

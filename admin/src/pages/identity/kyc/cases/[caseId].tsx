@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
@@ -18,7 +18,7 @@ import {
   providerScore,
   providerText,
 } from "../../../../lib/kyc-labels";
-import { readUnauthenticated, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
+import { currentHold, readUnauthenticated, refreshHeldPage, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
 import { refusalMessage } from "../../../../lib/command-outcome";
 import styles from "../../../../components/ui/Collection.module.css";
 
@@ -74,7 +74,13 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
+  OPERATOR_TOKEN_INVALID: "نشست شما معتبر نیست. دوباره وارد شوید.",
+  OPERATOR_MISMATCH: "درخواست با هویت حساب شما مطابقت ندارد و انجام نشد.",
+  OPERATOR_TOKEN_REPLAYED: "این درخواست قبلاً ارسال شده است. صفحه را تازه کنید.",
+  SIGNING_KEYS_STALE: "انجام عملیات‌های مدیریتی موقتاً ممکن نیست. با مدیر سامانه تماس بگیرید.",
+  COMMAND_CLIENT_REJECTED: "درخواست از سرویس مجاز ارسال نشده است.",
   KYC_COMMAND_UNAVAILABLE: "ارتباط با سرویس هویت فعلاً برقرار نیست. تغییری اعمال نشد.",
+  COMMAND_OUTCOME_UNKNOWN: "پاسخ سرویس هویت دریافت نشد و ممکن است اقدام انجام شده باشد. پیش از تکرار، وضعیت پرونده را بررسی کنید.",
   IDENTITY_READ_UNAVAILABLE: "خواندن پرونده ممکن نشد. تغییری اعمال نشد.",
   NOT_FOUND: "پرونده پیدا نشد.",
   FORBIDDEN: "مجوز این اقدام موجود نیست.",
@@ -87,6 +93,8 @@ export default function KycCasePage() {
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Apart from `error`: a failed read must not replace what is known about a command. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -95,14 +103,24 @@ export default function KycCasePage() {
   const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
-  const signedOut = useCommandHold().phase === "signed_out";
+  const hold = useCommandHold();
+  const signedOut = hold.phase === "signed_out";
 
+  /** Only the latest read counts: an older one may show the case from before a decision. */
+  const latest = useRef(0);
   /** True when the server gave a definite answer. */
   const load = useCallback(async (): Promise<boolean> => {
     if (!caseId) return true;
+    const read = ++latest.current;
+    setLoadError(null);
+    /** A case that cannot be read is hidden. After a new sign-in the held form stays: it cannot send. */
+    const hideUnknownCase = () => {
+      if (currentHold().phase !== "stale") setDetail(null);
+    };
     try {
       const res = await fetch(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}`);
       const body = await res.json().catch(() => ({}));
+      if (read !== latest.current) return false;
       if (res.status === 401) {
         readUnauthenticated();
         return false;
@@ -118,7 +136,8 @@ export default function KycCasePage() {
         return true;
       }
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بارگذاری پرونده ممکن نشد.");
+        hideUnknownCase();
+        setLoadError(`خواندن پرونده ممکن نشد (${res.status}).`);
         return false;
       }
       setDetail(body.case);
@@ -126,7 +145,9 @@ export default function KycCasePage() {
       if (!body.capabilities?.finalDecision && !body.capabilities?.preliminaryReview) setReason("");
       return true;
     } catch {
-      setError("سرویس پرونده در دسترس نیست.");
+      if (read !== latest.current) return false;
+      hideUnknownCase();
+      setLoadError("خواندن پرونده ممکن نشد.");
       return false;
     }
   }, [caseId]);
@@ -137,11 +158,13 @@ export default function KycCasePage() {
     void load();
   }, [load]);
 
+  /** After any refusal the case is read again, so a repeat acts on its present state. */
   async function act(path: string, payload: Record<string, unknown>, success: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     const reply = await sendAdminCommand(`/api/identity/kyc/cases/${encodeURIComponent(caseId)}/${path}`, payload);
+    if (reply.kind === "busy") return; // the command on its way finishes here
     setBusy(false);
     setConfirming(null);
     if (reply.kind === "held") {
@@ -149,7 +172,8 @@ export default function KycCasePage() {
       return;
     }
     if (reply.kind === "refused") {
-      setError(reply.message ?? ERROR_TEXT[reply.code ?? ""] ?? refusalMessage(reply.status) ?? `اقدام انجام نشد (${reply.status}).`);
+      setError(reply.message ?? ERROR_TEXT[reply.code ?? ""] ?? refusalMessage(reply.status) ?? `درخواست پذیرفته نشد (${reply.status}).`);
+      await load();
       return;
     }
     setNotice(success);
@@ -176,6 +200,14 @@ export default function KycCasePage() {
         {notFound ? <StatusBanner tone="error">پرونده پیدا نشد.</StatusBanner> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
+        {loadError ? (
+          <>
+            <StatusBanner tone="error">{loadError}</StatusBanner>
+            <div>
+              <Button variant="secondary" onClick={() => void (hold.phase === "none" ? load() : refreshHeldPage())}>خواندن دوبارهٔ پرونده</Button>
+            </div>
+          </>
+        ) : null}
         {detail ? (
           <>
             {signedOut ? null : (

@@ -192,8 +192,10 @@ const OUTCOMES = [
   [401, "UNAUTHORIZED", "unauthenticated"], [401, "OPERATOR_TOKEN_INVALID", "unauthenticated"],
   [400, "VALIDATION", "refused"], [403, "FORBIDDEN", "refused"], [409, "VERSION_CONFLICT", "refused"], [429, null, "refused"],
   [503, "PERMISSION_LOOKUP_FAILED", "refused"], [503, "MARKET_COMMAND_UNCONFIGURED", "refused"], [503, "IDENTITY_UNAVAILABLE", "refused"],
-  // Both codes also cover a timeout after the command was sent.
-  [503, "MARKET_COMMAND_UNAVAILABLE", "unknown"], [503, "KYC_COMMAND_UNAVAILABLE", "unknown"], [504, "COMMAND_OUTCOME_UNKNOWN", "unknown"],
+  // The panel sends both codes only when the command never left it (command-delivery.ts).
+  [503, "MARKET_COMMAND_UNAVAILABLE", "refused"], [503, "KYC_COMMAND_UNAVAILABLE", "refused"],
+  [409, "OPERATOR_TOKEN_REPLAYED", "unknown"], [401, "COMMAND_AUTH_REQUIRED", "unauthenticated"], [503, "SIGNING_KEYS_STALE", "refused"],
+  [504, "COMMAND_OUTCOME_UNKNOWN", "unknown"], [409, "COMMAND_OUTCOME_UNKNOWN", "unknown"], [200, "COMMAND_OUTCOME_UNKNOWN", "unknown"],
   [0, null, "unknown"], [408, null, "unknown"], [500, null, "unknown"], [502, null, "unknown"], [504, null, "unknown"],
 ];
 for (const [status, code, expected] of OUTCOMES) assert.equal(commandOutcome(status, code), expected, `${status} ${code}`);

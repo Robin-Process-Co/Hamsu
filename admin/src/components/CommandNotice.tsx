@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { useRouter } from "next/router";
 import { useEffect, useRef } from "react";
 import { clearHold, type Hold } from "../lib/admin-command";
 import styles from "./AdminShell.module.css";
@@ -14,10 +16,15 @@ const TEXT = {
   review:
     "وضعیت این صفحه تازه شد. درخواست قبلی به‌صورت خودکار تکرار نمی‌شود. وضعیت و اطلاعات واردشده را بررسی کنید و در صورت نیاز، خودتان درخواست را دوباره ثبت کنید.",
 } as const;
+const STILL_UNKNOWN = "نتیجه‌ی درخواست قبلی همچنان مشخص نیست و ممکن است ثبت شده باشد. ";
+const UNKNOWN_ELSEWHERE =
+  "نتیجه‌ی درخواستی که از صفحه‌ی دیگری فرستادید مشخص نیست و ممکن است ثبت شده باشد. تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.";
 
 /** Explains an active hold (lib/admin-command.ts) and offers the only ways out of it. */
 export function CommandNotice(props: { hold: Hold; onRecheck: () => void }) {
-  const { phase, busy, failed, asked } = props.hold;
+  const { phase, busy, failed, asked, unknownAt } = props.hold;
+  const { asPath } = useRouter();
+  const elsewhere = phase === "unknown" && unknownAt !== null && unknownAt !== asPath.split(/[?#]/)[0];
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (phase !== "none") box.current?.focus();
@@ -26,7 +33,7 @@ export function CommandNotice(props: { hold: Hold; onRecheck: () => void }) {
   return (
     <div className={styles.commandNotice} ref={box} tabIndex={-1} data-command-hold={phase}>
       <StatusBanner tone={phase === "signed_out" ? "error" : phase === "review" ? "info" : "warning"} role="alert">
-        {TEXT[phase]}
+        {elsewhere ? UNKNOWN_ELSEWHERE : phase === "review" && unknownAt !== null ? STILL_UNKNOWN + TEXT.review : TEXT[phase]}
       </StatusBanner>
       {failed ? (
         <p className={styles.commandNoticeState} role="status">
@@ -40,7 +47,11 @@ export function CommandNotice(props: { hold: Hold; onRecheck: () => void }) {
             ورود دوباره در برگه‌ی تازه
           </a>
         ) : null}
-        {phase === "review" ? (
+        {elsewhere ? (
+          <Link className={`${buttonStyles.button} ${buttonStyles.secondary}`} href={unknownAt}>
+            رفتن به همان صفحه
+          </Link>
+        ) : phase === "review" ? (
           <Button
             onClick={(event) => {
               event.currentTarget.closest("main")?.focus();

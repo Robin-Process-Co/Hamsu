@@ -21,15 +21,11 @@ function fail(code, message) {
 }
 
 /**
- * Temporary password for the restricted setup journey.
- * Development uses the known bootstrap temporary password so operators can
- * complete the mandatory setup sequence without an out-of-band file handoff.
- * Stage/production always use a cryptographically strong random secret (D-131).
+ * Temporary password for the restricted setup journey: random in every environment, never the
+ * development bootstrap value (D-131, super-admin.md section 2.4), which the realm's password
+ * policy refuses as well (D-164).
  */
 function temporaryPassword() {
-  if (appEnv === "development") {
-    return "hamsuadmin";
-  }
   return randomBytes(24).toString("base64url");
 }
 

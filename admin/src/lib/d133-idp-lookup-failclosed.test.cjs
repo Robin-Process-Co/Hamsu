@@ -62,7 +62,7 @@ async function run() {
     assert.equal(rows[0].revoked, true);
   }
 
-  // Fresh session + transport-style failure (findUserById returns null after catch)
+  // An outage refuses the request and keeps the session.
   const sessionId2 = randomUUID();
   await query(
     `INSERT INTO admin_auth_session (
@@ -74,11 +74,33 @@ async function run() {
   idp.findUserById = async () => {
     throw new Error("CANARY_IDP_TIMEOUT_should_not_leak");
   };
-  // Implementation catches and returns null → loadSession denies + revokes
-  // Re-bind: findUserById itself catches; patch throw simulates pre-catch callers.
-  // Prefer null return which matches production catch path:
-  idp.findUserById = async () => null;
   assert.equal(await loadSession(sessionId2), null);
+  const revokedAt = async () => (await query(`SELECT revoked_at FROM admin_auth_session WHERE session_id = $1`, [sessionId2])).rows[0].revoked_at;
+  assert.equal(await revokedAt(), null);
+
+  // Signing out during that outage ends the session, and the old cookie stays useless afterwards.
+  const logoutHandler = require("../pages/api/auth/logout.ts").default;
+  const cookie = `hamsu_admin_session=${sessionId2}`;
+  const reply = { headers: {}, getHeader() {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+  await logoutHandler({ method: "POST", headers: { cookie } }, reply);
+  assert.deepEqual([reply.code, reply.body], [200, { ok: true, identityProviderSignedOut: null }]);
+  assert.ok(await revokedAt());
+  idp.findUserById = async (id) => ({ id, username: "back", enabled: true });
+  assert.equal(await loadSession(sessionId2), null, "not revived when the provider returns");
+  const { rows: signOuts } = await query(`SELECT detail FROM admin_panel_audit WHERE action = 'admin.logout' ORDER BY timestamp DESC LIMIT 1`);
+  assert.deepEqual(signOuts[0].detail, { panelSession: "ended", identityProvider: "none" });
+
+  // Writes the panel makes itself need the provider's word on the account.
+  const { refuseUnconfirmedOperator } = require("./operator-refusal.ts");
+  const answer = async (find) => {
+    idp.findUserById = find;
+    const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+    const refused = await refuseUnconfirmedOperator({ sessionId: randomUUID(), keycloakUserId: "op", username: "op", state: "active", accessToken: null }, res);
+    return [refused, res.code, res.body?.code];
+  };
+  assert.deepEqual(await answer(async () => { throw new Error("down"); }), [true, 503, "IDENTITY_UNAVAILABLE"]);
+  assert.deepEqual(await answer(async () => null), [true, 401, "OPERATOR_TOKEN_INVALID"]);
+  assert.deepEqual(await answer(async () => ({ id: "op", username: "op", enabled: true })), [false, undefined, undefined]);
 
   // Enabled success path under fixture OFF (synthetic IdP stub)
   const sessionId3 = randomUUID();

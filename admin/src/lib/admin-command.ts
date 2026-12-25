@@ -7,6 +7,8 @@ import { commandOutcome } from "./command-outcome";
  * While a hold is active no command is sent, from any form of the page. The page stays mounted, so
  * typed text lives in component memory only and is never written to storage, cookies or a URL.
  * Nothing is replayed: the hold ends when the operator has read the refreshed state and says so.
+ * After an unknown outcome this holds on every page of the panel until the page that sent the
+ * command has read its state again: leaving the page proves nothing about the command.
  *
  * - `signed_out`: the Admin session ended; a command was refused, or a read found it.
  * - `unknown`: the command may have been executed.
@@ -14,10 +16,13 @@ import { commandOutcome } from "./command-outcome";
  * - `review`: the state is fresh and waits for the operator's confirmation.
  */
 export type HoldPhase = "none" | "signed_out" | "unknown" | "stale" | "review";
-/** `asked` counts reasons to bring the notice back into focus. */
-export type Hold = { phase: HoldPhase; busy: boolean; failed: boolean; asked: number };
+/**
+ * `asked` counts reasons to bring the notice back into focus. `unknownAt` is the page whose command
+ * has an unknown outcome; it stays set through a new sign-in, until the operator's confirmation.
+ */
+export type Hold = { phase: HoldPhase; busy: boolean; failed: boolean; asked: number; unknownAt: string | null };
 
-const NONE: Hold = { phase: "none", busy: false, failed: false, asked: 0 };
+const NONE: Hold = { phase: "none", busy: false, failed: false, asked: 0, unknownAt: null };
 let hold: Hold = NONE;
 const listeners = new Set<() => void>();
 /** Re-reads one resource of the page. False when no authoritative answer was received. */
@@ -40,6 +45,12 @@ export function clearHold(): void {
   if (hold.phase !== "none") setHold(NONE);
 }
 
+/** The page is left. Its hold ends with it, except that an unknown outcome stays unknown. */
+export function leaveHeldPage(): void {
+  if (hold.unknownAt === null) clearHold();
+  else setHold({ phase: "unknown", busy: false, failed: false });
+}
+
 /** Records that a page read or a session check found the session ended on a page that stays open. */
 export function holdSignedOut(): void {
   if (hold.phase === "signed_out") setHold({ busy: false, failed: true });
@@ -57,15 +68,16 @@ export function useCommandHold(): Hold {
   );
 }
 
+export function addRefresher(run: Refresher): () => void {
+  refreshers.add(run);
+  return () => void refreshers.delete(run);
+}
+
 /** Registers how this component re-reads its data before a held page may send commands again. */
 export function useHoldRefresh(refresh: Refresher): void {
   const latest = useRef(refresh);
   latest.current = refresh;
-  useEffect(() => {
-    const run = () => latest.current();
-    refreshers.add(run);
-    return () => void refreshers.delete(run);
-  }, []);
+  useEffect(() => addRefresher(() => latest.current()), []);
 }
 
 const refreshPage = async (): Promise<boolean> =>
@@ -74,6 +86,11 @@ const refreshPage = async (): Promise<boolean> =>
 /** Reads the page's state again, then asks for the operator's review. Called for a valid session only. */
 export async function refreshHeldPage(): Promise<void> {
   if (hold.phase === "none" || hold.busy) return;
+  // Another page cannot show what became of the command.
+  if (hold.unknownAt !== null && hold.unknownAt !== window.location.pathname) {
+    if (hold.phase !== "unknown") enter("unknown");
+    return;
+  }
   setHold({ phase: hold.phase === "signed_out" ? "stale" : hold.phase, busy: true, failed: false });
   const started = hold.phase;
   const fresh = await refreshPage();
@@ -120,20 +137,36 @@ export type CommandReply =
   | { kind: "ok"; body: Record<string, unknown> }
   /** Certainly not executed. `message` is null when the caller should name the code itself. */
   | { kind: "refused"; status: number; code: string | null; message: string | null }
+  /** Not sent: another command of this page is still on its way. */
+  | { kind: "busy"; message: string }
   /** The notice above the page explains it; `message` is empty when that notice is new. */
   | { kind: "held"; message: string };
 
-/** Sends one command, once. It is never repeated here. */
+let sending = false;
+
+/** Sends one command, once, and only one at a time. It is never repeated here. */
 export async function sendAdminCommand(url: string, body?: unknown): Promise<CommandReply> {
+  if (sending) return { kind: "busy", message: "درخواست قبلی هنوز در حال ارسال است و این درخواست ارسال نشد." };
+  sending = true;
+  try {
+    return await sendOnce(url, body);
+  } finally {
+    sending = false;
+  }
+}
+
+async function sendOnce(url: string, body: unknown): Promise<CommandReply> {
   if (hold.phase !== "none") {
     setHold({ asked: hold.asked + 1 });
     return { kind: "held", message: "این درخواست ارسال نشد. ابتدا پیام بالای صفحه را بررسی کنید." };
   }
+  const sentFrom = window.location.pathname;
   let status = 0;
   let answer: Record<string, unknown> = {};
   try {
     const res = await fetch(url, {
       method: "POST",
+      redirect: "manual", // a redirect proves nothing about the command and is not followed
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -146,12 +179,21 @@ export async function sendAdminCommand(url: string, body?: unknown): Promise<Com
   const outcome = commandOutcome(status, code);
   if (outcome === "ok") return { kind: "ok", body: answer };
   if (outcome === "unknown") {
+    hold = { ...hold, unknownAt: sentFrom };
     enter("unknown");
+    void refreshHeldPage();
     return { kind: "held", message: "" };
   }
   if (outcome === "unauthenticated") {
     // A target service can also answer 401 while this session is fine, so the session is asked.
     const session = await sessionState();
+    if (session === "ended" && code === "OPERATOR_TOKEN_INVALID") {
+      // Not an ordinary expiry: the identity provider no longer accepts this operator. Kept text goes
+      // with the authorization (Decision D-181, item 6); a full load drops the page's memory.
+      clearHold();
+      window.location.replace("/login?session=refused");
+      return { kind: "held", message: "" };
+    }
     if (session === "ended") {
       enter("signed_out");
       return { kind: "held", message: "" };

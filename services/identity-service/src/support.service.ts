@@ -8,7 +8,6 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
-import type { AdminActor } from "./admin-auth";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
 const REVIEW_CHECK_PURPOSE: Record<string, string> = {
@@ -277,7 +276,7 @@ export class SupportService {
    * D-124 permission key remains OPEN; Admin scenarios are unwritten.
    */
   async deactivateIncompleteRegistration(
-    _actor: AdminActor,
+    _operatorId: string,
     _input: { userAccountId: string; supportTicketId: string; reason: string },
   ): Promise<never> {
     throw new ServiceUnavailableException({

@@ -8,23 +8,32 @@
  */
 export type CommandOutcome = "ok" | "refused" | "unauthenticated" | "unknown";
 
-/** Server failures that are raised before anything is sent, or before anything is stored. */
+/**
+ * Server failures that are raised before anything is sent, or before anything is stored.
+ * `*_COMMAND_UNAVAILABLE`: the panel answers it only when no connection to the service existed, or
+ * before it tried; everything later is `COMMAND_OUTCOME_UNKNOWN` (lib/command-delivery.ts).
+ */
 const NOT_EXECUTED = new Set([
   "PERMISSION_LOOKUP_FAILED",
   "MARKET_COMMAND_UNCONFIGURED",
+  "MARKET_COMMAND_UNAVAILABLE",
+  "KYC_COMMAND_UNAVAILABLE",
   "ADMIN_COMMAND_UNCONFIGURED",
-  "OPERATOR_TOKEN_UNAVAILABLE",
   "SIGNING_KEYS_STALE",
   "CONFIG_UNAVAILABLE",
   "IDENTITY_READ_UNAVAILABLE",
-  "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing (PR 50)
+  "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing
 ]);
 
 /**
- * `*_COMMAND_UNAVAILABLE` also covers a timeout after the command was sent, so it is unknown,
- * like every other server failure that is not listed above. Status 0 is a broken connection.
+ * Unknown with any status. `OPERATOR_TOKEN_REPLAYED`: a request with this one-time token had arrived
+ * before, and that one may have run.
  */
+const UNKNOWN = new Set(["COMMAND_OUTCOME_UNKNOWN", "OPERATOR_TOKEN_REPLAYED"]);
+
+/** A server failure that is not listed above is unknown. Status 0 is a broken connection or a redirect. */
 export function commandOutcome(status: number, code: string | null): CommandOutcome {
+  if (code !== null && UNKNOWN.has(code)) return "unknown";
   if (status >= 200 && status < 300) return "ok";
   if (status === 401) return "unauthenticated";
   if (code !== null && NOT_EXECUTED.has(code)) return "refused";

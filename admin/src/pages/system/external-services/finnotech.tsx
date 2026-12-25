@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/Button";
 import { FieldGrid, SecretInput, SelectInput, TextInput } from "../../../components/ui/Field";
 import { Panel, panelStyles } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
+import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../../lib/panel-write";
 import { TabPanel, Tabs, type TabItem } from "../../../components/ui/Tabs";
 import { usePageTab, useUnsavedChangesGuard } from "../../../lib/use-page-tab";
 import styles from "./finnotech.module.css";
@@ -223,7 +224,8 @@ const AUDIT_REASON_LABELS: Record<string, string> = {
   FINNOTECH_ROLLBACK_INVALID: "نسخه برای بازگردانی در دسترس نیست",
   FINNOTECH_SERVICE_CONTRACT_PENDING: "قرارداد سرویس تأیید نشده است",
   FINNOTECH_STORAGE_UNCONFIGURED: "ذخیره‌سازی امن آماده نیست",
-  FINNOTECH_UPDATE_FAILED: "ذخیره انجام نشد",
+  FINNOTECH_UPDATE_FAILED: "نتیجهٔ ذخیره نامشخص است",
+  VAULT_WRITE_UNCONFIRMED: "نتیجهٔ ذخیره نامشخص است",
   VAULT_UNAVAILABLE: "ذخیره‌سازی امن در دسترس نیست",
   VAULT_LOGIN_FAILED: "دسترسی به ذخیره‌سازی امن رد شد",
   VAULT_FORBIDDEN: "دسترسی به ذخیره‌سازی امن رد شد",
@@ -460,14 +462,14 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "ذخیره انجام نشد.");
+        setError(panelWriteError(res.status, body.message, `ذخیره پذیرفته نشد (${res.status}).`));
         return;
       }
       applyView(body as unknown as Settings);
       setHistory(null);
       setSuccess("تنظیمات ذخیره شد. مقادیر محرمانه از فرم پاک شد و دیگر نمایش داده نمی‌شود.");
     } catch {
-      setError("ذخیره تنظیمات فین‌تک ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setBusy(null);
     }
@@ -498,7 +500,7 @@ export default function FinnotechSettingsPage() {
       setCheck(body as unknown as CheckResult);
       await reload();
     } catch {
-      setError("بررسی اتصال ممکن نشد.");
+      setError("پاسخ بررسی اتصال دریافت نشد و نتیجهٔ آن معلوم نیست.");
     } finally {
       setBusy(null);
     }
@@ -516,7 +518,7 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "عملیات توکن انجام نشد.");
+        setError(panelWriteError(res.status, body.message, `عملیات توکن پذیرفته نشد (${res.status}).`));
         return;
       }
       if (action === "validate") setValidity(body as unknown as TokenValidity);
@@ -526,7 +528,7 @@ export default function FinnotechSettingsPage() {
         await reload();
       }
     } catch {
-      setError("عملیات توکن ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setBusy(null);
     }
@@ -567,14 +569,14 @@ export default function FinnotechSettingsPage() {
       });
       const body = await readJson(res);
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : "بازگردانی انجام نشد.");
+        setError(panelWriteError(res.status, body.message, `بازگردانی پذیرفته نشد (${res.status}).`));
         return;
       }
       applyView(body as unknown as Settings);
       setSuccess("نسخهٔ انتخاب‌شده بازگردانده شد.");
       await loadHistory();
     } catch {
-      setError("بازگردانی ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
     } finally {
       setBusy(null);
     }

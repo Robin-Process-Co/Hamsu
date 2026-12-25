@@ -132,6 +132,7 @@ const NOTICE = {
   stale: "دوباره وارد شده‌اید. تا وضعیت تازه‌ی این صفحه خوانده نشود، درخواستی ارسال نمی‌شود.",
   review: "وضعیت این صفحه تازه شد. درخواست قبلی به‌صورت خودکار تکرار نمی‌شود. وضعیت و اطلاعات واردشده را بررسی کنید و در صورت نیاز، خودتان درخواست را دوباره ثبت کنید.",
 };
+const STILL_UNKNOWN = "نتیجه‌ی درخواست قبلی همچنان مشخص نیست و ممکن است ثبت شده باشد. ";
 const HELD_AGAIN = "این درخواست ارسال نشد. ابتدا پیام بالای صفحه را بررسی کنید.";
 const check = (ok, what) => { if (!ok) throw new Error(`EXPECTED ${what}`); };
 const MARKET_FORM = { route: "/marketplace/opportunities/00000000-0000-4000-8000-000000000503", resource: "/api/marketplace/opportunities/", send: ["لغو مدیریتی فرصت"] };
@@ -168,14 +169,15 @@ async function commandForm(page, form, answer) {
   await reason.fill(TYPED);
   const send = async () => { for (const name of form.send) await page.getByRole("button", { name, exact: true }).click(); };
   /** The notice of a phase: its exact text in the page's own alert, the focus on it, and nothing lost. */
-  const notice = async (phase, sent) => {
+  const notice = async (phase, sent, { formShown = true, prefix = "" } = {}) => {
     const box = page.locator(`[data-command-hold="${phase}"]`);
     await box.waitFor();
     const text = (await box.locator('[role="alert"] p').innerText()).replace(/\s+/g, " ").trim();
-    check(text.endsWith(NOTICE[phase]), `the ${phase} message, got: ${text}`);
+    check(text.endsWith(prefix + NOTICE[phase]) && (prefix !== "" || !text.includes(STILL_UNKNOWN.trim())), `the ${phase} message, got: ${text}`);
     await page.waitForFunction((p) => document.activeElement?.getAttribute("data-command-hold") === p, phase);
     check(new URL(page.url()).pathname === form.route, `to stay on the page, got ${page.url()}`);
-    check((await reason.inputValue()) === TYPED, "the typed text to be kept");
+    if (formShown) check((await reason.inputValue()) === TYPED, "the typed text to be kept");
+    else check((await reason.count()) === 0, "no form for a case that could not be read");
     check(server.sent === sent, `${sent} sent commands, got ${server.sent}`);
     const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
     check(!stored.includes(TYPED) && !stored.includes(encodeURIComponent(TYPED)), "no typed text outside component memory");
@@ -184,7 +186,7 @@ async function commandForm(page, form, answer) {
   return { server, reason, send, notice };
 }
 
-const endSession = (server, json) => { server.signedIn = false; return json(401, { code: "OPERATOR_TOKEN_INVALID" }); };
+const endSession = (server, json) => { server.signedIn = false; return json(401, { code: "UNAUTHORIZED" }); };
 
 /** Session ended: held page, sign-in path, and no command leaves while it is held. */
 const refused = (form) => async (page) => {
@@ -261,18 +263,60 @@ const resumed = (form, resend) => async (page) => {
   check(server.sent === 2, "exactly one new command after the confirmation");
 };
 
-/** No answer, or an answer that also covers a timeout: never called "not executed". */
+/**
+ * No answer, or one that proves nothing: never called "not executed". The state is read at once; as
+ * long as that fails nothing can be sent, and a case that cannot be read is not shown.
+ */
 const unknownOutcome = (form, answer) => async (page) => {
-  const { server, send, notice } = await commandForm(page, form, answer);
+  const { server, reason, send, notice } = await commandForm(page, form, (s, json, r) => { s.failReads = true; return answer(s, json, r); });
+  const formShown = form !== KYC_FORM;
   await send();
-  const box = await notice("unknown", 1);
+  await page.getByText("وضعیت تازه خوانده نشد. دوباره تلاش کنید.").waitFor();
+  const box = await notice("unknown", 1, { formShown });
   check(!/تغییری (انجام|اعمال) نشد/.test(await page.locator("main").innerText()), "no claim that nothing was changed");
-  await send();
-  await notice("unknown", 1);
+  if (formShown) {
+    await send();
+    await notice("unknown", 1);
+  }
+  server.failReads = false;
   const reads = server.reads;
   await box.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
-  await notice("review", 1);
+  const review = await notice("review", 1, { prefix: STILL_UNKNOWN });
   check(server.reads > reads, "the state to be read before a new command");
+  await send();
+  await notice("review", 1, { prefix: STILL_UNKNOWN });
+  await review.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await review.waitFor({ state: "detached" });
+  check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+};
+/** Another page of the panel does not lift an unknown outcome; it leads back to the page that can. */
+const unknownElsewhere = async (page) => {
+  const { server, send } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
+  await send();
+  await page.locator('[data-command-hold="review"]').waitFor();
+  await page.locator('main a[href="/marketplace/competitions"]').click();
+  await page.waitForURL(/\/marketplace\/competitions$/);
+  const box = page.locator('[data-command-hold="unknown"]');
+  await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
+  check((await box.getByRole("button").count()) === 0, "no way to confirm the outcome from another page");
+  check((await box.getByRole("link", { name: "رفتن به همان صفحه" }).getAttribute("href")) === MARKET_FORM.route, "a link to the page of the command");
+  check(server.sent === 1, "one command");
+};
+/** The identity provider refused the operator: not an expiry, so the text goes and sign-in opens. */
+const operatorRefused = async (page) => {
+  const { server, send } = await commandForm(page, MARKET_FORM, (s, json) => { s.signedIn = false; return json(401, { code: "OPERATOR_TOKEN_INVALID" }); });
+  await page.context().clearCookies();
+  await send();
+  await page.waitForURL(/\/login\?session=refused$/);
+  await page.getByText("سامانهٔ هویت نشست شما را دیگر نپذیرفت.").waitFor();
+  check(server.sent === 1, "one command");
+};
+/** The command never left the panel: said so, and the page stays usable. */
+const notSent = async (page) => {
+  const { reason, send } = await commandForm(page, MARKET_FORM, (_s, json) => json(503, { code: "MARKET_COMMAND_UNAVAILABLE" }));
+  await send();
+  await page.getByRole("alert").getByText("ارتباط با سرویس بازار برقرار نیست. تغییری انجام نشد.").waitFor();
+  check((await reason.inputValue()) === TYPED && (await page.locator("[data-command-hold]").count()) === 0, "the page to stay usable");
 };
 
 /** The session ran out while the operator was away; coming back to the page finds it, before any command. */
@@ -353,7 +397,7 @@ const denied = async (page) => {
 
 /** The target service answers 401 while the Admin session is fine. */
 const serviceRefusal = async (page) => {
-  const { send, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(401, { code: "COMMAND_CLIENT_REJECTED" }));
+  const { send, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(401, { code: "OPERATOR_TOKEN_INVALID" }));
   await send();
   await page.getByRole("alert").getByText("سرویس مقصد این درخواست را نپذیرفت و درخواست ثبت نشد. نشست شما همچنان معتبر است.").waitFor();
   check((await reason.inputValue()) === TYPED && (await page.locator("[data-command-hold]").count()) === 0, "the page to stay usable");
@@ -377,9 +421,10 @@ const switchedAccount = async (page) => {
 
 /** Explicit sign-out from a held page drops the text and the hold. */
 const signedOut = async (page) => {
-  const { server, send, notice } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
+  const { server, send, notice } = await commandForm(page, MARKET_FORM, (s, _json, r) => { s.failReads = true; return r.abort(); });
   await send();
   await notice("unknown", 1);
+  server.failReads = false;
   await page.getByRole("button", { name: "خروج", exact: true }).click();
   await page.waitForURL(/\/login$/);
   server.signedIn = true;
@@ -746,7 +791,8 @@ const SURFACES = {
     ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
     ["command-resent-market", resumed(MARKET_FORM, true), DEEP_WIDTHS], ["command-resent-kyc", resumed(KYC_FORM, true), DEEP_WIDTHS],
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
-    ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(503, { code: "KYC_COMMAND_UNAVAILABLE" })), DEEP_WIDTHS],
+    ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
+    ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
     ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
     ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
     ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],

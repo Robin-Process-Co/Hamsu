@@ -29,7 +29,7 @@ import {
   writeOpenGroups,
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
-import { clearHold, useCommandHold } from "../lib/admin-command";
+import { leaveHeldPage, useCommandHold } from "../lib/admin-command";
 import { announceSignOut, clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
 import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
@@ -122,7 +122,7 @@ export function AdminShellView(props: {
   const path = normalizePath(props.pathname);
   const tree = buildNavTree(accessContextFromSnapshot(access));
   const crumbs = buildBreadcrumbs(path, tree, props.title);
-  useEffect(() => clearHold, []); // a hold belongs to the page that raised it
+  useEffect(() => leaveHeldPage, []);
   const headerLabel = headerContextLabel(path, tree);
   const currentGroup = activeGroupId(path, tree);
   const groupKey = tree.groups.map((group) => group.id).join("|");
@@ -529,7 +529,7 @@ export function AdminShellView(props: {
         </header>
         <main className={styles.main} aria-labelledby={pageTitleId} tabIndex={-1}>
           {logoutState === "failed" ? (
-            <StatusBanner tone="error">خروج کامل نشد و نشست شما هنوز باز است. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
+            <StatusBanner tone="error">خروج تأیید نشد و ممکن است نشست شما هنوز باز باشد. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
           ) : null}
           {crumbs ? (
             <nav className={styles.crumbs} aria-label="مسیر صفحه">
