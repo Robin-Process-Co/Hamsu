@@ -25,7 +25,7 @@ await new Promise((resolve) => session.listen(Number(process.env.SESSION_PORT), 
 const browser = await chromium.launch();
 let failed = 0;
 
-/** `answers`: "METHOD path" → a list of answers, the last one repeated. An answer is [status, body] or "lost". */
+/** `answers`: "METHOD path" → a list of answers, the last one repeated. An answer is [status, body], "lost", or a function that resolves to one. */
 async function scenario(name, url, answers, run) {
   const context = await browser.newContext();
   await context.addCookies([{ name: "hamsu_admin_session", value: ID, url: ADMIN }]);
@@ -36,8 +36,9 @@ async function scenario(name, url, answers, run) {
     const key = `${route.request().method()} ${new URL(route.request().url()).pathname}`;
     sent.push(key);
     const list = answers[key];
-    if (key === "GET /api/auth/me" || !list) return route.fulfill({ status: key === "GET /api/auth/me" ? 200 : 404, json: key === "GET /api/auth/me" ? ME : {} });
-    const next = list.length > 1 ? list.shift() : list[0];
+    if (!list) return route.fulfill({ status: key === "GET /api/auth/me" ? 200 : 404, json: key === "GET /api/auth/me" ? ME : {} });
+    let next = list.length > 1 ? list.shift() : list[0];
+    if (typeof next === "function") next = await next();
     return next === "lost" ? route.abort() : route.fulfill({ status: next[0], json: next[1] });
   });
   const text = () => page.locator("main").innerText();
@@ -136,11 +137,124 @@ await scenario("marketplace: the warning survives a failed read", `/marketplace/
   market([opportunity, [503, { code: "MARKET_COMMAND_UNAVAILABLE" }]]),
   async (t) => {
     await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
-    await t.sees("خواندن اطلاعات ممکن نشد");
+    await t.sees("وضعیت تازه خوانده نشد");
     await t.sees(UNKNOWN);
     expect(!NOTHING_CHANGED.test(await t.text()), "no claim that nothing changed");
-    expect((await t.page.getByRole("button", { name: "تأیید انتشار" }).count()) === 0, "no repeat before the state was read");
+    // The form stays, so that typed text is not lost (D-181). No way of using it sends anything.
+    const button = t.page.getByRole("button", { name: "تأیید انتشار" });
+    await button.click();
+    await button.dblclick();
+    await button.press("Enter");
+    await button.press("Space");
+    await button.evaluate((el) => { el.click(); el.closest("form")?.requestSubmit(); });
+    // Neither does another page of the panel.
+    await t.page.locator('main a[href="/marketplace/opportunities"]').click();
+    await t.page.getByRole("link", { name: "رفتن به همان صفحه" }).click();
+    await t.page.waitForURL(`**/marketplace/opportunities/${ID}`);
+    await t.sees(UNKNOWN);
+    await t.page.waitForTimeout(500);
+    expect(t.count(`POST ${OPP}/approve`) === 1, "no repeat before the state was read");
+    expect((await t.page.getByRole("button", { name: "بررسی کردم" }).count()) === 0, "no confirmation before the state was read");
   });
+{
+  let release;
+  const slow = new Promise((resolve) => { release = () => resolve([200, {}]); });
+  await scenario("KYC: a slow command of another page blocks one attempt, says so, and does not lock the page", `/marketplace/opportunities/${ID}`,
+    { ...market([opportunity]), [`POST ${OPP}/approve`]: [() => slow], [`GET ${KYC}`]: [kycCase("under_review")], [`POST ${KYC}/decision`]: [[200, {}]] },
+    async (t) => {
+      await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+      await t.page.evaluate((url) => window.next.router.push(url), `/identity/kyc/cases/${ID}`); // the page is left, not reloaded
+      await t.sees("s***@example.invalid");
+      await decide(t);
+      await t.sees("درخواست قبلی هنوز در حال ارسال است و این درخواست ارسال نشد.");
+      expect(t.count(`POST ${KYC}/decision`) === 0, "nothing sent");
+      expect((await t.page.locator("main textarea").inputValue()) === "synthetic reason", "the reason is kept");
+      const confirm = t.page.getByRole("button", { name: "تأیید ثبت" });
+      expect(await confirm.isEnabled(), "the button is usable again");
+      const answered = t.page.waitForEvent("requestfinished", (r) => r.url().endsWith("/approve"));
+      release();
+      await answered;
+      await confirm.click();
+      await t.sees("تصمیم نهایی ثبت شد.");
+      expect(t.count(`POST ${KYC}/decision`) === 1 && t.count(`POST ${OPP}/approve`) === 1, "each command sent once");
+    });
+}
+const endedSession = (answers) => () => {
+  answers["GET /api/auth/me"] = [[401, { code: "UNAUTHORIZED" }]];
+  return [401, { code: "UNAUTHORIZED" }];
+};
+{
+  const COMP = `/api/marketplace/competitions/${ID}`;
+  const answers = {
+    "GET /api/marketplace/capabilities": [[200, { commands: { "competition.view": allowed, "offer.invalidate": allowed } }]],
+    [`GET ${COMP}`]: [[200, {
+      opportunityId: ID, title: "Synthetic cargo", priceUnit: "USD", quantityUnit: "t", quantityCap: "100", basePrice: "10", mode: "auction", transactionCurrency: "USD",
+      startTime: "2026-12-01T08:00:00Z", endTime: "2026-12-30T08:00:00Z", phase: "open", outcome: null, outcomeReason: null, holdReason: null, remainderRequestedQuantity: null,
+      serverTime: "2026-12-02T08:00:00Z", allocations: [], invoices: [],
+      ranking: [{ rank: 1, alias: "P-77", participantPartyId: ID, offerId: ID, score: "1", unitPrice: "12", quantity: "100", submissionTime: "2026-12-02T08:00:00Z", registrationNumber: "SYN-1", automatic: false }],
+    }]],
+  };
+  answers[`POST ${COMP}/offers/${ID}/invalidate`] = [endedSession(answers)];
+  await scenario("competition: without a session the typed text stays and no record does", `/marketplace/competitions/${ID}`, answers, async (t) => {
+    await t.sees("Synthetic cargo");
+    await t.page.getByRole("button", { name: "ابطال", exact: true }).click();
+    await t.page.getByLabel("دلیل ابطال").fill("synthetic reason");
+    await t.page.getByLabel("اثر بر محاسبات").fill("synthetic impact");
+    await t.page.getByRole("button", { name: "ثبت ابطال" }).click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    expect(!/Synthetic cargo|P-77|SYN-1/.test(await t.text()), "no title, participant or offer");
+    expect((await t.page.locator("main table").count()) === 0, "no table");
+    expect((await t.page.getByLabel("دلیل ابطال").inputValue()) === "synthetic reason", "the text is kept");
+  });
+}
+{
+  const answers = market([opportunity]);
+  answers[`POST ${OPP}/approve`] = [endedSession(answers)];
+  await scenario("marketplace: without a session and typed text the page shows only the notice", `/marketplace/opportunities/${ID}`, answers, async (t) => {
+    const approve = t.page.getByRole("button", { name: "تأیید انتشار" });
+    await approve.click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    await approve.waitFor({ state: "hidden" });
+    expect(!(await t.text()).includes("Synthetic"), "no record");
+  });
+}
+const CONFIG = "/api/config/overview";
+const PUBLISH = "/api/config/publications";
+const draft = {
+  draftId: ID, settingKey: "publishing.daily_limit", value: 7, note: null, status: "approved", revision: 2, createdBy: "author", authorIds: ["author"],
+  createdAt: "2026-12-01T08:00:00Z", updatedAt: "2026-12-01T08:00:00Z", baseVersionNo: 0, publishedConfigVersionId: null, approvalValid: true,
+  decision: { approverId: "approver", decision: "approved", justification: null, decidedAt: "2026-12-01T09:00:00Z", draftRevision: 2 },
+};
+const configuration = [200, {
+  settings: [{ key: "publishing.daily_limit", category: "publishing", type: "integer", unit: "count", labelEn: "Synthetic limit", labelFa: "سقف نمونه", min: 0, consumers: [], decisions: [], status: "approved" }],
+  current: { configVersionId: null, versionNo: 0, publishedAt: null, publishedBy: null, entries: [] },
+  consumers: [], drafts: [draft], actors: {}, me: { id: "publisher", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
+}];
+const publishDraft = async ({ page }) => {
+  const box = page.getByRole("checkbox", { name: "انتخاب برای انتشار" });
+  if (!(await box.isChecked())) await box.check();
+  await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).click();
+  await page.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
+};
+for (const [name, url, answers, send] of [
+  ["KYC", `/identity/kyc/cases/${ID}`, (refusal) => ({ [`GET ${KYC}`]: [kycCase("under_review"), refusal, kycCase("approved")], [`POST ${KYC}/decision`]: ["lost"] }), decide],
+  ["marketplace", `/marketplace/opportunities/${ID}`, (refusal) => market([opportunity, refusal, opportunity]), (t) => t.page.getByRole("button", { name: "تأیید انتشار" }).click()],
+  ["configuration", "/system/configuration?tab=drafts", (refusal) => ({ [`GET ${CONFIG}`]: [configuration, refusal, configuration], [`POST ${PUBLISH}`]: ["lost"] }), (t) => publishDraft(t)],
+]) {
+  for (const status of [403, 404]) {
+    await scenario(`${name}: a read refused with ${status} does not settle an unknown outcome`, url, answers([status, { code: status === 403 ? "FORBIDDEN" : "NOT_FOUND" }]),
+      async (t) => {
+        await send(t);
+        await t.sees("وضعیت تازه خوانده نشد");
+        const hold = t.page.locator("[data-command-hold]");
+        expect((await hold.getAttribute("data-command-hold")) === "unknown", "still unknown");
+        expect((await t.page.getByRole("button", { name: "بررسی کردم" }).count()) === 0, "no confirmation without a state");
+        await t.page.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+        await t.page.getByRole("button", { name: "بررسی کردم" }).waitFor();
+        expect(t.sent.filter((k) => k.startsWith("POST")).length === 1, "sent once");
+      });
+  }
+}
 await scenario("marketplace: after a successful read the warning stays and a repeat is the operator's choice", `/marketplace/opportunities/${ID}`,
   market([opportunity]),
   async (t) => {
@@ -151,7 +265,61 @@ await scenario("marketplace: after a successful read the warning stays and a rep
     expect(t.count(`GET ${OPP}`) >= 2, "the state was read again");
     await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
     await t.page.waitForTimeout(500);
-    expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat");
+    expect(t.count(`POST ${OPP}/approve`) === 1, "not before the operator confirmed the review");
+    await t.page.getByRole("button", { name: "بررسی کردم" }).click();
+    await t.page.getByRole("button", { name: "تأیید انتشار" }).dblclick();
+    await t.page.waitForTimeout(500);
+    expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat, once per decision");
+  });
+
+for (const [name, answer, own] of [
+  ["not confirmed", [503, { code: "PUBLICATION_OUTCOME_UNKNOWN" }], "نتیجهٔ انتشار تأیید نشد"],
+  ["published without its drafts", [500, { code: "PUBLICATION_STATE_INCONSISTENT" }], "دوباره منتشر نکنید"],
+  ["no answer", "lost", "نتیجه تأیید نشد"],
+]) {
+  await scenario(`configuration: ${name}, held until it is read and confirmed`, "/system/configuration?tab=drafts",
+    { [`GET ${CONFIG}`]: [configuration, [503, {}], configuration], [`POST ${PUBLISH}`]: [answer, [200, { versionNo: 1 }]] },
+    async (t) => {
+      await publishDraft(t);
+      await t.sees(own);
+      await t.sees("وضعیت تازه خوانده نشد");
+      expect(!NOTHING_CHANGED.test(await t.text()), "no claim that nothing changed");
+      await publishDraft(t);
+      await t.sees("این درخواست ارسال نشد");
+      // Neither another tab of the page nor another form lifts the hold.
+      await t.page.getByRole("tab", { name: "تنظیمات" }).click();
+      await t.page.getByRole("tab", { name: /^پیش‌نویس‌ها/ }).click();
+      await t.page.getByRole("button", { name: "پس‌گرفتن" }).click();
+      expect(t.sent.filter((k) => k.startsWith("POST")).length === 1, "one command only");
+      await t.page.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+      const confirm = t.page.getByRole("button", { name: "بررسی کردم" });
+      await confirm.waitFor();
+      expect(t.count(`POST ${PUBLISH}`) === 1, "nothing is sent again by itself");
+      await confirm.click();
+      await publishDraft(t);
+      await t.sees("نسخهٔ جدید منتشر شد");
+      expect(t.count(`POST ${PUBLISH}`) === 2, "the operator may publish the same drafts again");
+    });
+}
+await scenario("configuration: a refusal before the publication holds nothing", "/system/configuration?tab=drafts",
+  { [`GET ${CONFIG}`]: [configuration], [`POST ${PUBLISH}`]: [[503, { code: "PUBLICATION_LOCK_UNAVAILABLE" }]] },
+  async (t) => {
+    await publishDraft(t);
+    await t.sees("انتشار آغاز نشد");
+    expect((await t.page.locator("[data-command-hold]").count()) === 0, "no hold");
+  });
+await scenario("configuration: a stale revision reads the draft again and cannot overwrite it", "/system/configuration?tab=drafts",
+  { [`GET ${CONFIG}`]: [configuration], [`POST /api/config/drafts/${ID}/edit`]: [[409, { code: "DRAFT_CHANGED" }]] },
+  async (t) => {
+    await t.page.getByRole("button", { name: "ویرایش" }).click();
+    const reads = t.count(`GET ${CONFIG}`);
+    await t.page.locator("main form").getByRole("textbox").first().fill("9");
+    await t.page.locator("main form button[type=submit]").click();
+    await t.sees("این پیش‌نویس توسط فرد دیگری تغییر کرده است");
+    await t.page.waitForTimeout(300);
+    expect(t.count(`GET ${CONFIG}`) === reads + 1, "the drafts were read again");
+    expect((await t.page.locator("main form").getByRole("textbox").first().inputValue()) === "9", "the typed value is kept");
+    expect((await t.page.locator("[data-command-hold]").count()) === 0, "no hold");
   });
 
 await browser.close();

@@ -2557,3 +2557,23 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+
+### D-181 — Typed form input after a session ends
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "TASK16 revised plan approval", §2: "I approve D-181 as the authoritative decision identifier for secure form-input preservation after session expiration")
+- **Decision:** applies to the Admin Panel and the Main PWA.
+  1. Eligible, non-sensitive input that was not sent may stay in volatile page or application memory after the session ended.
+  2. It is never written to browser storage: no localStorage, sessionStorage, IndexedDB, cookies or URL.
+  3. Passwords, OTP codes, tokens, sensitive identity information and document attachments are never kept.
+  4. An expired session never appears authenticated. Signing in again is explicit.
+  5. Before the input may be sent again, the same user or operator, the current permissions and the current state of the resource are verified.
+  6. Kept input is cleared on explicit sign-out, a change of account, closing the page or a failed authorization.
+  7. No command is ever repeated automatically. An unknown outcome is reconciled with the authoritative state before the user may repeat the command.
+  8. Where a full navigation destroys the memory, the input is lost. That is a known limit, not a reason for persistent storage or another sign-in flow.
+- **Implementation notes (not part of the decision):** a form opts in with `useKeepsTypedText`; the pages are held by `admin/src/lib/admin-command.ts` and `frontend/src/lib/auth/sessionHold.ts`. Signing in happens in a new tab, because a navigation in the same tab would destroy the memory. In Main only the opportunity form, the offer form and the automatic-bidding form opt in. Identity verification, registration, sign-in and recovery do not, on purpose (item 3).
+- **Known limits of the implementation (not part of the decision):** the hold after an unknown outcome is memory of one browser tab. A reload, or another tab of the same operator, does not have it. In the Admin Panel it covers the marketplace, KYC and configuration commands; permission grants and the SMTP and Finnotech settings are sent outside it.
+- **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
+- **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
+- **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.

@@ -9,6 +9,7 @@ import {
   requestUsernameRecovery,
 } from "@/lib/auth/api";
 import { Alert } from "@/components/ui/Alert";
+import fieldStyles from "@/components/ui/Field.module.css";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { toLatinDigits } from "@/lib/validation/iran";
@@ -71,8 +72,8 @@ export default function RecoverUsernamePage() {
       ) : null}
       {outcome === "support" ? (
         <Alert tone="warning" title={t("auth:usernameSupportTitle")}>
-          <p style={{ margin: 0 }}>{t("auth:usernameSupportBody")}</p>
-          <p style={{ marginBlockStart: "0.75rem", marginBlockEnd: 0 }}>
+          <p>{t("auth:usernameSupportBody")}</p>
+          <p>
             <Link href="/auth/support">{t("auth:openSupport")}</Link>
           </p>
         </Alert>
@@ -84,7 +85,7 @@ export default function RecoverUsernamePage() {
       ) : null}
       {!outcome ? (
         <form onSubmit={onSubmit} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className={fieldStyles.stack}>
             <TextField
               id="recover-username-mobile"
               label={t("auth:recoverUsernameMobile")}

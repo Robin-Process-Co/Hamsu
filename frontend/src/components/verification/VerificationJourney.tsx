@@ -12,6 +12,7 @@ import {
   submitVisualKyc,
   type SessionMeResponse,
 } from "@/lib/auth/api";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { Alert } from "@/components/ui/Alert";
@@ -111,8 +112,8 @@ export function VerificationJourney() {
 
   const step = journey.steps.find((s) => s.id === selected) ?? journey.steps[0];
   const index = journey.steps.indexOf(step);
-  const previous = journey.steps[index - 1];
-  const following = journey.steps[index + 1];
+  const previous = journey.steps[index - 1] ?? null;
+  const following = journey.steps[index + 1] ?? null;
 
   return (
     <div className={styles.page}>
@@ -183,24 +184,39 @@ export function VerificationJourney() {
 
           <StepPanel key={step.id} me={me} step={step} journey={journey} reload={session.reload} onAdvance={advance} onGoTo={(id) => choose(id)} />
 
-          <nav className={styles.stepNav} aria-label={t("verification:journey.stepNavLabel")}>
-            {previous ? (
-              <Button variant="tertiary" onClick={() => choose(previous.id)}>
-                <IconArrowForward decorative className={styles.backIcon} />
-                {t("verification:journey.previous")}
-              </Button>
-            ) : <span />}
-            {following ? (
-              <Button variant="tertiary" onClick={() => choose(following.id)}>
-                {t("verification:journey.next")}
-                <IconArrowForward decorative className={styles.forwardIcon} />
-              </Button>
-            ) : null}
-          </nav>
+          <StepNav previous={previous} following={following} onView={(id) => choose(id)} />
         </section>
       </div>
       <p className={styles.participation}>{t("verification:participationNote")}</p>
     </div>
+  );
+}
+
+/**
+ * Changes which step is shown, nothing else. The wording says "view", and a next step that cannot be
+ * done now says so, so that opening it does not look like progress.
+ */
+export function StepNav({ previous, following, onView }: { previous: JourneyStep | null; following: JourneyStep | null; onView: (id: StepId) => void }) {
+  const { t } = useTranslation(["verification"]);
+  const closed = following?.state === "locked" || following?.state === "provider_unavailable";
+  return (
+    <nav className={styles.stepNav} aria-label={t("verification:journey.stepNavLabel")}>
+      {previous ? (
+        <Button variant="tertiary" onClick={() => onView(previous.id)}>
+          <IconArrowForward decorative className={styles.backIcon} />
+          {t("verification:journey.viewPrevious")}
+        </Button>
+      ) : <span />}
+      {following ? (
+        <Button variant="tertiary" onClick={() => onView(following.id)}>
+          <span>
+            {t("verification:journey.viewNext")}
+            {closed ? ` (${t(`verification:journey.state.${following.state}`)})` : null}
+          </span>
+          <IconArrowForward decorative className={styles.forwardIcon} />
+        </Button>
+      ) : null}
+    </nav>
   );
 }
 
@@ -256,7 +272,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
 
   function errorText(err: unknown): string {
     if (err instanceof VerificationRequestError) {
-      if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace("/auth/login?expired=1");
+      if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace(signInPath());
       return t(`verification:error.${err.code}`, { defaultValue: t("verification:error.default") });
     }
     return t("verification:error.default");
