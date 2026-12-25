@@ -533,7 +533,7 @@ def first_password_of_super_admin(values):
         try:  # The session that this opened.
             ask('k delete "sessions/$2" -r "$1" >/dev/null 2>&1', json.loads(out)["session_state"])
         except (Failed, KeyError):
-            pass
+            return "accepted, and its session is still open"
         return "accepted"
     if "not fully set up" in out:
         return "accepted"
@@ -584,9 +584,13 @@ def verify():
 
     def settings(service, wanted):
         def same():
-            present = settings_of(service)[0] if running(service) else wanted
+            present = settings_of(service)[0]
             return all(present.get(k) == v for k, v in wanted.items())
-        check(f"{service} runs with these settings", same)
+        try:
+            if running(service):
+                check(f"{service} runs with these settings", same)
+        except Failed:
+            results[f"{service} runs with these settings"] = False
 
     def database(name, service, role, _):
         login(name, lambda v: database_accepts(service, role, v), public)

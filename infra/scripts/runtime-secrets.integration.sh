@@ -139,7 +139,7 @@ printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_P
   $k update realms/hamsu-admin --config /tmp/c -s bruteForceProtected=true -s failureFactor=5 -s waitIncrementSeconds=600
   $k set-password --config /tmp/c -r hamsu-admin --username hamsuadmin --new-password another-synthetic-value
   $k create users --config /tmp/c -r master -s username=unknown -s enabled=true
-  $k create clients --config /tmp/c -r hamsu-admin -s "clientId=made-on-$(hostname)" -s serviceAccountsEnabled=true' >/dev/null 2>&1
+  $k create clients --config /tmp/c -r hamsu-admin -s "clientId=made-by-$$" -s serviceAccountsEnabled=true' >/dev/null 2>&1
 # The realm locks an account after five of them.
 failures() {
   printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
@@ -154,7 +154,7 @@ is "a refusal is not asked for again" "refused, 1" "$(run --verify >/dev/null; f
 printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
   $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null
   $k set-password --config /tmp/c -r hamsu-admin --username hamsuadmin --new-password a-third-synthetic-value
-  for i in 1 2 3 4 5 6; do KC_CLI_PASSWORD=wrong $k config credentials --config /tmp/w --server http://localhost:8080 --realm hamsu-admin --user hamsuadmin </dev/null; done' >/dev/null 2>&1
+  for i in 1 2 3 4 5 6; do KC_CLI_PASSWORD=wrong $k config credentials --config /tmp/w --server http://localhost:8080 --realm hamsu-admin --user hamsuadmin </dev/null; done' >/dev/null 2>&1 || true
 sleep 2
 is "a locked account is not taken for a refusal" "unknown, too many failed sign-ins" "$(run --verify >/dev/null; first)"
 printf '%s\nACL SETUSER default >another-value\n' "$(value REDIS_PASSWORD)" | $COMPOSE exec -T redis sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli' >/dev/null
