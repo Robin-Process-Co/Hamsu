@@ -176,8 +176,9 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
-            # Every financial capability stays off in what this release would start. The file sync deletes
-            # nothing, so for an older revision these scripts are the ones of the last release.
+            # Every financial capability is off in what runs and in what this release would start; a
+            # service with one on is stopped and the release refused. The file sync deletes nothing, so
+            # for an older revision these scripts are the ones of the last release.
             if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
@@ -233,6 +234,14 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            # hold:begin
+            # From the first change until the last check no financial service runs an older revision, and
+            # none runs at all after a run that ends early. Step 3b starts them again. If this shell is
+            # killed without a chance to run the trap, the next release finds and contains what is left.
+            finished=0
+            trap '[[ "$finished" == 1 ]] || bash infra/scripts/release-readiness.sh --hold </dev/null || echo "HOLD NOT CONFIRMED: see runbook 1.15"' EXIT
+            bash infra/scripts/release-readiness.sh --hold </dev/null
+            # hold:end
             $COMPOSE up -d postgres redis postgres-admin
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
@@ -327,7 +336,8 @@ jobs:
             done
             if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
             bash infra/scripts/postdeploy-verify.sh
-            if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh --switches </dev/null; fi
+            bash infra/scripts/release-readiness.sh --after "${{ needs.authorize.outputs.sha }}" </dev/null
+            finished=1
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"

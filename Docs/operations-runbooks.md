@@ -459,14 +459,28 @@ No external alert channel exists yet, so these events are visible in container l
 
 **Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
 1. CI and dependency checks of that SHA, then the environment policy.
-2. File sync, then `infra/scripts/release-readiness.sh`: it stops the release if the configuration sets any `FINANCIAL_*` switch or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths, and names running containers that have a switch on. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
+2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
    - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
-3. Identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
-4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --switches` then fails the run if an application container has a financial switch on or cannot be read.
+3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA.
+4. Kong with the declarative file of the SHA, the edge, the provisioning scripts, and the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
    - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
 
 Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
+
+**Financial hold.** `competition-service` and `contract-service` are the services that create or move financial records. The release stops them before its first change and starts them again from the new commit; if the run ends early for any reason, they are stopped again and stay stopped, also after a restart of the server. Stopping removes nothing: records, scheduled work, unsent events and queues wait unchanged. Competitions do not close and no invoice is issued meanwhile; overdue work runs after the start.
+
+| Log line | Meaning | What to do |
+|---|---|---|
+| `release_state=consistent` | One revision runs everywhere, everything financial is off | Nothing |
+| `release_state=incomplete`, `contained … incomplete_release` | An earlier run did not finish, or a service is down. The financial services are stopped | The release goes on by itself. Nothing else |
+| `running service=… financial=on=…`, `contained … switched_on`, release refused | A container really ran with a financial capability on | 1. Do not start the service by hand. 2. Find out who set the value: the server `.env`, a Compose change, or a container started by hand. 3. Compare the invoice, payment and queue counts in the same log with the previous release; a difference is an incident for the owner, and nothing is corrected, replayed or deleted before a decision. 4. Remove the cause and dispatch the intended commit again. It finds the service stopped and replaces it |
+| `configuration does not keep …`, release refused | The new release would start with a value that is not approved | Remove it from the named service and dispatch again |
+| `FAIL` after the services were replaced, `contained … release_not_verified` or `release_in_progress` | The release did not finish | Correct the cause and dispatch the same commit again |
+| `still runs and could not be stopped`, `HOLD NOT CONFIRMED` | The hold is not in place | Highest urgency: `docker stop` the containers of the two services on the host, then dispatch again |
+| `after=PASS` | The release is complete | Nothing |
+
+The connection to the server can be cut so hard that the run cannot set the hold at its end. Before step 3 has started the services from the new commit they are stopped anyway. After it they run the new commit with the checked configuration; the next release detects a mixed state. A run without `after=PASS` is therefore never a completed release: dispatch it again.
 
 **Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
 - **Preferred:** a forward fix through a pull request.

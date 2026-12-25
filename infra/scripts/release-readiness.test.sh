@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# release-readiness.sh and check-financial-switches.py against a real PostgreSQL and RabbitMQ. The
-# Compose command is a stand-in: it renders a file and runs node with the environment of a "container".
+# release-readiness.sh, its use in deploy-vps.yml and check-financial-switches.py against a real
+# PostgreSQL, a real RabbitMQ and a real Compose project whose services are idle node processes of the
+# image that the services use. Only the rendering of the configuration is a stand-in.
 # CI or an isolated Linux host.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 P="hamsu-ready-pg-$$"; Q="hamsu-ready-mq-$$"
 export DIR; DIR=$(mktemp -d)
-trap 'docker rm -f "$P" "$Q" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
+export PROJECT="hamsu-ready-$$"
+trap 'docker rm -f "$P" "$Q" >/dev/null 2>&1 || true; docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker rm -f >/dev/null 2>&1 || true; docker network rm "${PROJECT}_default" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 docker run -d --name "$P" -e POSTGRES_USER=root_ci -e POSTGRES_PASSWORD=server-secret-ci \
   postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae >/dev/null
 docker run -d --name "$Q" "$(sed -nE 's/^    image: (rabbitmq:.*)$/\1/p' "$ROOT/docker-compose.dev.yml")" >/dev/null
@@ -32,31 +34,37 @@ mq publish exchange=hamsu.domain routing_key=contract.test payload=message-conte
 for _ in $(seq 1 20); do docker exec "$Q" rabbitmqctl -q list_queues name messages | grep -q 'contract.events.1$' && break; sleep 1; done
 
 SERVICES=(identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel)
-cat >"$DIR/compose" <<'STUB'
-#!/usr/bin/env bash
-if [[ "$1" == config ]]; then exec cat "$DIR/config.json"; fi
-[[ "$1 $2" == "exec -T" && -f "$DIR/env-$3" ]] || exit 1
-mapfile -t vars <"$DIR/env-$3"; shift 3
-exec env "${vars[@]}" "$@"
-STUB
+printf '#!/usr/bin/env bash\nexec cat "$DIR/config.json"\n' >"$DIR/compose"
 chmod +x "$DIR/compose"
+NODE="$(sed -nE '1s/^FROM ([^ ]+).*/\1/p' "$ROOT/services/competition-service/Dockerfile")"
+A=$(printf 'a%.0s' {1..40}); B=$(printf 'b%.0s' {1..40})
+IDLE='process.on("SIGTERM",()=>process.exit());setInterval(()=>{},1e6)'
+# Arguments: service, revision, value of the switch in the container configuration, start command prefix.
+define() {
+  printf '{"services":{"%s":{"image":"%s","restart":"unless-stopped","labels":{"org.opencontainers.image.revision":"%s"},"environment":{"FINANCIAL_ONE_ENABLED":"%s"},"command":["sh","-c",%s]}}}' \
+    "$1" "$NODE" "$2" "$3" "$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1].replace("$", "$$")))' "${4:-}exec node -e '$IDLE'")" >"$DIR/$1.json"; }
+real() { local files=() s; for s in "${SERVICES[@]}"; do files+=(-f "$DIR/$s.json"); done; docker compose -p "$PROJECT" "${files[@]}" "$@"; }
+up() { real up -d "$@" >/dev/null 2>&1 || { echo "FAIL setup: up $*"; exit 1; }; }
+release() { local s; for s in "${SERVICES[@]}"; do define "$s" "$1" false; done; up; } # what a finished release leaves
+running() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1" | wc -l; }
 mkdir -p "$DIR/root/services/competition-service/src" "$DIR/root/services/contract-service/src" "$DIR/empty"
 echo 'const { FINANCIAL_ONE_ENABLED: on } = process.env;' >"$DIR/root/services/competition-service/src/a.ts"
 echo 'export const x = 1;' >"$DIR/root/services/contract-service/src/a.ts"
 config() { # competition environment, contract environment (JSON)
   printf '{"services":{"competition-service":{"environment":%s},"contract-service":{"environment":%s},"redis":{}}}' "$1" "$2" >"$DIR/config.json"; }
-good() { config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"","DB":"value-secret-ci"}' '{}'; for s in "${SERVICES[@]}"; do echo "FINANCIAL_ONE_ENABLED=false" >"$DIR/env-$s"; done; }
+good() { config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"","DB":"value-secret-ci"}' '{}'; }
 export HAMSU_ROOT="$DIR/root" COMPOSE="$DIR/compose" MAIN_PG="docker exec -i $P psql -U root_ci" RABBIT="docker exec $Q rabbitmqctl"
 SCRIPT="$ROOT/infra/scripts/release-readiness.sh"
-FAIL=0
+FAIL=0; ARGS=()
 has() { if grep -qxF "readiness: $1" "$DIR/log"; then echo "PASS $1"; else echo "FAIL missing: $1"; FAIL=1; fi; }
-refused() { local out; if out=$(bash "$SCRIPT" ${SCRIPT_ARG:-} 2>&1); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi
+refused() { local out; if out=$(bash "$SCRIPT" "${ARGS[@]}" 2>&1); then echo "FAIL $1: accepted"; FAIL=1; elif grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi
   if grep -q 'secret-ci' <<<"$out"; then echo "FAIL $1: a value was printed"; FAIL=1; fi; }
 state() { docker exec "$P" pg_dumpall -U root_ci | grep -v '^.\(un\)\?restrict' | sha256sum; docker exec "$Q" rabbitmqctl -q list_queues name messages messages_ready messages_unacknowledged | sort; }
 
-good; before=$(state)
+good; release "$A"; before=$(state)
 bash "$SCRIPT" 2>&1 | tee "$DIR/log"
-has "financial_switches configuration=off running_not_off=0"
+has "running switched_on=0 unreadable=0 not_running=0 revisions=${A:0:12}"
+has "release_state=consistent"
 has "database=opportunity state=migrated version=8 tables=3"
 has "database=config state=missing"
 has "database=contract state=empty version=none tables=0"
@@ -64,25 +72,76 @@ has "rows published_opportunities=1 opportunity_settings=0 opportunity_unsent_ev
 has "rows competitions=2 invoices=1 competition_settings=no_table competition_unsent_events=1"
 has "queue=contract.events messages=1"
 has "payment_queues=1 payment_bindings=1"
-has "PASS read_only=yes"
+has "PASS"
 if grep -qE 'secret-ci|content-ci|root_ci' "$DIR/log"; then echo "FAIL the log holds a value, a row or a message"; FAIL=1; else echo "PASS the log holds names and counts only"; fi
-if [[ "$(state)" == "$before" ]]; then echo "PASS nothing was changed"; else echo "FAIL something changed"; FAIL=1; fi
-# The server check does not read sources, so files that an earlier release left there do not matter.
-if [[ "$(bash "$SCRIPT" --switches | wc -l)" == 2 ]]; then echo "PASS --switches reads no fact"; else echo "FAIL --switches"; FAIL=1; fi
-
+if [[ "$(state)" == "$before" ]]; then echo "PASS no record and no message was changed"; else echo "FAIL something changed"; FAIL=1; fi
+if [[ "$(real ps -q --status running | wc -l)" == 8 ]]; then echo "PASS a consistent release is left alone"; else echo "FAIL a service was stopped"; FAIL=1; fi
 config '{"FINANCIAL_ONE_ENABLED":"true"}' '{}'; refused "a switch set to true" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"False-secret-ci"}' '{}'; refused "an ambiguous switch" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"false"}' '{"FINANCIAL_OTHER":"secret-ci"}'; refused "another financial setting" "contract-service: FINANCIAL_OTHER is not off"
 config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"600"}' '{}'; refused "an unapproved event retention" "EVENT_DEDUP_TTL_SECONDS has a value"
 echo '{}' >"$DIR/config.json"; refused "an empty configuration" "no service in the configuration"
-# In a running container: reported before the release, refused after it.
-running() { # name, expected line
-  local out; out=$(bash "$SCRIPT" 2>&1) || { echo "FAIL $1 stops the release before it: $out"; FAIL=1; }
-  if grep -qxF "readiness: running service=$2" <<<"$out"; then echo "PASS $1 is reported"; else echo "FAIL $1 is not reported"; FAIL=1; fi
-  SCRIPT_ARG=--switches refused "$1 after the release" "service=$2"; }
-good; echo "FINANCIAL_ONE_ENABLED=secret-ci" >"$DIR/env-contract-service"; running "a switch" "contract-service financial=on=FINANCIAL_ONE_ENABLED"
-good; echo "EVENT_DEDUP_TTL_SECONDS=600" >"$DIR/env-opportunity-service"; running "an event retention" "opportunity-service financial=on=EVENT_DEDUP_TTL_SECONDS"
-good; rm "$DIR/env-admin-panel"; running "a stopped container" "admin-panel financial=unreadable"
+# ---- What runs, and what happens to it ----
+is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
+stopped() { is "$1: the financial services are stopped" "0 0" "$(running competition-service) $(running contract-service)"; }
+passes() { # name, expected line, arguments
+  local out; if out=$(bash "$SCRIPT" "${@:3}" 2>&1) && grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi; }
+good
+# An old container keeps a switch although the configuration of the new release is off.
+define contract-service "$A" true; up contract-service; old=$(real ps -q contract-service)
+refused "an old container with a switch on" "contained service=contract-service reason=switched_on"
+stopped "after that"
+is "other services keep running" 1 "$(running opportunity-service)"
+is "the old container is kept for the investigation" "$old" "$(docker ps -aq --no-trunc --filter "id=$old")"
+is "no record and no message was changed by it" "$before" "$(state)"
+passes "the next dispatch may recover" "release_state=incomplete"
+stopped "until the release has finished"
+ARGS=(--after "$B"); refused "a stopped service is not a finished release" "is not running as intended"
+release "$B"; passes "the recovered release" "after=PASS services=8 revision=$B" --after "$B"
+ARGS=(--after "$A"); refused "another revision than the released one" "is not running as intended"; stopped "after that"
+ARGS=(--after main); refused "a revision that is no commit" "needs the full commit"
+# The value is set by the start command: the container configuration still says false.
+ARGS=(--after "$B"); release "$B"; define opportunity-service "$B" false 'export EVENT_DEDUP_TTL_SECONDS=600; '; up opportunity-service
+refused "a value set by the start command" "service=opportunity-service financial=on=EVENT_DEDUP_TTL_SECONDS"
+is "the service that had it is stopped" 0 "$(running opportunity-service)"; stopped "after that"
+# A second container of the same service, outside the current definition.
+ARGS=(); release "$B"
+docker run -d --label "com.docker.compose.project=$PROJECT" --label com.docker.compose.service=competition-service \
+  --label "org.opencontainers.image.revision=$B" -e FINANCIAL_ONE_ENABLED=secret-ci "$NODE" node -e "$IDLE" >/dev/null
+refused "a second container with a switch on" "service=competition-service financial=on=FINANCIAL_ONE_ENABLED"; stopped "after that"
+docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker rm -f >/dev/null
+# Two revisions: an earlier release stopped half way.
+release "$A"; define identity-service "$B" false; up identity-service
+passes "services of two revisions" "release_state=incomplete"; stopped "after that"
+is "identity-service keeps running" 1 "$(running identity-service)"
+# A container that never stays up cannot be read.
+release "$A"; define contract-service "$A" false 'exit 1; '; up contract-service
+passes "a service that keeps restarting" "service=contract-service financial=unreadable"; stopped "after that"
+# The hold itself.
+release "$A"; ARGS=(--hold)
+printf '#!/usr/bin/env bash\nif [[ "$1" == stop ]]; then exit 1; fi\nexec docker "$@"\n' >"$DIR/no-stop"; chmod +x "$DIR/no-stop"
+DOCKER="$DIR/no-stop" refused "a hold that does not take effect" "still runs and could not be stopped"
+# deploy-vps.yml: the lines between the marks, then a service comes back, then the run ends.
+mkdir -p "$DIR/host/infra"; ln -s "$ROOT/infra/scripts" "$DIR/host/infra/scripts"; ln -s "$ROOT/infra/security" "$DIR/host/infra/security"
+{ echo 'set -euo pipefail'; sed -n '/# hold:begin/,/# hold:end/p' "$ROOT/.github/workflows/deploy-vps.yml" | sed 's/^            //'
+  echo '[[ "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | wc -l)" == 6 ]] || echo "NOT HELD"; docker start $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT") >/dev/null; echo STARTED'
+} >"$DIR/begin"
+ending() { # name, how the run ends, running services afterwards
+  release "$A"; { cat "$DIR/begin"; echo "$2"; } >"$DIR/run"
+  local out; out=$(cd "$DIR/host" && bash "$DIR/run" 2>&1) || true
+  if grep -q STARTED <<<"$out" && ! grep -q 'NOT HELD' <<<"$out"; then echo "PASS $1: held from the first change"; else echo "FAIL $1: $out"; FAIL=1; fi
+  is "$1: services that run afterwards" "$3" "$(real ps -q --status running | wc -l)"; }
+ending "a step fails" 'false; finished=1' 6
+ending "the connection is cut" 'kill -HUP $$; sleep 5; finished=1' 6
+ending "the run is terminated" 'kill -TERM $$; sleep 5; finished=1' 6
+# Nobody reads the output any more: writing to the closed pipe must not keep the second service running.
+release "$A"; bash "$SCRIPT" --hold | true || true
+stopped "a hold without a reader"
+ending "the run finishes" 'finished=1' 8
+is "deploy-vps ends the hold only after the last check" 'finished=1' \
+  "$(sed -n '/release-readiness.sh --after/{n;s/^ *//;p}' "$ROOT/.github/workflows/deploy-vps.yml")"
+is "no record and no message was changed by any of this" "$before" "$(state)"
+ARGS=(); release "$A"
 # The source check, as CI runs it.
 source_check() { # name, expected exit code, expected text, root
   local out rc=0; out=$(python3 "$ROOT/infra/security/check-financial-switches.py" --source "$4" <"$DIR/config.json" 2>&1) || rc=$?

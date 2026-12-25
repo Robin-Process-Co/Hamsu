@@ -1,43 +1,125 @@
 #!/usr/bin/env bash
-# What a financial release must know about this host. Authorized Linux host or CI; read-only.
+# Keeps financial processing off before, during and after a release. Authorized Linux host or CI.
 #
-#   release-readiness.sh             before a release changes anything: configuration, then facts
-#   release-readiness.sh --switches  after the release: configuration and running containers
+#   release-readiness.sh               before a release changes anything
+#   release-readiness.sh --hold        when it starts to change things, and when it ends early
+#   release-readiness.sh --after SHA   the last step: every service runs SHA with everything off
 #
-# Every FINANCIAL_* switch must be off in the configuration that the release starts, server .env
-# included, and afterwards in every application container. Before the release the running containers
-# are only reported: a release that turns a switch off or replaces a stopped service must be possible.
-# Not covered: competition-service issues an invoice when a competition closes, and has no switch for
-# that. What keeps it from happening is that nobody may take part yet; the invoice count shows it.
+# What counts is what runs: the environment of the processes in every container of every application
+# service, containers left over from an earlier release included, not only the intended configuration.
+# "Off" means that no FINANCIAL_* value and no EVENT_DEDUP_TTL_SECONDS is set, "false" excepted.
+#
+# Containing a service stops its containers and nothing else: no container, record, message or queue is
+# removed, nothing is replayed, and "restart: unless-stopped" keeps it stopped. Work it had not finished
+# waits in the database and the broker. Only the next release starts it again, as a new container.
+#   - a service with something on is contained, and the release is refused. The next dispatch finds it
+#     stopped and may go on: that is the recovery, and dispatching it is a decision of a person.
+#   - services of different revisions, or a missing one, mean that an earlier release did not finish:
+#     the financial services are contained until this release has finished.
+# competition-service issues an invoice when a competition closes, and there is no switch for that.
+# Today it cannot happen because nobody may take part; stopping the service is what holds it back here.
 #
 # The other facts (databases, row counts, queues) are printed and decide nothing here. The migration
 # check of a release refuses what its migrations cannot take; the rest is for the person who releases.
 # A database or broker that cannot be read is an error. Deployment logs are public: names of this
-# repository and counts are printed, never a value, a message or a row.
-# Overridable for tests: COMPOSE, MAIN_PG, RABBIT.
+# repository, revisions and counts are printed, never a value, a message or a row.
+# Overridable for tests: COMPOSE, PROJECT, DOCKER, MAIN_PG, RABBIT.
 set -euo pipefail
 shopt -s inherit_errexit # a failed read inside $(...) must not become an empty answer
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+PROJECT="${PROJECT:-hamsu-dev}"
+DOCKER="${DOCKER:-docker}"
 MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
 RABBIT="${RABBIT:-$COMPOSE exec -T rabbitmq rabbitmqctl}"
+SERVICES=(identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel)
+FINANCIAL=(competition-service contract-service)
 fail() { echo "readiness: FAIL - $*" >&2; exit 1; }
 
-$COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py" \
-  || fail "the configuration does not keep every financial capability off"
-# Prints the names of the switches that are not off, inside the container; the values stay there.
-NOT_OFF='const e=process.env;process.stdout.write("on="+Object.keys(e).filter(k=>k.startsWith("FINANCIAL_")?!["","false"].includes(e[k]):k==="EVENT_DEDUP_TTL_SECONDS"&&e[k]!=="").join(","))'
-problems=0
-for service in identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel; do
-  state=$($COMPOSE exec -T "$service" node -e "$NOT_OFF" </dev/null 2>/dev/null) || state=unreadable
-  if [[ "$state" != "on=" ]]; then problems=$((problems + 1)); echo "readiness: running service=$service financial=$state"; fi
-done
-echo "readiness: financial_switches configuration=off running_not_off=$problems"
-if [[ "${1:-}" == --switches ]]; then
-  [[ "$problems" == 0 ]] || fail "a container does not run with every financial capability off"
-  exit 0
+# Every running or restarting container of a service, `compose run` and older ones included.
+containers() { $DOCKER ps -q --no-trunc --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"; }
+# Arguments: reason, services. Stops all of them before it prints anything: when the connection of the
+# release is gone, the first line of output ends this script.
+contain() {
+  local reason="$1" service id; shift
+  for service in "$@"; do
+    for id in $(containers "$service"); do $DOCKER stop "$id" >/dev/null 2>&1 || true; done
+  done
+  for service in "$@"; do
+    [[ -z "$(containers "$service")" ]] || fail "$service still runs and could not be stopped; stop it by hand before anything else"
+    echo "readiness: contained service=$service reason=$reason"
+  done
+}
+hold() { contain "$1" "${FINANCIAL[@]}"; }
+
+# Runs in the container and prints the names that are not off; the values stay there. It reads the
+# environment of each process: a start command can set what the container configuration does not show.
+NOT_OFF='const fs=require("fs"),on=new Set();let main=false;
+for(const p of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(p))continue;let t;try{t=fs.readFileSync("/proc/"+p+"/environ","utf8")}catch{continue}
+for(const l of t.split("\0")){const i=l.indexOf("="),k=l.slice(0,i),v=l.slice(i+1);if(p==="1"&&k==="PATH")main=true;
+if(k.startsWith("FINANCIAL_")?!["","false"].includes(v):k==="EVENT_DEDUP_TTL_SECONDS"&&v!=="")on.add(k)}}
+if(!main)process.exit(1);process.stdout.write("on="+[...on].sort().join(","))'
+effective() {
+  local i answer
+  for i in 1 2 3; do
+    if answer=$($DOCKER exec "$1" node -e "$NOT_OFF" </dev/null 2>/dev/null); then echo "$answer"; return; fi
+    sleep 1
+  done
+  echo unreadable
+}
+
+# Fills SWITCHED_ON, UNREADABLE and MISSING with services and REVISIONS with what runs.
+declare -A SWITCHED_ON=() UNREADABLE=() REVISIONS=()
+MISSING=()
+look() {
+  local service id ids state revision
+  for service in "${SERVICES[@]}"; do
+    ids=$(containers "$service")
+    if [[ -z "$ids" ]]; then MISSING+=("$service"); echo "readiness: running service=$service state=not_running"; continue; fi
+    for id in $ids; do
+      state=$(effective "$id")
+      revision=$($DOCKER inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$id")
+      REVISIONS["${revision:-none}"]=1
+      case "$state" in
+        on=) ;;
+        unreadable) UNREADABLE[$service]=1 ;;
+        *) SWITCHED_ON[$service]=1 ;;
+      esac
+      if [[ "$state" != "on=" ]]; then echo "readiness: running service=$service financial=$state"; fi
+    done
+  done
+  echo "readiness: running switched_on=${#SWITCHED_ON[@]} unreadable=${#UNREADABLE[@]} not_running=${#MISSING[@]} revisions=$(printf '%s\n' "${!REVISIONS[@]}" | cut -c1-12 | sort | paste -sd, -)"
+}
+configuration_off() { $COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py"; }
+
+case "${1:-}" in
+  "") ;;
+  --hold) hold release_in_progress; echo "readiness: hold=on"; exit 0 ;;
+  --after)
+    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || fail "--after needs the full commit of the release"
+    look
+    ok=1
+    configuration_off || ok=0
+    contain switched_on "${!SWITCHED_ON[@]}"
+    if [[ ${#SWITCHED_ON[@]} -gt 0 || ${#UNREADABLE[@]} -gt 0 || ${#MISSING[@]} -gt 0 || "${!REVISIONS[*]}" != "$2" ]]; then ok=0; fi
+    if [[ "$ok" == 0 ]]; then hold release_not_verified; fail "the release is not running as intended with every financial capability off"; fi
+    echo "readiness: after=PASS services=${#SERVICES[@]} revision=$2"
+    exit 0 ;;
+  *) fail "unknown option $1" ;;
+esac
+
+look
+refused=""
+contain switched_on "${!SWITCHED_ON[@]}"
+if [[ ${#SWITCHED_ON[@]} -gt 0 ]]; then refused="a service ran with a financial capability on; it is stopped now"; fi
+if [[ -n "$refused" || ${#UNREADABLE[@]} -gt 0 || ${#MISSING[@]} -gt 0 || ${#REVISIONS[@]} -ne 1 ]]; then
+  echo "readiness: release_state=incomplete"
+  hold incomplete_release
+else
+  echo "readiness: release_state=consistent"
 fi
+configuration_off || refused="${refused:+$refused; }the configuration does not keep every financial capability off"
 
 sql() { $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
 # Arguments: database, table, condition. "no_table" is not zero rows.
@@ -81,4 +163,5 @@ while read -r name messages; do
   if [[ -n "$name" ]]; then echo "readiness: queue=$name messages=$messages"; fi
 done <<<"$queues"
 echo "readiness: payment_queues=$(grep -c 'payment' <<<"$queues" || true) payment_bindings=$(awk -F'\t' '$1 != "" && $3 ~ /^(payment\.|#|\*)/' <<<"$bindings" | wc -l)"
-echo "readiness: PASS read_only=yes"
+[[ -z "$refused" ]] || fail "$refused"
+echo "readiness: PASS"
