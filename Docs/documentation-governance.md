@@ -2768,3 +2768,16 @@ This section records explicit product-owner decisions that amend documentation a
   5. Page visibility, read-only access, account eligibility, transactional access and business activation are reported separately. Visible pages do not mean an operational marketplace.
 - **Affected documents:** `main-menu.md` (M02 to M04, changed with the release); marketplace documentation; this Decision Log.
 - **Effect:** Authorizes page visibility only, not trading. Release follows the normal gates.
+
+### D-196 — Release A and release B approved
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-027: Release A and Release B Approved")
+- **Decision:**
+  1. Controlled merge and deployment are approved for release A (PRs #58, #64, #49, #70) and release B (PRs #66, #73, #62, #67, #63). A precedes B. #49 and #64 may leave draft when technically ready.
+  2. Every release gate applies to every pull request: latest `main`, CI and security checks, independent review, exact final commit, dependency, migration and contract safety, backup readiness, runtime configuration, controlled deployment and post-deployment verification. The approval bypasses none.
+  3. Deployment activates no business function. Merging #66 is not evidence that the broker problem is solved; the runtime result is verified.
+  4. Each pull request is reported with final reviewed commit, checks, review, merge commit, deployment, versions, runtime verification, acceptance and open defects, keeping MERGED, DEPLOYED, OPERATIONAL, BLOCKED and NOT TESTED apart.
+- **Affected documents:** `agent-coordination.md`; this Decision Log.
+- **Effect:** Authorizes the named releases only.
