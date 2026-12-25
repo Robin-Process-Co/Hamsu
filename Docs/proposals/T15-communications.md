@@ -291,6 +291,18 @@ Tests with a local fake of the documented answers: accepted with id; each error 
 | Magfa, account | which sender line is a service (not advertising) line, so codes 8, 27 and 33 do not stop operational alerts |
 | Finnotech | specification of `messaging:chapar:post`; specification of `finnotextInquiry` (named by the OTP page, not supplied); the response-code catalogue (console download); rate limits; whether an OTP line may carry operational text; unblocking the server's address |
 
+### 3A.6 Carried from PR #43 (PROPOSED, not approved)
+
+From `proposals/external-verification-and-messaging.md` on branch `docs/external-verification-and-messaging`; only what §3A does not already say.
+
+| Topic | Proposal |
+|---|---|
+| two lanes | authentication codes (identity-service: fixed template, no retry after a timeout, its own limits, code and text never stored) stay apart from operational messages (notification-service); notifications must not exhaust the code budget. Magfa for authentication codes needs an owner decision |
+| primary provider | owner-chosen configuration, not code. A switch only after `refused` or `unavailable`, never after `unknown`, and never the same code twice. Automatic provider failover is not decided |
+| credentials | one Vault path per provider, check-and-set writes, write-only Admin fields, version history without values, separate managing and reading roles, audit of every change. Managing them needs permission keys that do not exist |
+| adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
+| alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path (§3) |
+
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
 The 90-day baseline is approved for eligible keys (owner, 2026-12-25); no automatic rotation exists for any key. Retained backups must stay readable: an old key is retired only when no row and no restorable backup needs it.
