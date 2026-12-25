@@ -449,16 +449,16 @@ const switchedAccount = async (page) => {
   await notice("signed_out", 1);
   await page.evaluate(() => { window.firstOperatorPage = true; });
   server.username = "another.synthetic";
-  // While the new page is on its way, the old one must not show the first operator's records or text.
-  let shown = null;
-  await page.route((url) => url.pathname === "/", async (r) => {
-    if (r.request().isNavigationRequest()) shown = await page.locator(`${RECORDS}, main textarea`).filter({ visible: true }).count();
-    return r.fallback();
-  });
+  // The old page counts what it still shows at the moment it goes. A question from outside would wait for the new page.
+  await page.evaluate((records) => addEventListener("pagehide", () => {
+    const shown = [...document.querySelectorAll(`${records}, main textarea`)].filter((e) => e.checkVisibility());
+    sessionStorage.setItem("audit-shown", String(shown.length));
+  }), RECORDS);
   const left = page.waitForURL((url) => url.pathname === "/");
   await signInAgain(page, server);
   await left;
-  check(shown === 0, `nothing of the first operator while the page is left, got ${shown}`);
+  const shown = await page.evaluate(() => sessionStorage.getItem("audit-shown"));
+  check(shown === "0", `nothing of the first operator while the page is left, got ${shown}`);
   check(!(await page.evaluate(() => window.firstOperatorPage)), "a full load that drops the first operator's memory");
   const reason = await reopenForm(page, server);
   check((await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username)) === server.username, "the other account to be signed in");
