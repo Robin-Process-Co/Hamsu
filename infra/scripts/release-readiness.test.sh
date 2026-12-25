@@ -77,7 +77,8 @@ config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"600"}' '{}';
 echo '{}' >"$DIR/config.json"; refused "an empty configuration" "no service in the configuration"
 # In a running container: reported before the release, refused after it.
 running() { # name, expected line
-  if bash "$SCRIPT" 2>&1 | grep -qxF "readiness: running service=$2"; then echo "PASS $1 is reported"; else echo "FAIL $1 is not reported"; FAIL=1; fi
+  local out; out=$(bash "$SCRIPT" 2>&1) || { echo "FAIL $1 stops the release before it: $out"; FAIL=1; }
+  if grep -qxF "readiness: running service=$2" <<<"$out"; then echo "PASS $1 is reported"; else echo "FAIL $1 is not reported"; FAIL=1; fi
   SCRIPT_ARG=--switches refused "$1 after the release" "service=$2"; }
 good; echo "FINANCIAL_ONE_ENABLED=secret-ci" >"$DIR/env-contract-service"; running "a switch" "contract-service financial=on=FINANCIAL_ONE_ENABLED"
 good; echo "EVENT_DEDUP_TTL_SECONDS=600" >"$DIR/env-opportunity-service"; running "an event retention" "opportunity-service financial=on=EVENT_DEDUP_TTL_SECONDS"
