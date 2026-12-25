@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { HealthModule, setupOpenApi } from "@hamsu/shared";
-import { pingDb } from "./infra/db";
+import { closePool, pingDb } from "./infra/db";
 import { startWorkers } from "./workers";
 import { setAdminAuthority } from "./admin/authority";
 import { commandAuthority } from "./admin/command-authority";
@@ -25,9 +25,19 @@ async function bootstrap() {
       "Notification domain service. OpenAPI at /docs per architecture.md §10. Domain routes will be documented as implemented against notifications.md.",
   });
   const port = Number(process.env.PORT || 3005);
+  app.enableShutdownHooks();
   setAdminAuthority(commandAuthority);
   await app.listen(port, "0.0.0.0");
   console.log(JSON.stringify({ service: "notification-service", port, event: "listening" }));
-  startWorkers();
+  const stopWorkers = startWorkers();
+
+  const shutdown = async () => {
+    await stopWorkers();
+    await app.close();
+    await closePool();
+    process.exit(0);
+  };
+  process.once("SIGTERM", () => void shutdown());
+  process.once("SIGINT", () => void shutdown());
 }
 bootstrap();

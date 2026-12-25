@@ -1,13 +1,14 @@
 /** Real RabbitMQ: routing to the dedicated queue and dead-lettering. */
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
+import { keepConsumer } from "@hamsu/shared";
 import { test } from "../harness";
 import { syncEnvelope } from "../fixtures";
 import { startAlertConsumer } from "../../src/infra/amqp";
 import { parseSyncAlert } from "../../src/alerts/contract";
 
-async function until(check: () => Promise<boolean> | boolean): Promise<void> {
-  for (let i = 0; i < 100; i++) {
+async function until(check: () => Promise<boolean> | boolean, tries = 100): Promise<void> {
+  for (let i = 0; i < tries; i++) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -40,6 +41,72 @@ test("only the three alerts arrive; a bad one is dead-lettered and a failed one 
     assert.deepEqual(seen, ["config.sync_blocked"]);
   } finally {
     await stop();
+    await channel.deleteQueue(queue);
+    await channel.deleteQueue(`${queue}.dlq`);
+    await connection.close();
+  }
+});
+
+test("real broker: a connection closed while an alert is being handled ends no process, one new consumer takes over, stop leaves none", async () => {
+  const url = process.env.RABBITMQ_URL;
+  const management = process.env.RABBITMQ_MANAGEMENT_URL;
+  // A check that cannot run is a failure, not a pass.
+  if (!url || !management) throw new Error("RABBITMQ_URL and RABBITMQ_MANAGEMENT_URL are required");
+  const broker = new URL(url);
+  const authorization = `Basic ${Buffer.from(`${broker.username}:${broker.password}`).toString("base64")}`;
+  const name = `test consumer ${randomUUID()}`;
+  const listed = async () => {
+    const res = await fetch(`${management}/api/connections`, { headers: { authorization } });
+    assert.equal(res.status, 200);
+    return ((await res.json()) as { name: string; user_provided_name?: string }[]).filter((c) => c.user_provided_name === name);
+  };
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(url);
+  const channel = await connection.createConfirmChannel();
+  const queue = `test.alerts.${randomUUID()}`;
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown) => rejections.push(reason);
+  process.on("unhandledRejection", onRejection);
+  let entered = 0;
+  let handled = 0;
+  let release = () => undefined as void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let starts = 0;
+  let closed = 0;
+  const stop = keepConsumer(
+    (onClosed) => {
+      starts++;
+      return startAlertConsumer(url, async () => {
+        if (entered++ === 0) await held;
+        handled++;
+      }, { queue, retryPauseMs: 50, connectionName: name, onClosed: () => { closed++; onClosed(); } });
+    },
+    () => undefined,
+    100,
+  );
+  const publish = () => channel.publish("hamsu.domain", "config.sync_blocked", Buffer.from(JSON.stringify(syncEnvelope("config.sync_blocked"))), { persistent: true });
+  const consumers = async () => (await channel.checkQueue(queue)).consumerCount as number;
+  try {
+    // The management listing is refreshed every few seconds.
+    let connections: { name: string }[] = [];
+    await until(async () => (connections = await listed()).length === 1, 300);
+    publish();
+    await channel.waitForConfirms();
+    await until(() => entered === 1);
+    const removed = await fetch(`${management}/api/connections/${encodeURIComponent(connections[0].name)}`, { method: "DELETE", headers: { authorization } });
+    assert.equal(removed.status, 204);
+    await until(() => closed === 1, 300);
+    release();
+    // The unacknowledged alert comes again, to the one new consumer.
+    await until(() => handled >= 2, 300);
+    assert.deepEqual([starts, await consumers()], [2, 1]);
+    assert.deepEqual(rejections, []);
+    await stop();
+    await until(async () => (await consumers()) === 0);
+  } finally {
+    release();
+    await stop();
+    process.off("unhandledRejection", onRejection);
     await channel.deleteQueue(queue);
     await channel.deleteQueue(`${queue}.dlq`);
     await connection.close();

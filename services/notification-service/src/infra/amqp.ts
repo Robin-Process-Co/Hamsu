@@ -8,32 +8,59 @@ export const ALERT_QUEUE = "notification.config-sync";
 const DELIVERY_LIMIT = 1000;
 const RETRY_PAUSE_MS = 10_000;
 
+const CONNECT_TIMEOUT_MS = 10_000;
+
 /**
  * Consumes the synchronization alerts from this service's own durable queue, bound to the
  * three event names only. A message that breaks the contract is dead-lettered at once;
- * any other failure is retried. Reconnects when the broker connection is lost.
+ * any other failure is retried. Resolves to the close function; `onClosed` is told once
+ * when the channel is gone, and `keepConsumer` of the shared package then starts again.
  */
 export async function startAlertConsumer(
   url: string,
   handler: (envelope: unknown) => Promise<void>,
-  options: { queue?: string; retryPauseMs?: number } = {},
+  options: {
+    queue?: string;
+    retryPauseMs?: number;
+    onClosed?: () => void;
+    /** Shown by the broker for this connection. */
+    connectionName?: string;
+  } = {},
 ): Promise<() => Promise<void>> {
   const queue = options.queue ?? ALERT_QUEUE;
   const dlq = `${queue}.dlq`;
   const pause = options.retryPauseMs ?? RETRY_PAUSE_MS;
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  let stopped = false;
-  let connection: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-
-  const connect = async (): Promise<void> => {
-    connection = await amqp.connect(url);
-    connection.on("error", () => undefined);
-    connection.on("close", () => {
-      setConsumerConnected(false);
-      if (!stopped) reconnect();
-    });
+  const connection = await amqp.connect(url, {
+    timeout: CONNECT_TIMEOUT_MS,
+    ...(options.connectionName ? { clientProperties: { connection_name: options.connectionName } } : {}),
+  });
+  // Without a listener an "error" event of the connection or the channel ends the process.
+  connection.on("error", () => undefined);
+  try {
     const channel = await connection.createChannel();
+    channel.on("error", () => undefined);
+    let gone = false;
+    const onGone = () => {
+      if (gone) return;
+      gone = true;
+      setConsumerConnected(false);
+      // The broker may close the channel alone: its connection is closed too.
+      void connection.close().catch(() => undefined);
+      options.onClosed?.();
+    };
+    channel.on("close", onGone);
+    connection.on("close", onGone);
+    // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers
+    // what was not acknowledged; left uncaught, the rejection would end the process.
+    const settle = (answer: () => void) => {
+      try {
+        answer();
+      } catch {
+        /* channel closed: the message is redelivered */
+      }
+    };
     await channel.assertExchange(EXCHANGE, "topic", { durable: true });
     await channel.assertQueue(dlq, { durable: true });
     await channel.assertQueue(queue, {
@@ -46,7 +73,11 @@ export async function startAlertConsumer(
     for (const key of SYNC_EVENTS) await channel.bindQueue(queue, EXCHANGE, key);
     await channel.prefetch(1);
     await channel.consume(queue, async (message: { content: Buffer } | null) => {
-      if (!message) return;
+      if (!message) {
+        // The broker cancelled the consumer: close, so that the caller reconnects.
+        await connection.close().catch(() => undefined);
+        return;
+      }
       try {
         let envelope: unknown;
         try {
@@ -55,35 +86,22 @@ export async function startAlertConsumer(
           throw new ContractViolation("Message is not JSON");
         }
         await handler(envelope);
-        channel.ack(message);
+        settle(() => channel.ack(message));
       } catch (err) {
         const permanent = err instanceof ContractViolation;
         logInfo("notification-service", permanent ? "alert_dead_lettered" : "alert_retry", {
           error: String((err as Error).message).slice(0, 200),
         });
         if (!permanent) await new Promise((resolve) => setTimeout(resolve, pause));
-        channel.nack(message, false, !permanent);
+        settle(() => channel.nack(message, false, !permanent));
       }
     });
     setConsumerConnected(true);
-  };
-
-  function reconnect(): void {
-    setTimeout(() => {
-      if (stopped) return;
-      connect().catch((err) => {
-        logInfo("notification-service", "alert_consumer_unavailable", { error: String(err.message).slice(0, 200) });
-        reconnect();
-      });
-    }, pause);
+  } catch (err) {
+    await connection.close().catch(() => undefined);
+    throw err;
   }
-
-  await connect().catch((err) => {
-    logInfo("notification-service", "alert_consumer_unavailable", { error: String(err.message).slice(0, 200) });
-    reconnect();
-  });
   return async () => {
-    stopped = true;
-    await connection?.close().catch(() => undefined);
+    await connection.close().catch(() => undefined);
   };
 }

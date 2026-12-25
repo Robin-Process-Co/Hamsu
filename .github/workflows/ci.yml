@@ -586,6 +586,8 @@ jobs:
         image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
         ports:
           - 5672:5672
+          # Management API, used by one test to close a connection from outside.
+          - 15672:15672
         options: >-
           --health-cmd "rabbitmq-diagnostics -q ping"
           --health-interval 10s
@@ -628,6 +630,7 @@ jobs:
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/notification
           RABBITMQ_URL: amqp://guest:guest@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - run: npm run build -w @hamsu/notification-service
       - name: Independent monitor evaluation (synthetic answers)
         run: node --test infra/scripts/notification-monitor.test.mjs
