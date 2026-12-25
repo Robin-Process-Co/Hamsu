@@ -54,6 +54,8 @@ test("event consumer, real broker: one connection at a time; a connection closed
   let hold: { id: string; entered: () => void; release: Promise<void> } | null = null;
   let starts = 0;
   let closed = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let consumerChannel: any = null;
   const errors: string[] = [];
   const start = (slowMs: number) => async (onClosed: () => void) => {
     starts++;
@@ -71,6 +73,7 @@ test("event consumer, real broker: one connection at a time; a connection closed
         },
       },
       onClosed: () => { closed++; onClosed(); },
+      onChannel: (channel) => { consumerChannel = channel; },
     });
   };
   let stop: (() => Promise<void>) | null = null;
@@ -110,6 +113,20 @@ test("event consumer, real broker: one connection at a time; a connection closed
     assert.ok(handled.includes(b.event_id));
     assert.deepEqual(rejections, []);
     assert.deepEqual(errors, []);
+
+    // 3b. The broker closes the channel alone (a lookup of a queue that does not exist is answered with a
+    //     channel close). The connection behind it is closed too, and one new consumer takes over.
+    const closedBefore = closed;
+    await consumerChannel.checkQueue(`missing-${run}`).then(() => assert.fail("the lookup should fail"), () => undefined);
+    await until("the consumer notices the closed channel", () => closed === closedBefore + 1);
+    await until("a new consumer is on the queue after the channel close", async () => starts === 3 && (await consumers()) === 1);
+    const d = event();
+    await publisher.publish(d);
+    await until("an event after the channel close is handled", () => handled.includes(d.event_id));
+    // The management listing is refreshed every few seconds: the old connection would still be listed if it were open.
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    assert.equal((await connectionsNamed(name)).length, 1, "exactly one connection of the consumer is open");
+    assert.deepEqual([starts, await consumers(), rejections.length, errors.length], [3, 1, 0, 0]);
 
     // 4. Stop closes the consumer.
     await stop();

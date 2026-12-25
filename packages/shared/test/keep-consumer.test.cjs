@@ -57,3 +57,13 @@ test("a consumer that is already gone when its start returns is closed, not kept
   assert.ok(starts >= 2 && closes === starts, `starts=${starts} closes=${closes}`);
   await stop();
 });
+
+test("a start that throws at once, before returning a promise, is reported and retried", async () => {
+  const errors = [];
+  let tries = 0;
+  const stop = keepConsumer(() => { if (++tries < 3) throw new Error(`sync ${tries}`); return Promise.resolve(async () => undefined); }, (err) => errors.push(err.message), 20);
+  await wait(120);
+  assert.deepEqual([tries, errors], [3, ["sync 1", "sync 2"]]);
+  await stop();
+});
+

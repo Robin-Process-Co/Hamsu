@@ -19,7 +19,9 @@ export function keepConsumer(
   let attempt: Promise<void> | null = null;
   const connect = (): Promise<void> => {
     if (stopped || current || attempt) return attempt ?? Promise.resolve();
-    attempt = (async () => {
+    // Begun on a later turn, so that `attempt` is assigned before anything can finish: a start
+    // that throws at once is then reported and retried like any other failure.
+    const mine: Promise<void> = Promise.resolve().then(async () => {
       let gone = false;
       const own: { close: () => Promise<void> } = { close: async () => undefined };
       try {
@@ -33,9 +35,10 @@ export function keepConsumer(
       } catch (err) {
         onError(err as Error);
       } finally {
-        attempt = null;
+        if (attempt === mine) attempt = null;
       }
-    })();
+    });
+    attempt = mine;
     return attempt;
   };
   void connect();

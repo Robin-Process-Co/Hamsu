@@ -2,6 +2,7 @@ import type { Envelope, Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
+const CONNECT_TIMEOUT_MS = 10_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Channel = any;
@@ -12,7 +13,11 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  const connection = await amqp.connect(url, connectionName ? { clientProperties: { connection_name: connectionName } } : undefined);
+  // A connect that never answers would otherwise hang its caller, and a shutdown waiting for it.
+  const connection = await amqp.connect(url, {
+    timeout: CONNECT_TIMEOUT_MS,
+    ...(connectionName ? { clientProperties: { connection_name: connectionName } } : {}),
+  });
   // Without a listener an "error" event of the connection or the channel ends the process.
   connection.on("error", () => undefined);
   const close = async () => {
@@ -92,6 +97,8 @@ export async function startConsumer(opts: {
   onClosed?: () => void;
   /** Shown by the broker for this connection. */
   connectionName?: string;
+  /** Test seam only: hands out the channel, so that a test can make the broker close it. */
+  onChannel?: (channel: Channel) => void;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
@@ -101,8 +108,11 @@ export async function startConsumer(opts: {
   onGone(() => {
     if (gone) return;
     gone = true;
+    // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
+    void close();
     opts.onClosed?.();
   });
+  opts.onChannel?.(channel);
   // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
   // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
   const settle = (answer: () => void) => {
