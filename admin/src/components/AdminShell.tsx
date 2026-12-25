@@ -30,7 +30,7 @@ import {
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
 import { hasTypedText, leaveHeldPage, useCommandHold } from "../lib/admin-command";
-import { announceSignOut, clearAdminAccess, useAdminAccess } from "../lib/use-admin-access";
+import { announceSignOut, clearAdminAccess, useAdminAccess, type AdminAccessPhase } from "../lib/use-admin-access";
 import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
 import { Button } from "./ui/Button";
@@ -88,7 +88,7 @@ function CloseIcon() {
 }
 
 type ShellAccess = {
-  phase: "loading" | "ready" | "error";
+  phase: AdminAccessPhase;
   username: string | null;
   permissions: readonly string[];
   isSingletonSuperAdmin: boolean;
@@ -577,7 +577,7 @@ export function AdminShellView(props: {
           ) : null}
           {/* A failed re-check hides an opened page but keeps it mounted, so typed text survives. Without a
               session the page is hidden too, unless it shows typed text; such a page hides its records itself. */}
-          <div className={styles.content} hidden={(access.phase === "error" && !props.landing) || (signedOut && !hasTypedText())}>
+          <div className={styles.content} hidden={access.phase === "leaving" || (access.phase === "error" && !props.landing) || (signedOut && !hasTypedText())}>
             {access.phase === "error" && !props.landing && !wasReady.current ? null : props.children}
           </div>
         </main>
