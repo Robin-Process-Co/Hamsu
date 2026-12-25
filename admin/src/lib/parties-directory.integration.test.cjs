@@ -35,6 +35,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { sessionCookieName, loadSession } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const {
@@ -274,10 +275,10 @@ async function seedIdentity(pool) {
 
 async function resetAdmin() {
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
 }
 
 async function seedSuperAdmin(state = "active") {
@@ -586,21 +587,12 @@ async function run() {
   }
 
   {
-    await query(`DROP TABLE admin_permission_grant`);
+    await ownerQuery(`ALTER TABLE admin_permission_grant RENAME TO admin_permission_grant_away`);
     const res = mockRes();
     await usersHandler(mockReq({ sessionId: sa.sessionId }), res);
     assert.equal(res.statusCode, 503);
     assert.equal(res.body.code, "PERMISSION_LOOKUP_FAILED");
-    await query(`
-      CREATE TABLE IF NOT EXISTS admin_permission_grant (
-        grant_id UUID PRIMARY KEY,
-        grantee_keycloak_user_id TEXT NOT NULL,
-        permission_key TEXT NOT NULL,
-        granted_by_keycloak_user_id TEXT NOT NULL,
-        granted_at TIMESTAMPTZ NOT NULL,
-        revoked_at TIMESTAMPTZ NULL
-      )
-    `);
+    await ownerQuery(`ALTER TABLE admin_permission_grant_away RENAME TO admin_permission_grant`);
   }
 
   {

@@ -22,7 +22,7 @@ function seal(p) {
 }
 (async () => {
   const id = randomUUID();
-  const client = new Client({ connectionString: process.env.ADMIN_DB_URL });
+  const client = new Client({ connectionString: require("fs").readFileSync(process.env.ADMIN_DB_URL_FILE, "utf8").trim() });
   await client.connect();
   await client.query(
     `INSERT INTO admin_login_challenge (

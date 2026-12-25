@@ -1,5 +1,5 @@
 import { type BrokerAccess, type BrokerLimits, createEventPublisher, type EventConsumerOptions, startEventConsumer } from "@hamsu/shared";
-import type { Envelope, Publisher } from "./outbox";
+import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
@@ -15,6 +15,35 @@ function access(): BrokerAccess {
 /** Publisher for the outbox poller: persistent messages, broker-confirmed (shared implementation). */
 export async function createPublisher(limits?: Partial<BrokerLimits>): Promise<{ publish: Publisher; close: () => Promise<void> }> {
   return createEventPublisher<Envelope>(access(), { limits });
+}
+
+/**
+ * Sends the pending outbox rows over one kept publisher. The publisher replaces its own connection
+ * after a failed or unconfirmed publish (`createEventPublisher`); a pass that fails throws, so the
+ * worker logs it, and the rows stay pending for the next pass.
+ */
+export function outboxSender(connectionName?: string): { tick: () => Promise<void>; close: () => Promise<void> } {
+  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
+  let opening: Promise<{ publish: Publisher; close: () => Promise<void> }> | null = null;
+  return {
+    tick: async () => {
+      if (!publisher) {
+        opening = createEventPublisher<Envelope>(access(), { connectionName });
+        try {
+          publisher = await opening;
+        } finally {
+          opening = null;
+        }
+      }
+      await publishPending(publisher.publish);
+    },
+    close: async () => {
+      // A connection attempt in progress is waited for and closed, so that none is left behind.
+      const last = publisher ?? (await opening?.catch(() => null)) ?? null;
+      publisher = null;
+      await last?.close().catch(() => undefined);
+    },
+  };
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;

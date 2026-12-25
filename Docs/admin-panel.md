@@ -74,7 +74,7 @@ Provide an assigned publication-review workspace for approval or rejection under
 
 The panel baseline also mentions assigned verification queues. The exact authority to decide identity-verification cases must follow the eligibility workflow and explicit permissions; publication approval alone does not establish KYC approval authority.
 
-The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity.
+The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity (Decision D-218). The count, roles and stages are Super Admin configuration (D-200).
 
 Organizers cannot approve their own opportunities (Decision D-018). Holding an additional approver or admin role on the same account does not create a self-approval exception. Approval routing and any automatic approval follow the publication workflow owner.
 
@@ -460,3 +460,8 @@ The primary document was searched and selected passages were retrieved; no page-
 Archive extraction encountered basename collisions. The administrative baseline was obtained through an extraction-provenance representation; an independent byte-level read of the archive member was not completed. Earlier conflicting retrieval summaries were not treated as additional requirements.
 
 `Final v4.9.pdf` was not independently inspected for this reproduction. `Downloads.zip`, loose numbered aliases, and previous replacement drafts were not used as canonical sources.
+
+## Platform controls approved and not yet implemented (D-204, D-205)
+
+- **Maintenance Mode:** Super Admin only; Persian and English announcement with preview, confirmation, history; blocks commencement of new competitions; runs no infrastructure operation.
+- **Invoice Issuance:** Super Admin only, under financial settings; independent of other switches; default disabled; pending obligations are preserved and reconciled explicitly.

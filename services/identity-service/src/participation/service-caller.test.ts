@@ -1,0 +1,75 @@
+/** Service caller of the participation context (D-163, D-172). Local key set; no database. */
+import { strict as assert } from "assert";
+import { generateKeyPairSync, sign, type KeyObject } from "crypto";
+import { createServer } from "http";
+import type { AddressInfo } from "net";
+import { HttpException } from "@nestjs/common";
+import { requireParticipationCaller } from "./service-caller";
+
+const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const ISSUER = "http://idp.test/realms/hamsu-services";
+const AUD = "hamsu-participation-read";
+const now = () => Math.floor(Date.now() / 1000);
+
+function token(claims: Record<string, unknown> = {}, key: KeyObject = a.privateKey, header: Record<string, unknown> = {}) {
+  const part = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const body = `${part({ alg: "RS256", kid: "a", ...header })}.${part({ iss: ISSUER, aud: AUD, azp: "svc-opportunity-service", exp: now() + 60, ...claims })}`;
+  return `Bearer ${body}.${sign("RSA-SHA256", Buffer.from(body), key).toString("base64url")}`;
+}
+
+async function outcome(authorization: string | undefined): Promise<string> {
+  try {
+    return await requireParticipationCaller(authorization);
+  } catch (err) {
+    if (!(err instanceof HttpException)) throw err;
+    return `${err.getStatus()} ${(err.getResponse() as { code: string }).code}`;
+  }
+}
+
+async function run() {
+  let fetches = 0;
+  const server = createServer((_req, res) => {
+    fetches += 1;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...a.publicKey.export({ format: "jwk" }), kid: "a", use: "sig" }] }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const jwks = `http://127.0.0.1:${(server.address() as AddressInfo).port}/certs`;
+
+  for (const k of ["PARTICIPATION_OIDC_ISSUER", "PARTICIPATION_JWKS_URL", "PARTICIPATION_AUDIENCE", "PARTICIPATION_CLIENTS"]) delete process.env[k];
+  assert.equal(await outcome(token()), "503 PARTICIPATION_CALLER_UNCONFIGURED", "nothing configured: everyone is refused");
+  Object.assign(process.env, {
+    PARTICIPATION_OIDC_ISSUER: ISSUER, PARTICIPATION_JWKS_URL: jwks, PARTICIPATION_AUDIENCE: AUD,
+    PARTICIPATION_CLIENTS: "svc-opportunity-service, svc-competition-service",
+  });
+
+  assert.equal(await outcome(token()), "svc-opportunity-service");
+  assert.equal(await outcome(token({ azp: "svc-competition-service", aud: ["other", AUD] })), "svc-competition-service");
+  const refused = "401 SERVICE_TOKEN_REJECTED";
+  assert.equal(await outcome(undefined), refused);
+  assert.equal(await outcome("Bearer nonsense"), refused);
+  assert.equal(await outcome(token({ iss: "http://idp.test/realms/hamsu-main" })), refused, "a user-realm token");
+  assert.equal(await outcome(token({ iss: "http://admin.test/realms/hamsu-admin" })), refused, "an Admin token");
+  assert.equal(await outcome(token({ aud: "hamsu-config-read" })), refused, "a token for another service");
+  assert.equal(await outcome(token({ exp: now() - 1 })), refused);
+  assert.equal(await outcome(token({ exp: undefined })), refused);
+  assert.equal(await outcome(token({ nbf: now() + 60 })), refused);
+  assert.equal(await outcome(token({}, b.privateKey)), refused, "a foreign signature");
+  assert.equal(await outcome(token({}, a.privateKey, { alg: "none" })), refused);
+  assert.equal(await outcome(token({}, a.privateKey, { alg: "HS256" })), refused);
+  assert.equal(await outcome(token({ azp: "hamsu-pwa" })), "403 SERVICE_CLIENT_REJECTED");
+  assert.equal(await outcome(token({ azp: undefined })), "403 SERVICE_CLIENT_REJECTED");
+  for (let i = 0; i < 5; i += 1) assert.equal(await outcome(token({}, a.privateKey, { kid: "unknown" })), refused);
+  assert.equal(fetches, 1, "unknown keys do not flood the issuer");
+
+  await new Promise((r) => server.close(r));
+  process.env.PARTICIPATION_JWKS_URL = jwks.replace("/certs", "/gone");
+  assert.equal(await outcome(token()), "503 SERVICE_KEYS_UNAVAILABLE");
+  console.log("service-caller.test.ts: ok");
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

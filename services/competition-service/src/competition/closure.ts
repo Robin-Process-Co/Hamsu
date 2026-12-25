@@ -282,7 +282,8 @@ async function allocateInitial(db: PoolClient, competition: Competition, clock: 
   if (!resolved.ok) {
     // The closed ranking and the closure record stay as they are; nothing is fabricated.
     await setHold(db, competition, resolved.hold);
-    await scheduleResume(db, competition, clock);
+    // Missing fee conditions can never be bound later (the V8 guard), so nothing retries.
+    if (competition.feeConditions) await scheduleResume(db, competition, clock);
     return;
   }
   const byId = new Map(offers.map((offer) => [offer.offerId, offer]));

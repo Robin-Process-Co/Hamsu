@@ -1,7 +1,7 @@
-import { readFileSync } from "fs";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 import type { EventHandler } from "./amqp";
+import { forgetServiceToken, serviceToken, ServiceTokenError } from "./service-token";
 import { unavailable } from "./errors";
 
 /**
@@ -38,46 +38,22 @@ export class ConfigSyncUnavailable extends Error {
   }
 }
 
-let tokenCache: { token: string; expiresAt: number } | null = null;
+const CONFIG_READ_SCOPE = "hamsu-config-read";
 
-/**
- * Service credential for config-service. Which identity provider issues it is a deployment
- * decision that is still open; until the three values are set, synchronization does not run.
- */
-async function serviceToken(): Promise<string> {
-  const tokenUrl = process.env.CONFIG_READ_TOKEN_URL;
-  const clientId = process.env.CONFIG_READ_CLIENT_ID;
-  const secretFile = process.env.CONFIG_READ_CLIENT_SECRET_FILE;
-  if (!tokenUrl || !clientId || !secretFile) throw new ConfigSyncUnavailable("CONFIG_SYNC_UNCONFIGURED", "Configuration synchronization is not configured");
-  if (tokenCache && tokenCache.expiresAt - 30_000 > Date.now()) return tokenCache.token;
-  let secret: string;
+/** Without the settings of the service identity, synchronization does not run. */
+async function configToken(): Promise<string> {
   try {
-    secret = readFileSync(secretFile, "utf8").trim();
-  } catch {
-    throw new ConfigSyncUnavailable("CONFIG_SYNC_UNCONFIGURED", "Configuration synchronization credential is not readable");
+    return await serviceToken(CONFIG_READ_SCOPE);
+  } catch (err) {
+    const configured = err instanceof ServiceTokenError && err.configured;
+    throw new ConfigSyncUnavailable(configured ? "CONFIG_TOKEN_UNAVAILABLE" : "CONFIG_SYNC_UNCONFIGURED", (err as Error).message);
   }
-  if (!secret) throw new ConfigSyncUnavailable("CONFIG_SYNC_UNCONFIGURED", "Configuration synchronization credential is empty");
-  let res: Response;
-  try {
-    res = await fetch(tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: secret, scope: "hamsu-config-read" }),
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch {
-    throw new ConfigSyncUnavailable("CONFIG_TOKEN_UNAVAILABLE", "The service credential could not be obtained");
-  }
-  const body = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number } | null;
-  if (!res.ok || !body?.access_token) throw new ConfigSyncUnavailable("CONFIG_TOKEN_UNAVAILABLE", "The service credential could not be obtained");
-  tokenCache = { token: body.access_token, expiresAt: Date.now() + Math.max(30, Number(body.expires_in) || 60) * 1000 };
-  return tokenCache.token;
 }
 
 async function call(path: string, init: { method: "GET" | "POST"; body?: unknown }): Promise<unknown> {
   const base = process.env.CONFIG_SERVICE_URL?.replace(/\/$/, "");
   if (!base) throw new ConfigSyncUnavailable("CONFIG_SYNC_UNCONFIGURED", "Configuration synchronization is not configured");
-  const token = await serviceToken();
+  const token = await configToken();
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
@@ -89,7 +65,7 @@ async function call(path: string, init: { method: "GET" | "POST"; body?: unknown
   } catch {
     throw new ConfigSyncUnavailable("CONFIG_SERVICE_UNAVAILABLE", "config-service did not answer");
   }
-  if (res.status === 401) tokenCache = null;
+  if (res.status === 401) forgetServiceToken(CONFIG_READ_SCOPE);
   if (!res.ok) throw new ConfigSyncUnavailable("CONFIG_SERVICE_REFUSED", `config-service answered ${res.status}`);
   return res.status === 204 ? null : res.json().catch(() => null);
 }

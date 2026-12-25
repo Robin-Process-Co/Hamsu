@@ -15,7 +15,7 @@ import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
 import { requireInvoiceDetailRead } from "../infra/financial-switches";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireParticipant, requireParty } from "../infra/identity";
+import { requireLeaving, requireParticipant, requireViewer } from "../infra/identity";
 import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, PayerInvoiceDetailDto, PayerInvoiceListDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -45,8 +45,8 @@ export class OffersController {
     @Query("cursor") cursor?: string,
     @Query("status") status?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMyOffers(actor.partyId, { limit, cursor, status });
+    const { viewer } = await requireViewer(headers);
+    return listMyOffers(viewer.partyId, { limit, cursor, status });
   }
 
   @Post()
@@ -85,7 +85,7 @@ export class OffersController {
   @ApiHeader({ name: "Idempotency-Key", required: true })
   @ApiResponse({ status: 409, type: ErrorDto })
   async withdraw(@Headers() headers: HeaderBag, @Body() body: OpportunityRefDto, @Res({ passthrough: true }) res: Response) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     const outcome = await runIdempotent(
       redisIdempotencyStore,
       {
@@ -115,7 +115,7 @@ export class OffersController {
   @Delete("automatic-bidding/:opportunityId")
   @ApiOperation({ summary: "Stop automatic bidding; the current offer is kept" })
   async stop(@Headers() headers: HeaderBag, @Param("opportunityId") opportunityId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return stopAutoBid(actor, requireUuid(opportunityId, "opportunityId"));
   }
 }
@@ -127,15 +127,15 @@ export class CompetitionsController {
   @Get(":id")
   @ApiOperation({ summary: "Competition parameters, state and server time", description: SESSION_NOTE })
   async state(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor, context } = await requireParty(headers);
-    return getCompetitionState(requireUuid(id, "id"), actor.partyId, context.participant.allowed);
+    const { viewer, context } = await requireViewer(headers);
+    return getCompetitionState(requireUuid(id, "id"), viewer.partyId, context.participant.allowed);
   }
 
   @Get(":id/ranking")
   @ApiOperation({ summary: "Anonymous ranking snapshot (alias only, Decision D-113)" })
   async ranking(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getRanking(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return getRanking(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Sse(":id/ranking/stream")
@@ -144,9 +144,9 @@ export class CompetitionsController {
     description: "Sends the current snapshot on connect and reconnect, then a snapshot after each committed change (D-074).",
   })
   async stream(@Headers() headers: HeaderBag, @Param("id") id: string): Promise<Observable<MessageEvent>> {
-    const { actor } = await requireParty(headers);
+    const { viewer } = await requireViewer(headers);
     const opportunityId = requireUuid(id, "id");
-    const first = await getRanking(opportunityId, actor.partyId);
+    const first = await getRanking(opportunityId, viewer.partyId);
     const heartbeatMs = Number(process.env.SSE_HEARTBEAT_MS || 15000);
     return new Observable<MessageEvent>((subscriber) => {
       subscriber.next({ type: "snapshot", data: first });
@@ -161,7 +161,7 @@ export class CompetitionsController {
         try {
           do {
             again = false;
-            subscriber.next({ type: "snapshot", data: await getRanking(opportunityId, actor.partyId) });
+            subscriber.next({ type: "snapshot", data: await getRanking(opportunityId, viewer.partyId) });
           } while (again);
         } catch {
           // The client reconnects and resyncs from a fresh snapshot.
@@ -191,8 +191,8 @@ export class CompetitionsController {
   @Get(":id/my-offer")
   @ApiOperation({ summary: "The caller's own offer, versions, rejections and automatic bidding" })
   async myOffer(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getMyOffer(actor.partyId, requireUuid(id, "id"));
+    const { viewer } = await requireViewer(headers);
+    return getMyOffer(viewer.partyId, requireUuid(id, "id"));
   }
 
   @Get(":id/allocations")
@@ -201,8 +201,8 @@ export class CompetitionsController {
     description: "A participant sees its own rows; the organizer sees all rows by alias. Provisional is not final.",
   })
   async allocations(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return listAllocations(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return listAllocations(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Post(":id/allocations/:allocationId/confirm")
@@ -217,7 +217,7 @@ export class CompetitionsController {
   @HttpCode(200)
   @ApiOperation({ summary: "Decline a provisional selection; the quantity goes to the next reserve (D-039)" })
   async decline(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return declineAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
   }
 }
@@ -246,8 +246,9 @@ export class InvoicesController {
     @Query("outstanding") outstanding?: string,
     @Query("invoiceNumber") invoiceNumber?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMyInvoices(actor.partyId, { limit, cursor, status, outstanding, invoiceNumber });
+    // Any signed-in account may ask; without a trading party nothing is its own, so the list is empty (D-195).
+    const { viewer } = await requireViewer(headers);
+    return listMyInvoices(viewer.partyId, { limit, cursor, status, outstanding, invoiceNumber });
   }
 
   @Get(":invoiceId")
@@ -264,7 +265,7 @@ export class InvoicesController {
   @ApiResponse({ status: 503, type: ErrorDto, description: "FINANCIAL_READ_DISABLED: the read is switched off (the default). IDENTITY_UNAVAILABLE: the session could not be verified" })
   async one(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
     requireInvoiceDetailRead();
-    const { actor } = await requireParty(headers);
-    return getMyInvoice(actor.partyId, requireUuid(invoiceId, "invoiceId"));
+    const { viewer } = await requireViewer(headers);
+    return getMyInvoice(viewer.partyId, requireUuid(invoiceId, "invoiceId"));
   }
 }

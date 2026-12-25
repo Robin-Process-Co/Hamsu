@@ -195,7 +195,7 @@ Access to the information necessary for an assigned review must remain distinct 
 
 The primary source permits publication workflows involving an automated approval mechanism. This does not authorize unrestricted automated publication; the approved workflow must define its conditions.
 
-No universal approver count is established here. The baseline's claimed default of one approver is not adopted.
+The default for opportunity publication is one independent approver (Decision D-218). No fixed count applies beyond that default: the count is Super Admin configuration (D-200).
 
 ### 3.4 `admin`
 
@@ -870,6 +870,7 @@ Every identifier falls into exactly one category:
 - The only authorized operational grant and revoke path is the audited Admin grant service. Writing grant rows directly into the database is not an authorized grant mechanism.
 - Stored rows that grant nothing are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id and category only; the stored text is not copied into the audit trail.
 - The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
+- The grant service accepts a change only from the Admin Panel's own origin, and grants only to an account that the Admin identity provider confirms and reports as enabled. An account holds at most one active grant of a key; revoking it ends every active row of that key for the account. A refused change by an operator who has completed setup is recorded with status `denied` and its reason.
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. No marketplace key becomes effective implicitly.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.

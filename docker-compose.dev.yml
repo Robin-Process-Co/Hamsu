@@ -75,7 +75,10 @@ services:
   rabbitmq:
     image: rabbitmq:3.13.7-management-alpine@sha256:606d8c0d6b3c18d1da9afc53bc7cdb2a8d5486df91b5a9830e9e07626c9ae281
     <<: *service-common
+    # RabbitMQ keeps its data under this name; without it every new container starts an empty node.
+    hostname: rabbitmq
     environment:
+      # No effect while definitions.json is loaded at boot: broker-provision.sh creates the login.
       RABBITMQ_DEFAULT_USER: hamsu
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-dev-rabbit-change-me}
     volumes:
@@ -290,6 +293,12 @@ services:
       # D-141 internal final-KYC command caller (client id and audience are not secrets).
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
       KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
+      # D-172 participation context for the market services: tokens of the hamsu-services realm
+      # (D-163) for this audience only, from these two clients only. None of it is a secret.
+      PARTICIPATION_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      PARTICIPATION_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      PARTICIPATION_AUDIENCE: hamsu-participation-read
+      PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
@@ -332,8 +341,8 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-      # Session lookup and participation context. Identity serves no participation-context route
-      # yet, so organizer and participant commands stay refused (no bypass).
+      # Session lookup and participation context (D-172), read with this service's own identity.
+      # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
@@ -371,8 +380,8 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/2
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-      # Session lookup and participation context. Identity serves no participation-context route
-      # yet, so organizer and participant commands stay refused (no bypass).
+      # Session lookup and participation context (D-172), read with this service's own identity.
+      # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
@@ -531,7 +540,9 @@ services:
       # Override container hostname so Next listens on all dual-network interfaces.
       HOSTNAME: "0.0.0.0"
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
-      ADMIN_DB_URL: postgres://hamsu_admin:${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}@postgres-admin:5432/admin
+      # The panel's login of its own database cannot change an audit record (D-190). It is a delivered
+      # file (Vault); the owner's password never reaches this container. Empty fails closed.
+      ADMIN_DB_URL_FILE: ${ADMIN_DB_URL_FILE:-}
       ADMIN_IDP_URL: ${ADMIN_IDP_URL:-http://keycloak-admin:8080}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}

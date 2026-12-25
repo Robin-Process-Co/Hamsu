@@ -82,7 +82,7 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], name: st
 export type InvoiceListOptions = { limit: unknown; cursor: unknown; status?: unknown; outstanding?: unknown; invoiceNumber?: unknown };
 
 /** The caller's own invoices, newest first, with a stable keyset cursor. */
-export async function listMyInvoices(partyId: string, opts: InvoiceListOptions) {
+export async function listMyInvoices(partyId: string | null, opts: InvoiceListOptions) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const status = oneOf(opts.status, PAYER_STATUS_FILTERS, "status");
@@ -114,7 +114,9 @@ export async function listMyInvoices(partyId: string, opts: InvoiceListOptions) 
  * One invoice of the caller with its confirmations and status history. An invoice of another
  * party and an invoice that does not exist give the same answer.
  */
-export async function getMyInvoice(partyId: string, invoiceId: string) {
+export async function getMyInvoice(partyId: string | null, invoiceId: string) {
+  // Without a trading party no invoice is the caller's own: the same answer as for another party's invoice.
+  if (partyId === null) throw notFound("Invoice not found");
   // One snapshot for the invoice, its confirmations and its history: a withdrawal that commits
   // between the reads cannot produce a record that never existed.
   const client = await getPool().connect();

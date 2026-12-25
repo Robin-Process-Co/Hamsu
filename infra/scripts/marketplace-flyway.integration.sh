@@ -100,8 +100,25 @@ check "the check passes at the versions of the release before" "pass yes" "$(mig
 check "the check migrates nothing" "6 6 1 0" "$(versions)"
 latest=$(for d in $DATABASES; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
 check "the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+# Trading parties (D-172): a record from before them stops the release, a draft too; later ones do not.
+draft="${opportunity/\'Published\'/\'Draft\'}"
+db opportunity -c "${draft/, 1, now(),/, 1, NULL,}"
+check "a draft from before trading parties stops the release" "stop yes" "$(migrate --check) $(says '1 rows of opportunity name parties')"
+db identity -c "CREATE TABLE schema_bootstrap (filename TEXT)" -c "INSERT INTO schema_bootstrap VALUES ('V11__earlier.sql')"
+check "an identity database without trading parties is told apart" "stop yes" "$(migrate --check) $(says '1 rows of opportunity name parties')"
+db identity -c "INSERT INTO schema_bootstrap VALUES ('V12__trading_party.sql')"
+check "with trading parties the same draft does not stop it" pass "$(migrate --check)"
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
+
+# From V8 on, a published record without fee conditions stops the release before any change.
+for entry in "opportunity|opportunity|$opportunity" "competition|competition_opportunity|$competition"; do
+  IFS='|' read -r -d '' d table sql <<<"$entry" || true
+  db "$d" -c "$sql"
+  check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
+  db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
+done
 
 # The final check of a deployment reads the synchronization state.
 synced() { { bash "$ROOT/infra/scripts/postdeploy-verify.sh" || true; } >"$WORK/out" 2>&1; says "postdeploy: OK opportunity configuration synchronization"; }

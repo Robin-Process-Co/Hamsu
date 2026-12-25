@@ -1,0 +1,168 @@
+-- Tables of the Admin database (data-models.md section 1). Idempotent and additive.
+-- Applied by the owner of the database at every release (infra/scripts/admin-database-provision.sh).
+-- The panel itself has no right to create or change a table: see admin-runtime-role.sql.
+\set ON_ERROR_STOP on
+SET client_min_messages = warning;
+-- A release must not wait behind a long transaction and hold up the panel meanwhile.
+SET lock_timeout = '10s';
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS admin_panel_audit (
+  panel_audit_id UUID PRIMARY KEY,
+  timestamp TIMESTAMPTZ NOT NULL,
+  admin_actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_resource_id TEXT NULL,
+  ip_address TEXT NULL,
+  status TEXT NOT NULL,
+  detail JSONB NULL
+);
+CREATE INDEX IF NOT EXISTS admin_panel_audit_ts_idx ON admin_panel_audit (timestamp);
+CREATE INDEX IF NOT EXISTS admin_panel_audit_actor_idx ON admin_panel_audit (admin_actor_id, timestamp);
+
+CREATE TABLE IF NOT EXISTS admin_super_admin_singleton (
+  singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'super_admin'),
+  keycloak_user_id TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL,
+  password_changed_at TIMESTAMPTZ NULL,
+  totp_verified_at TIMESTAMPTZ NULL,
+  recovery_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_auth_session (
+  session_id UUID PRIMARY KEY,
+  keycloak_user_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('setup_password', 'setup_totp', 'active')),
+  created_at TIMESTAMPTZ NOT NULL,
+  last_activity_at TIMESTAMPTZ NOT NULL,
+  absolute_expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ NULL,
+  pending_totp_secret_ciphertext TEXT NULL,
+  refresh_token_ciphertext TEXT NULL,
+  access_token_ciphertext TEXT NULL,
+  username TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_auth_session_user_idx
+  ON admin_auth_session (keycloak_user_id, revoked_at);
+
+-- Additive for existing Admin DBs created before operator-session username support (D-129/D-133).
+ALTER TABLE admin_auth_session ADD COLUMN IF NOT EXISTS username TEXT;
+
+CREATE TABLE IF NOT EXISTS admin_login_challenge (
+  challenge_id UUID PRIMARY KEY,
+  username TEXT NOT NULL,
+  password_ciphertext TEXT NOT NULL,
+  keycloak_user_id TEXT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS admin_login_challenge_expiry_idx
+  ON admin_login_challenge (expires_at);
+
+-- Non-secret SMTP connection settings only (D-128). Passwords live in approved secret file.
+CREATE TABLE IF NOT EXISTS admin_smtp_settings (
+  settings_key TEXT PRIMARY KEY CHECK (settings_key = 'default'),
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  from_address TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL,
+  updated_by TEXT NOT NULL
+);
+
+-- Explicit D-129 grants (and future catalog keys). Holding a grant ≠ right to grant onward.
+CREATE TABLE IF NOT EXISTS admin_permission_grant (
+  grant_id UUID PRIMARY KEY,
+  grantee_keycloak_user_id TEXT NOT NULL,
+  permission_key TEXT NOT NULL,
+  granted_by_keycloak_user_id TEXT NOT NULL,
+  granted_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS admin_permission_grant_active_idx
+  ON admin_permission_grant (grantee_keycloak_user_id, permission_key)
+  WHERE revoked_at IS NULL;
+
+-- Latest Finnotech token check per scope and credential version (D-139 readiness).
+-- Holds outcomes only; never a token, secret or caller national ID.
+CREATE TABLE IF NOT EXISTS admin_finnotech_service_check (
+  scope TEXT NOT NULL,
+  credential_version INTEGER NOT NULL,
+  environment TEXT NOT NULL CHECK (environment IN ('sandbox', 'production')),
+  credential_check TEXT NOT NULL CHECK (credential_check IN ('succeeded', 'failed')),
+  scope_entitled TEXT NOT NULL CHECK (scope_entitled IN ('yes', 'no', 'unknown')),
+  reason TEXT NULL,
+  checked_at TIMESTAMPTZ NOT NULL,
+  checked_by TEXT NOT NULL,
+  PRIMARY KEY (scope, credential_version, environment)
+);
+
+-- Configuration drafts and approvals (data-models.md §1.1, §1.2; Decisions D-057, D-153).
+-- Published values never live here: they exist only in config-service.
+CREATE TABLE IF NOT EXISTS admin_config_draft (
+  draft_id UUID PRIMARY KEY,
+  setting_key TEXT NOT NULL,
+  draft_payload JSONB NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'pending_approval', 'approved', 'rejected', 'published', 'superseded', 'withdrawn')),
+  created_by_admin_actor_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  published_config_version_id UUID NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  author_ids JSONB NOT NULL,
+  base_version_no BIGINT NOT NULL CHECK (base_version_no >= 0),
+  publication_id UUID NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS admin_config_draft_open_idx
+  ON admin_config_draft (setting_key)
+  WHERE status IN ('draft', 'pending_approval', 'approved', 'rejected');
+CREATE INDEX IF NOT EXISTS admin_config_draft_updated_idx ON admin_config_draft (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS admin_config_approval (
+  approval_id UUID PRIMARY KEY,
+  draft_id UUID NOT NULL REFERENCES admin_config_draft (draft_id),
+  approver_admin_actor_id TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),
+  justification TEXT NULL,
+  decided_at TIMESTAMPTZ NOT NULL,
+  draft_revision INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_config_approval_draft_idx ON admin_config_approval (draft_id, decided_at DESC);
+-- Decision D-160: every action on a draft, written in the transaction that performs it.
+CREATE TABLE IF NOT EXISTS admin_config_draft_event (
+  event_id UUID PRIMARY KEY,
+  draft_id UUID NOT NULL REFERENCES admin_config_draft (draft_id),
+  draft_revision INT NOT NULL,
+  action TEXT NOT NULL,
+  admin_actor_id TEXT NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  value JSONB NULL,
+  previous_value JSONB NULL,
+  note TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_config_draft_event_draft_idx ON admin_config_draft_event (draft_id, occurred_at);
+
+-- Records of what administrators did can be added and never changed: not by the panel, which has no
+-- such privilege, and not by a mistake of the owner either. TRUNCATE does not fire row triggers, so
+-- the trigger is one per statement.
+CREATE OR REPLACE FUNCTION admin_append_only() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END $f$;
+CREATE OR REPLACE TRIGGER admin_append_only_trg
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_panel_audit
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
+CREATE OR REPLACE TRIGGER admin_append_only_trg
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_config_approval
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
+CREATE OR REPLACE TRIGGER admin_append_only_trg
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_config_draft_event
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
+-- Replaced by the trigger above, which also covers TRUNCATE.
+DROP TRIGGER IF EXISTS admin_config_draft_event_append_only_trg ON admin_config_draft_event;
+DROP FUNCTION IF EXISTS admin_config_draft_event_append_only();
+
+COMMIT;

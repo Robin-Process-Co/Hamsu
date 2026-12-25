@@ -8,7 +8,9 @@
 #      Vault KV secret/dev/admin/kyc-command and is never printed or written to disk here.
 #   3. Identity database: least-privilege read role (infra/postgres/identity-read-role.sql). Its URL
 #      goes into Vault KV secret/dev/admin/identity-read.
-#   4. Vault policy admin-runtime-read + AppRole admin-runtime; vault-agent-admin renders both
+#   3b. Admin database: tables and the panel's login (admin-database-provision.sh), URL in
+#      secret/dev/admin/database.
+#   4. Vault policy admin-runtime-read + AppRole admin-runtime; vault-agent-admin renders the
 #      values (0400) into a volume mounted read-only into admin-panel.
 #
 #   2b. Keycloak hamsu-admin: confidential client hamsu-admin-market-command (same shape, audience
@@ -18,7 +20,7 @@
 #      secret/dev/admin/config-command (D-153).
 #
 # Options: --rotate-kyc-secret / --rotate-market-secret / --rotate-config-secret (regenerate in Keycloak, then Vault),
-#          --rotate-read-password.
+#          --rotate-read-password, --rotate-admin-db-password (recreate admin-panel after either).
 # Every container entry point is overridable for isolated verification:
 #   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, APPROLE_DIR, READ_DB_HOST.
 set -euo pipefail
@@ -46,12 +48,14 @@ ROTATE_KYC=0
 ROTATE_READ=0
 ROTATE_MARKET=0
 ROTATE_CONFIG=0
+ROTATE_ADMIN_DB=0
 for arg in "$@"; do
   case "$arg" in
     --rotate-kyc-secret) ROTATE_KYC=1 ;;
     --rotate-read-password) ROTATE_READ=1 ;;
     --rotate-market-secret) ROTATE_MARKET=1 ;;
     --rotate-config-secret) ROTATE_CONFIG=1 ;;
+    --rotate-admin-db-password) ROTATE_ADMIN_DB=1 ;;
     *) echo "admin_runtime_provision: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -136,6 +140,12 @@ else
   log "identity_read_role=$READ_ROLE grants=reapplied password=unchanged"
 fi
 unset password
+
+# ---- 3b. The panel's own database -------------------------------------------------------------
+admin_db_options=()
+[[ "$ROTATE_ADMIN_DB" == 0 ]] || admin_db_options=(--rotate)
+VAULT_TOKEN="$VAULT_TOKEN" bash "$(dirname "$0")/admin-database-provision.sh" "${admin_db_options[@]}" </dev/null \
+  || fail "Admin database"
 
 # ---- 4. Vault policy, AppRole and Agent ------------------------------------------------------
 vault_cli policy write admin-runtime-read - <"$POLICY_FILE" >/dev/null

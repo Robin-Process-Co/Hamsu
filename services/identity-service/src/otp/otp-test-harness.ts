@@ -16,6 +16,22 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
   }
   await query(`
     DROP TABLE IF EXISTS schema_bootstrap CASCADE;
+    DROP TABLE IF EXISTS trading_party_mapping CASCADE;
+    DROP TABLE IF EXISTS identity_resolution_decision CASCADE;
+    DROP TABLE IF EXISTS identity_resolution_proposal CASCADE;
+    DROP TABLE IF EXISTS identity_resolution_case CASCADE;
+    DROP TABLE IF EXISTS trading_party_identifier CASCADE;
+    DROP TABLE IF EXISTS identity_evidence_rule CASCADE;
+    DROP TABLE IF EXISTS identity_policy_version CASCADE;
+    DROP TABLE IF EXISTS trading_party CASCADE;
+    DROP FUNCTION IF EXISTS trading_party_is_immutable CASCADE;
+    DROP FUNCTION IF EXISTS trading_party_link_is_permanent CASCADE;
+    DROP FUNCTION IF EXISTS trading_party_mapping_guard CASCADE;
+    DROP FUNCTION IF EXISTS trading_party_identifier_follows_policy CASCADE;
+    DROP FUNCTION IF EXISTS identity_policy_guard CASCADE;
+    DROP FUNCTION IF EXISTS identity_evidence_rule_guard CASCADE;
+    DROP FUNCTION IF EXISTS identity_evidence_shape_ok CASCADE;
+    DROP FUNCTION IF EXISTS iranian_identity_of_party_is_permanent CASCADE;
     DROP TABLE IF EXISTS operator_token_use CASCADE;
     DROP TABLE IF EXISTS registration_email_delivery_attempt CASCADE;
     DROP TABLE IF EXISTS registration_password_continuation CASCADE;

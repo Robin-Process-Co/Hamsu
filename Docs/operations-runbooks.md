@@ -195,7 +195,17 @@ No Keycloak realm or client change is needed, because Admin sign-in is a server-
 | `norvex407.site` as `Host` on a TLS connection opened for `app-hamsu.com` | `421` |
 | `/api/v1/auth/session` with `Origin: https://example.com` | `403`, no `Access-Control-Allow-Origin` |
 | `https://norvex407.site/login` headers | CSP with `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| `https://app-hamsu.com/` headers | The same two; paths under `/realms/` and `/resources/` keep the rules of the identity provider |
 | Scoped renewal dry-run for both names | Pass |
+
+**Framing on Main, assessment of 2026-12-25.**
+
+- Purpose: a page inside a frame of another site can be covered, so that a signed-in user presses something they do not see. Session cookies are `SameSite=Lax`, which limits this from other sites, but is not a rule about framing. The header states the rule directly, as Admin does.
+- Scope: every Main response from the edge, refused requests included. Only framing is restricted. Scripts, styles, forms and connections keep their behaviour, and a wider policy would be a separate change with its own test.
+- Compatibility: no Main page shows itself or another page in a frame.
+- Identity provider: `/realms/` and `/resources/` get no header from the edge. Two different rules on one response would let the stricter one win and could stop a sign-in step. The edge neither adds to nor removes from the identity provider's own security headers.
+- Not covered: this does not replace the origin check, the CSRF token or `SameSite`.
+- Acceptance: CI proves the headers on the real edge image. After a release, the row above and a real sign-in page are checked on the public name.
 
 CI runs the same rules on the real edge and Kong images: `infra/scripts/edge-hostname.integration.sh`. To roll back, restore `edge.conf` and `var/nginx/hamsu` from the backup that `refresh` wrote, run `nginx -t`, and reload.
 
@@ -317,10 +327,11 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read, and on six columns of `registration_email_delivery_attempt` for the e-mail delivery report (D-133; not the request identifiers); `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
+   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working.
    - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
-4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. Restart `vault-agent-admin` to re-render immediately; after a read-password rotation restart `admin-panel` as well, because it keeps its connections and the URL it read first.
+4. Rotation: `--rotate-kyc-secret` or `--rotate-market-secret` regenerates that client's Keycloak secret and updates Vault. `--rotate-read-password` replaces the read-role password. `--rotate-admin-db-password` replaces the panel's own database password. Restart `vault-agent-admin` to re-render immediately; after either database password is replaced restart `admin-panel` as well, because it keeps its connections and the URL it read first.
 5. Finnotech credentials themselves are never provisioned here. The owner enters them in Admin, and credential rotation is an Admin save (§1.11).
 
 ### 1.11 Finnotech Vault store (D-139 amendment 2026-12-21)
@@ -484,6 +495,12 @@ Between the start of the new services and the end of provisioning, Admin command
 
 The connection to the server can be cut so hard that the run cannot set the hold at its end. Until the end of step 4 they are stopped anyway. After that they run the new commit with the checked configuration, and the next release stops them because of the file. A run without `after=PASS` is therefore never a completed release: dispatch it again. The checks find containers by their Compose labels: a container that somebody starts by hand under another name is not seen, so never start one.
 
+**Broker login.** `infra/scripts/broker-provision.sh` gives the services their login `hamsu` at RabbitMQ, with a random password in the server `.env`. `RABBITMQ_DEFAULT_USER` does not do it: the broker loads `definitions.json` at boot, and then creates no default user. The host name of the broker is fixed, because RabbitMQ keeps users, queues and messages under it. `--check` runs before a release changes anything and refuses it if messages wait on a node of another name. `postdeploy-verify.sh` fails if an event older than one minute has not left an outbox: read `outbox_message.last_error` in its database and the log of that service for `worker_error`, worker `outbox`. An empty outbox passes and proves nothing. Events are never deleted or edited to pass this check. `release-readiness.sh` refuses a new release while the outbox of `opportunity-service` or `competition-service` holds an event other than `config.sync_*`: no consumer runs yet, and the broker confirms and drops an event that no queue receives. This refusal is replaced when the senders check the receiving queue themselves.
+
+After a restart of the broker alone, `opportunity-service` and `competition-service` may stop sending until they are restarted; their events stay in the outbox.
+
+A return to a revision before the fixed host name starts the broker as a node of another name. The login is made again from `.env`, but queued messages stay behind on the node `rabbit@rabbitmq` in the volume, and `--check` does not see them. Read the queues before such a return; if messages wait, the owner decides.
+
 **Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
 - **Preferred:** a forward fix through a pull request.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
@@ -595,7 +612,7 @@ Because the variables have no default, ordinary Compose commands with an older o
 **Steps:**
 
 1. Distinguish **provider outage / missing project access / documented nightly Visual KYC unavailability (~23:00–07:00)** from **definitive identity rejection**—do not record technical failure as final reject (`user-registration-authentication.md` §8.4 / §11.4; **D-120**).
-2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Decision D-139 selected Finnotech Finnotext for outbound SMS delivery. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
+2. Confirm Finnotech contractual enablement separately from any incoming-SMS webhook. Magfa is the default SMS provider (D-139 amendment 2026-12-25); current code still delivers the access code through Finnotech Finnotext, which is not contracted. That selection is not credential provisioning, service enablement, or operational verification. KYC/KYB selection alone did not select the SMS provider; D-139 did.
 3. Visual KYC uses **Hamsu PWA capture + Finnotech `compareLiveVideoWithNationalCard`** (D-118). D-140 fields are required query `trackId` and multipart `video`, `nationalCode`, `birthDate`, `serialNumber`, optional `speechText`. During unavailability, UX is temporary message + later retry only—**no auto-queue/auto-resume** (D-120). The 23:00–07:00 timezone remains unconfirmed. Do **not** describe a Finnotech-hosted redirect unless separately evidenced. Enforce the documented 5 MB video limit; do not invent score thresholds (D-119 temporary human review). Token refresh stays unused while the refresh path conflict is unresolved.
 4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
 5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.
@@ -614,6 +631,23 @@ Because the variables have no default, ordinary Compose commands with an older o
 6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
 
 ---
+
+### 3.4 Marketplace event queues: refused events and dead-letter queues
+
+State of 2026-12-25. The consumers of `opportunity-service` and `competition-service` do not start while `EVENT_DEDUP_TTL_SECONDS` has no value, so nothing below runs on a server yet.
+
+- A handler that refuses an event hands it back to the broker. After `EVENT_MAX_DELIVERIES` deliveries (10 when unset) the broker moves it to the queue's `.dlq`. Nothing reads a `.dlq` queue and no replay tool exists.
+- Before an event is handed back the consumer waits `EVENT_REDELIVERY_DELAY_MS` (3000 ms). Compose does not pass this setting, so it is fixed at its default until Compose does. A value that is not digits from 0 to 60000 stops the consumer from starting.
+- The wait helps only when the cause lies outside the queue (configuration not served yet, a database that returns). A refused event returns to the head of its quorum queue: events behind it wait, about delay times limit (33 s at the defaults), until it is dead-lettered. Tested with a real broker in CI.
+- `opportunity.cancelled` for a competition that `competition-service` does not know is refused and ends in the `.dlq`. Nothing stores it.
+- **Never replay `opportunity.published` from a dead-letter queue without first checking, in the same queue and in `opportunity-service`, whether that opportunity was cancelled.** A publication replayed alone opens a competition for a cancelled opportunity. Do not purge, move or edit dead-lettered messages without a recorded decision.
+- A queue exists only after its consumer has started once. An event sent before that is confirmed by the broker and reaches no queue: it is gone, and the outbox records it as sent. So a publication sent before `competition-service.inbox` exists never arrives, and its later cancellation is dead-lettered.
+- The outbox keeps order for one sender. Two instances of one service can send a newer event before an older one, so each marketplace service runs as one instance while its consumer is on.
+- When the broker closes the channel or the connection of a consumer, the service starts one consumer again within 5 s; `competition-service` also logs `event_consumer_closed`. Both services use the same shared keeper.
+- A sender whose connection is lost fails on its next event: the event stays pending with the error on its row, the connection is closed and the next pass (500 ms later by default) opens a new one. Nothing is sent twice by this; an event the broker did not confirm is sent again, so consumers stay idempotent.
+- The broker's connection list names them: `opportunity-service.inbox consumer`, `opportunity-service.inbox sender`, `competition-service.inbox consumer`, `competition-service.inbox sender`.
+- The queues `opportunity.events`, `competition.events`, `identity.events`, `contract.events`, `notification.dispatch`, `audit.ingest` and `config.published` come from `infra/rabbitmq/definitions.json` and collect every event of their kind (`opportunity.#` and so on). No service in this revision reads them, so they only grow. They are not the inboxes: a marketplace service reads `<service>.inbox` only. Do not purge them without a recorded decision.
+- Open: storing an early cancellation (planned with the ledger branch's next migration), an audited replay procedure, declaring the queues before any event is sent.
 
 ## 4. Release and promotion (GitHub Actions)
 
@@ -756,3 +790,16 @@ The following remain configuration or later Decision Log items and are **not** i
 - WAL/PITR product selection beyond daily `pg_dump`.
 
 Escalate executable gaps via the Decision Log (D-091 / D-092).
+
+## Queue lifecycle policy (D-208, TD-017)
+
+Initial settings; revised after the runtime inventory. Nothing here authorizes deletion, purge or replay.
+
+| Class | Expiry and length limit | Alert |
+|---|---|---|
+| Service inbox queues carrying financial, competition, contract, identity or configuration events | none; no overflow drop | critical: no consumer for 5 minutes, or oldest ready message over 15 minutes |
+| Dead-letter queues | none | critical for financial, contract or competition messages, ordinary otherwise: any message |
+| Declared queues without a consumer (copies or future use) | unchanged until classified | ordinary: growth; critical: broker memory or disk alarm |
+| Non-critical technical queues | set per queue when one exists, with recorded reason | ordinary: more than 1000 ready messages |
+
+A new queue records purpose, producer, consumer, event contract, class, retention, retry, recovery and alerts before it is declared.
