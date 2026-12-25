@@ -36,7 +36,9 @@ V
 export VAULT_TOKEN=token-ci VAULT_EXEC="bash $DIR/vault" ADMIN_PG_EXEC="docker exec -i $P" ADMIN_PG_USER=root_ci
 provision() { bash "$ROOT/infra/scripts/admin-database-provision.sh" "$@" >>"$DIR/log" 2>&1; }
 password() { sed -E 's|^postgres://hamsu_admin_runtime:([0-9a-f]{64})@postgres-admin:5432/admin$|\1|' "$DIR/url"; }
-as_panel() { docker exec -e PGPASSWORD="${PANEL_PASSWORD:-$(password)}" "$P" psql -h 127.0.0.1 -U hamsu_admin_runtime -d "${DB:-admin}" -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
+# Not over loopback: the image lets everybody in there without a password.
+IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$P")
+as_panel() { docker exec -e PGPASSWORD="${PANEL_PASSWORD:-$(password)}" "$P" psql -h "$IP" -U hamsu_admin_runtime -d "${DB:-admin}" -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
 
 provision || { cat "$DIR/log"; bad "first run"; exit 1; }
 first=$(password)
@@ -98,6 +100,10 @@ widened "a deletion right for everyone" "GRANT DELETE ON admin_panel_audit TO PU
 widened "a superuser" "ALTER ROLE $R SUPERUSER" "ALTER ROLE $R NOSUPERUSER"
 widened "a membership" "CREATE ROLE others_ci; GRANT others_ci TO $R" "REVOKE others_ci FROM $R"
 widened "a disabled trigger" "ALTER TABLE admin_panel_audit DISABLE TRIGGER admin_append_only_trg" "ALTER TABLE admin_panel_audit ENABLE TRIGGER admin_append_only_trg"
+widened "a trigger that misses deletions" "CREATE OR REPLACE TRIGGER admin_append_only_trg BEFORE UPDATE ON admin_panel_audit FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only()" \
+  "CREATE OR REPLACE TRIGGER admin_append_only_trg BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_panel_audit FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only()"
+body=$(root -c "SELECT pg_get_functiondef('admin_append_only()'::regprocedure)")
+widened "an emptied trigger function" "CREATE OR REPLACE FUNCTION admin_append_only() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'" "$body"
 widened "an audit that cannot be written" "REVOKE INSERT ON admin_panel_audit FROM $R" "GRANT INSERT ON admin_panel_audit TO $R"
 widened "a way into the identity provider's database" "GRANT CONNECT ON DATABASE keycloak_admin TO $R" "REVOKE CONNECT ON DATABASE keycloak_admin FROM $R"
 [[ "$(verdict nobody_ci)" == f ]] && ok "check: a missing login" || bad "check: a missing login passes"
@@ -123,5 +129,10 @@ PANEL_PASSWORD=$first denied "the previous password is refused" "SELECT 1" "pass
 touch "$DIR/sealed"
 if provision --rotate; then bad "a password that Vault did not take is reported as success"; else ok "a password that Vault did not take is an error"; fi
 rm "$DIR/sealed"
+allowed "the login still works after that" "SELECT 1"
+root -c "ALTER ROLE $R PASSWORD 'something-else'"
+denied "a password that differs from Vault" "SELECT 1" "password authentication failed"
+provision || { cat "$DIR/log"; bad "a run after a mismatch"; }
+allowed "the next release repairs a mismatch" "SELECT 1"
 if grep -qE '[0-9a-f]{64}' "$DIR/log"; then bad "a password was printed"; else ok "no password was printed"; fi
 exit "$FAIL"

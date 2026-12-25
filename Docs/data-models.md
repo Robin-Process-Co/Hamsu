@@ -150,7 +150,7 @@ Indexes: `(draft_id, occurred_at)`.
 
 Indexes: `(timestamp)`; `(admin_actor_id, timestamp)`.
 
-Append-only: the panel's login has only `SELECT` and `INSERT`, and a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for the owner of the database as well. A superuser of the database server could still switch the trigger off; keeping a copy outside this server is not decided.
+Append-only: the panel's login has only `SELECT` and `INSERT`, and a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for the owner of the database as well. A superuser of the database server could still switch the trigger off. The owner `hamsu_admin` is such a superuser, and the identity provider of the administrators (`keycloak-admin`) still signs in to the same server with it; a login of its own for that service belongs to the least-privilege work. Keeping a copy outside this server is not decided.
 
 ### 1.4 Admin IdP–related state
 

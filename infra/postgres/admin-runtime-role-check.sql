@@ -20,5 +20,9 @@ SELECT count(*) = 1 AND bool_and(
          AND 3 = (SELECT count(*) FROM append_only a
                     JOIN pg_trigger t ON t.tgrelid = to_regclass('public.' || a.name)
                      AND t.tgname = 'admin_append_only_trg' AND t.tgenabled IN ('O', 'A')
+                     -- BEFORE, per statement, for UPDATE, DELETE and TRUNCATE, with the function that refuses.
+                     AND t.tgtype = 2 + 8 + 16 + 32 AND t.tgqual IS NULL
+                    JOIN pg_proc f ON f.oid = t.tgfoid AND f.oid = to_regprocedure('public.admin_append_only()')
+                     AND f.prosrc ~ '^\s*BEGIN\s+RAISE EXCEPTION '
                    WHERE has_table_privilege(r.oid, t.tgrelid, 'INSERT')))
   FROM pg_roles r WHERE r.rolname = :'runtime_role';

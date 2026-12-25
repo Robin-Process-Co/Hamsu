@@ -11,10 +11,11 @@ bash infra/scripts/seed-dev-secrets.sh
 chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true
 
 # Frontend stack (Admin DB required for admin-panel; Kong for main API edge)
-docker compose -f docker-compose.dev.yml up -d --build postgres-admin frontend admin-panel kong edge-proxy
+# The Vault overlay delivers the files admin-panel cannot work without.
+docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --build postgres-admin frontend admin-panel kong edge-proxy
 
 echo "=== compose ps ==="
-docker compose -f docker-compose.dev.yml ps frontend admin-panel kong edge-proxy postgres-admin
+docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml ps frontend admin-panel kong edge-proxy postgres-admin
 
 echo "=== local health ==="
 curl -fsS --resolve app-hamsu.com:443:127.0.0.1 https://app-hamsu.com/health || true

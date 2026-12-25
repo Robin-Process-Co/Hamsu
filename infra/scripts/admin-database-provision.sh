@@ -32,18 +32,29 @@ owner_psql() { $ADMIN_PG_EXEC psql -q -At -v ON_ERROR_STOP=1 -U "$ADMIN_PG_USER"
 
 owner_psql <"$HERE/infra/postgres/admin-schema.sql" >/dev/null || fail "tables of the Admin database"
 
+# The login as the panel uses it: over the network address, because the image trusts loopback without a
+# password. The password goes in on standard input.
+signs_in() {
+  [[ "$1" =~ ^[0-9a-f]{64}$ ]] || return 1
+  $ADMIN_PG_EXEC sh -c 'read -r PGPASSWORD; export PGPASSWORD
+    psql -At -h "$(hostname -i | cut -d" " -f1)" -U "$1" -d admin -c "SELECT 1"' sh "$RUNTIME_ROLE" <<<"$1" >/dev/null 2>&1
+}
+stored=$(vault_cli kv get -field=url "$KV_PATH" </dev/null 2>/dev/null || true)
+stored=$(sed -nE "s|^postgres://$RUNTIME_ROLE:([0-9a-f]{64})@postgres-admin:5432/admin\$|\1|p" <<<"$stored")
+
+# A stored password that does not sign in is replaced, whatever left it behind. Vault comes first: if it
+# refuses, the login is unchanged; if the database refuses after that, the next run ends up here again.
 password=""
-if [[ "$ROTATE" == 1 ]] || ! vault_cli kv get -field=url "$KV_PATH" </dev/null >/dev/null 2>&1; then
+state=unchanged
+if [[ "$ROTATE" == 1 ]] || ! signs_in "$stored"; then
   password=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  printf 'postgres://%s:%s@postgres-admin:5432/admin' "$RUNTIME_ROLE" "$password" | vault_cli kv put "$KV_PATH" url=- >/dev/null \
+    || fail "Vault did not take the new password; the previous one is still in use"
+  state=rotated_into_vault
 fi
 { printf "\\\\set runtime_password '%s'\n" "$password"; cat "$HERE/infra/postgres/admin-runtime-role.sql"; } | owner_psql >/dev/null \
-  || fail "login of the Admin panel"
-if [[ -n "$password" ]]; then
-  printf 'postgres://%s:%s@postgres-admin:5432/admin' "$RUNTIME_ROLE" "$password" | vault_cli kv put "$KV_PATH" url=- >/dev/null \
-    || fail "the new password is not in Vault; run again with --rotate"
-  echo "admin_database: tables=applied login=$RUNTIME_ROLE password=rotated_into_vault"
-else
-  echo "admin_database: tables=applied login=$RUNTIME_ROLE password=unchanged"
-fi
+  || fail "login of the Admin panel; run again"
+signs_in "${password:-$stored}" || fail "the panel cannot sign in with the password in Vault; run again"
+echo "admin_database: tables=applied login=$RUNTIME_ROLE password=$state"
 [[ "$(owner_psql <"$HERE/infra/postgres/admin-runtime-role-check.sql")" == t ]] || fail "the login can do more than it may, or an audit table is not protected"
 echo "admin_database: PASS audit=append_only"
