@@ -54,10 +54,18 @@ Deployment needs its own authorization (`agent.md` §11.7). `main` requires a pu
 | REQ-20261225-01 acknowledgement and release priorities | Agent1 | IN_PROGRESS |
 | REQ-20261225-02 acknowledgement and PR #45 dependency | Agent2 | CLOSED |
 | REQ-20261225-03 acknowledgement, SLA, names, providers | Agent3 | IN_PROGRESS |
-| REQ-20261225-04 acknowledgement and live acceptance | Agent4 | OPEN |
-| REQ-20261225-05 event consumer setting: server facts | Agent1 | OPEN |
+| REQ-20261225-04 acknowledgement and live acceptance | Agent4 | CLOSED |
+| REQ-20261225-05 event consumer setting (decided as TD-004; server facts pending) | Agent1 | IN_PROGRESS |
 | REQ-20261225-06 repeat-safety of non-financial event handlers | Agent2 | CLOSED |
 | REQ-20261225-07 event ordering and repeat tests on main | Agent2 | OPEN |
+| REQ-20261225-08 preserve the acceptance matrix of PR #43 | Agent1 | OPEN |
+| REQ-20261225-09 controlled merge and release of PR #58 | Agent1 | ESCALATED |
+| REQ-20261225-10 independent review of PR #59 and #60 | Agent1 | OPEN |
+| REQ-20261225-11 one stable aggregate check for image scans | Agent1 | OPEN |
+| REQ-20261225-12 TASK 15 reconciliation with approved decisions | Agent3 | CLOSED |
+| REQ-20261225-13 provider action checklist | Agent3 | ANSWERED |
+| REQ-20261225-14 live acceptance of PR #58 | Agent4 | OPEN |
+| REQ-20261225-15 declaration release for TD-004 | Agent1 | OPEN |
 
 ## 6. Owner decisions
 
@@ -67,7 +75,7 @@ Deployment needs its own authorization (`agent.md` §11.7). `main` requires a pu
 | O-2 | SMS provider priority and failover | No automatic failover |
 | O-3 | Provider account actions for Finnotech and Magfa | List delivered to the owner directly |
 | O-4 | Create the notification command client, keys and grants (TD-002) | Approve when the Admin path is ready |
-| O-5 | Deployment stops during competition or reservation windows; processing of accumulated events | Decide after the server facts |
+| O-5 | Repository visibility | Private, together with a plan that keeps branch protection |
 
 ## 7. Risks and blockers
 
