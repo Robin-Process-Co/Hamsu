@@ -172,7 +172,7 @@ test("event consumer, real broker: a refused event is handed back after a pause,
   // The setting: 3000 ms when unset, refused when it is not a number of milliseconds in range.
   delete process.env.EVENT_REDELIVERY_DELAY_MS;
   assert.equal(redeliveryDelayMs(), 3000);
-  for (const bad of ["abc", "-1", "1.5", "60001"]) {
+  for (const bad of ["abc", "-1", "1.5", "60001", " ", " 250", "1e3"]) {
     process.env.EVENT_REDELIVERY_DELAY_MS = bad;
     assert.throws(() => redeliveryDelayMs(), /EVENT_REDELIVERY_DELAY_MS/);
   }

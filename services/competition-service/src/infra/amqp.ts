@@ -73,8 +73,9 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 export function redeliveryDelayMs(): number {
   const raw = process.env.EVENT_REDELIVERY_DELAY_MS;
   if (raw === undefined || raw === "") return 3000;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0 || value > 60_000) throw new Error("EVENT_REDELIVERY_DELAY_MS is not valid");
+  // Digits only: Number(" ") is 0, and a blank value must not switch the pause off.
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value > 60_000) throw new Error("EVENT_REDELIVERY_DELAY_MS is not valid");
   return value;
 }
 
