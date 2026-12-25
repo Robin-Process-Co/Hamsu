@@ -103,7 +103,7 @@
     "submit": "Check and submit for review",
     "submitted": "Your company details were checked and sent for review."
   },
-  "providerNotReady": "This step is not available yet. Nothing was changed.",
+  "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
     "title": "Step not completed",
     "UNAUTHORIZED": "Your session has ended. Sign in again.",
@@ -135,12 +135,12 @@
     "stepsTitle": "Verification steps",
     "showSteps": "All steps",
     "hideSteps": "Hide steps",
-    "stepNavLabel": "Move between steps",
-    "previous": "Previous step",
-    "next": "Next step",
+    "stepNavLabel": "View the steps",
+    "viewPrevious": "View previous step",
+    "viewNext": "View next step",
     "prepareTitle": "Before you start",
     "refreshing": "Updating status…",
-    "unavailableTitle": "Temporarily unavailable",
+    "unavailableTitle": "This service is not active yet",
     "retryTitle": "The check did not finish",
     "retryBody": "A technical problem stopped this check. This is not a rejection. You can try again.",
     "lockedBody": "This step opens after the earlier steps are complete.",
@@ -164,7 +164,7 @@
       "approved": "Approved",
       "rejected": "Not approved",
       "technical_failure": "Try again",
-      "provider_unavailable": "Temporarily unavailable",
+      "provider_unavailable": "Service not active yet",
       "needs_support": "Support needed",
       "support_handled": "With support"
     },
@@ -173,7 +173,7 @@
         "label": "Action needed",
         "title": "A reviewer asked for a correction",
         "body": "Update the requested information and resubmit. Your other completed steps are kept.",
-        "unavailable": "A reviewer asked for a correction, but the step is temporarily unavailable. Nothing was rejected; please check again later."
+        "unavailable": "A reviewer asked for a correction, but the service for this step is not active yet, so you cannot correct it now. Nothing was rejected."
       },
       "action_available": {
         "label": "Verification in progress",
@@ -201,9 +201,9 @@
         "body": "One of your details cannot be confirmed online. The step below explains what support needs."
       },
       "temporarily_unavailable": {
-        "label": "Temporarily unavailable",
-        "title": "Verification is temporarily unavailable",
-        "body": "The next step's service is not available right now. This is not a rejection and your progress is kept. Please check again later."
+        "label": "Service not active yet",
+        "title": "The service for your next verification step is not active yet",
+        "body": "There is nothing for you to do now. This is not a rejection, and your completed steps are kept."
       },
       "unsupported": {
         "label": "Not available",
