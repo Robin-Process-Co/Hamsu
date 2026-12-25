@@ -21,9 +21,9 @@ fail() { echo "broker: FAIL - $*" >&2; exit 1; }
 # Every call has a limit: a release must stop with a message, never wait for ever.
 ctl() { timeout 90 $COMPOSE exec -T rabbitmq rabbitmqctl -q "$@"; }
 # A command that takes a password. The container holds the value of .env already, so it is neither sent
-# there nor shown in a process list.
+# there nor shown in a process list. No -q: with any further argument rabbitmqctl does not read its input.
 ctl_password() {
-  timeout 90 $COMPOSE exec -T rabbitmq sh -c 'printf "%s\n" "$RABBITMQ_DEFAULT_PASS" | rabbitmqctl -q "$@"' sh "$@" </dev/null
+  timeout 90 $COMPOSE exec -T rabbitmq sh -c 'printf "%s\n" "$RABBITMQ_DEFAULT_PASS" | rabbitmqctl "$@"' sh "$@" </dev/null
 }
 
 # A node of another name is left behind with everything in it.
