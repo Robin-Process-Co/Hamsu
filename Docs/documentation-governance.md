@@ -2607,3 +2607,16 @@ This section records explicit product-owner decisions that amend documentation a
   5. No paid subscription, add-on or service is bought without owner approval. A control the current plan cannot provide is reported with its alternatives.
 - **Affected documents:** `agent.md` §9.7; this Decision Log.
 - **Effect:** Secret scanning and push protection were enabled and read back on 2026-12-25. The audit is tracked separately.
+
+### D-185 — Centralized RBAC and dynamic Admin role management
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed (architecture); permission definitions and role assignments not listed as approved remain open
+- **Approver:** Product owner (explicit instruction "OD-010: Centralized RBAC and Dynamic Admin Role Management")
+- **Decision:**
+  1. The Admin Panel uses centralized, dynamic role-based access control, built on the existing RBAC architecture, with one authoritative permission registry. Permissions correspond to supported operations and validated backend policies; no permission is invented for a prohibited operation.
+  2. Operators can create, edit and deactivate roles, assign and remove registered permissions, assign and revoke user roles, view effective permissions and view change history, without code change or redeployment.
+  3. Newly introduced permissions are never granted automatically. Super Admin exclusive authorities and restrictions, separation of duties, D-056 and D-165 stay. Nobody grants beyond their delegation scope or approves their own change. Authorization is enforced in frontend and backend and checked at sensitive execution boundaries; revoked permissions stay unusable through old sessions or tokens; authorization changes are audited tamper-resistantly. Dynamic roles weaken no fixed security or business constraint.
+  4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; TASK 17; `agent-coordination.md`; this Decision Log.
+- **Effect:** Architecture approval. Registers, grants and deploys nothing by itself.
