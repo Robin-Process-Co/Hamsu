@@ -90,13 +90,15 @@ The existing storage stays. Each consumer gets a bucket and an identity of its o
 | opportunity-service | Opportunity and offer documents | read, write | Code exists, storage not configured |
 | identity-service | KYC and KYB evidence | read, write | Planned |
 | contract-service | Payment evidence, signed contracts | read, write | Stores nothing today |
-| notification-service (support) | Support attachments | read, write, delete for retention | On its branch |
+| notification-service (support) | Support attachments | read, write, delete (rejected or expired files) | On its branch; no storage bound |
 | Admin panel | None. It reads through the owning service | none | Rule |
-| Marketing publication | Published content only, never mixed with private buckets | to be agreed with Agent4 | Not specified |
+| Marketing publication | Published content only, never mixed with private buckets | none yet | No consumer exists |
 | Provisioning | Creates buckets | administration, not held by any service | New |
 
 - Unsigned requests are refused at the S3 port. The internal ports of the storage (filer, volume, master) need signed requests as well and are not reachable for services that do not store files; otherwise they would pass around the S3 credentials.
 - `infra/scripts/storage-access.test.sh` checks the separation with the pinned image.
+- With this image the right to write a bucket includes the right to delete in it. For evidence that must not disappear, the credential alone is therefore not enough: before the first real file, either versioning or object lock is proven with this image, or the backup of the bucket is the stated protection. This is part of G9.
+- A malware scanner gets the bytes from the owning service and has no storage credential.
 - Encryption at rest and the backup of buckets are required by `architecture.md` and `operations-runbooks.md` and are a gate before the first real file.
 
 ## 6. Transition
@@ -133,7 +135,7 @@ Each step is a release of its own, passes CI and keeps the previous path until t
 | G6 | Rotation under load without a failed request; a rotation interrupted at each step leaves the service working |
 | G7 | Restore drill including newly issued passwords |
 | G8 | After the switch the inventory shows no superuser session of a service |
-| G9 | Storage: no unsigned access on any port, no access to the bucket of another consumer |
+| G9 | Storage: no unsigned access on any port, no access to the bucket of another consumer; a deleted private file can be recovered |
 
 ## 9. Open for the owner
 
