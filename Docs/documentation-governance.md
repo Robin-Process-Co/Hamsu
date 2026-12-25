@@ -2259,6 +2259,7 @@ This section records explicit product-owner decisions that amend documentation a
   8. **Maker-checker.** Drafts and approvals live in the Admin database. Anyone who created or edited a draft is its author and cannot approve or reject it. An approval counts only for the revision it was given on, so an edit voids it. Publication requires a valid approval of every draft in it. Published versions are not edited or deleted; restoring a value is a new draft, approval and publication. `config-service` also refuses a change whose stated author and approver are the same.
   9. **Bound versions.** Publishing a new version changes no version already bound to an opportunity, competition, allocation or invoice (D-069 and the lifecycle rules of each).
   10. **Readiness.** Liveness (`/health`), dependency readiness (`/ready`) and synchronization readiness (`/ready/config`) are separate. Whether a business command can run is decided by that command.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
 - **Explicitly unresolved (not settled here):** the source of the main-plane service credential for retrieval (until it is configured every consumer read is refused); the reconciliation interval, the stale-configuration policy and failure-recovery limits (`proposals/CFG-operational-configuration.md` §4, proposed for owner approval); every value in that document's decision register (§5); per-category overrides of D-022 and D-038.
 - **Affected documents:** `data-models.md` §0.4, §1.1, §1.2, §6; `architecture.md`; `admin-panel.md`; `rbac.md` §15; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Implements D-057, D-103, D-104 and D-116. Adds no configuration value and no business rule.
@@ -2274,6 +2275,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. The keys are independent. No key implies another.
   3. No role holds any of them by default, `super_admin` included. Each operator needs an explicit grant through the audited grant interface (D-129, D-133).
   4. Holding `config:manage` and `config:approve` together does not allow approving one's own draft (D-153 item 8).
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
 - **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; whether the publisher of a version must differ from the authors and approvers of its drafts (not required by this decision).
 - **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
 - **Effect:** Makes the configuration workflow usable only through explicit grants. Changes no other permission.
@@ -2633,6 +2635,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. Both directives cannot hold for a publication made by one person. Until the owner decides, publication needs the second real person, and configuration-dependent business operations stay disabled.
   4. One inventory of the parameters needed for the first publication, with approved and proposed values kept apart, goes to the owner for review. No commercial, financial or operational default is invented. Approved values are not reopened.
   5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
 - **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Records directives. Changes no permission or setting until implemented and released.
 
@@ -2707,3 +2710,32 @@ This section records explicit product-owner decisions that amend documentation a
   - Not determined, owner authority: competition monitoring (`competition:monitor`), offer invalidation (`offer:invalidate`), financial exports (`invoice:export`, `payment_correction:export`), and whether an administrator may view participant evidence at all. These stay closed. A definition alone activates nothing.
 - **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; `admin-panel.md`; TASK 17 documentation; this Decision Log.
 - **Effect:** Governance and names. Registers, grants and deploys nothing by itself.
+
+### D-192 — Competition monitoring, offer invalidation, financial exports, participant evidence
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "FINAL OWNER DECISION — OD-010: Remaining Administrative Authorities")
+- **Decision:**
+  1. `competition:monitor`: authorized administrators watch active competitions read-only (status, remaining time, permitted activity), without participant identities or confidential participant information and without any intervention. Enforced in the backend.
+  2. `offer:invalidate`: disabled for every administrative user, the Super Admin included, until commercial, legal and operational rules are approved. Registration does not make it executable.
+  3. `invoice:export` and `payment_correction:export` are approved, independent permissions, with: the matching read permission and resource scope; mandatory date-range filter; at most 10,000 rows; one concurrent export per operator; bounded execution time; spreadsheet formula-injection protection; no unauthorized confidential information; no public or externally reachable export storage; a complete audit record (operator, permission, filters, time, row count, file integrity information, outcome). Approval activates no incomplete financial function.
+  4. No new administrative access to private participant evidence. Existing boundaries of D-148 stay. Any later access needs its own approved policy.
+- **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; API, marketplace and financial documentation; this Decision Log.
+- **Effect:** Closes the authority questions left open by D-191. Implements and releases nothing by itself.
+
+### D-193 — Super Admin maker and approver authority; configurable approval workflows
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-011: Super Admin Authority and Configurable Approval Workflows")
+- **Decision:**
+  1. The Super Admin inherently holds maker and approver authority and may create, edit, approve and publish approved platform configurations without another person. This is permanent, not a first-publication exception.
+  2. The unconditional maker-checker requirement for configuration publication (D-153 item 8, D-154 item 4, D-186 item 2) is replaced by versioned approval workflows that only the Super Admin configures: whether an operation needs independent approval, which roles may approve, and who publishes. Where required it is enforced for ordinary administrators, also when they hold several roles.
+  3. Authentication, MFA, session security and reauthentication for sensitive operations are unchanged.
+  4. Validation, full value and impact preview, immutable versions, history, controlled rollback, effective dates, consistent publication, synchronization and audit stay. Audit distinguishes self-approval from independent approval and never presents one as the other. History is not rewritten.
+  5. Not removed: controls on financial transactions, payment confirmations and corrections, KYC/KYB decisions, trading participation, conflict of interest (D-056, D-165), an organizer's own opportunity (D-018), confidential information, competition integrity, security-sensitive operations and the activation gates.
+- **Technical determination TD-007 (MasterAgent, as delegated by this instruction):** until the Super Admin configures otherwise, ordinary administrators keep independent approval. A pending draft is judged by the policy in force when it is published; an approval that no longer satisfies it is insufficient; completed publications are not changed; every policy change is versioned and audited.
+- **Open:** whether item 1 also covers catalog template publication (D-150) and message template and support policy approval; the number of approvers for opportunity publication (`admin-panel.md` and `rbac.md` disagree).
+- **Affected documents:** `rbac.md`; `admin-panel.md`; configuration specifications (`proposals/CFG-operational-configuration.md`, `proposals/CFG-first-publication.md`); `proposals/permission-matrix.md`; API and security documentation; this Decision Log.
+- **Effect:** Approves policy. Behaviour changes only when implemented, reviewed and released.
