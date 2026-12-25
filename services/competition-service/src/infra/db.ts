@@ -9,6 +9,11 @@ export function getPool(): Pool {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL is required");
     pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX || 10) });
+    // A connection that waits in the pool reports the loss of its server here. Without a listener that
+    // "error" event ends the process at every restart of PostgreSQL; the pool has already dropped it.
+    pool.on("error", (err) => {
+      console.log(JSON.stringify({ service: "competition-service", event: "db_idle_connection_lost", code: (err as { code?: string }).code ?? null }));
+    });
   }
   return pool;
 }

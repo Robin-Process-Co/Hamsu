@@ -7,9 +7,12 @@
 type BrokerObject = any;
 
 /** How long a sent event may wait for the broker's confirmation. */
-export const PUBLISH_CONFIRM_TIMEOUT_MS = 10_000;
-/** How long an orderly close may take before the socket is ended. */
-export const BROKER_CLOSE_TIMEOUT_MS = 5_000;
+export const PUBLISH_CONFIRM_TIMEOUT_MS = 5_000;
+/**
+ * How long an orderly close may take before the socket is ended. Together with the confirmation
+ * limit it stays under the 10 s a container gets to stop, so a stop is not cut off by a kill.
+ */
+export const BROKER_CLOSE_TIMEOUT_MS = 3_000;
 
 /**
  * A publish function for a confirm channel. An event counts as sent only when the broker confirmed it
@@ -129,8 +132,8 @@ export function keepSender<P extends { close: () => Promise<void> }>(
 
 const OUTAGE_CODES = new Set([
   "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH",
-  // PostgreSQL: shutdown in progress, cannot connect now, too many connections.
-  "57P01", "57P02", "57P03", "53300",
+  // PostgreSQL: shutdown in progress, cannot connect now, disk full, too many connections.
+  "57P01", "57P02", "57P03", "53100", "53300",
 ]);
 
 /**
@@ -138,6 +141,11 @@ const OUTAGE_CODES = new Set([
  * refusing an event. A consumer retries such an event in place: handing it back to the broker would
  * use up its delivery limit during an outage that is not the event's fault, and every event of the
  * queue would be dead-lettered one after another.
+ *
+ * Limit: the broker closes a channel whose delivery is not acknowledged within its consumer timeout
+ * (30 minutes when not configured) and delivers the event again, which counts. An outage of hours
+ * therefore still reaches the delivery limit: about limit times 30 minutes, 5.5 hours at a limit of
+ * 10. Taken from the broker's documented behaviour, not reproduced in a test.
  */
 export function dependencyUnavailable(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown } | null;
@@ -145,6 +153,6 @@ export function dependencyUnavailable(err: unknown): boolean {
   // PostgreSQL class 08: connection exceptions.
   if (OUTAGE_CODES.has(code) || /^08[0-9A-Z]{3}$/.test(code)) return true;
   const message = typeof e?.message === "string" ? e.message : "";
-  return /^redis (connect timeout|timeout|connection closed)$/.test(message)
+  return /^redis (connect timeout|timeout|connection closed|not ready)$/.test(message)
     || /Connection terminated|timeout exceeded when trying to connect/.test(message);
 }

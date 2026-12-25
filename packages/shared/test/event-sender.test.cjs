@@ -85,7 +85,8 @@ test("dependencyUnavailable: an unreachable Redis or database, not a handler's r
     Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:6379"), { code: "ECONNREFUSED" }),
     Object.assign(new Error("terminating connection due to administrator command"), { code: "57P01" }),
     Object.assign(new Error("connection failure"), { code: "08006" }),
-    new Error("redis timeout"), new Error("redis connect timeout"), new Error("redis connection closed"),
+    new Error("redis timeout"), new Error("redis connect timeout"), new Error("redis connection closed"), new Error("redis not ready"),
+    Object.assign(new Error("could not extend file"), { code: "53100" }),
     new Error("Connection terminated unexpectedly"), new Error("timeout exceeded when trying to connect"),
   ]) assert.equal(dependencyUnavailable(err), true, err.message);
   for (const err of [

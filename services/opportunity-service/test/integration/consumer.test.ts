@@ -563,8 +563,8 @@ test("outbox sender, real broker behind a proxy: a broker that stops answering f
     await sender.tick().then(() => assert.fail("the pass should fail"), (err: Error) => failures.push(String(err.message)));
     const took = Date.now() - before;
     assert.match(failures[0], /did not confirm .* within 1000 ms/);
-    // The confirmation limit of this test, then the limit of a close that is never answered.
-    assert.ok(took < 9000, `the pass took ${took} ms`);
+    // The confirmation limit of this test, then the limit of a close that is never answered (3 s).
+    assert.ok(took < 7000, `the pass took ${took} ms`);
     const held = await row("second");
     assert.deepEqual([held.status, /did not confirm/.test(held.last_error)], ["pending", true]);
     // The row is not left locked by the failed pass.
@@ -644,6 +644,81 @@ test("event consumer, real broker: while Redis cannot be reached an event is tri
     process.env.REDIS_URL = savedRedis;
     await stop().catch(() => undefined);
     await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("database outage: idle connections ended by the server do not end the process, and an event whose handler lost its connection is tried again in place", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Client } = require("pg") as typeof import("pg");
+  // The administrator's side: its own connection, outside the pool.
+  const outside = new Client({ connectionString: process.env.DATABASE_URL });
+  await outside.connect();
+  const pool = getPool();
+  // 1. Three connections wait in the pool when the server ends them, as at a restart of PostgreSQL.
+  await Promise.all([1, 2, 3].map(() => pool.query("SELECT pg_sleep(0.2)")));
+  assert.ok(pool.idleCount >= 3 && pool.listenerCount("error") >= 1, `idle=${pool.idleCount} listeners=${pool.listenerCount("error")}`);
+  const ended = await outside.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+  assert.ok(ended.rowCount! >= 3);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  // Still running, and the pool serves again.
+  assert.equal((await pool.query("SELECT 1 AS one")).rows[0].one, 1);
+
+  // 2. A handler loses its connection in the middle of its work.
+  const run = randomUUID();
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const eventType = `test.dboutage.${run}`;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const publisher = await createPublisher();
+  const failures: Array<{ error: string; retriedInPlace: boolean }> = [];
+  let attempts = 0;
+  let applied = 0;
+  let working: number | null = null;
+  const stop = await startConsumer({
+    // One hand-back would already dead-letter the event.
+    queue: inbox, bindings: [eventType], maxDeliveries: 1, redeliveryDelayMs: 100,
+    handlers: {
+      [eventType]: async () => {
+        attempts++;
+        const client = await pool.connect();
+        let lost: Error | undefined;
+        try {
+          working = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+          if (attempts === 1) await client.query("SELECT pg_sleep(20)");
+          applied++;
+        } catch (err) {
+          lost = err as Error;
+          throw err;
+        } finally {
+          client.release(lost);
+        }
+      },
+    },
+    onFailure: (failure) => failures.push(failure),
+  });
+  try {
+    await publisher.publish({
+      event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+      actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+    });
+    for (let i = 0; i < 100 && working === null; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await outside.query("SELECT pg_terminate_backend($1)", [working]);
+    for (let i = 0; i < 100 && applied === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(failures.map((f) => f.retriedInPlace), [true], JSON.stringify(failures));
+    assert.deepEqual([attempts, applied, (await admin.checkQueue(`${inbox}.dlq`)).messageCount, (await admin.checkQueue(inbox)).messageCount], [2, 1, 0, 0]);
+  } finally {
+    await stop().catch(() => undefined);
+    await publisher.close();
+    await outside.end().catch(() => undefined);
     for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
