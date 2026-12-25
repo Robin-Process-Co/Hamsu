@@ -2620,3 +2620,17 @@ This section records explicit product-owner decisions that amend documentation a
   4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
 - **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; TASK 17; `agent-coordination.md`; this Decision Log.
 - **Effect:** Architecture approval. Registers, grants and deploys nothing by itself.
+
+### D-186 — Super Admin authority and initial configuration publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed (directives); how the first publication is approved with a single administrator is open
+- **Approver:** Product owner (explicit instruction "OD-011: Super Admin Authority and Initial Configuration Publication")
+- **Decision:**
+  1. The Super Admin has full administrative authority, and initial platform administration is possible through that account without creating further administrative users as a precondition. Super Admin exclusive authorities and the trading prohibition stay. For administrative permissions that are approved and registered, this supersedes "super_admin included" in D-149 item 3 and D-154 item 3 and the refusal of self-grant insofar as it keeps the Super Admin from using them. Unapproved permissions stay held by nobody, and nothing is granted automatically to other operators or roles (D-185).
+  2. Operational configuration is not published without independent approval. D-153 item 8 stays: an author or editor never approves their own change. No bypass, artificial account or second account of the same person is introduced.
+  3. Both directives cannot hold for a publication made by one person. Until the owner decides, publication needs the second real person, and configuration-dependent business operations stay disabled.
+  4. One inventory of the parameters needed for the first publication, with approved and proposed values kept apart, goes to the owner for review. No commercial, financial or operational default is invented. Approved values are not reopened.
+  5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Records directives. Changes no permission or setting until implemented and released.
