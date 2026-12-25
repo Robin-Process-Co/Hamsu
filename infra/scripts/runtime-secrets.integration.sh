@@ -21,7 +21,7 @@ services:
   identity-service: *idle
 E
 export COMPOSE="docker compose -p hamsu-rs-$$ --env-file $DIR/.env -f $DIR/docker-compose.dev.yml -f $DIR/docker-compose.vault.yml -f $DIR/idle.yml"
-trap '$COMPOSE --profile admin-bootstrap down -v >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
+trap '$COMPOSE --profile admin-bootstrap down -v >/dev/null 2>&1 || true; sudo -n rm -rf "$DIR" 2>/dev/null || rm -rf "$DIR" || true' EXIT # Vault access files belong to the users of the services.
 FAIL=0
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
 run() { local out rc=pass; out=$(python3 "$DIR/infra/scripts/runtime-secrets.py" "$1" 2>&1) || rc=fail; echo "$rc" "$(paste -sd' ' <<<"$out")"; }
@@ -99,7 +99,10 @@ is "the first step says no more than that" "pass runtime_secrets: prepare=PASS" 
 is "Redis serves old and new services meanwhile" "PONG PONG" "$(redis_login "$(value REDIS_PASSWORD)") $(redis_login dev-redis-change-me)"
 $COMPOSE restart keycloak-admin >/dev/null 2>&1; sleep 40
 is "after a restart Keycloak has lost its database" "refused up other" "$(realm_check) $(up admin-panel) $(has admin-panel ADMIN_OIDC_CLIENT_SECRET | sed 's/same/other/')"
-is "the next release mends that first" "pass runtime_secrets: repair=PASS" "$(run --repair)"
+# The next release may bring another image, which is not on the host and must not touch the database yet.
+sed -i 's/hamsu-keycloak@sha256:.\{8\}/hamsu-keycloak@sha256:00000000/' "$DIR/docker-compose.dev.yml"
+is "the next release mends that first, with the image that was there" "pass runtime_secrets: repair=PASS $KC_IMAGE" "$(run --repair) $(docker inspect -f '{{.Config.Image}}' "$($COMPOSE ps -q keycloak-admin)")"
+cp "$ROOT/docker-compose.dev.yml" "$DIR/"
 is "a release that ended here can start again" "check=PASS pass runtime_secrets: prepare=PASS" "$(realm_check) $(run --prepare)"
 is "the panel keeps its secrets and its sessions until the last step" "change-me 1" "$(value ADMIN_SESSION_SECRET) $(admin_sql -c 'SELECT count(*) FROM admin_auth_session WHERE revoked_at IS NULL')"
 start_keycloak "$(value KEYCLOAK_ADMIN_PASSWORD)" "$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)"
@@ -133,16 +136,32 @@ is "nobody unknown has a say over the identity providers" "0 0 0 0 0 0 0 0" "$(e
 is "the first password of the Super Admin is told apart" accepted "$(result 'first password of the Super Admin')"
 printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
   $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null
+  $k update realms/hamsu-admin --config /tmp/c -s bruteForceProtected=true -s failureFactor=5 -s waitIncrementSeconds=600
   $k set-password --config /tmp/c -r hamsu-admin --username hamsuadmin --new-password another-synthetic-value
   $k create users --config /tmp/c -r master -s username=unknown -s enabled=true
-  $k create clients --config /tmp/c -r hamsu-admin -s clientId=unknown-client -s serviceAccountsEnabled=true' >/dev/null 2>&1
-is "after another password, account and client the report says so" "pass runtime_secrets: verify=PASS refused 1 1" "$(run --verify) $(result 'first password of the Super Admin') $(result 'keycloak-admin other administrators') $(result 'keycloak-admin hamsu-admin other clients')"
-is "a refusal is not asked for again" "refused earlier" "$(run --verify >/dev/null; result 'first password of the Super Admin')"
+  $k create clients --config /tmp/c -r hamsu-admin -s "clientId=made-on-$(hostname)" -s serviceAccountsEnabled=true' >/dev/null 2>&1
+# The realm locks an account after five of them.
+failures() {
+  printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
+    $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null >/dev/null 2>&1
+    id=$($k get users --config /tmp/c -r hamsu-admin -q username=hamsuadmin --fields id --format csv --noquotes)
+    $k get "attack-detection/brute-force/users/$id" --config /tmp/c -r hamsu-admin' | sed -n 's/.*"numFailures" : \([0-9]*\).*/\1/p'
+}
+first() { result 'first password of the Super Admin' | sed 's/ password of [0-9]*$//'; }
+is "after another password, account and client the report says so" "pass runtime_secrets: verify=PASS refused, 1 1" "$(run --verify) $(first) $(result 'keycloak-admin other administrators') $(result 'keycloak-admin hamsu-admin other clients')"
+is "a refusal is not asked for again" "refused, 1" "$(run --verify >/dev/null; first) $(failures)"
+# A locked account is refused with the same words, so a new password is not judged then.
+printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
+  $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null
+  $k set-password --config /tmp/c -r hamsu-admin --username hamsuadmin --new-password a-third-synthetic-value
+  for i in 1 2 3 4 5 6; do KC_CLI_PASSWORD=wrong $k config credentials --config /tmp/w --server http://localhost:8080 --realm hamsu-admin --user hamsuadmin </dev/null; done' >/dev/null 2>&1
+sleep 2
+is "a locked account is not taken for a refusal" "unknown, too many failed sign-ins" "$(run --verify >/dev/null; first)"
 printf '%s\nACL SETUSER default >another-value\n' "$(value REDIS_PASSWORD)" | $COMPOSE exec -T redis sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli' >/dev/null
 is "a second Redis password is found" "fail runtime_secrets: FAIL - see the report on the server|NO" "$(run --verify)|$(reason 'redis has this password and no other')"
-printf '%s\nACL SETUSER default <%s\n' "$(value REDIS_PASSWORD)" another-value | $COMPOSE exec -T redis sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli' >/dev/null
 before=$(sum)
 is "another release changes nothing" "prepare=PASS clients=PASS finish=PASS same 3" "$(for s in prepare clients finish; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ') $([[ "$(sum)" == "$before" ]] && echo same) $(copies)"
+is "but Redis has lost its second password" "PONG no" "$(redis_login "$(value REDIS_PASSWORD)") $(redis_login another-value)"
 
 # Runs that were cut. The containers still have the settings from before.
 change() { sed -i "s/^$1=.*/$1=$2/" "$DIR/.env"; }

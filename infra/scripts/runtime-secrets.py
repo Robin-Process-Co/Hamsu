@@ -32,6 +32,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -70,7 +71,7 @@ BROKER_USER = "hamsu"
 PROVIDER_REALMS = (("keycloak", "hamsu-main"), ("keycloak-admin", "hamsu-admin"))
 FIRST_PASSWORD = "first password of the Super Admin"
 # What Keycloak creates in every realm.
-BUILT_IN_CLIENTS = r"account|account-console|admin-cli|broker|realm-management|security-admin-console|admin-permissions|.*-realm"
+BUILT_IN_CLIENTS = r"account|account-console|admin-cli|broker|realm-management|security-admin-console|admin-permissions"
 KEYCLOAKS = {"KEYCLOAK_ADMIN_PASSWORD": "keycloak", "KEYCLOAK_ADMIN_ADMIN_PASSWORD": "keycloak-admin"}
 DATABASES = {
     "POSTGRES_PASSWORD": ("postgres", "hamsu", "postgres_password"),
@@ -92,7 +93,7 @@ def run(args, data=None, ok=True, limit=120):
     try:
         done = subprocess.run(args, input=(data or "").encode(), capture_output=True, timeout=limit, check=False)
     except subprocess.TimeoutExpired:
-        done = subprocess.CompletedProcess(args, 124, b"", b"")
+        raise Failed("a command did not end in time")  # Never an answer: silence is no refusal.
     if ok and done.returncode:
         raise Failed("a command was refused")
     return done.returncode, done.stdout.decode(errors="replace")
@@ -252,10 +253,26 @@ def keycloak(service, password, script, data="", args=()):
 
 def wait_for(what, test, seconds=180):
     until = time.monotonic() + seconds
-    while not test():
+    while True:
+        try:
+            if test():
+                return
+        except Failed:
+            pass
         if time.monotonic() > until:
             raise Failed(what)
         time.sleep(3)
+
+
+def stop_signals(action):
+    """A release that is ended early sends these."""
+    for ended in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ended, action)
+
+
+def stop(*_):
+    stop_signals(signal.SIG_IGN)  # What must not stay half done is still finished, also at a second signal.
+    sys.exit(1)
 
 
 # --- steps ---------------------------------------------------------------------------------------
@@ -356,7 +373,11 @@ def repair():
         if (not exists(service) or settings_of(service)[0].get("KC_DB_PASSWORD") == values[database]
                 or not running(server) or not database_accepts(server, role, values[database])):
             continue
-        run([*COMPOSE, "up", "-d", "--no-deps", service], limit=180)
+        # With the image that it has: another one may change the database, and this release has no backup yet.
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as same:
+            json.dump({"services": {service: {"image": containers(service)[0]["Image"]}}}, same)
+            same.flush()
+            run([*COMPOSE, "-f", same.name, "up", "-d", "--no-deps", service], limit=180)
         wait_for("an identity provider did not start with its database",
                  lambda: any(v and keycloak_accepts(service, v) for v in (values[name], stored(name + NEXT))))
 
@@ -466,12 +487,16 @@ def finish():
             client_follows(values, name)
     finally:
         # Also when a step failed: the panel must not stay closed.
+        stop_signals(signal.SIG_IGN)
         if there:
             started = run([*COMPOSE, "up", "-d", "--no-deps", "admin-panel"], ok=False, limit=180)[0] == 0
+    stop_signals(stop)
     if not started:
         raise Failed("the Admin Panel did not start")
     # Every service has the new password now, so the container that knows the old one can go.
     run([*COMPOSE, "up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", "redis"], limit=180)
+    if redis_passwords(values["REDIS_PASSWORD"]) != 1:  # Somebody added one by hand.
+        run([*COMPOSE, "up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "120", "redis"], limit=180)
 
 
 def broker_accepts(password):
@@ -481,44 +506,62 @@ def broker_accepts(password):
 
 def first_password_of_super_admin(values):
     """Whether the first password of D-130 opens the account: "refused", "accepted" or "unknown"."""
-    # Every question is a failed sign-in at the account of a person: once refused, it is not asked again.
-    if os.path.exists(REPORT) and f"{FIRST_PASSWORD}=refused" in read(REPORT):
-        return "refused earlier"
     service, realm, client_id = CLIENTS["ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET"]
     first = re.search(r"ADMIN_BOOTSTRAP_PASSWORD:-([^}]+)\}", read(f"{ROOT}/infra/scripts/admin-idp-bootstrap.sh"))
-    holders = keycloak(service, administrator(values, service), 'k get roles/super_admin/users -r "$1" --fields username --format csv --noquotes',
-                       args=[realm]).split()
+    ask = lambda script, *args: json.loads(keycloak(service, administrator(values, service), script, args=[realm, *args]) or "[]")
+    holders = ask('k get roles/super_admin/users -r "$1" --fields id,username')
     if not first or len(holders) != 1:
         return "unknown"
+    account = holders[0]["id"]
+    # Every question is a failed sign-in at the account of a person: it is asked once for each password.
+    since = [c.get("createdDate") for c in ask('k get "users/$2/credentials" -r "$1"', account) if c.get("type") == "password"]
+    answer = f"refused, password of {since[0] if since else 'nobody'}"
+    if os.path.exists(REPORT) and f"{FIRST_PASSWORD}={answer}\n" in read(REPORT):
+        return answer
+    # Keycloak refuses a locked account with the same words, and this question must not lock it.
+    locked = ask('k get "attack-detection/brute-force/users/$2" -r "$1"', account)
+    if locked["disabled"] or locked["numFailures"] > 2:
+        return "unknown, too many failed sign-ins"
     # Asked as the panel asks it: kcadm takes no client secret together with a user, except as an argument.
     # Body and answer stay in the pipes.
-    form = urllib.parse.urlencode({"grant_type": "password", "client_id": client_id, "username": holders[0], "password": first[1],
+    form = urllib.parse.urlencode({"grant_type": "password", "client_id": client_id, "username": holders[0]["username"], "password": first[1],
                                    "client_secret": values["ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET"]})
     out = run([*COMPOSE, "--profile", "admin-bootstrap", "run", "--rm", "--no-deps", "-T", "--entrypoint", "curl", "admin-idp-bootstrap",
                "-sS", "--max-time", "30", "--data-binary", "@-", f"http://{service}:8080/realms/{realm}/protocol/openid-connect/token"],
               form, ok=False)[1]
-    if '"access_token"' in out or "not fully set up" in out:
+    if '"access_token"' in out:
+        try:  # The session that this opened.
+            ask('k delete "sessions/$2" -r "$1" >/dev/null 2>&1', json.loads(out)["session_state"])
+        except (Failed, KeyError):
+            pass
         return "accepted"
-    return "refused" if "Invalid user credentials" in out else "unknown"
+    if "not fully set up" in out:
+        return "accepted"
+    return answer if "Invalid user credentials" in out else "unknown"
 
 
 def strangers(values, service, realm):
-    """How many accounts and clients with a say over an identity provider come from nowhere in the repository."""
-    password, known = administrator(values, service), published()
+    """How many accounts and clients with a say over an identity provider come from nowhere in the repository.
+    A client counts as known if its name stands in the repository. Managers are those who hold a role
+    themselves: rights through a group or another role are not seen."""
+    password, text = administrator(values, service), published()
+    known = lambda name: re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)
     ask = lambda script, *args: json.loads(keycloak(service, password, script, args=args) or "[]")
     accounts = [u["username"] for u in ask('k get users -r master -q max=1000 --fields username')]
     counts = {f"{service} other administrators": len(accounts) - 1}
     clients = {}
+    realms = {f"{r['realm']}-realm" for r in ask('k get realms --fields realm')}
     for name in ("master", realm):
         clients[name] = ask('k get clients -r "$1" -q max=1000 --fields id,clientId', name)
         counts[f"{service} {name} other clients"] = sum(
-            not re.fullmatch(BUILT_IN_CLIENTS, c["clientId"]) and f'"{c["clientId"]}"' not in known for c in clients[name])
+            not re.fullmatch(BUILT_IN_CLIENTS, c["clientId"]) and not (name == "master" and c["clientId"] in realms)
+            and not known(c["clientId"]) for c in clients[name])
     manager = next(c["id"] for c in clients[realm] if c["clientId"] == "realm-management")
     holders = set()
     for role in ("realm-admin", "manage-realm", "manage-users", "manage-clients", "impersonation"):
         holders |= {u["username"] for u in ask('k get "clients/$2/roles/$3/users" -r "$1" --fields username', realm, manager, role)}
-    own = {"service-account-" + c["clientId"].lower() for c in clients[realm] if f'"{c["clientId"]}"' in known}
-    counts[f"{service} {realm} other managers"] = len(holders - own)
+    own = {"service-account-" + c["clientId"].lower() for c in clients[realm] if known(c["clientId"])}
+    counts[f"{service} {realm} other direct managers"] = len(holders - own)
     return counts
 
 
@@ -536,12 +579,14 @@ def verify():
 
     def login(name, accepts, others):
         check(f"{name} works", lambda: accepts(values[name]))
-        check(f"{name} published values refused", lambda: not any(accepts(v) for v in others))
+        # The good one once more: a server that is away refuses everything.
+        check(f"{name} published values refused", lambda: not any(accepts(v) for v in others) and accepts(values[name]))
 
     def settings(service, wanted):
-        if running(service):
-            present = settings_of(service)[0]
-            results[f"{service} runs with these settings"] = all(present.get(k) == v for k, v in wanted.items())
+        def same():
+            present = settings_of(service)[0] if running(service) else wanted
+            return all(present.get(k) == v for k, v in wanted.items())
+        check(f"{service} runs with these settings", same)
 
     def database(name, service, role, _):
         login(name, lambda v: database_accepts(service, role, v), public)
@@ -622,9 +667,7 @@ def failed(step, reason):
 
 def main():
     os.umask(0o077)
-    # A release that is ended early sends this: what must not stay half done is still finished.
-    for ended in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(ended, lambda *_: sys.exit(1))
+    stop_signals(stop)
     step = {"--repair": repair, "--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
     if not step:
         sys.exit("usage: runtime-secrets.py --repair|--prepare|--clients|--finish|--verify")
