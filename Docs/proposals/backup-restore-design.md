@@ -1,6 +1,6 @@
 # Backup, restore and disaster recovery: design
 
-**Status: proposal for review.** Decision D-187 approves the policy. This document describes how it is built. It activates, deploys and grants nothing, and it claims no recovery readiness.
+**Status: proposal for review.** Decisions D-187 and D-194 approve the policy. This document describes how it is built. It activates, deploys and grants nothing, and it claims no recovery readiness.
 
 ## 1. Principles
 
@@ -17,12 +17,21 @@
 | Data | Source | State |
 |---|---|---|
 | All databases of the Main and Admin PostgreSQL servers, including both Keycloak databases, with roles and grants | `pg_dump`, `pg_dumpall --globals-only` | Exists: before each release, encrypted, integrity-checked and restored into isolated containers |
-| Uploaded files | Object store | Planned |
-| Vault data | File storage: copied while Vault is stopped or sealed, never while it is writing | Planned |
+| Uploaded files | Object store | Planned (PR #72) |
+| Vault data | File storage: copied while Vault is paused, never while it is writing | Planned (PR #72) |
 | Vault recovery material | Owner's custody only | Never part of an automatic backup |
-| Host configuration, secret files, certificates | Named list of paths in the script | Planned |
+| Host configuration, secret files, certificates | Named list of paths in the script | Planned (PR #72) |
 | Broker definitions, Compose files, scripts | Git; the set records the exact commit | Exists |
 | Broker messages, Redis | Not backed up. See section 5 | By design |
+
+**What a recovery depends on.** Without these a set is worthless, however often it succeeded:
+
+| Needed | For | Kept by |
+|---|---|---|
+| Private recovery key and its passphrase | Opening a complete set | Owner, off the server |
+| Backup passphrase | Opening the dumps made before each release | Owner, off the server; also on the host |
+| Vault unseal key | Opening the restored Vault, and with it the provider credentials and the contact and signing keys | Owner, off the server; also on the host |
+| Repository at the recorded commit, and the images | Starting the platform | GitHub and the registry |
 
 ## 3. One backup set
 
@@ -69,15 +78,28 @@ Every restore records who asked, the set, the scope and the result.
 
 | Area | Content |
 |---|---|
-| Overview | Last successful set, last proven restore, free space, next run, open failures |
+| Overview | Last successful backup, next scheduled backup, last restore test with its result, last integrity check, free space, open failures, and whether custody of the recovery material is reported complete, with the date |
 | Sets | List, contents, integrity, copies, result of the restore test |
 | Plan | Schedule, retention, destination |
 | Requests | Back up now, verify a set, restore into isolation |
 | History | Every request, change and result |
 
+**Failures are shown sanitized:** kind, time and set. Paths, hosts, tool output and values stay on the server. Keys, passwords, recovery material and sensitive infrastructure settings are never shown.
+
 The Panel cannot change the recovery key, turn on an active restore, choose paths or delete a set by hand.
 
 **Readiness is a statement of evidence.** It shows what was proven and when. A finished backup without a proven restore is shown as "not proven".
+
+### 6.1 Failure detection and notification (D-194)
+
+| Case | Detected by |
+|---|---|
+| Backup failed; set damaged; verification or restore test failed; destination unreachable; recovery prerequisite missing | The host job, which reports the case |
+| Backup missed; server or notification service down | Only something outside the host, because a job cannot report its own absence |
+
+- **Inside the platform** the job reports `backup.problem` and `backup.recovered` with the kind, job, set and time. One notice per case and one on recovery. Routes, contacts and texts are managed like the other operator alerts. The names are proposed; nothing is built.
+- **Outside the platform** the independent monitor of D-178 expects a success report by a due time. It is not provisioned.
+- Until both work, **nobody is notified**. The runbook names a check by hand (§2.2b). No other sending path is added as a stopgap.
 
 ## 7. Data and interfaces
 
@@ -106,7 +128,7 @@ The three levels are reported separately. The exercise measures the time against
 |---|---|
 | B1 | This design and the related documents |
 | B2 | Complete set, public-key encryption |
-| B3 | Schedule, free-space warning, failure alerts |
+| B3 | Schedule, free-space warning, failure detection of §6.1 |
 | B4 | Remote copies |
 | B5 | Tables, database role, internal interface, history |
 | B6 | Screens |
@@ -116,5 +138,5 @@ The three levels are reported separately. The exercise measures the time against
 ## 11. Open for the owner
 
 1. How long sets are kept, and how many at least.
-2. Names and holders of the backup permissions.
+2. Details of custody beyond the procedure of `operations-runbooks.md` §2.2c.
 3. Who confirms an active restore while there is one administrator.

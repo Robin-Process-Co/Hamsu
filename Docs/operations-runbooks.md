@@ -537,7 +537,7 @@ The drill now restores database-level grants, compares effective privileges (`ac
 
 Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
 
-### 2.2b Rules for backup and restore work (Decision D-187)
+### 2.2b Rules for backup and restore work (Decisions D-187, D-194)
 
 These rules hold now. Schedule, remote copy and the Admin screens are not built yet (`proposals/backup-restore-design.md` §10).
 
@@ -546,6 +546,20 @@ These rules hold now. Schedule, remote copy and the Admin screens are not built 
 - Recovery keys are kept by the owner, away from the primary server, in two separate places. They never appear in chat, code, logs, tickets or documents. Report only that custody is complete, with its date.
 - Before services start after a restore, follow the steps of `proposals/backup-restore-design.md` §5: sending stays off, unfinished messages count as unknown, broker messages and Redis entries are looked at before anything is removed.
 - Plain FTP is not used.
+- A successful backup is not proof that it can be restored. Report the two separately, with the date of the last restore test.
+- Nobody is notified of a failed or missed backup yet. The only automatic run is the one before a release, and it stops the release when it fails. Whoever releases reads its result; between releases there is no backup.
+
+### 2.2c Custody of the recovery material (Decision D-194)
+
+Carried out by the owner in the owner's own session. It covers the Vault unseal key file, the backup passphrase and older passphrase files. Their paths are given to the owner directly.
+
+1. Choose a new passphrase of at least six random words. Keep it apart from the copies.
+2. On the server, put the files into one archive that is encrypted while it is written (`tar` piped into `gpg --symmetric`). No unencrypted copy is made at any step.
+3. Compare the encrypted archive with the originals in memory (`gpg --decrypt` piped into `tar --compare`).
+4. Copy the encrypted archive over SSH to two kinds of storage in two places, neither on the server.
+5. On each copy, compare the SHA-256 and list the content through `gpg --decrypt` piped into `tar --list`, which writes nothing.
+6. Delete the encrypted archive on the server. The originals stay unchanged.
+7. Report only: done, date, the two kinds of storage. Repeat after every change of the Vault keys or the passphrase.
 
 ### 2.3 Restore procedure (meet RTO)
 
