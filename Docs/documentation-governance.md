@@ -2557,3 +2557,21 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+
+### D-182 — MasterAgent delegation and multi-agent coordination
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instructions "Hamsu — Master Agent Framework Approval" and "Master Agent — Final Owner Approval", 2026-12-25)
+- **Decision:**
+  1. One MasterAgent coordinates Agent1 to Agent4 and may make routine technical decisions inside already approved business, architecture and security policy. `agent.md` §12 lists the delegated and the reserved authority.
+  2. §9 step 5 of this document: a recorded MasterAgent decision is sufficient for a delegated technical matter. Product, business and reserved decisions still need the owner.
+  3. Merge, deployment, independent-review and security gates are unchanged.
+  4. `Docs/agent-coordination.md` is the coordination record. It does not replace this Decision Log or any domain document.
+- **Affected documents:** `agent.md` §12; `agent-coordination.md`; this Decision Log.
+- **Effect:** coordination only. No product behavior, permission, capability or deployed system changes. D-181 is recorded on the TASK 16 branch and is not reused.
+
+#### Technical decisions under D-182
+
+- **TD-001 (2026-12-25), support SLA ownership:** `notification-service` owns versioned support policy; `config-service` stays authoritative for marketplace settings only. Revisit if a second domain needs versioned documents. Business values of the policy are not decided here.
+- **TD-002 (2026-12-25), names for the notification command path:** audience `hamsu-notification-command`, client `hamsu-admin-notification-command`, scope `hamsu-notification-command-aud`. Names only: creating the client, keys and grants remains with the owner.
