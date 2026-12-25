@@ -194,7 +194,7 @@ export async function removeDocument(actor: Actor, opportunityDocumentId: string
 }
 
 /** Whether `partyId` may read this document's content now. */
-function partyMayRead(document: DocumentRow, opportunity: OpportunityRow, partyId: string): boolean {
+function partyMayRead(document: DocumentRow, opportunity: OpportunityRow, partyId: string | null): boolean {
   if (document.removed_at || document.scan_status !== "clean") return false;
   if (document.owner_party_id === partyId) return true;
   // Another participant's evidence is never readable by a party, the organizer included.
@@ -207,7 +207,7 @@ function partyMayRead(document: DocumentRow, opportunity: OpportunityRow, partyI
  * opportunity's own documents with their status; another party sees the released ones,
  * without file names, plus the evidence it uploaded itself.
  */
-export async function listDocuments(opportunityId: string, viewerPartyId: string) {
+export async function listDocuments(opportunityId: string, viewerPartyId: string | null) {
   const db = getPool();
   const opportunity = await loadOpportunity(db, opportunityId);
   const owner = opportunity?.organizer_party_id === viewerPartyId;
@@ -529,7 +529,7 @@ export async function refreshCompliance(db: PoolClient, opportunity: Opportunity
   return complete;
 }
 
-async function participantOpportunity(db: Db, opportunityId: string, partyId: string, forUpdate: boolean): Promise<OpportunityRow> {
+async function participantOpportunity(db: Db, opportunityId: string, partyId: string | null, forUpdate: boolean): Promise<OpportunityRow> {
   const row = await loadOpportunity(db, opportunityId, forUpdate);
   if (!row || !PUBLIC_STATES.includes(row.state)) throw notFound("Opportunity not found");
   if (row.organizer_party_id === partyId) throw forbidden("NOT_A_PARTICIPANT", "The organizer does not declare participant compliance");
@@ -537,7 +537,7 @@ async function participantOpportunity(db: Db, opportunityId: string, partyId: st
 }
 
 /** The participant's own declarations and documents against what the opportunity asks for. */
-export async function getCompliance(opportunityId: string, partyId: string) {
+export async function getCompliance(opportunityId: string, partyId: string | null) {
   const db = getPool();
   const row = await participantOpportunity(db, opportunityId, partyId, false);
   const saved = await query<{ declared: Record<string, unknown>; complete: boolean }>(

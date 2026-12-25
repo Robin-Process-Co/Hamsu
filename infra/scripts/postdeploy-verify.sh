@@ -30,6 +30,12 @@ config_synced() {
 # Events are sent within seconds; an older one means that the service cannot reach or use the broker.
 events_leave() { [[ "$(sql "$1" "SELECT count(*) FROM outbox_message WHERE published_at IS NULL AND created_at < now() - interval '1 minute'")" == 0 ]]; }
 ready() { $COMPOSE exec -T "$1" node -e "fetch('http://127.0.0.1:$2/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; }
+# identity-service applies its migrations at start and stays up if one fails, so the ledger is compared.
+identity_migrated() {
+  local file names=""
+  for file in "$ROOT"/services/identity-service/flyway/sql/V*.sql; do names="$names,'$(basename "$file")'"; done
+  [[ "$(sql identity "SELECT count(*) FROM unnest(ARRAY[${names#,}]) f WHERE f NOT IN (SELECT filename FROM schema_bootstrap)")" == 0 ]]
+}
 # The Admin panel holds a login of the identity database that reads and cannot write, and no other one.
 identity_reader_reads_only() {
   [[ "$($COMPOSE exec -T postgres psql -U hamsu -d identity -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -At -f - <"$ROOT/infra/postgres/identity-read-role-check.sql")" == t ]]
@@ -39,6 +45,14 @@ ADMIN_LOGIN='const e=process.env;if(e.IDENTITY_DATABASE_URL||e.IDENTITY_DATABASE
 const url=require("fs").readFileSync(e.IDENTITY_DATABASE_READ_URL_FILE,"utf8").trim();
 process.exit(new URL(url).username==="hamsu_identity_read"?0:1)'
 admin_uses_identity_reader() { $COMPOSE exec -T admin-panel node -e "$ADMIN_LOGIN"; }
+
+# Every read of the market services asks identity who the account acts for (D-172). With its own token and an
+# account that cannot exist the only right answer is ACCOUNT_NOT_FOUND; a wrong scope, audience or address differs.
+PARTY_READ='const e=process.env,c=require("crypto");
+require(process.cwd()+"/dist/infra/service-token.js").serviceToken("hamsu-participation-read")
+.then(t=>fetch(e.IDENTITY_INTERNAL_URL+"/internal/identity/participation-context/"+c.randomUUID(),{headers:{authorization:"Bearer "+t},signal:AbortSignal.timeout(5000)}))
+.then(async r=>process.exit(r.status===404&&(await r.json()).code==="ACCOUNT_NOT_FOUND"?0:1)).catch(()=>process.exit(1))'
+reads_participation() { $COMPOSE exec -T "$1" node -e "$PARTY_READ"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
 for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
@@ -51,12 +65,14 @@ for service in opportunity-service competition-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
+check "identity migrations" identity_migrated
 check "identity-service ready" ready identity-service 3001
 check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 for database in opportunity competition config; do check "$database events leave the outbox" events_leave "$database"; done
+for service in opportunity-service competition-service; do check "$service reads the participation context" reads_participation "$service"; done
 check "Admin identity login reads only" identity_reader_reads_only
 check "admin-panel uses that login and no other" admin_uses_identity_reader
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
@@ -69,5 +85,7 @@ echo "postdeploy: identity_provider $($COMPOSE exec -T identity-service node -e 
 for table in invoice competition_lock; do
   if has_table competition "$table"; then echo "postdeploy: rows $table=$(sql competition "SELECT count(*) FROM $table")"; fi
 done
+# Registration once took the country as free text. Such a company cannot be approved until it is corrected.
+echo "postdeploy: companies without a country code=$(sql identity "SELECT count(*) FROM organization WHERE country_of_incorporation !~ '^[A-Z]{2}$'" 2>/dev/null || echo unknown)"
 [[ "$failed" == 0 ]] || { echo "postdeploy: FAIL" >&2; exit 1; }
 echo "postdeploy: PASS"
