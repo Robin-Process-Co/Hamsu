@@ -1722,6 +1722,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `user-registration-authentication.md` §17.1.2 / §17.1.3 / §17.1.6; `notifications.md`; `data-models.md` §2.11; `user-journeys.md` RA9; `implementation-readiness.md` §2.1; this Decision Log.
 - **Effect:** Explicitly records that SMS provider selection is deferred while clarifying Hamsu SMS purposes and boundaries. Does not select a provider, invent API schemas, change D-118–D-120, or authorize Phase 3 coding.
 
+- **Amendment 2026-12-25 (owner decisions on Magfa):** The outbound SMS provider mapping, including authentication and account-recovery messages, is no longer open: **Magfa is the default provider** (D-139 amendments of this date). The provider-agnostic boundary, OTP generation, expiry, rate limits and verification by Hamsu, and every activation gate stay; nothing is sent before live acceptance.
+
 ### D-122 — Authentication/recovery email via SMTP; secrets via approved delivery path
 
 - **Date:** 2026-12-10
