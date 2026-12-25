@@ -83,6 +83,22 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 }
 
 /**
+ * Pause before a refused event is handed back to the broker. Without it the broker redelivers at once,
+ * and an event that only waits for something a few seconds away (an earlier event, a configuration
+ * version not served yet, a scheduled end) would use up its delivery limit within a moment and be
+ * dead-lettered. `EVENT_REDELIVERY_DELAY_MS`, 3000 when unset; the wait before dead-lettering is
+ * about this value times the delivery limit. A value that is not a whole number of milliseconds
+ * from 0 to 60000 stops the consumer from starting.
+ */
+export function redeliveryDelayMs(): number {
+  const raw = process.env.EVENT_REDELIVERY_DELAY_MS;
+  if (raw === undefined || raw === "") return 3000;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 60_000) throw new Error("EVENT_REDELIVERY_DELAY_MS is not valid");
+  return value;
+}
+
+/**
  * Durable consumer queue with a dead-letter queue (Decision D-065). A message that keeps
  * failing is dead-lettered after `maxDeliveries` attempts instead of looping forever.
  */
@@ -93,6 +109,8 @@ export async function startConsumer(opts: {
   maxDeliveries: number;
   /** Told about every failed delivery: event type and id and the error, never the payload. */
   onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  /** Pause before a refused event goes back to the broker; `redeliveryDelayMs()` when not given. */
+  redeliveryDelayMs?: number;
   /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
   onClosed?: () => void;
   /** Shown by the broker for this connection. */
@@ -103,11 +121,26 @@ export async function startConsumer(opts: {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
+  const delayMs = opts.redeliveryDelayMs ?? redeliveryDelayMs();
   const { channel, close, onGone } = await openChannel(opts.connectionName);
   let gone = false;
+  // Pauses in progress. A closed channel ends them: its messages are redelivered by the broker anyway,
+  // and a stop must not wait for a pause.
+  const pauses = new Set<() => void>();
+  const pause = () => new Promise<void>((resolve) => {
+    if (gone || delayMs <= 0) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      pauses.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, delayMs);
+    pauses.add(done);
+  });
   onGone(() => {
     if (gone) return;
     gone = true;
+    for (const done of [...pauses]) done();
     // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
     void close();
     opts.onClosed?.();
@@ -150,6 +183,7 @@ export async function startConsumer(opts: {
           eventId: envelope?.event_id ?? null,
           error: String((err as Error)?.message ?? err).slice(0, 300),
         });
+        await pause();
         settle(() => channel.nack(message, false, true));
       }
     });
