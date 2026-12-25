@@ -1,3 +1,4 @@
+import { closeBrokerConnection, dependencyUnavailable, eventPublisher, keepSender } from "@hamsu/shared";
 import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
@@ -20,19 +21,15 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
   });
   // Without a listener an "error" event of the connection or the channel ends the process.
   connection.on("error", () => undefined);
-  const close = async () => {
-    await connection.close().catch(() => undefined);
-  };
+  // A close the broker does not answer (a blocked connection) ends the socket after a few seconds.
+  const close = () => closeBrokerConnection(connection, null);
   try {
     const channel = await connection.createConfirmChannel();
     channel.on("error", () => undefined);
     await channel.assertExchange(EXCHANGE, "topic", { durable: true });
     return {
       channel,
-      close: async () => {
-        await channel.close().catch(() => undefined);
-        await close();
-      },
+      close: () => closeBrokerConnection(connection, channel),
       onGone: (fn) => {
         channel.on("close", fn);
         connection.on("close", fn);
@@ -44,47 +41,30 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
   }
 }
 
-/** Publisher for the outbox poller: persistent messages, broker-confirmed. */
-export async function createPublisher(connectionName?: string): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+/**
+ * Publisher for the outbox poller: persistent messages, confirmed by the broker and kept in a queue.
+ * An event no queue is bound for, or one not confirmed in time, is a failure (`eventPublisher`).
+ */
+export async function createPublisher(connectionName?: string, confirmTimeoutMs?: number): Promise<{ publish: Publisher; close: () => Promise<void> }> {
   const { channel, close } = await openChannel(connectionName);
-  const publish: Publisher = (envelope) =>
-    new Promise<void>((resolve, reject) => {
-      channel.publish(
-        EXCHANGE,
-        envelope.event_type,
-        Buffer.from(JSON.stringify(envelope)),
-        { persistent: true, contentType: "application/json", messageId: envelope.event_id },
-        (err: Error | null) => (err ? reject(err) : resolve()),
-      );
-    });
-  return { publish, close };
+  return { publish: eventPublisher(channel, EXCHANGE, confirmTimeoutMs), close };
 }
 
 /**
  * Sends the pending outbox rows over one kept connection. `publishPending` throws when an event could
- * not be sent; the connection is then closed and the next pass opens a new one. Kept open after a
- * failure, a connection the broker has closed would refuse every later event and nothing would be sent
- * again until a restart.
+ * not be sent; the connection is then closed and a later pass opens a new one, after a wait that grows
+ * while the failures last (`keepSender`). Kept open after a failure, a connection the broker has
+ * closed would refuse every later event and nothing would be sent again until a restart.
  */
-export function outboxSender(connectionName?: string): { tick: () => Promise<void>; close: () => Promise<void> } {
-  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
-  const close = async () => {
-    const last = publisher;
-    publisher = null;
-    await last?.close().catch(() => undefined);
-  };
-  return {
-    tick: async () => {
-      try {
-        publisher ??= await createPublisher(connectionName);
-        await publishPending(publisher.publish);
-      } catch (err) {
-        await close();
-        throw err;
-      }
-    },
-    close,
-  };
+export function outboxSender(
+  connectionName?: string,
+  opts: { pollMs?: number; confirmTimeoutMs?: number } = {},
+): { tick: () => Promise<void>; close: () => Promise<void> } {
+  return keepSender(
+    () => createPublisher(connectionName, opts.confirmTimeoutMs),
+    (publisher) => publishPending(publisher.publish),
+    { pollMs: opts.pollMs ?? Number(process.env.WORKER_POLL_MS || 500) },
+  );
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;
@@ -129,8 +109,10 @@ export function redeliveryDelayMs(): number {
 }
 
 /**
- * Durable consumer queue with a dead-letter queue (Decision D-065). A message that keeps
- * failing is dead-lettered after `maxDeliveries` attempts instead of looping forever.
+ * Durable consumer queue with a dead-letter queue (Decision D-065). An event its handler keeps
+ * refusing is dead-lettered once it has been handed back more than `maxDeliveries` times, instead of
+ * looping forever. An event that failed because Redis or the database could not be reached is not
+ * handed back: it is tried again in place, as long as the outage lasts, so an outage dead-letters nothing.
  */
 export async function startConsumer(opts: {
   queue: string;
@@ -138,7 +120,7 @@ export async function startConsumer(opts: {
   handlers: Record<string, EventHandler>;
   maxDeliveries: number;
   /** Told about every failed delivery: event type and id and the error, never the payload. */
-  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string; retriedInPlace: boolean }) => void;
   /** Pause before a refused event goes back to the broker; `redeliveryDelayMs()` when not given. */
   redeliveryDelayMs?: number;
   /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
@@ -157,16 +139,18 @@ export async function startConsumer(opts: {
   // Pauses in progress. A closed channel ends them: its messages are redelivered by the broker anyway,
   // and a stop must not wait for a pause.
   const pauses = new Set<() => void>();
-  const pause = () => new Promise<void>((resolve) => {
-    if (gone || delayMs <= 0) return resolve();
+  const pause = (ms: number) => new Promise<void>((resolve) => {
+    if (gone || ms <= 0) return resolve();
     const done = () => {
       clearTimeout(timer);
       pauses.delete(done);
       resolve();
     };
-    const timer = setTimeout(done, delayMs);
+    const timer = setTimeout(done, ms);
     pauses.add(done);
   });
+  // A retry in place always waits, also when the pause before a hand-back is switched off.
+  const outageDelayMs = Math.max(delayMs, 1000);
   onGone(() => {
     if (gone) return;
     gone = true;
@@ -202,19 +186,28 @@ export async function startConsumer(opts: {
         return;
       }
       let envelope: Envelope | null = null;
-      try {
-        envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
-        const handler = opts.handlers[envelope.event_type];
-        if (handler) await handleOnce(opts.queue, envelope, handler);
-        settle(() => channel.ack(message));
-      } catch (err) {
-        opts.onFailure?.({
-          eventType: envelope?.event_type ?? null,
-          eventId: envelope?.event_id ?? null,
-          error: String((err as Error)?.message ?? err).slice(0, 300),
-        });
-        await pause();
-        settle(() => channel.nack(message, false, true));
+      for (;;) {
+        try {
+          envelope ??= JSON.parse(message.content.toString("utf8")) as Envelope;
+          const handler = opts.handlers[envelope.event_type];
+          if (handler) await handleOnce(opts.queue, envelope, handler);
+          settle(() => channel.ack(message));
+          return;
+        } catch (err) {
+          const retriedInPlace = dependencyUnavailable(err);
+          opts.onFailure?.({
+            eventType: envelope?.event_type ?? null,
+            eventId: envelope?.event_id ?? null,
+            error: String((err as Error)?.message ?? err).slice(0, 300),
+            retriedInPlace,
+          });
+          await pause(retriedInPlace ? outageDelayMs : delayMs);
+          // On a closed channel the broker redelivers the message by itself, and the retry ends.
+          if (!retriedInPlace || gone) {
+            settle(() => channel.nack(message, false, true));
+            return;
+          }
+        }
       }
     });
   } catch (err) {
