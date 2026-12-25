@@ -367,6 +367,8 @@ jobs:
         run: npm run test:integration -w @hamsu/competition-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+          RABBITMQ_URL: amqp://hamsu:test@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Main app market tests
         working-directory: frontend
         run: |
@@ -385,11 +387,14 @@ jobs:
   # The migration script of deploy-vps, from the versions of the release before.
   marketplace-flyway:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - name: Broker login with the committed RabbitMQ configuration
+        timeout-minutes: 8
+        run: bash infra/scripts/broker-provision.test.sh
       - name: Deployment migration script with real PostgreSQL
         run: bash infra/scripts/marketplace-flyway.integration.sh
       - name: Access inventory with real PostgreSQL

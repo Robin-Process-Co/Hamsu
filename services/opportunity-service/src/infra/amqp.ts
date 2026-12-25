@@ -1,4 +1,4 @@
-import type { Envelope, Publisher } from "./outbox";
+import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
@@ -45,8 +45,8 @@ async function openChannel(connectionName?: string): Promise<{ channel: Channel;
 }
 
 /** Publisher for the outbox poller: persistent messages, broker-confirmed. */
-export async function createPublisher(): Promise<{ publish: Publisher; close: () => Promise<void> }> {
-  const { channel, close } = await openChannel();
+export async function createPublisher(connectionName?: string): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+  const { channel, close } = await openChannel(connectionName);
   const publish: Publisher = (envelope) =>
     new Promise<void>((resolve, reject) => {
       channel.publish(
@@ -58,6 +58,33 @@ export async function createPublisher(): Promise<{ publish: Publisher; close: ()
       );
     });
   return { publish, close };
+}
+
+/**
+ * Sends the pending outbox rows over one kept connection. `publishPending` throws when an event could
+ * not be sent; the connection is then closed and the next pass opens a new one. Kept open after a
+ * failure, a connection the broker has closed would refuse every later event and nothing would be sent
+ * again until a restart.
+ */
+export function outboxSender(connectionName?: string): { tick: () => Promise<void>; close: () => Promise<void> } {
+  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
+  const close = async () => {
+    const last = publisher;
+    publisher = null;
+    await last?.close().catch(() => undefined);
+  };
+  return {
+    tick: async () => {
+      try {
+        publisher ??= await createPublisher(connectionName);
+        await publishPending(publisher.publish);
+      } catch (err) {
+        await close();
+        throw err;
+      }
+    },
+    close,
+  };
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;
@@ -83,6 +110,25 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 }
 
 /**
+ * Pause before a refused event is handed back to the broker. Without it the broker redelivers at once,
+ * and an event that only waits for something outside its queue and a few seconds away (a
+ * configuration version not served yet, a scheduled end, a database that is back in a moment) would
+ * use up its delivery limit within a moment and be dead-lettered. It does not help an event that
+ * waits for another event in the same queue: a refused event returns to the head of a quorum queue,
+ * so the one behind it is not delivered before the first is dead-lettered. `EVENT_REDELIVERY_DELAY_MS`, 3000 when unset; the wait before dead-lettering is
+ * about this value times the delivery limit. A value that is not a whole number of milliseconds
+ * from 0 to 60000 stops the consumer from starting.
+ */
+export function redeliveryDelayMs(): number {
+  const raw = process.env.EVENT_REDELIVERY_DELAY_MS;
+  if (raw === undefined || raw === "") return 3000;
+  // Digits only: Number(" ") is 0, and a blank value must not switch the pause off.
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value > 60_000) throw new Error("EVENT_REDELIVERY_DELAY_MS is not valid");
+  return value;
+}
+
+/**
  * Durable consumer queue with a dead-letter queue (Decision D-065). A message that keeps
  * failing is dead-lettered after `maxDeliveries` attempts instead of looping forever.
  */
@@ -93,6 +139,8 @@ export async function startConsumer(opts: {
   maxDeliveries: number;
   /** Told about every failed delivery: event type and id and the error, never the payload. */
   onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  /** Pause before a refused event goes back to the broker; `redeliveryDelayMs()` when not given. */
+  redeliveryDelayMs?: number;
   /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
   onClosed?: () => void;
   /** Shown by the broker for this connection. */
@@ -103,11 +151,26 @@ export async function startConsumer(opts: {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
+  const delayMs = opts.redeliveryDelayMs ?? redeliveryDelayMs();
   const { channel, close, onGone } = await openChannel(opts.connectionName);
   let gone = false;
+  // Pauses in progress. A closed channel ends them: its messages are redelivered by the broker anyway,
+  // and a stop must not wait for a pause.
+  const pauses = new Set<() => void>();
+  const pause = () => new Promise<void>((resolve) => {
+    if (gone || delayMs <= 0) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      pauses.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, delayMs);
+    pauses.add(done);
+  });
   onGone(() => {
     if (gone) return;
     gone = true;
+    for (const done of [...pauses]) done();
     // The broker may close the channel alone: its connection is closed too, or one would be left open each time.
     void close();
     opts.onClosed?.();
@@ -150,6 +213,7 @@ export async function startConsumer(opts: {
           eventId: envelope?.event_id ?? null,
           error: String((err as Error)?.message ?? err).slice(0, 300),
         });
+        await pause();
         settle(() => channel.nack(message, false, true));
       }
     });
