@@ -1017,7 +1017,8 @@ test("payment event statements: an allocation, party, currency or amount that di
   await close(opportunityId, bidder, when - HOUR);
   const [invoice, participantInvoice] = await invoicesOf(opportunityId);
   const base = { invoiceId: invoice.invoice_id, paymentConfirmationId: "pc-stated", confirmedAt: iso(when), fullySettled: true, eventId: randomUUID() };
-  const outcome = async (extra: Record<string, string>) => (await recordPaymentConfirmation({ ...base, ...extra }, at(when))).outcome;
+  // Each statement is an event of its own: one event id never carries two contents.
+  const outcome = async (extra: Record<string, string>) => (await recordPaymentConfirmation({ ...base, eventId: randomUUID(), ...extra }, at(when))).outcome;
 
   assert.equal(await outcome({ allocationId: randomUUID() }), "conflict");
   assert.equal(await outcome({ tradingPartyId: participantInvoice.liable_party_id }), "conflict");
