@@ -3142,7 +3142,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** release records; this Decision Log.
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
-**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-216 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-223 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
 
 ### D-218 — Default approver count for opportunity publication
 
@@ -3184,7 +3184,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
   4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
   5. Previous and renewed passport records are kept; the canonical identity ID does not change.
-- **Open:** the notification schedule, channels and languages (no default is approved).
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
 - **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `notifications.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
@@ -3195,10 +3195,11 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit instruction "OD-019 — Fraudulent or Invalid Identity Evidence")
 - **Decision:**
   1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
-  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change. The notice names the new status and the way to re-verify, not the evidence or internal reasons.
   3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
   4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
   5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
 - **Affected documents:** `kyc-eligibility.md`; `rbac.md`; `audit-log.md`; `notifications.md`; `state-machines.md`; this Decision Log.
 - **Effect:** Approves policy. Grants no permission and implements nothing.
 
@@ -3208,11 +3209,11 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed (OD-019, fourth approval)
 - **Approver:** Product owner (explicit instruction "OD-019 — Canonical Identity and Account Reactivation")
 - **Decision:**
-  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate. A repeated registration does not reveal to the applicant that an account exists.
   2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
   3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
   4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
   5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
   6. Iranian and foreign users are treated alike through the shared identity architecture.
 - **Affected documents:** `user-registration-authentication.md`; `kyc-eligibility.md`; `data-models.md`; `state-machines.md`; `proposals/trading-party-identity.md`; `proposals/international-identity.md`; this Decision Log.
-- **Effect:** Approves policy. Matching and joining procedures are implementation work; names alone still merge nothing (D-209) and D-056 and D-165 are unchanged.
+- **Effect:** Approves policy. Recovery of an existing account is approved; joining two existing parties stays unauthorized (D-172). Names alone merge nothing (D-209); D-056 and D-165 are unchanged.
