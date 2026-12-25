@@ -32,7 +32,7 @@ async function run(sql, params = []) {
 class Unavailable extends Error {}
 const stubs = {
   pg: { Pool: class { on() {} listenerCount() { return 1; } async connect() { return { on() {}, off() {}, release() {}, query: async () => ({ rows: [{ ok: true }] }) }; } } },
-  "./admin-db": { ensureAdminSchema: async () => undefined, query: run, withAdminTransaction: (fn) => fn({ query: run }) },
+  "./admin-db": { adminDbUrl: () => "postgres://unused", ensureAdminSchema: async () => undefined, query: run, withAdminTransaction: (fn) => fn({ query: run }) },
   "./admin-audit": { writeAdminAudit: async (entry) => void audits.push(entry) },
   "./admin-auth-service": { logoutSession: async () => undefined },
   "./admin-permission-gate": {},

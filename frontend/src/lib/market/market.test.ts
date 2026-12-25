@@ -121,7 +121,7 @@ test("every text key used by the market components exists in both locales", () =
   const fa = JSON.parse(readFileSync(join(root, "public/locales/fa/market.json"), "utf8"));
   const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], fa) !== undefined;
   const dir = join(root, "src/components/market");
-  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "CompetitionWorkspace.tsx"];
+  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "CompetitionWorkspace.tsx"];
   const missing: string[] = [];
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");
@@ -132,15 +132,20 @@ test("every text key used by the market components exists in both locales", () =
   assert.deepEqual(missing, []);
 });
 
-test("market pages are gated by the preview flag and never added to the shell navigation", () => {
+test("refusals that need their own text have their own text in both languages", () => {
+  for (const locale of ["fa", "en"]) {
+    const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND"]) assert.ok(errors[code], `${locale} ${code}`);
+  }
+});
+
+test("the pages made for a command are closed without the preview flag, and the shell names no market route", () => {
   const shell = readFileSync(join(root, "src/components/shell/AuthenticatedAppShell.tsx"), "utf8");
   assert.equal(/\/market|\/opportunities|\/offers/.test(shell), false);
-  for (const page of ["market/index.tsx", "market/[id]/index.tsx", "market/[id]/compete.tsx", "opportunities/index.tsx", "opportunities/new.tsx", "opportunities/[id].tsx", "offers/index.tsx"]) {
+  for (const page of ["market/[id]/compete.tsx", "opportunities/new.tsx"]) {
     const source = readFileSync(join(root, "src/pages", page), "utf8");
-    assert.match(source, /market(Static|Id)Props/, page);
+    assert.match(source, / = marketCommand(Static|Id)Props;/, page);
   }
-  const props = readFileSync(join(root, "src/lib/market/pageProps.ts"), "utf8");
-  assert.equal((props.match(/MARKET_PREVIEW_ENABLED/g) ?? []).length >= 3, true);
 });
 
 test("score: shown to two places, rounded half up from the exact string, never by floating point", () => {

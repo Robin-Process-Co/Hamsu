@@ -40,7 +40,9 @@ A legal entity has a company account and follows the company identity-verificati
 - The representative’s authority must be verified before the company can submit an offer.
 - A company account and its authorized representative are treated as one verified actor for the applicable transaction.
 
-**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). Natural-person opaque party id is **`user_account_id`**; legal-entity party id is **`organization_id`**. Authoritative schema: `data-models.md`.
+**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). The party id of a person or a legal entity is the generated `trading_party_id` (D-172). Authoritative schema: `data-models.md`.
+
+**Decision D-172 — Canonical trading party:** one verified person or legal entity of any nationality is one party. It exists only after the case that proves its official identifier is approved, and stays the same when accounts, documents, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
 
 ### Actor
 
@@ -166,10 +168,10 @@ A foreign user may submit an offer only after all of the following are complete:
 - Foreign users are not excluded from the MVP.
 - Foreign (non-Iranian) individuals follow the registration and support-review path in `user-registration-authentication.md` §§2.3 and 9 (journeys RA2 / RA11).
 - Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions.
-- No general recorded-video, video-call, or Iranian-mobile-number requirement is approved for all non-Iranian applicants.
+- No general recorded-video or video-call requirement is approved for non-Iranian applicants. During the MVP they use an Iranian mobile number with mandatory SMS verification, and their identity is reviewed manually (D-209, D-210). The mobile step is not built yet.
 - Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
 - Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
-- Passport uniqueness uses `country_of_issuance` + `passport_number`; renewal preserves stable `user_account_id` after continuity review.
+- Passport uniqueness uses `country_of_issuance` (two-letter code) + `passport_number`; renewal preserves stable `user_account_id` and trading party after continuity review (D-172).
 - The admin panel manages the foreign-document workflow.
 - The workflow must identify the current review status and the next required action.
 - Foreign users remain view-only for trading until the full verification path is approved.
@@ -316,3 +318,62 @@ The previous open items are handled as follows:
 - **Representative changes:** Implemented as an auditable review workflow. The new representative cannot act until authority verification is approved.
 
 These configuration points are implementation gates, not unresolved behavior. The values must be supplied through the admin panel before the related capability is activated.
+
+## 14. Provider operations, open points and acceptance
+
+State of 2026-12-25. It records facts and approves nothing.
+
+### 14.1 Four separate facts
+
+| Fact | Owner | Never implies |
+|---|---|---|
+| Provider result | identity-service, one `verification_check` per call | A decision |
+| Final decision | A human with `kyc:decide`, through the D-141 command | Marketplace participation |
+| Account access policy | D-138, not activated | — |
+| Marketplace participation eligibility | Its own approved rule | — |
+
+The code keeps these apart: a provider result moves a case to `under_review` or leaves it open, and never approves, rejects or activates anything. The verification status reports participation as blocked in every case, also after an approval (D-138).
+
+### 14.2 Operations
+
+"Built" means adapter, parser and tests with a simulated provider. **No live provider result is recorded for any operation.** Which operations the provider contract covers, and the open requests to the provider, are kept in the owner's records and not here.
+
+| Operation | Scope | Step | Built | Note |
+|---|---|---|---|---|
+| Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | Whether it can match numbers of foreign persons is to be verified (D-210) |
+| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | The default SMS provider is Magfa (D-139 amendment); the code still sends through Finnotext |
+| Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Reachable only after steps 1 and 2 |
+| Company information | `kyb:company-info:get` | Company, required | Yes | — |
+| Board members | `kyb:board-members:get` | Company, required | Yes | — |
+| Authorized signatories | `kyb:authorized-signatories:get` | Company, required | Yes | — |
+| Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | The meaning of `legalId` is unconfirmed |
+| Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | No approved step uses it |
+| Death status | `kyc:death-status-inquiry:get` | None | Yes | No approved step uses it |
+| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Optional, when the applicant gives the code (D-220); supporting evidence for the reviewer; not built into the journey yet |
+| Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | No approved step uses it |
+| Chapar messaging | `messaging:chapar:post` | None | Locked | No approved step uses it |
+| National card OCR | `kyc:ocr-verification:post` | None | Yes | Optional candidate (D-139) |
+
+Foreign individuals and companies are part of the MVP (D-209, D-210). The passport and document path is always open to them; an inquiry neither approves nor rejects (D-220). Their manual review is approved and not built: until it is released, identity-service refuses reviewer actions on their cases (D-144). They use an Iranian mobile number with mandatory SMS verification.
+
+### 14.3 What both journeys still need
+
+1. A provider contract that covers every required operation of §14.2.
+2. A server from which the Iranian providers can be reached (`implementation-readiness.md` §6.5).
+3. Verified provider access and the acceptance of §14.4.
+
+A company submission requires all three company services at once. Splitting it, so that company information and board members run while signatories wait, would change D-140 and needs an owner decision.
+
+### 14.4 Acceptance
+
+Each line needs a real provider answer and explicit live-test authorization. A simulated answer never counts. Owner identity data is used only if the owner enters it.
+
+| # | Evidence |
+|---|---|
+| K1 | A token request succeeds for each required scope |
+| K2 | Individual: matched ownership, received code, stored video result, case `under_review` |
+| K3 | Individual: a mismatch and a provider outage are told apart; neither rejects the applicant |
+| K4 | Company: three checks stored on three cases, each reviewed on its own |
+| K5 | An operator with `kyc:decide` approves and rejects; one without it is refused |
+| K6 | After approval, marketplace participation is unchanged |
+| K7 | Logs and audit hold no identity number, code, video or credential |

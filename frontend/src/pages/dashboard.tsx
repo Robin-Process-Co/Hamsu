@@ -14,7 +14,7 @@ export default function DashboardPage() {
   return (
     <>
       <Head>
-        <title>{t("dashboard:title")} · {t("common:appName")}</title>
+        <title>{`${t("dashboard:title")} · ${t("common:appName")}`}</title>
       </Head>
       <AuthenticatedAppShell title={t("dashboard:title")}>
         <main>

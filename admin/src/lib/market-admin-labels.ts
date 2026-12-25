@@ -136,6 +136,8 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   tiered_tariff_inputs_unavailable: "ورودی‌های تعرفه‌ی پلکانی در دسترس نیست",
   fee_fx_rate_unavailable: "نرخ تبدیل کارمزد در دسترس نیست",
   deadline_configuration_unavailable: "پیکربندی مهلت‌ها در دسترس نیست",
+  fee_conditions_not_bound: "شرایط کارمزد هنگام انتشار ثبت نشده است",
+  "activation_refused:fee_conditions_not_bound": "رقابت آغاز نشد، چون شرایط کارمزد هنگام انتشار ثبت نشده است",
 };
 
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";

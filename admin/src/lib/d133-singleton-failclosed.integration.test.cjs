@@ -90,6 +90,7 @@ async function run() {
   }
   const { ensureSingletonRow, loginAdmin } = require("./admin-auth-service.ts");
   const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+  const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
   const loginHandler = require("../pages/api/auth/login.ts").default;
 
   await ensureAdminSchema();
@@ -108,9 +109,9 @@ async function run() {
   }
 
   // --- Case A: empty Admin DB (no singleton) + IdP list failure ---
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
   const beforeA = await countSingleton();
   assert.equal(Number(beforeA.c), 0);
 

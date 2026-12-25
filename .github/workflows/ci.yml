@@ -367,12 +367,16 @@ jobs:
         run: npm run test:integration -w @hamsu/competition-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+          RABBITMQ_URL: amqp://hamsu:test@localhost:5672
+          RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Main app market tests
         working-directory: frontend
         run: |
           npm ci
           npm run lint:tests
-          node --import ./src/test/register-hooks.mjs --test src/lib/market/market.test.ts src/components/market/market.render.test.ts
+          NEXT_PUBLIC_MARKET_PREVIEW=1 node --import ./src/test/register-hooks.mjs --test src/lib/market/market.test.ts src/components/market/market.render.test.ts
+          # An ordinary build: the marketplace only reads (Decision D-195).
+          node --import ./src/test/register-hooks.mjs --test src/components/market/market.readonly.test.ts
       - name: Admin marketplace policy test
         working-directory: admin
         run: |
@@ -423,7 +427,7 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
       - run: npm install
       - run: npm run build:shared
-      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service
       - name: Service identities with real Keycloak and Vault
         run: bash infra/scripts/service-identity.integration.sh
 
@@ -460,7 +464,11 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ github.token }}
       - name: Create the Admin database
-        run: docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -c "CREATE DATABASE admin"
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d identity -v ON_ERROR_STOP=1 -c "CREATE DATABASE admin"
+          docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q <infra/postgres/admin-schema.sql
+          { echo "\\set runtime_password 'test'"; cat infra/postgres/admin-runtime-role.sql; } \
+            | docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q -v runtime_role=hamsu_admin_runtime
       - run: npm install
       - run: npm run build:shared
       - run: npm run build -w @hamsu/identity-service
@@ -469,7 +477,8 @@ jobs:
       - name: Operator contract with real Keycloak and Vault
         run: bash infra/scripts/admin-operator-contract.integration.sh
         env:
-          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          ADMIN_DB_URL: postgres://hamsu_admin_runtime:test@localhost:5432/admin
+          ADMIN_DB_OWNER_URL: postgres://hamsu:test@localhost:5432/admin
           DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
 
   admin-command-integration:
@@ -503,15 +512,21 @@ jobs:
             -c "CREATE DATABASE admin" \
             -c "CREATE ROLE identity_read LOGIN PASSWORD 'test' NOSUPERUSER NOINHERIT" \
             -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
+          docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q <infra/postgres/admin-schema.sql
+          { echo "\\set runtime_password 'test'"; cat infra/postgres/admin-runtime-role.sql; } \
+            | docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q -v runtime_role=hamsu_admin_runtime
       - run: npm ci
         working-directory: admin
       - name: Identity read role with real PostgreSQL
         run: bash infra/scripts/identity-read-role.test.sh
+      - name: Admin database login and append-only audit with real PostgreSQL
+        run: bash infra/scripts/admin-database.test.sh
       - name: Admin KYC and support commands
         working-directory: admin
         run: node src/lib/kyc-review.integration.test.cjs
         env:
-          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          ADMIN_DB_URL: postgres://hamsu_admin_runtime:test@localhost:5432/admin
+          ADMIN_DB_OWNER_URL: postgres://hamsu:test@localhost:5432/admin
           IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
           IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity
       - name: Admin sessions, sign-out and a silent identity provider
@@ -519,11 +534,12 @@ jobs:
         working-directory: admin
         run: |
           code=0
-          for t in admin-idp-outage.integration d133-idp-lookup-failclosed d133-singleton-failclosed.integration d133-session-gates.integration d133-report-auth.integration d133-secrets-surfaces.integration; do
+          for t in admin-database-login.integration admin-idp-outage.integration d133-idp-lookup-failclosed d133-singleton-failclosed.integration d133-session-gates.integration d133-report-auth.integration d133-secrets-surfaces.integration; do
             echo "== $t"; node "src/lib/$t.test.cjs" || code=1
           done
           exit $code
         env:
-          ADMIN_DB_URL: postgres://hamsu:test@localhost:5432/admin
+          ADMIN_DB_URL: postgres://hamsu_admin_runtime:test@localhost:5432/admin
+          ADMIN_DB_OWNER_URL: postgres://hamsu:test@localhost:5432/admin
           IDENTITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/identity
           IDENTITY_DATABASE_READ_URL: postgres://identity_read:test@localhost:5432/identity

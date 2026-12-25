@@ -690,6 +690,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
+- **Amendment (2026-12-25, D-203):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions; other applicable conditions are inherited.
+- **Amendment (2026-12-26, owner approvals of OD-033):** when an automatic remainder is not published and which conditions it inherits: D-224 to D-226.
 - **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
 
@@ -790,6 +792,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed (numeric default supplied by Decision D-051)
 - **Approver:** Product owner (explicit chat decision: Organizer Daily Publication Limit)
 - **Decision:** There is no hard-coded limit on resubmissions after publication rejection. The Admin Panel configures a daily limit on how many opportunities an individual organizer may publish per platform calendar day. Each successful organizer-attributed transition into `Published` counts once toward that day’s quota. When the limit is reached, further `Published` transitions for that organizer are barred until the next calendar day. System-created Automatic Extension remainder opportunities (Decision D-010) do not consume the quota. The documented numeric default is supplied by Decision D-051.
+- **Amendment (2026-12-26, OD-041):** the daily publication quota is restored for cancellations due to maintenance or a verified platform failure; see D-232.
 - **Affected documents:** `opportunity-publishing.md` Sections 1, 3, and 4; `admin-panel.md` publication oversight; `state-machines.md` Sections 4.3–4.4; `rbac.md` Section 3.2; `implementation-readiness.md` IR-02; this Decision Log.
 - **Effect:** Replaces a per-rejection resubmission-count question with daily publication-quota governance. Does not invent the numeric daily limit, platform timezone value, or behavior when the limit parameter is unset in a given deployment.
 
@@ -826,6 +829,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Organizer Cancellation Rights, Penalties, and Account Lockout)
 - **Decision:** (1) In `Draft`, organizers may freely edit or cancel with zero negative penalty. (2) In `Published` / `Active`, organizers hold direct self-cancellation authority before or after valid offers; each such cancel requires a recorded reason, incurs a negative penalty score, and immediately notifies all participating actors. (3) When an organizer’s direct post-publication cancellations reach Admin Panel threshold `X`, the account automatically enters `Under Review`, blocking creation and publishing of new opportunities until an administrator clears it. Admin cancels do not increment the organizer self-cancel count. Numeric default for `X` is supplied by Decision D-049; penalty-score magnitude remains separately open.
+- **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
 - **Affected documents:** `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `audit-log.md`; `rbac.md` Sections 3.2 and 8; `kyc-eligibility.md`; `state-machines.md` Section 4.12; `glossary.md`; `implementation-readiness.md` IR-02; this Decision Log.
 - **Effect:** Replaces the prior open “organizer cancel before first offer” question and supersedes organizer-side admin-exception gating for self-cancel after valid offers. Does not invent refund consequences, penalty score magnitudes, or the numeric value of `X`.
 
@@ -1117,6 +1121,13 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `architecture.md` Section 8.5; `admin-panel.md`; `rbac.md` Section 1.2; this Decision Log.
 - **Effect:** Closes dual-identity loopholes across D-054/D-055. Does not invent the operational KYC/HR process for proving natural-person uniqueness beyond requiring provisioning mutual exclusion.
 
+- **Amendment 2026-12-25 (owner instruction "OD-007: Administrative Offboarding and Conflict of Interest"):**
+  1. A former administrative operator may become eligible for marketplace and trading activity only when all of these hold: every applicable administrative permission is revoked; all administrative sessions and authorization tokens are invalidated or unusable; the cooling-off period has elapsed; an independent authorized operator has approved conflict-of-interest clearance; and all ordinary identity verification and trading eligibility requirements are met. Elapsed time alone restores nothing. Self-approval is prohibited.
+  2. The cooling-off period is a governed platform configuration (validation, versioning, independent approval, publication, audit), initially 24 hours. Its start and the effect of a later change on open cases are deterministic, and no configuration change silently lifts an existing restriction.
+  3. The restriction applies to the canonical natural-person identity (D-172), across accounts, login identifiers, organization representative roles, stale sessions and concurrent requests, enforced on the server at every trading eligibility and execution boundary, failing closed. The Super Admin trading prohibition stays.
+  4. Appointment, permission changes, revocation, session termination, cooling-off and clearance are recorded with operator, time, policy version and outcome. No retention period is set and nothing is deleted automatically.
+  - Item 1 and 2 of the D-056 decision are otherwise unchanged. This amendment activates no trading.
+
 ### D-057 — Admin DB = auth/audit/drafts; one-way publish to main config store
 
 - **Date:** 2026-12-04
@@ -1232,6 +1243,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** Mutable published opportunity parameters lock when the opportunity transitions to `Active`. At that transition, bind the then-effective configuration version (and domain-owned FX/tariff snapshots as specified by their owners) to the opportunity. Later global configuration changes do not alter that opportunity’s locked values. Decision D-016 currency-at-publication locks remain in force.
 - **Affected documents:** `architecture.md` Sections 14.3 and 16; `opportunity-publishing.md` Section 3; `glossary.md`; this Decision Log.
+- **Amendment (2026-12-26, TD-021):** an automatic remainder inherits the parent's rule version; see D-225.
 - **Effect:** Resolves first-valid-offer vs opportunity-start lock conflicts in favor of Active-start locking. Does not invent the immutable snapshot schema DDL or a post-lock Admin override catalog.
 
 ### D-070 — Audit immutable contextual snapshot on write
@@ -1483,6 +1495,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** All MVP notifications are sent in Persian. English/other notification templates and recipient language preference for notifications are deferred post-MVP.
+- **Amendment (2026-12-26, OD-037):** identity, remainder and maintenance notices are in Persian or English by the user's selected language; see D-230.
 - **Affected documents:** `notifications.md` Sections 3 and 10; this Decision Log.
 - **Effect:** Closes localization fallback for MVP notifications. Does not change UI bilingual presentation owned by architecture/frontend (D-068 / next-i18next) outside notification message bodies.
 
@@ -1637,7 +1650,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 114 Option 1)
 - **Decision:** Durable MVP identity entities in `PG-identity` are: **`user_account`** (authentication / login principal, synced with main-app Keycloak as architecture requires); **`organization`** (legal-entity trading party); **`organization_membership`** (links `user_account` to `organization`); **`representative_authority`** (authorized representative verification and change-request state for a legal entity—**one active verified representative per company in v1** per `kyc-eligibility.md`). **Natural-person trading party** = the `user_account` acting as party. **Legal-entity trading party** = the `organization` (opaque `organization_id` used as `participant_party_id` / organizer party id in other services). Downstream services continue to store **opaque party ids only** (no FK to `PG-identity`). KYC/verification records attach to the appropriate party. Does not weaken D-056 mutual exclusion with Admin IdP. Exact natural-person party id exposure settled by Decision D-115 (`user_account_id`).
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116.
+- **Effect:** Closes the KYC organization/membership/representative table-split gap at logical level. Does not invent document-checklist fields, foreign-user subtype tables, or membership role taxonomies beyond v1 single active representative. Natural-person party id settled by Decision D-115. Remaining durable field closures for `data-models.md` gate completion settled by Decision D-116. **Party-id value superseded by D-172.**
 
 ### D-115 — Natural-person party id is `user_account_id`
 
@@ -1646,7 +1659,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 115 Option 1, affirmed in batch authorization for data-model completion)
 - **Decision:** For natural-person trading parties, downstream opaque `participant_party_id` / organizer party id values **are the `user_account_id`**. No separate person-party table is required in MVP. Legal-entity parties continue to use `organization_id` (D-114). Other services store opaque UUIDs only—no FK to `PG-identity`.
 - **Affected documents:** `data-models.md` Section 2; `kyc-eligibility.md` as needed; this Decision Log.
-- **Effect:** Closes the D-114 physical party-id choice for natural persons.
+- **Effect:** Closes the D-114 physical party-id choice for natural persons. **Superseded by D-172:** the party id is the generated `trading_party_id`.
 
 ### D-116 — Adopt Cursor proposals for remaining `data-models.md` durable-shape gaps
 
@@ -1714,6 +1727,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Keep the outbound SMS **provider mapping OPEN** for authentication and account-recovery use cases. Finnotext OTP may be listed as an **unverified candidate** only; do **not** treat Finnotech as the selected outbound SMS provider until required capabilities, contractual enablement, and operational readiness are verified. Document required SMS use cases and a provider-agnostic integration boundary without inventing provider-specific API details. Finnotech KYC/KYB selection does not select Finnotech as SMS provider. Incoming SMS webhook remains distinct from outbound OTP. Decisions D-118, D-119, and D-120 are unchanged. This decision does **not** clear the documentation gate and does **not** authorize Phase 3 coding (D-092).
 - **Affected documents:** `user-registration-authentication.md` §17.1.2 / §17.1.3 / §17.1.6; `notifications.md`; `data-models.md` §2.11; `user-journeys.md` RA9; `implementation-readiness.md` §2.1; this Decision Log.
 - **Effect:** Explicitly records that SMS provider selection is deferred while clarifying Hamsu SMS purposes and boundaries. Does not select a provider, invent API schemas, change D-118–D-120, or authorize Phase 3 coding.
+
+- **Amendment 2026-12-25 (owner decisions on Magfa):** The outbound SMS provider mapping, including authentication and account-recovery messages, is no longer open: **Magfa is the default provider** (D-139 amendments of this date). The provider-agnostic boundary, OTP generation, expiry, rate limits and verification by Hamsu, and every activation gate stay; nothing is sent before live acceptance.
 
 ### D-122 — Authentication/recovery email via SMTP; secrets via approved delivery path
 
@@ -1980,6 +1995,14 @@ This section records explicit product-owner decisions that amend documentation a
   8. **Service state.** Each of the 12 services shows one state: contract clarification required, not contracted, not configured, disabled, unavailable, operational, authenticated or enabled. A successful token request marks only the scope it checked; it never makes every service operational.
   - **Affected documents (amendment):** `architecture.md` (Finnotech credentials); `admin-panel.md` §1; `rbac.md` `finnotech:manage`; `operations-runbooks.md` §1.10–§1.11; this Decision Log. Item 3's file store is superseded and kept for history.
 
+- **Amendment 2026-12-25 (SMS provider architecture and Iranian connectivity; owner instruction):**
+  1. The platform supports several SMS providers through independently configurable adapters, managed in the Admin Panel, with credentials in Vault. **Magfa is the default SMS provider.** This supersedes item 1 as to which provider delivers by default; Finnotech Finnotext remains a possible adapter once its scope is contracted. Item 2 (Finnotech for Iranian KYC and company KYB) is unchanged. Further providers are added when their contracts are final.
+  2. Provider configuration is separate from runtime availability. Authentication OTP security rules, delivery tracking, idempotency, auditing and unknown-outcome handling stay in force. No automatic failover and no duplicate send without an approved policy. No live sending before operational acceptance.
+  3. Iranian providers are subject to IranAccess network restrictions and no server in Iran is provisioned yet; the owner provisions it when the project is ready. Live provider and identity acceptance waits for it. Implementation, integration, deployment preparation and simulated testing continue; simulated results are not live acceptance, and no KYC/KYB requirement is waived.
+  - **Affected documents (amendment):** `notifications.md`; `operations-runbooks.md` §3.2A; `implementation-readiness.md` §6.5; this Decision Log. Implementation of the Magfa default for authentication SMS is not done by this amendment.
+
+- **Amendment 2026-12-25 (Magfa account; owner confirmation):** The Magfa account exists; eligibility is verified at provider acceptance. The complete Magfa integration is built, reviewed and accepted by simulation now, and deployed with sending disabled. Simulated runs are not delivery. Live connectivity and delivery acceptance waits for the Iranian server.
+
 ### D-140 — Finnotech request fields for the Iranian journey
 
 - **Date:** 2026-12-18
@@ -2012,6 +2035,8 @@ This section records explicit product-owner decisions that amend documentation a
   6. **Supplied file.** The MCP connection key is a credential for Finnotech's MCP documentation service. It is not an API credential and is never stored by Hamsu. The `value` and `refresh token` fields are a token response's `result.value` and `result.refreshToken`. Admin needs the client ID, client secret and caller national ID, not tokens.
 - **Affected documents:** `user-registration-authentication.md` §17.1.6; `user-journeys.md` RA9; `kyc-eligibility.md`; `rbac.md` §15; `implementation-readiness.md` §2.3; `data-models.md` §2.5B–§2.5C; `operations-runbooks.md` §1.10; this Decision Log.
 - **Effect:** Opens the verified Iranian request contracts behind the existing Admin gates. Does not provision credentials, contract scopes, deploy the service, or approve an applicant from a provider score.
+
+- **Amendment 2026-12-25 (owner instruction):** The HTTP 403 of amendment 2026-12-21 item 5 is a network restriction. It is not evidence about any contracted scope. The three states are kept apart: **not contracted** (the list in item 2 of that amendment), **blocked by network restrictions** (all Iranian provider hosts until the Iranian server exists), and **unverified provider capability** (the items pending provider confirmation).
 
 ### D-141 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
 
@@ -2142,6 +2167,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. The terms are locked at publication together with the product specification (D-146 item 6) and are inherited unchanged by a remainder opportunity.
   5. Quantity tolerance is deferred and is not modelled.
 - **Explicitly unresolved (not settled here):** when and to whom the precise location and producer are disclosed after allocation; quantity tolerance; any rule that makes a delivery or payment term binding; the Permission Catalog key for delivery-list management (it follows the catalog keys of D-146).
+- **Amendment (2026-12-26, OD-039):** the delivery start date stays optional; when given it is validated against the competition schedule, see D-231.
 - **Affected documents:** `data-models.md` §3.7, §3.9; `opportunity-publishing.md`; this Decision Log.
 - **Effect:** Adds descriptive commercial terms to an opportunity. Creates no bidding restriction and leaves allocation mathematics unchanged.
 
@@ -2190,6 +2216,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. An operator who created or modified a draft version cannot publish that version. This holds when the operator has both keys, and for every editor of the version, not only its first author. The catalog audit history is the record of authorship.
   3. A refused publication changes nothing: the draft stays a draft and the published version stays in force.
   4. D-146 is otherwise unchanged: published versions are immutable, earlier versions stay readable, and opportunities stay bound to the version they were submitted with.
+- **Amendment (2026-12-25, owner decision "OD-011, Part 1"):** completed by D-199: one Super Admin approval and publication authority for every approved administrative configuration and content module.
 - **Explicitly unresolved (not settled here):** whether other catalog changes (categories, products, reference lists) need a second approver.
 - **Affected documents:** `data-models.md` §3.8; `admin-panel.md`; `rbac.md` §15; this Decision Log.
 - **Effect:** One operator alone can no longer change the specification template that new opportunities are bound to.
@@ -2240,6 +2267,7 @@ This section records explicit product-owner decisions that amend documentation a
   8. **Maker-checker.** Drafts and approvals live in the Admin database. Anyone who created or edited a draft is its author and cannot approve or reject it. An approval counts only for the revision it was given on, so an edit voids it. Publication requires a valid approval of every draft in it. Published versions are not edited or deleted; restoring a value is a new draft, approval and publication. `config-service` also refuses a change whose stated author and approver are the same.
   9. **Bound versions.** Publishing a new version changes no version already bound to an opportunity, competition, allocation or invoice (D-069 and the lifecycle rules of each).
   10. **Readiness.** Liveness (`/health`), dependency readiness (`/ready`) and synchronization readiness (`/ready/config`) are separate. Whether a business command can run is decided by that command.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
 - **Explicitly unresolved (not settled here):** the source of the main-plane service credential for retrieval (until it is configured every consumer read is refused); the reconciliation interval, the stale-configuration policy and failure-recovery limits (`proposals/CFG-operational-configuration.md` §4, proposed for owner approval); every value in that document's decision register (§5); per-category overrides of D-022 and D-038.
 - **Affected documents:** `data-models.md` §0.4, §1.1, §1.2, §6; `architecture.md`; `admin-panel.md`; `rbac.md` §15; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Implements D-057, D-103, D-104 and D-116. Adds no configuration value and no business rule.
@@ -2255,6 +2283,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. The keys are independent. No key implies another.
   3. No role holds any of them by default, `super_admin` included. Each operator needs an explicit grant through the audited grant interface (D-129, D-133).
   4. Holding `config:manage` and `config:approve` together does not allow approving one's own draft (D-153 item 8).
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
 - **Explicitly unresolved (not settled here):** the mapping of these keys to operational roles; whether the publisher of a version must differ from the authors and approvers of its drafts (not required by this decision).
 - **Affected documents:** `rbac.md` §15; `admin-panel.md`; this Decision Log.
 - **Effect:** Makes the configuration workflow usable only through explicit grants. Changes no other permission.
@@ -2272,6 +2301,8 @@ This section records explicit product-owner decisions that amend documentation a
   5. **Remainder.** A remainder opportunity (D-009, D-010) is a new publication and binds the conditions in force when it is created.
   6. **Not an FX rule.** This binds tariff policy and deadlines. The fee FX rate is still fixed at competition end, and its fallback, hold, pinning and correction rules are unchanged (D-016, D-034–D-037, D-078, D-093, D-099, `fx-rate-policy.md`).
 - **Explicitly unresolved (not settled here):** per-category overrides of D-038 deadlines; the exceptional post-lock amendment procedure (IR-02).
+- **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
+- **Amendment (2026-12-26, OD-033):** for an automatic remainder, item 5, and item 4 as it concerns a later publication, are replaced by D-225: it inherits the parent's fee conditions and financial rule versions.
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §3.4; `fees-invoices-payment.md` §3; `data-models.md` §3, §4; `architecture.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
 - **Effect:** Closes finding F1 of the configuration release-gate review. Reconciles with D-069 by naming two lock points.
 
@@ -2446,6 +2477,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** the recipient list; the provider API contracts and credentials; which provider is primary.
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
+- **Amendment 2026-12-25 (owner instruction):** Magfa is the default SMS provider (D-139 amendment of the same date). No automatic failover or duplicate send without an approved policy. The recipient list, provider credentials and live activation remain open.
+
 ### D-161 — Verifiable operator identity in Admin command APIs
 
 - **Date:** 2026-12-24
@@ -2557,6 +2590,36 @@ This section records explicit product-owner decisions that amend documentation a
   4. KYC/KYB requirements, the payment confirmation correction policy and the current Super Admin authorization checks are unchanged.
 - **Affected documents:** `admin-panel.md`; `proposals/admin-operator-lifecycle.md` §5, §15.3, §15.6, §15.7; this Decision Log.
 - **Effect:** D-056 stays unenforced in code until P5. No existing account is changed.
+- **Amendment 2026-12-25:** The release conditions and cooling-off of the D-056 amendment of this date are the approved release policy. The clearance step it requires supersedes item 3 of the 2026-12-24 amendment only as far as a clearance action and its permission are needed; the permission itself is not registered or granted by this text. Still unresolved: the retention period of offboarding records. `D056_UNDETERMINED` applies until enforcement is built and accepted.
+
+### D-172 — Canonical trading-party identity and participation context
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed (policy). Reconciliation of existing records is not authorized.
+- **Approver:** Product owner (explicit instruction "Canonical Trading Party Identity and Security Continuation", 2026-12-24)
+- **Decision:**
+  1. One verified natural person or independent legal entity, Iranian or foreign, maps to one stable trading party. For Iranian parties the national identification number and the national company identifier decide.
+  2. Accounts, representatives, memberships and marketplace roles are independent of that identity and never regenerate it. Organizer and participant activity use the same identifier.
+  3. `identity-service` is the only owner. Names, email addresses, telephone numbers and unverified identifiers are never identity keys.
+  4. A matching national identifier never grants membership or access, and a duplicate registration discloses nothing to the applicant.
+  5. The participation context separates user, organization, trading party, representative authority, verification and eligibility. The identifier is not a permission. Everything that cannot be established is refused.
+  6. Existing duplicates are never merged automatically and history is never rewritten.
+  7. The canonical id is internally generated, unique, immutable and never reassigned. It is independent of nationality, documents, accounts, representatives, memberships and roles, and no document or registration number is used as a downstream id.
+  8. Foreign evidence is unique by kind, issuing country, jurisdiction, issuing authority and normalized value together. A document number alone is not unique and a passport is not the identity. Several documents, nationalities and registrations of one verified party resolve to that party, and their history is kept.
+  9. Similar names, birth dates or nationality never merge anyone; that needs verified evidence and an authorized process.
+- **Amendment (2026-12-24, owner decision "Global Canonical Trading Party Identity"):** items 1 and 7 to 9 replace the first version, which covered Iranian parties only and left foreign parties for later.
+- **Continuation (2026-12-24, owner instruction "Global Trading Party Identity", sections 5 to 17):** further identifiers are supporting evidence and none is mandatory. Accepted evidence is a versioned policy, and an unapproved version is inactive. Identity resolution is append-only, needs evidence and a second person, and moves no access, funds or rights; financial reconciliation is separate. The owner asked for this to be prepared, not activated: foreign verification, joins and mappings stay unauthorized.
+- **Amendment (2026-12-25, owner final approval of OD-019, recorded as D-209 and D-210):** foreign individuals (passport) and companies are part of the MVP, with manual review in the Admin Panel, an Iranian mobile number and mandatory SMS verification. Manual foreign verification is therefore approved policy and no longer unauthorized; it is not built in this change, and no evidence policy version is active. Joins and mappings stay unauthorized.
+- **Financial policy (2026-12-24, owner instruction "Owner Financial Policy Coordination"), identity part:**
+  - Duplicate parties are prevented. They are not a normal business case, and a join is an exception for a mistake.
+  - Historical identity migration is not authorized. Only a read-only assessment of real legacy records is, together with the owner of the financial services. If no real record needs a mapping, the requirement is closed.
+  - Revoking a payment confirmation is limited to the Super Admin, whose current authority is verified for the command. Contract: `proposals/financial-services-identity-contract.md`.
+  - The financial rules of the same instruction (correction records, future-dated payments, the `payment.confirmed` producer) are recorded by Agent2 under their own ids.
+- **Implementation choices:** the party is established when the reviewer approves the company or person case; its evidence is kept in an append-only table; country codes have two letters; market services authenticate with the `hamsu-services` realm (D-163).
+- **Explicitly unresolved (not settled here):** representative activation; several companies per account; the effect of passport expiry after approval and the sanctions and country screening of foreign parties (the review procedure, permissions and accepted documents were settled on 2026-12-25 by D-209 and D-210); the procedure and permissions for joining two parties found to be one; the items that `proposals/international-identity.md` §10 still marks open; the mapping of existing records; the return of a person whose account was closed; the sources of restriction, debt and Under Review.
+- **Amendment (2026-12-26, owner approvals of OD-019):** one immutable canonical identity per person or company, renewal and reactivation as D-221 to D-223 state; D-223 settles the return of a closed account and D-221 the effect of passport expiry.
+- **Affected documents:** `proposals/trading-party-identity.md`; `proposals/international-identity.md`; `proposals/financial-services-identity-contract.md`; `data-models.md` §0.1, §2.1, §2.1B, §2.2, §2.2E to §2.2H, §10; `kyc-eligibility.md`; `proposals/T14-marketplace-integration-contracts.md` §A.1; this Decision Log.
+- **Effect:** Replaces the party-id value of D-114 and D-115 (`organization_id`, `user_account_id`) for parties established from now on. No stored id is changed. D-138 stays inactive and no account becomes eligible.
 
 ### D-181 — Typed form input after a session ends
 
@@ -2577,3 +2640,728 @@ This section records explicit product-owner decisions that amend documentation a
 - **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
 - **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
 - **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.
+
+### D-183 — Repository stays public during development and becomes private before launch
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-003: Repository Visibility")
+- **Decision:**
+  1. The GitHub repository stays public during the development phase. Once development is complete it is made private before the official public launch.
+  2. No GitHub subscription is bought or upgraded without owner approval. Branch protection, mandatory CI checks and independent review stay.
+  3. Credentials, provider documents, sensitive operational information, personal data and unresolved security findings are not published, including through CI logs, screenshots and evidence artifacts.
+  4. Making the repository private is a mandatory pre-launch gate (`implementation-readiness.md` §6.6). Visibility is not changed before it.
+- **Affected documents:** `implementation-readiness.md` §6.6; this Decision Log.
+- **Effect:** Records policy. Changes no setting.
+
+### D-184 — Secret scanning, push protection and the exposure audit
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-008: Repository Security and Secret Protection")
+- **Decision:**
+  1. GitHub secret scanning and push protection are enabled and mandatory, during development and after the repository becomes private (D-183). No agent bypasses them or any existing security gate, grants an unauthorized exception, or weakens branch protection.
+  2. A comprehensive audit of accessible history, branches, tags, releases, pull requests, Actions logs and artifacts, evidence packages, configuration, provider documentation, deployment scripts and infrastructure documentation is carried out with approved tooling under D-132. No new dependency or external scanning service is introduced without approval.
+  3. An exposed credential is treated as compromised: scope is assessed, it is revoked and rotated through the authorized credential process, Vault references and services are updated and continuity verified, and sanitized evidence is recorded. Secret values are never reproduced. History rewriting, destructive cleanup and evidence removal need separate authorization.
+  4. The audit is independently verified. Reports state enabled controls, coverage, findings by severity, remediation, content that could not be inspected and remaining risks, and claim no coverage without evidence.
+  5. No paid subscription, add-on or service is bought without owner approval. A control the current plan cannot provide is reported with its alternatives.
+- **Affected documents:** `agent.md` §9.7; this Decision Log.
+- **Effect:** Secret scanning and push protection were enabled and read back on 2026-12-25. The audit is tracked separately.
+
+### D-185 — Centralized RBAC and dynamic Admin role management
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed (architecture); permission definitions and role assignments not listed as approved remain open
+- **Approver:** Product owner (explicit instruction "OD-010: Centralized RBAC and Dynamic Admin Role Management")
+- **Decision:**
+  1. The Admin Panel uses centralized, dynamic role-based access control, built on the existing RBAC architecture, with one authoritative permission registry. Permissions correspond to supported operations and validated backend policies; no permission is invented for a prohibited operation.
+  2. Operators can create, edit and deactivate roles, assign and remove registered permissions, assign and revoke user roles, view effective permissions and view change history, without code change or redeployment.
+  3. Newly introduced permissions are never granted automatically. Super Admin exclusive authorities and restrictions, separation of duties, D-056 and D-165 stay. Nobody grants beyond their delegation scope or approves their own change. Authorization is enforced in frontend and backend and checked at sensitive execution boundaries; revoked permissions stay unusable through old sessions or tokens; authorization changes are audited tamper-resistantly. Dynamic roles weaken no fixed security or business constraint.
+  4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
+- **Amendment (2026-12-25, owner decisions "OD-010 Part 1" and "Part 2"):** completed by D-189 (inherent Super Admin authority) and D-190 (fully dynamic role management). Where they differ, D-189 and D-190 govern.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; TASK 17; `agent-coordination.md`; this Decision Log.
+- **Effect:** Architecture approval. Registers, grants and deploys nothing by itself.
+
+### D-186 — Super Admin authority and initial configuration publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed (directives); how the first publication is approved with a single administrator is open
+- **Approver:** Product owner (explicit instruction "OD-011: Super Admin Authority and Initial Configuration Publication")
+- **Decision:**
+  1. The Super Admin has full administrative authority, and initial platform administration is possible through that account without creating further administrative users as a precondition. Super Admin exclusive authorities and the trading prohibition stay. For administrative permissions that are approved and registered, this supersedes "super_admin included" in D-149 item 3 and D-154 item 3 and the refusal of self-grant insofar as it keeps the Super Admin from using them. Unapproved permissions stay held by nobody, and nothing is granted automatically to other operators or roles (D-185).
+  2. Operational configuration is not published without independent approval. D-153 item 8 stays: an author or editor never approves their own change. No bypass, artificial account or second account of the same person is introduced.
+  3. Both directives cannot hold for a publication made by one person. Until the owner decides, publication needs the second real person, and configuration-dependent business operations stay disabled.
+  4. One inventory of the parameters needed for the first publication, with approved and proposed values kept apart, goes to the owner for review. No commercial, financial or operational default is invented. Approved values are not reopened.
+  5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/CFG-operational-configuration.md`; this Decision Log.
+- **Effect:** Records directives. Changes no permission or setting until implemented and released.
+
+### D-187 — Backup, restore and disaster recovery
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-012: Backup, Restore and Disaster Recovery")
+- **Decision:**
+  1. Backup, restore and disaster recovery are managed in the existing Admin Panel: manual and scheduled backups, configurable schedules, retention and remote destination over SFTP or FTPS (never plain FTP), inventory, integrity verification, authorized restore, history, failure alerts, capacity monitoring and recovery readiness reporting. The Super Admin may manage them, under the safety controls. Routine changes need no redeployment.
+  2. Coverage includes all databases, identity and Keycloak data and configuration, marketplace, competition, contract, financial, communication and support data, uploaded files, platform and infrastructure configuration, Vault data and recovery material, and audit records. No coverage is claimed without evidence.
+  3. Sensitive backups are encrypted; the remote server identity is verified; destination credentials are in Vault; destination changes and transfers are access-controlled with least privilege; recovery keys are kept apart from the primary server with an authorized off-server custody procedure; secrets never appear in chat, code, logs or documents.
+  4. A restore requires integrity and version compatibility checks, explicit scope, impact assessment, operator confirmation, pre-restore checks, maintenance and concurrency control, post-restore validation and audit. No destructive restore of the active environment without specific authorization. A recovery procedure works without the Admin Panel or application.
+  5. Development-stage testing is done now on existing and isolated infrastructure with synthetic data where appropriate; simulated, isolated and real acceptance are reported apart.
+  6. The owner provides an independent backup server before production; it is not required or requested during development. The production gate is in `implementation-readiness.md` §6.6.
+- **Amendment (2026-12-25, owner decision "OD-012: Backup Management and Off-Server Recovery Protection"):** completed by D-194.
+- **Affected documents:** `operations-runbooks.md`; `rbac.md`; `implementation-readiness.md` §6.5 and §6.6; TASK 17; this Decision Log.
+- **Effect:** Approves policy. Production recovery readiness is not claimed.
+
+### D-188 — Owner-assisted live acceptance testing
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-013: Owner-Assisted Live Acceptance Testing")
+- **Decision:**
+  1. The owner takes part in authenticated live acceptance with the QA agent and personally enters every password and verification code. Dedicated test accounts are not required at this stage.
+  2. A session is requested only after the deployed commit is confirmed, service health is verified, automated and signed-out smoke tests are done and the signed-in workflows are prepared as one efficient session.
+  3. No credential, code or recovery secret is asked for in chat or captured in evidence. No authentication, KYC, KYB or authorization bypass; no financial or trading activation for testing; no real transaction, payment or commitment without separate authorization; live Iranian provider tests keep waiting for Iranian infrastructure.
+  4. Evidence records workflow, deployed version, expected and observed behaviour, result, reproduction, sanitized screenshots, severity, responsible agent, corrective action and retest, labelled REAL, SIMULATED, BLOCKED or NOT TESTED. Untested signed-in functionality is never reported as passed.
+- **Affected documents:** TASK 16; this Decision Log.
+- **Effect:** Approves the acceptance approach. Accepts no functionality by itself.
+
+### D-189 — Inherent Super Admin access to approved administrative capabilities
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 1: Super Admin Authority")
+- **Decision:**
+  1. The Super Admin has inherent access to all approved administrative capabilities without individual permission assignment or self-grant. This supersedes the earlier requirement of explicit individual grants to the Super Admin, including "super_admin included" in D-149 item 3 and D-154 item 3. Automatic grants stay forbidden for every other user and role.
+  2. The Super Admin creates, edits and deactivates roles, assigns approved permissions to roles, assigns and revokes roles, manages administrative users, inspects effective permissions and reviews the administrative audit history. Role and permission management is initially exclusive to the Super Admin.
+  3. Implemented through the existing central authorization and registry, with no unrestricted bypass. Unapproved definitions are not capabilities. Exclusive Super Admin operations stay; the foundational authority cannot be changed by ordinary role management. Frontend and backend enforce it and it is audited.
+  4. It overrides no authentication or MFA, KYC/KYB, state-transition, financial activation, trading, conflict-of-interest (D-056, D-165, including trading through another account of the same person), independent approval, confidentiality or safety rule. Independent approval of configuration stays with OD-011.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/permission-matrix.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Approves the model. Approves no proposed permission or role assignment. Changes nothing until implemented and released.
+
+### D-190 — Fully dynamic administrative role management
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 2: Fully Dynamic Administrative Role Management")
+- **Decision:**
+  1. Roles are configured in the Admin Panel without code change, rebuild or redeployment, with no business limit on their number and no role name or combination hardcoded into authorization logic. Only approved permissions can be combined; a role creates no operation. New permission definitions follow governance and join no ordinary role automatically.
+  2. A user can hold several roles; effective permissions come from all active authorized assignments. Before a change is confirmed the screen shows current and proposed roles and effective permissions, gained and lost permissions, restrictions and separation-of-duties conflicts.
+  3. Changes take effect without a new login. The backend evaluates current permissions; stale sessions, caches and tokens keep no revoked authority. Revoking or deactivating a role removes only what it gave; permissions from other valid sources stay.
+  4. Referenced roles are deactivated, never deleted; identifiers, historical names, assignments, effective dates and actions are kept and past evidence is not rewritten.
+  5. Every role and permission change is audited (actor, target, previous and new state, time, effective change, outcome, justification where required) and the audit is protected against change and deletion.
+  6. No role or combination overrides the restrictions of D-189 item 4, resource-level authorization or the Super Admin's foundational and exclusive authority.
+- **Affected documents:** `rbac.md`; `proposals/admin-operator-lifecycle.md`; `proposals/permission-matrix.md`; `admin-panel.md`; `architecture.md`; API documentation; this Decision Log.
+- **Effect:** Approves the architecture, not the individual proposed permissions or role assignments.
+
+### D-191 — Centralized permission definitions and governance
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-010 / Part 3: Centralized Permission Definition and Governance")
+- **Decision:**
+  1. One central, granular registry covers actual administrative operations. View implies no edit, export or other right; edit implies no approval or publication; access to a module implies no operation in it; financial, security-sensitive and confidential-document operations have their own permissions. Authorization is applied per resource and operation in the backend.
+  2. Technical names and decomposition for already approved operations are delegated to MasterAgent. New business powers, financial authority, sensitive-data disclosure, security exceptions and changes to exclusive authority stay with the owner. This replaces, for approved operations, the requirement of D-185 item 4 to take each name to the owner.
+  3. Ordinary roles are assigned only by the Super Admin; nothing is assigned automatically; D-189 and D-190 and all independent-approval rules stay; OD-011 is not decided here.
+- **Determinations under item 2 (MasterAgent, same date):**
+  - Approved operations, names now settled: `opportunity:review`, `opportunity:approve`, `opportunity:reject` (publication approval, `opportunity-publishing.md`; delegable; approve and reject stay closed until an operator account is linked to the real person, D-018); `sms_provider:manage` (write-only provider credentials and settings, delegable as `smtp:manage`); `operator_coi:clear` (independent clearance, never for oneself); names for the approved identity support operations (D-124) and for backup and restore (D-187), where changing the backup destination and executing a restore start as Super Admin exclusive.
+  - Participant evidence is never implied by `opportunity_document:review`; it has its own permission.
+  - Not determined, owner authority: competition monitoring (`competition:monitor`), offer invalidation (`offer:invalidate`), financial exports (`invoice:export`, `payment_correction:export`), and whether an administrator may view participant evidence at all. These stay closed. A definition alone activates nothing.
+- **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; `admin-panel.md`; TASK 17 documentation; this Decision Log.
+- **Effect:** Governance and names. Registers, grants and deploys nothing by itself.
+
+### D-192 — Competition monitoring, offer invalidation, financial exports, participant evidence
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "FINAL OWNER DECISION — OD-010: Remaining Administrative Authorities")
+- **Decision:**
+  1. `competition:monitor`: authorized administrators watch active competitions read-only (status, remaining time, permitted activity), without participant identities or confidential participant information and without any intervention. Enforced in the backend.
+  2. `offer:invalidate`: disabled for every administrative user, the Super Admin included, until commercial, legal and operational rules are approved. Registration does not make it executable.
+  3. `invoice:export` and `payment_correction:export` are approved, independent permissions, with: the matching read permission and resource scope; mandatory date-range filter; at most 10,000 rows; one concurrent export per operator; bounded execution time; spreadsheet formula-injection protection; no unauthorized confidential information; no public or externally reachable export storage; a complete audit record (operator, permission, filters, time, row count, file integrity information, outcome). Approval activates no incomplete financial function.
+  4. No new administrative access to private participant evidence. Existing boundaries of D-148 stay. Any later access needs its own approved policy.
+- **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; API, marketplace and financial documentation; this Decision Log.
+- **Effect:** Closes the authority questions left open by D-191. Implements and releases nothing by itself.
+
+### D-193 — Super Admin maker and approver authority; configurable approval workflows
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-011: Super Admin Authority and Configurable Approval Workflows")
+- **Decision:**
+  1. The Super Admin inherently holds maker and approver authority and may create, edit, approve and publish approved platform configurations without another person. This is permanent, not a first-publication exception.
+  2. The unconditional maker-checker requirement for configuration publication (D-153 item 8, D-154 item 4, D-186 item 2) is replaced by versioned approval workflows that only the Super Admin configures: whether an operation needs independent approval, which roles may approve, and who publishes. Where required it is enforced for ordinary administrators, also when they hold several roles.
+  3. Authentication, MFA, session security and reauthentication for sensitive operations are unchanged.
+  4. Validation, full value and impact preview, immutable versions, history, controlled rollback, effective dates, consistent publication, synchronization and audit stay. Audit distinguishes self-approval from independent approval and never presents one as the other. History is not rewritten.
+  5. Not removed: controls on financial transactions, payment confirmations and corrections, KYC/KYB decisions, trading participation, conflict of interest (D-056, D-165), an organizer's own opportunity (D-018), confidential information, competition integrity, security-sensitive operations and the activation gates.
+- **Technical determination TD-007 (MasterAgent, as delegated by this instruction):** until the Super Admin configures otherwise, ordinary administrators keep independent approval. A pending draft is judged by the policy in force when it is published; an approval that no longer satisfies it is insufficient; completed publications are not changed; every policy change is versioned and audited.
+- **Open:** whether item 1 also covers catalog template publication (D-150) and message template and support policy approval; the number of approvers for opportunity publication (`admin-panel.md` and `rbac.md` disagree).
+- **Amendment (2026-12-25, owner decision "OD-011, Part 1"):** completed by D-199: one Super Admin approval and publication authority for every approved administrative configuration and content module.
+- **Amendment (2026-12-25):** the initial approver count for opportunity publication is set by D-218.
+- **Affected documents:** `rbac.md`; `admin-panel.md`; configuration specifications (`proposals/CFG-operational-configuration.md`, `proposals/CFG-first-publication.md`); `proposals/permission-matrix.md`; API and security documentation; this Decision Log.
+- **Effect:** Approves policy. Behaviour changes only when implemented, reviewed and released.
+
+### D-194 — Backup management and off-server recovery protection
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-012: Backup Management and Off-Server Recovery Protection")
+- **Decision:**
+  1. Recovery material is kept as two independent, encrypted and verified off-server copies, transferred by an authorized secure method without unencrypted temporary copies; the originals are neither changed nor deleted. Only completion, date and general storage categories are reported. This does not wait for the Production backup server.
+  2. The Admin Panel shows last successful backup, next scheduled backup, history, integrity verification, last restore test and its result, sanitized failures and authorized restore management, under central role-based access with full audit. Keys, passwords, recovery material and sensitive infrastructure configuration are never shown there, in GitHub or in agent conversations.
+  3. Failed, missed or corrupted backups, failed verification or restore tests, unavailable destinations and missing recovery prerequisites raise sanitized notifications through the approved monitoring and communications architecture. No unapproved external channel or paid service.
+  4. Coverage and dependencies on recovery material are documented. A successful backup is not proof of recoverability; restore tests run in an authorized isolated environment and never overwrite the live one.
+  5. Retention periods, custody details and live restore approval stay open until presented.
+- **Affected documents:** `operations-runbooks.md`; `proposals/backup-restore-design.md`; `rbac.md`; TASK 17; this Decision Log.
+- **Effect:** Approves policy. No off-server copy and no disaster recovery readiness is claimed without evidence.
+
+### D-195 — Read-only marketplace pages in the Main application
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; takes effect only after PR #45 is merged, deployed and verified
+- **Approver:** Product owner (explicit instruction "OD-026: Enable Marketplace Pages in Read-Only Mode")
+- **Decision:**
+  1. `/market`, `/opportunities` and `/offers` and the menu entries M02, M03 and M04 are visible to authenticated users, read-only: navigation, implemented filtering and search, information within their existing access scope, empty states and eligibility notices. No new disclosure; the offers section shows nobody else's offers or confidential information.
+  2. Creating opportunities, submitting, changing or withdrawing offers, competition participation, reservations, allocation acceptance, contracts, financial transactions and any real commercial operation stay disabled for every account, enforced in the backend, direct API requests included.
+  3. No identity, eligibility, conflict-of-interest, trading, resource authorization or activation control is weakened; visibility gives no trading eligibility.
+  4. No fabricated opportunity, offer or transaction in the live environment; empty lists are acceptable. No misleading active control; Persian and English, RTL and LTR, desktop and mobile.
+  5. Page visibility, read-only access, account eligibility, transactional access and business activation are reported separately. Visible pages do not mean an operational marketplace.
+- **Affected documents:** `main-menu.md` (M02 to M04, changed with the release); marketplace documentation; this Decision Log.
+- **Effect:** Authorizes page visibility only, not trading. Release follows the normal gates.
+
+### D-196 — Release A and release B approved
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-027: Release A and Release B Approved")
+- **Decision:**
+  1. Controlled merge and deployment are approved for release A (PRs #58, #64, #49, #70) and release B (PRs #66, #73, #62, #67, #63). A precedes B. #49 and #64 may leave draft when technically ready.
+  2. Every release gate applies to every pull request: latest `main`, CI and security checks, independent review, exact final commit, dependency, migration and contract safety, backup readiness, runtime configuration, controlled deployment and post-deployment verification. The approval bypasses none.
+  3. Deployment activates no business function. Merging #66 is not evidence that the broker problem is solved; the runtime result is verified.
+  4. Each pull request is reported with final reviewed commit, checks, review, merge commit, deployment, versions, runtime verification, acceptance and open defects, keeping MERGED, DEPLOYED, OPERATIONAL, BLOCKED and NOT TESTED apart.
+- **Affected documents:** `agent-coordination.md`; this Decision Log.
+- **Effect:** Authorizes the named releases only.
+
+### D-197 — Administrative offboarding, record retention and Super Admin identity
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-007: Administrative Offboarding and Record Retention")
+- **Decision:**
+  1. Offboarded administrative accounts are disabled, not deleted. Access, sessions and effective permissions are revoked at once, further administrative operations are refused, the approved cooling-off (configurable, 24 hours by default) and conflict-of-interest clearance apply, and offboarding is audited.
+  2. Account identifiers, role and permission assignments and revocations, administrative, financial, approval and publication actions, revocations, offboarding events and clearance decisions are preserved. Historical records grant nothing, keep their attribution when a role changes, and are readable only under role-based access and confidentiality rules.
+  3. No automatic deletion until a lawful retention and deletion policy is approved. Before official launch a retention proposal covers legal requirements, accountability, financial and audit obligations, disputes, personal data, deletion and anonymization and legal holds. No legal period is invented; this is not approval to keep records forever.
+  4. Before trading activation the Super Admin's natural-person identity is registered through a secure owner-assisted mechanism, so that D-056 and D-165 hold across all accounts and roles. No identity data appears in conversations, GitHub, CI artifacts or ordinary logs; only completion is reported. The restriction is not claimed verified before registration and independent acceptance.
+- **Affected documents:** `proposals/admin-operator-lifecycle.md`; `rbac.md`; identity, audit and trading documentation; this Decision Log.
+- **Effect:** Approves policy. Blocks no unrelated delivery; activates no trading.
+
+### D-198 — Electronic undertakings and acceptance of marketplace participation risks
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed (policy); legal wording and the items under Open remain
+- **Approver:** Product owner (explicit instruction "OD-014: Electronic Undertakings and Acceptance of Marketplace Participation Risks")
+- **Decision:**
+  1. Before organizing or participating in a tender or auction, a user reads the applicable undertaking in the selected language, explicitly accepts it and confirms with a dedicated SMS one-time code to the verified mobile number. Acceptance replaces no identity, eligibility or organizational authority requirement; not every organizational representative may accept.
+  2. Undertakings are managed in the Admin Panel (fa/en, roles, activities, tender or auction, divisible or indivisible, drafts, preview, immutable versions, effective dates, activation, acceptance history and reporting, reacceptance), under central permissions and the approval policy of D-193, without hardcoded text and without a new standalone service.
+  3. The code is separate from every other one-time code and bound to user, mobile number, party, undertaking version, role or activity and acceptance transaction, with expiry, attempt, resend and rate limits, single use and replay protection; no raw code is stored. A changed version is never accepted silently. Delivery is not acceptance. No bypass when a provider is unavailable. It is not claimed to be a certificate-based signature.
+  4. Acceptance evidence is durable, access-controlled and never rewritten: who, party, role or activity, version, accepted content and language, integrity reference, time, code verification, authority, transaction id; no unnecessary personal data; not exposed in public APIs, GitHub, conversations, logs or CI.
+  5. An organizer of a divisible opportunity accepts its risks, including partial allocation and fulfilment, withdrawal or expiry, exhausted reserves, remaining quantity, and minimum total or full completion no longer met after contracts were concluded. A valid acceptance is reused and referenced on the opportunity.
+  6. **Competition outcome:** where the first allocation met the conditions and later withdrawals or expirations leave the minimum total or full completion unmet after some contracts were concluded: concluded contracts and obligations stand; reserves are applied first; then the opportunity's remainder policy applies (one-time Automatic Extension if enabled, otherwise the remainder closes without a winner); the outcome and reasons are recorded. No manual hold for this reason alone. Security, financial, consistency and operational holds, first-allocation requirements and indivisible rules are unchanged; nothing is changed retroactively.
+  7. A new mandatory version applies to future covered activities only and invalidates no concluded contract or completed activity.
+  8. This activates no trading. Draft texts invent no penalty, waiver, financial obligation or restriction; final wording needs owner approval and legal review.
+- **Amendment (2026-12-25, owner decision "OD-014, Part 2"):** item 7 is completed by D-202: versions are bound at opportunity publication; a newer version applies only to opportunities published on or after its effective date.
+- **Technical determination TD-009 (MasterAgent, as delegated):** `identity-service` owns published immutable undertaking versions, acceptance transactions and evidence, because it holds person, party, representation, verified mobile and one-time codes, and answers the participation check market services already ask on every decision. Drafting, approval and publication use the Admin Panel workflow and an internal publish route; SMS goes through the communications service; market services enforce the answer in the backend and store the acceptance reference. Permission names under D-191: `undertaking:view`, `undertaking:manage`, `undertaking:publish`, `undertaking_acceptance:view`.
+- **Open:** transition policy for running opportunities when a version changes; who may accept for an organization; final wording.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Affected documents:** `competition-rules.md` (§13.4, §14.4); `state-machines.md` (§6.6); Admin Panel, identity, marketplace, SMS one-time code, configuration governance and API documentation; this Decision Log.
+- **Effect:** Approves policy; resolves the gap of `state-machines.md` §6.6. Nothing changes until implemented and released.
+
+### D-199 — Unified Super Admin approval and publication authority
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; opportunity publication approval (Part 2) is open
+- **Approver:** Product owner (explicit instruction "OD-011, Part 1: Unified Super Admin Approval and Publication Authority")
+- **Decision:**
+  1. In every approved administrative configuration and content module (platform configuration, catalog templates and catalog configuration, SMS, email and in-app templates, support policies, SLA, undertaking definitions and others approved) the Super Admin may create, edit, approve and publish alone, permanently. No module keeps a different rule for the Super Admin.
+  2. For other administrators the Super Admin defines workflows through one shared approval architecture: whether approval is needed, one or several stages, eligible roles and approvers, operations, maker/approver separation and publication permission. Holding several roles bypasses no requirement.
+  3. Every action is audited (actor, operation, module, previous and new version, workflow, times, effective authority, outcome); self-approval is marked as such and never shown as independent; published versions are immutable.
+  4. Nothing here changes authentication, MFA, backend authorization, KYC/KYB, confidentiality, conflict of interest, the trading ban, financial transaction and payment confirmation controls, competition participation rules, activation gates or other separately approved safeguards. A genuine conflict goes to the owner before the control changes.
+  5. Opportunity publication approval is not decided here.
+- **Technical determination TD-010 (MasterAgent, as delegated):** one approval-workflow component in the Admin backend, extending the existing draft and approval mechanism of configuration (D-153). Workflow policies are versioned there and changed only by the Super Admin. Each owning service verifies at publication the stated author, approvals, policy version and the Super Admin ground, and refuses otherwise. TD-007 applies to every module: until configured, ordinary administrators keep today's independent approval.
+- **Affected documents:** `rbac.md`; `admin-panel.md`; configuration, catalog, communications, support and undertaking specifications; `proposals/permission-matrix.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. Today's module restrictions apply until the change is implemented and released.
+
+### D-200 — Configurable opportunity publication approval
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; the initial approver count is open
+- **Approver:** Product owner (explicit instruction "OD-011, Part 2: Configurable Opportunity Publication Approval Workflow")
+- **Decision:**
+  1. The number of approvers, eligible roles, stages and publication permission for opportunity publication are configured by the Super Admin in the Admin Panel, with versions, validation, effective dates and audit; no code change or redeployment; no hardcoded count. This uses the shared approval architecture of D-199.
+  2. The backend enforces the effective policy: current authority of each approver, required count and stages, one person counted once, approval bound to the exact opportunity revision, material change invalidating it, no bypass by direct request.
+  3. Commercial approval of an opportunity is distinct from administrative self-approval (D-199): conflict of interest, D-018, D-056 and D-165 are unchanged. D-010 and D-021 are unchanged.
+  4. The owner specified no default count here; the MasterAgent recommendation is not an approval. Published opportunities and running competitions are not altered. No publication or trading is activated.
+- **Technical determination TD-011 (MasterAgent, as delegated):** each approval request records the policy version effective at submission and finishes under it; a material revision restarts it; an approval counts only while its author still holds the authority at publication; a configuration change never approves, rejects or publishes by itself; with no effective policy, publication cannot be approved.
+- **Open:** the initial count. `admin-panel.md` §2 states a default of one approver and `rbac.md` states that this default is not adopted; no decision record settles it.
+- **Amendment (2026-12-25, owner approval of OD-011):** the initial count is one independent approver; see D-218.
+- **Affected documents:** `admin-panel.md`; `rbac.md`; `opportunity-publishing.md`; configuration inventory (`proposals/CFG-first-publication.md`); API documentation; this Decision Log.
+- **Effect:** Approves configurability (completes D-193's open approver item except the initial value). Implementation and release are separate.
+
+### D-201 — One representative with signing authority per company in the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-014, Part 1: Simplified Corporate Representation for MVP")
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+- **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md` §6; `data-models.md` §2 (authority validity and revocation); `user-registration-authentication.md` §11; `competition-rules.md`; API documentation; this Decision Log.
+- **Effect:** Resolves who accepts for a company. Consistent with D-114 (one active representative).
+
+### D-202 — Undertaking versions are frozen at opportunity publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-014, Part 2: Undertaking Version Freeze at Opportunity Publication")
+- **Decision:**
+  1. At publication every applicable undertaking version (general, organizer, participant, tender or auction, divisible or indivisible) is bound to the opportunity by immutable version identifier. Later edits, supersession or deactivation change nothing for that opportunity.
+  2. For its whole lifecycle (participation, offers and permitted changes, competition, reservations, reserves, allocation, contract, completion) the bound versions apply. No one must accept a newer version to continue; a user who has not accepted the bound version accepts it, with a dedicated SMS code, before the covered activity.
+  3. Opportunities published on or after a new version's effective date bind it and require its acceptance. Acceptance does not carry over between versions; it is reused only when version, identity, represented party and scope match.
+  4. Existing contracts and acceptance records stay valid. Suspension, revocation of identity or signing authority, KYC/KYB, conflict of interest, security and financial controls are not frozen. A genuine conflict with a mandatory legal or security requirement goes to the owner; conditions are never changed silently. No trading is activated.
+- **Technical determination TD-013 (MasterAgent, as delegated):** an Automatic Extension remainder opportunity inherits the parent's bound versions, because D-009 already makes it inherit the parent's terms, rules and policies and it is published without a new organizer action (D-010). Before publication the versions are those effective at publication: a version that becomes effective while a record awaits approval must be accepted by the organizer before it can be published.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; identity, Admin Panel and API documentation; this Decision Log.
+- **Effect:** Closes the version-transition point of D-198.
+
+### D-203 — Automatic remainder publication without minimum-total and full-completion conditions
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-014, Part 3: Automatic Remainder Opportunity Publication")
+- **Decision:**
+  1. Valid concluded contracts stand; nothing is reversed, recalculated or removed from settled-volume or financial records, and no fee changes retroactively.
+  2. Reserve processing is completed first. Then, if Automatic Extension was enabled, the actual remaining quantity is published automatically, once per opportunity chain, without further administrative approval; if disabled, the remainder closes without a winner.
+  3. The remainder does not inherit Minimum Total Allocation or Full Completion Required. All other valid and applicable conditions are preserved; prices, fees, currencies, specifications, eligibility and obligations are not silently modified.
+  4. No manual hold arises only because a winner withdrew, a reservation expired, reserves were exhausted or the minimum or full completion can no longer be met. Security, financial, integrity, authorization and operational holds and mandatory prerequisites remain.
+  5. First-allocation requirements and indivisible opportunities are unchanged.
+  6. Publication is idempotent and safe under concurrency; one extension event creates one remainder; the chain records that the extension is consumed.
+  7. Audit records the parent, announced quantity, first outcome, concluded quantities, withdrawn or expired allocations, reserve outcome, final remainder, the extension setting, the undertaking acceptance reference, the two removed conditions, the remainder identifier, outcome or failure, consumption and times. It is a system action and records no human approval.
+  8. No trading or financial operation is activated.
+- **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
+- **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
+- **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
+- **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
+- **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
+
+### D-204 — Platform Maintenance Mode
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; the start-time question is decided by D-227, with open cases listed there
+- **Approver:** Product owner (explicit instruction "OD-015, Part 1: Platform Maintenance Mode")
+- **Decision:**
+  1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
+  2. Activation and deactivation are exclusive to the Super Admin, enforced in the backend, not delegable by role assignment; authentication, MFA and reauthentication stay.
+  3. While active, no new tender or auction competition commences, enforced in the backend including scheduled activation and against races. The announcement shows on every authenticated user's dashboard, without internal detail or completion promises; no mandatory SMS or email.
+  4. Existing competitions and reservations complete before downtime; nothing is terminated, invalidated, cancelled or extended (D-025), and no emergency commercial policy is added without owner approval; a genuine emergency conflict is escalated.
+  5. The state survives restarts and deployments; if it cannot be determined, no new competition commences.
+  6. The technical team chooses the window (preferably night) after checking affected competitions and reservations, under existing backup, migration, recovery, security and deployment governance, verifies health, data and event integrity, authentication, authorization and acceptance, and then the Super Admin deactivates. Deactivation enables no otherwise disabled function, changes no published condition and starts no expired competition.
+- **Technical determination TD-014 (MasterAgent, as delegated):** the only commencement path is the scheduled activation in `opportunity-service`; it keeps the authoritative state and its history and checks it in the same database transaction that activates (row lock), so activation and maintenance serialize. The Admin Panel changes it through an internal Super Admin call; announcement text is versioned through the configuration mechanism; dashboards read the state from the backend. A missing or unreadable state counts as active for commencement. Permission: `system:maintenance`, held only by the Super Admin (D-189), never assignable.
+- **TD-014 refinement (2026-12-25):** `competition-service` currently opens admission by its own clock from `opportunity.published`. It shall admit offers and run automatic bidding only after receiving `opportunity.activated` (the admission effect of `state-machines.md` §4.5), making scheduled activation the single commencement path; no maintenance state is copied there. A record whose end time has passed is never activated.
+- **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
+- **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
+- **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
+- **Effect:** Approves Maintenance Mode. Invoice issuance control (OD-015 part 2) stays open. Activates no trading or financial operation.
+
+### D-205 — Independent invoice issuance control
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-015, Part 2: Independent Invoice Issuance Control")
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+- **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; configuration inventory; API documentation; this Decision Log.
+- **Effect:** Resolves OD-015 part 2. Implementation is separate.
+
+### D-206 — System Monitoring and Alerts
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-016: System Monitoring & Alerts")
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+- **Known limitations:** the external observer is best-effort scheduled (delays, not guaranteed), notifies only GitHub accounts and cannot use panel recipients without a separate approved synchronization; SMS is not available; whether existing email survives a server outage is unverified.
+- **Affected documents:** `admin-panel.md`; `architecture.md`; `notifications.md`; `operations-runbooks.md`; API documentation; this Decision Log.
+- **Effect:** Approves monitoring and alert routing. Implementation is separate and does not delay approved releases.
+
+### D-207 — Document preservation and confidentiality for the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; final legal retention and deletion policy is a later owner approval
+- **Approver:** Product owner (explicit instruction "OD-017: Document Retention, Confidentiality and Lifecycle Governance")
+- **Decision:**
+  1. Winners' documents are preserved with the competition records; unsuccessful participants' documents are preserved confidentially.
+  2. Organizer access stays within approved disclosure; no access for other participants; administrative access only by approved permissions; winning or retention discloses nothing (D-148 unchanged).
+  3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
+  4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
+  5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+- **Affected documents:** `proposals/document-lifecycle.md`; `competition-rules.md`; `kyc-eligibility.md`; `audit-log.md`; API documentation; this Decision Log.
+- **Effect:** Resolves the preservation and disclosure questions left open by D-148, except final periods and deletion rules.
+
+### D-208 — RabbitMQ queue lifecycle and resource governance
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-018: RabbitMQ Queue Lifecycle and Resource Governance")
+- **Decision:**
+  1. Routine queue capacity, retention, resource and non-critical lifecycle settings are delegated to MasterAgent and Agent1 and are not reopened with the owner.
+  2. No queue or message is deleted, purged, expired, destructively migrated or replayed without investigation and separate authorization; zero consumers alone does not make a queue obsolete.
+  3. Financial, contractual and other critical messages do not expire or drop silently; outbox, idempotency, retry, dead-letter, reconciliation and ordering guarantees stay; a short deduplication TTL is not permanent financial idempotency.
+  4. Each queue has a classification and retention policy; a new queue documents purpose, producer, consumer, event contract, criticality, retention, retry, recovery and monitoring.
+  5. Queues are monitored under D-206 with abnormal-accumulation alerts; no paid platform. No financial or commercial processing is activated.
+- **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
+- **Affected documents:** `operations-runbooks.md`; `architecture.md`; TASK 17 event contracts; this Decision Log.
+- **Effect:** Resolves the policy question on queues without consumers. Runtime inventory and changes are separate work.
+
+### D-209 — Foreign individuals and companies are in the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; the items under Open remain
+- **Approver:** Product owner (explicit instruction "OD-019: Foreign Individual and Corporate Participation in MVP")
+- **Decision:**
+  1. Foreign individuals and companies are MVP users; Afghan customers are a primary target group. Nationality alone excludes no one.
+  2. They use the same account, identity, verification, eligibility, participation, undertaking, restriction and audit architecture; no separate platform or parallel workflow.
+  3. A passport is the individual's primary identity document (nationality, issuing country, number, legal name, birth date, validity, image). A company supplies registered name, country, registration number and authority, registration documents, verified representative and signing-authority evidence (D-201 applies); no Iranian identifiers are required.
+  4. Verification is manual and explicit in the Admin Panel, with approval, rejection, reasons, correction requests and history; no generic bypass; no new permission outside the registry.
+  5. Automated international verification providers are deferred; none is bought or activated without approval.
+  6. Canonical identity (D-172) is kept: identifiers are read with their jurisdiction; a renewed passport creates no new person; names alone merge nothing.
+  7. Documents follow D-207. Mobile verification and undertaking OTP stay mandatory. No new currency, international payment or cross-border settlement, and no new country restriction.
+- **Technical determination TD-018 (MasterAgent)** on `proposals/international-identity.md` §10, under the delegation in the same instruction ("Delegate routine technical decisions to MasterAgent"): documents of any country are reviewed manually with no country list, following the instruction not to add country restrictions (1, 3); passport only, following item 3 (2); registration certificate or extract plus signing-authority evidence (4); tax number and LEI optional (5); existing KYC view and decide keys cover foreign cases (6); the reviewer confirms a renewed document against the earlier one (7); joins, corrections of joins, branches, mergers and succession stay unsupported and nothing is merged automatically (9, 10, 11); beneficial owners stay uncollected pending legal advice (13); retention follows D-207 (15); existing records are counted read-only before any mapping (17).
+- **Proposed, not approved until the owner confirms:** forged or withdrawn evidence revokes the approval with a recorded reason and stops participation (12); a returning closed account keeps its party after a new review (16).
+- **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26, owner approvals of OD-019):** passport expiry (8) is decided by D-221; items 12 and 16, proposed in TD-018, are decided by D-222 and D-223. Sanctions and country screening requirements remain open.
+- **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md` (PR #45); Admin Panel and API documentation; this Decision Log.
+- **Effect:** Adds manual foreign verification to the MVP. Delivery follows the existing release order; nothing is activated.
+
+### D-210 — Final identity verification policy for Iranian and foreign users
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-019 — Final Owner Approval")
+- **Decision:**
+  1. Iranian and foreign users follow the same registration, authentication, eligibility, undertaking, organizer and competition workflows; differences are mainly identity documents and verification methods.
+  2. Foreign individuals: personal information, nationality, passport information, passport image, manual verification. Foreign companies: corporate information, registration country and number, registration documents and one verified representative with legal signing authority. Approval or rejection is manual in the Admin Panel during the MVP.
+  3. Both groups use Iranian mobile numbers with mandatory SMS verification during the MVP.
+  4. Manual document verification replaces automated international verification, not mandatory security or identity controls.
+  5. Deferred until after the MVP: international mobile numbers, international SMS, automated international identity verification, automated document authenticity checks, corporate organizational hierarchies.
+- **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26):** expiry, revocation and reactivation of verification are decided by D-221 to D-223.
+- **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
+- **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.
+
+### D-211 — MVP browser compatibility and accessibility testing scope
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-021 — MVP Browser Compatibility and Accessibility")
+- **Decision:**
+  1. MVP testing covers Chrome, Edge, Firefox and Safari; mobile, tablet and desktop; Persian (RTL) and English (LTR); readability, contrast and keyboard navigation.
+  2. Defects affecting user functionality are resolved. Specialized and costly accessibility testing is deferred until after the MVP.
+  3. The work is Agent4's under TASK 16, without a separate project or cost. Actual coverage is reported with unavailable and untested environments named; full accessibility compliance is not claimed without evidence.
+- **Affected documents:** TASK 16; `design-system.md`; this Decision Log.
+- **Effect:** Sets the MVP test scope. Accepts nothing by itself.
+
+### D-212 — Screenshots in CI artifacts
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-023 — CI Screenshot Confidentiality")
+- **Decision:**
+  1. UI test screenshots may be kept as GitHub Actions artifacts with synthetic data only: no real user information, identity documents, financial or confidential corporate data, credentials, tokens, secrets or confidential security configuration.
+  2. A confidentiality check runs before publication; retention is at most 2 days; sensitive screenshots go only to private storage.
+  3. Applies to existing and future screenshot-producing workflows. The repository visibility decision is unchanged.
+- **Affected documents:** `.github/workflows/ux-audit.yml` and the communications review workflow; this Decision Log.
+- **Effect:** Resolves the open question on screenshot artifacts. Workflow changes are separate work.
+
+### D-213 — Release approval for the settled-volume ledger, financial functions off
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-028 — Financial Infrastructure Release Approval")
+- **Decision:**
+  1. PR #44 may be merged and deployed after the dependencies on PRs #61, #62 and #45 are satisfied, with no further owner approval for the technical merge and deployment once all approved gates pass.
+  2. Gates: revalidation against the latest `main`, CI, security and independent review; database migrations under the approved backup and recovery procedures.
+  3. All financial activation switches stay off; verification uses synthetic data only; Agent4 independently verifies infrastructure integrity and that financial operations are disabled.
+  4. Real invoice issuance, payments and financial obligations need a separate owner activation approval.
+- **Affected documents:** release records; this Decision Log.
+- **Effect:** Authorizes a technical release. Activates nothing. Merge, deployment and verification are tracked separately.
+
+### D-214 — Permanent documentation governance authority
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-029 — Permanent Documentation Governance Authority")
+- **Decision:**
+  1. MasterAgent may manage, reconcile, update and merge technical documentation, current and future, including PRs #59, #60 and #65, without a separate owner approval for routine updates and merges.
+  2. It keeps consistency with owner decisions and `agent.md`, keeps confidential information out of the public repository, completes the required review and CI gates, and reconciles outdated or duplicate text while preserving decision history.
+  3. Approved owner policies are never changed through documentation edits.
+- **Affected documents:** `agent.md` §11.7; this Decision Log.
+- **Effect:** Covers documentation only, not code, configuration, workflows or deployment.
+
+### D-215 — Cancellations caused by platform failures
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-031 — Platform-Caused Opportunity Cancellation")
+- **Decision:**
+  1. No organizer penalty for a cancellation caused by a verified platform failure, including a platform-caused fee configuration failure; it is excluded from cancellation counts and quotas.
+  2. Cause and supporting evidence are recorded in the Audit Log; responsibility rests on verified evidence, not on the organizer's claim; history is preserved.
+  3. Policies for organizer-attributable cancellations are unchanged.
+- **Technical determination TD-019 (MasterAgent, as delegated):** each cancellation records a cause, `organizer` (default) or `platform_failure`. The second is set only from evidence the platform recorded itself (for example `activation_refused:fee_conditions_not_bound` on that record), never from organizer input. Manual classification is not offered until a permission for it is approved in the registry. A correction is a new record, not a rewrite.
+- **Amendment (2026-12-26, OD-041):** the daily publication quota is restored for cancellations due to maintenance or a verified platform failure; see D-232.
+- **Affected documents:** `opportunity-publishing.md`; `state-machines.md` §4.12; `audit-log.md`; D-024, D-155; this Decision Log.
+- **Effect:** Narrows the D-024 penalty. Implementation is separate work.
+
+### D-216 — Execution of D-189 to D-193 and Release C
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-032 — Final Authorization and Decision Register Reconciliation")
+- **Decision:**
+  1. D-189 to D-193 may be executed.
+  2. Release C, PR #45 and the authorized view-only marketplace pages (D-195), may be merged and deployed with no further owner approval once the CI, security, independent review and acceptance gates are satisfied.
+  3. Agent1 executes and Agent4 accepts independently under the existing release governance. Integration and deployment of finished work come before new development.
+- **Affected documents:** release records; this Decision Log.
+- **Effect:** Activates no transaction, payment or financial function and grants no permission.
+
+**Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-234 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+
+### D-218 — Default approver count for opportunity publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-011 — Default Opportunity Approver Count")
+- **Decision:**
+  1. The default for opportunity publication is one independent approver: someone other than the organizer, with D-056 and D-165 applying. An organizer cannot approve their own opportunity (D-018). It is the initial value to publish, not a fallback: without a published value approval is refused.
+  2. The Super Admin changes the count in the Admin Panel without code change or redeployment (D-200). A change does not retroactively affect published opportunities.
+  3. Configuration changes and approval actions are recorded in the Audit Log.
+  4. The Super Admin authority over administrative content (D-199) is unchanged; whether a Super Admin may approve an opportunity follows the already approved approval authority and is not changed here.
+- **Affected documents:** `admin-panel.md`; `rbac.md`; this Decision Log.
+- **Effect:** Closes the initial count left open by D-200. Implementation and release are separate.
+
+### D-220 — Optional foreign-national identification code and inquiry
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (partial approval of OD-019); legal screening requirements remain open
+- **Approver:** Product owner (explicit instruction "OD-019 — Foreign Identity Verification Enhancement")
+- **Decision:**
+  1. Foreign nationality alone prevents neither registration nor participation under the approved eligibility rules.
+  2. Foreign users have an optional foreign-national identification code field. When it is provided, automatic verification through the Finnotech foreign-national inquiry is supported.
+  3. Without the code, the approved manual passport and document verification path applies. Unavailability of the service does not block that path.
+  4. Verification results and reviewer decisions are recorded in the Admin Panel. Identity verification and final approval requirements are unchanged; an inquiry result alone approves nothing.
+  5. Automated international sanctions and restriction-screening services are deferred until after the MVP. Legal screening requirements are a separate, open matter.
+- **Clarifications:** an inquiry result neither approves nor rejects by itself (D-140 amendment); the code is supporting evidence under D-172 and neither creates nor joins a trading party.
+- **To be verified before use (Agent1):** provider contract, accepted identifier, service entitlement and runtime availability. No service is bought or enabled by this decision.
+- **Affected documents:** `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
+- **Effect:** Narrow addition to D-209 item 5 for this inquiry only. Implementation, release and live use are separate.
+
+### D-221 — Passport expiration policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, second approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Passport Expiration Policy")
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+- **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `notifications.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-222 — Fraudulent or invalid identity evidence
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, third approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Fraudulent or Invalid Identity Evidence")
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+- **Affected documents:** `kyc-eligibility.md`; `rbac.md`; `audit-log.md`; `notifications.md`; `state-machines.md`; this Decision Log.
+- **Effect:** Approves policy. Grants no permission and implements nothing.
+
+### D-223 — Canonical identity and account reactivation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-019, fourth approval)
+- **Approver:** Product owner (explicit instruction "OD-019 — Canonical Identity and Account Reactivation")
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+- **Affected documents:** `user-registration-authentication.md`; `kyc-eligibility.md`; `data-models.md`; `state-machines.md`; `proposals/trading-party-identity.md`; `proposals/international-identity.md`; this Decision Log.
+- **Effect:** Approves policy. Recovery of an existing account is approved; joining two existing parties stays unauthorized (D-172). Names alone merge nothing (D-209); D-056 and D-165 are unchanged.
+
+### D-224 — Remainder that no valid offer can satisfy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, first approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 1: Ineligible Remainder Quantity")
+- **Decision:**
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  2. The one-time Automatic Extension of that opportunity chain counts as consumed.
+  3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
+  4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
+  5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
+- **Effect:** Approves policy. Implements and activates nothing.
+
+### D-225 — Fee conditions of an automatic remainder
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, second approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 2: Remainder Opportunity Fee Inheritance")
+- **Decision:**
+  1. An automatic remainder inherits the original opportunity's fee conditions and financial rule versions; tariff changes in the Admin Panel do not affect an existing opportunity chain or its Automatic Extension.
+  2. New tariffs apply only to independent new opportunities according to their effective dates, including a remainder opportunity that the organizer creates, at its publication.
+  3. Tariff versions and financial calculation references stay auditable; no existing invoice, contract or obligation is changed retroactively.
+- **Technical determination TD-021 (MasterAgent, reading D-203 item 3):** the automatic remainder also inherits the parent's competition rule version. Under a tiered tariff the tariff and schedule version are inherited; the rate is computed as D-006 and D-155 state.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; financial documents under D-155; this Decision Log.
+- **Effect:** Approves policy. The current implementation binds the tariff in force at creation and is to be corrected.
+
+### D-226 — Remainder that would run past the delivery start
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-033, third approval)
+- **Approver:** Product owner (explicit instruction "OD-033 — Part 3: Remainder Delivery Schedule Validation")
+- **Decision:**
+  1. Before automatic publication the remainder competition schedule is validated against the original delivery start date; it is not published if the competition cannot finish before delivery starts.
+  2. Delivery dates are never changed and the competition is never shortened to resolve the conflict.
+  3. The one-time Automatic Extension counts as consumed; the reason is recorded in the Audit Log and the organizer is notified; a new independent opportunity is allowed.
+  4. Existing contracts, allocations and delivery schedules are preserved; no penalty solely for this non-publication.
+- **Technical determination TD-022 (MasterAgent):** the offer window must end at or before 00:00 Asia/Tehran of the delivery start date. Response, signature and reserve deadlines are not counted; that they may pass the delivery start is a known limit. Without a delivery start date there is nothing to compare.
+- **Amendment (2026-12-26, OD-039):** the delivery start date stays optional; see D-231.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; this Decision Log.
+- **Effect:** Approves policy. Implements nothing.
+
+### D-227 — Maintenance and scheduled opportunities
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-034)
+- **Approver:** Product owner (explicit instruction "OD-034 — Maintenance and Scheduled Opportunities")
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. If the state cannot be read, the competition does not start, is not cancelled and is not started late; an alert is raised. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. Its rule for an unreadable state (hold, no cancellation) is replaced by D-232.
+- **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
+- **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Approves policy. Implements and activates nothing.
+
+### D-229 — Commercial activity during passport expiry or identity revocation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-038)
+- **Approver:** Product owner (explicit instruction "OD-038 — Commercial Activity During Identity Expiry or Revocation")
+- **Decision:**
+
+| Activity | Passport expiry | Identity revocation |
+|---|---|---|
+| Existing valid offer | Remains valid; no new or increased offers | Excluded from competition |
+| Automatic bidding | Stops | Stops |
+| Published opportunity | Continues | Held for administrator review |
+| Reserve position | No activation until verified renewal | No activation |
+| Pending allocation or signature | Blocked until verified renewal; the original deadline remains | Held for legal review |
+| Existing contracts | Remain valid | Not automatically invalidated; legal review where required |
+
+  Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-230 — Identity and opportunity notification policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-037)
+- **Approver:** Product owner (explicit instruction "OD-037 — Notification Policy")
+- **Decision:**
+  1. Default passport expiry reminders: 180, 90, 30 and 7 days before expiry and on the expiry date.
+  2. In-app, email and SMS, subject to approved channel activation; no live external delivery before authorized service activation.
+  3. Persian or English by the user's selected language, not nationality.
+  4. The Super Admin configures schedules, channels and bilingual templates in the Admin Panel without code changes or deployment.
+  5. Duplicates are prevented; reminders for a previous passport stop after verified renewal; sending, delivery status and failures are recorded.
+  6. The central notification infrastructure also serves identity status changes, remainder non-publication and maintenance cancellations.
+- **Affected documents:** `notifications.md`; `admin-panel.md`; `data-models.md`; this Decision Log.
+- **Effect:** Approves policy. Activates no channel or provider.
+
+### D-231 — Optional delivery start date with conditional validation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-039)
+- **Approver:** Product owner (explicit instruction "OD-039 — Optional Delivery Start Date")
+- **Decision:**
+  1. The delivery start date remains optional; its absence alone does not block publication.
+  2. When given, all applicable delivery schedule validations apply, including that the competition finishes before delivery starts; a conflicting schedule is rejected at submission and at publication.
+  3. The same conditional validation applies to automatic remainder opportunities; the other OD-033 rules (D-224 to D-226) are preserved.
+- **Technical determination:** the boundary of TD-022 applies; already published opportunities are not altered.
+- **Affected documents:** `opportunity-publishing.md`; `competition-rules.md`; `data-models.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. Implements nothing.
+
+### D-232 — Unreadable maintenance state and publication quota
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-041)
+- **Approver:** Product owner (explicit instruction "OD-041 — Maintenance State Failure and Publication Quota")
+- **Decision:**
+  1. If the maintenance state cannot be reliably determined at the scheduled start, the competition is not activated and the opportunity is cancelled as platform-caused, with no organizer penalty and no cancellation quota deduction. It is never started automatically after recovery.
+  2. The organizer, affected users and responsible administrators are notified; the reason is recorded in the Audit Log; the organizer may create a new independent opportunity.
+  3. The daily publication quota is restored for opportunities cancelled due to maintenance or verified platform failures, once per opportunity, with no carryover to later days.
+  4. Rules for organizer-caused cancellations are unchanged.
+- **Affected documents:** `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Approves policy. Implements nothing.
+
+### D-234 — Unique catalog products
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-025)
+- **Approver:** Product owner (explicit instruction "OD-025 — Restore Previously Approved Decision")
+- **Decision:**
+  1. Duplicate catalog products with identical defining specifications are prevented; the same name with a different grade or technical specification is allowed.
+  2. A clear duplicate validation error is shown; uniqueness and idempotency are enforced in the backend against repeated clicks, retries and concurrent requests.
+  3. The exact technical uniqueness criteria are delegated to MasterAgent.
+  4. Existing duplicate records are not deleted without investigation and authorization.
+  5. Different organizers may create independent opportunities with the same catalog product.
+- **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
+- **Affected documents:** `admin-panel.md`; `data-models.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. The current catalog allows duplicates until implemented.

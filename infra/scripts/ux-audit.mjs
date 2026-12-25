@@ -564,7 +564,7 @@ const simulatedAccount = (id) => ({
   providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
 });
 
-async function mainForm(page, lang, route) {
+async function mainForm(page, lang, route, reads = () => null) {
   const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
@@ -588,6 +588,8 @@ async function mainForm(page, lang, route) {
     }
     if (server.failReads) return json(503, { code: "UNAVAILABLE" });
     if (server.denied) return json(403, { code: "FORBIDDEN" });
+    const read = reads(pathname);
+    if (read) return json(200, read);
     if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
     if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
     if (pathname.endsWith("/my-offer")) {
@@ -819,6 +821,57 @@ const notFound = (lang) => async (page) => {
   check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
 };
 
+// ---- The read-only marketplace of an ordinary build (Decision D-195). Every answer is SIMULATED. ----
+const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+const listed = (n, over) => ({
+  opportunityId: `00000000-0000-4000-8000-0000000008c${n}`, state: "Active", title: `Synthetic opportunity ${n}`, mode: "auction", divisible: true,
+  transactionCurrency: "USD", priceUnit: "USD/t", quantityUnit: "t", quantityCap: "500", minimumQuantity: "10", quantityStep: "10", basePrice: "100",
+  priceStep: "1", maxPriceStep: null, priceWeight: "70", quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null,
+  fullCompletionRequired: false, automaticExtensionEnabled: false, startTime: at(-1), endTime: at(24), withdrawalDeadline: null, ruleVersion: "1",
+  parametersLockedAt: null, publishedAt: at(-48), isRemainder: false, parentOpportunityId: null, closureReason: null, viewerIsOrganizer: false, ...over,
+});
+const LISTED = [listed(1), listed(2, { state: "Published", mode: "tender", startTime: at(24), endTime: at(48) }), listed(3, { viewerIsOrganizer: true })];
+const MINE = [
+  listed(4, { state: "Draft", viewerIsOrganizer: true, rowVersion: "1", publishedAt: null }),
+  listed(5, { viewerIsOrganizer: true, rowVersion: "1" }),
+];
+const offered = (n, over) => ({
+  offerId: `00000000-0000-4000-8000-0000000008e${n}`, opportunityId: LISTED[0].opportunityId, title: `Synthetic opportunity ${n}`, priceUnit: "USD/t",
+  quantityUnit: "t", withdrawalDeadline: null, status: "active", mode: "auction", transactionCurrency: "USD", unitPrice: "123", quantity: "20", versionNo: 1,
+  rank: 1, startTime: at(-1), endTime: at(24), competitionPhase: "open", competitionOutcome: null, allocation: null, updatedAt: at(-1), ...over,
+});
+const OFFERED = [offered(1), offered(2, {
+  endTime: at(-0.5), competitionPhase: "closed",
+  allocation: { allocationId: "00000000-0000-4000-8000-0000000008f1", status: "provisional", quantity: "20", reserveInvitation: false, reservationExpiresAt: at(12), confirmedAt: null },
+})];
+const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page) => {
+  const pageOf = (items) => ({ items: empty ? [] : items, nextCursor: null, serverTime: at(0) });
+  const { server } = await mainForm(page, lang, route, (pathname) => {
+    if (failed && pathname.endsWith(failed)) return null; // answered with 503
+    if (pathname === "/api/v1/opportunities") return pageOf(LISTED);
+    if (pathname === "/api/v1/opportunities/mine") return pageOf(MINE);
+    if (pathname === "/api/v1/offers") return pageOf(OFFERED);
+    if (pathname.endsWith("/documents")) return { items: [] };
+    return [...LISTED, ...MINE].find((item) => pathname === `/api/v1/opportunities/${item.opportunityId}`) ?? null;
+  });
+  await page.getByText(lang === "fa" ? "بازار فعلاً فقط برای مشاهده است" : "The marketplace is view-only for now").waitFor();
+  await page.waitForFunction(() => !document.querySelector('main [class*="skeleton"]'));
+  check((await page.locator("main").first().innerText()).includes("Synthetic opportunity") !== empty, "the records, or an empty state");
+  if (failed) await page.locator("#documents").getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
+  const links = await page.locator("main a[href]").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+  check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
+  check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
+  const text = await page.locator("main").first().innerText();
+  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|پاسخ به تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Answer allocation/;
+  check(!action.test(text), "no invitation to an action");
+  for (const closed of ["/opportunities/new", `/market/${LISTED[0].opportunityId}/compete`]) {
+    const answer = await page.request.get(`${BASE}${lang === "en" ? "/en" : ""}${closed}`);
+    check(answer.status() === 404, `${closed} to answer 404, got ${answer.status()}`);
+  }
+  check((await page.locator('nav a[href$="/market"], nav a[href$="/opportunities"], nav a[href$="/offers"]').count()) >= (page.viewportSize().width >= 1280 ? 3 : 0), "the three menu entries");
+  check(server.commands.length === 0, "no command");
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -826,6 +879,14 @@ const SURFACES = {
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
     both("not-found", notFound), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
+      .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
+    [
+      ["market-list-empty", readOnlyMarket("fa", "/market", true), DEEP_WIDTHS], ["market-my-opportunities-empty", readOnlyMarket("fa", "/opportunities", true), DEEP_WIDTHS],
+      ["market-my-offers-empty", readOnlyMarket("en", "/offers", true), DEEP_WIDTHS],
+      ["market-documents-failed", readOnlyMarket("fa", `/market/${LISTED[0].opportunityId}`, false, "/documents"), DEEP_WIDTHS],
+      ["market-draft-edit", readOnlyMarket("fa", `/opportunities/${MINE[0].opportunityId}?edit=1`), DEEP_WIDTHS],
+    ],
     [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],
   ),
   "main-forms": () => [
