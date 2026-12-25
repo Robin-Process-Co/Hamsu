@@ -138,6 +138,10 @@ Database: `PG-config`.
 
 **Decision D-104 — Consumer access:** Main-plane services consume published configuration via the `config-service` **synchronous API** and via **event-derived local read models** refreshed on publish/change events. `PG-config` remains the sole authoritative runtime SoR. Local copies are not writable SoRs and must be resyncable via the API after missed events, replay, or startup. In-process memory cache may sit above these layers but is not a third SoR.
 
+**Decision D-153 — Publication and synchronization contract:** `config-service` exposes two internal route groups under `/internal/config`, neither routed by Kong. Admin commands (registry, current snapshot, versions, consumer status, validation, publication) accept only the dedicated configuration command client of the Admin IdP, with the operator and the verified `config:*` permission stated by the Admin backend. Consumer synchronization (`/internal/config/sync/current`, `/internal/config/sync/ack`) accepts only a main-plane service credential; its source is not decided, and until it is configured every consumer read is refused. A published version is an immutable full snapshot. `config.published` names the version and carries no value. Consumers (`opportunity-service`, `competition-service`) synchronize on start, on the event and on periodic reconciliation, replace their local read model atomically and never apply an older version. Each consumer reports synchronization readiness at `/ready/config`, apart from `/health` and `/ready`. A setting that is not published is absent; nothing substitutes a default. Since the operator-token contract of the Admin operator lifecycle (D-161 and D-163, recorded with that work) the operator is no longer stated by the Admin backend: every Admin command carries the command client's service token and the operator's own exchanged token, `config-service` takes the operator from that token's subject, verifies both against the Admin signing keys delivered as a file, and accepts the operator token of a publication once. Details: `proposals/CFG-operational-configuration.md` §13.
+
+**Decisions D-155 and D-157:** fee conditions are read by `opportunity-service`, bound to the opportunity at publication and carried to `competition-service` in `opportunity.published`; `competition-service` reads only the automatic-bidding settings from configuration. Consumers reconcile every 60 seconds. After 300 seconds without a successful validated synchronization a consumer emits `config.sync_stale`, after 900 seconds `config.sync_blocked` and refuses new publications and activations, and after recovery `config.sync_recovered`. These events are the alert; their delivery to operators depends on a notification integration that is not built yet.
+
 This service does not own opportunity lifecycle, scoring, fees formulas, or Admin draft-editing UX (`admin-panel.md` remains the configuration UI owner; domain documents remain authoritative for the meaning of each setting).
 
 ### 2.8 Database access rules
@@ -420,7 +424,7 @@ Legacy token-exchange v1, direct naked impersonation, and the resource-owner pas
 
 Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
 
-**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. The previous sslip Admin hostname only redirects navigation, without the query string. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
+**Decision D-143 — Admin Panel domain.** The Admin Panel's canonical public URL is **`https://norvex407.site/`**, a separate host from the Main origin. Its certificate covers that name only. Admin HTTPS sends `X-Hamsu-Plane: admin` and `noindex`, and plain HTTP rejects every method except GET and HEAD. Admin cookies are host-only and `Secure`, and sign-in stays server-side to the Admin IdP. No other public hostname is served: the edge closes HTTP connections and rejects TLS handshakes for retired names, unknown names and the server IP, with no redirect (D-143 amendment, 2026-12-24). Admin responses cannot be framed. Identity routes accept browser calls from the Main origin only. Both certificates renew on one UTC schedule, and the edge reloads only after a real renewal and a passing `nginx -t`.
 
 ### 8.2 Data protection
 
@@ -434,7 +438,7 @@ The baseline requires:
 
 Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the documented database-password rule, and signed-URL lifetimes are not specified, except for opportunity and offer attachments.
 
-**Opportunity and offer attachments (Decision D-148):** PDF, JPG/JPEG and PNG; 10 MB per file, 50 MB of organizer attachments per opportunity and 50 MB of evidence per participant per opportunity; five-minute signed download URLs. The limits are published configuration values. `opportunity-service` stores files through the S3 API under random keys, checks content type, extension and file signature, quarantines every file until an antivirus scan (clamd `INSTREAM` port) reports it clean, serves downloads itself as attachments after re-authorization, and logs every authorized request. No storage URL reaches a browser. Without storage (`DOCUMENT_S3_*`), a scanner (`CLAMAV_HOST`) or the URL signing key (`DOCUMENT_URL_SIGNING_KEY`) the feature refuses uploads and downloads. The production antivirus image and its D-132 evaluation, and the upload size limit at the public edge, are open deployment items.
+**Opportunity and offer attachments (Decision D-148):** PDF, JPG/JPEG and PNG; 10 MB per file, 50 MB of organizer attachments per opportunity and 50 MB of evidence per participant per opportunity; five-minute signed download URLs. **Decision D-156:** these are 10,485,760 and 52,428,800 bytes (1 MB = 1,048,576 bytes) and 300 seconds. The upload is a raw request body, not multipart; a transport limit of 12,582,912 bytes on the upload route only (edge nginx, Kong and the service body parser; `operations-runbooks.md` §1.13) bounds the request and never raises the file limit, which is checked on the received bytes. No other route's request limit is raised. The upload form checks a file against the published limits before sending it. The limits are published configuration values. `opportunity-service` stores files through the S3 API under random keys, checks content type, extension and file signature, quarantines every file until an antivirus scan (clamd `INSTREAM` port) reports it clean, serves downloads itself as attachments after re-authorization, and logs every authorized request. No storage URL reaches a browser. Without storage (`DOCUMENT_S3_*`), a scanner (`CLAMAV_HOST`) or the URL signing key (`DOCUMENT_URL_SIGNING_KEY`) the feature refuses uploads and downloads. The production antivirus image and its D-132 evaluation, and the upload size limit at the public edge, are open deployment items.
 
 ### 8.3 Application controls
 
@@ -462,6 +466,7 @@ The deployment baseline also allows an external `.env` file injected through dep
 |---|---|
 | Write | Admin UI → Admin backend → Vault KV (`secret/data/…/smtp`) — password only; AppRole create/update; never returned to browser |
 | Read / deliver | identity-service ← Vault Agent template → `SMTP_PASSWORD_FILE` ← Vault → SMTP provider — Identity AppRole **read** only |
+| Read / deliver (notifications) | notification-service ← its own Vault Agent and volume → `SMTP_PASSWORD_FILE`, `CONTACT_KEYS_FILE`; AppRole `notification-runtime`, **read** only on those two paths (`operations-runbooks.md` §1.2.4) |
 | Non-secrets | host/port/user/from in Admin DB (+ optional overlay JSON) — not in Vault |
 | IdP | **Keycloak** remains both identity planes; Vault manages secrets only |
 
@@ -517,6 +522,29 @@ Database passwords rotate **quarterly**.
 - This must not weaken Decisions D-054–D-059 (separate Admin IdP, mutual exclusion, one-way boundary, service-mediated writes).
 
 **Decision D-141 — Final KYC decide only:** The Admin backend checks current `kyc:decide` (D-076) and does not send a command when that check is denied or Admin RBAC is unavailable. The command caller is the confidential Admin IdP client `hamsu-admin-kyc-command` (`client_credentials`, 60-second access token, audience `hamsu-identity-kyc-command`, client identity in the issued `azp` claim). The client secret is Vault-rendered for the Admin backend only. `identity-service` verifies that token on `POST /internal/identity/kyc/final-decision` and applies the case transition and audit. It does not resolve Admin RBAC and does not read the Admin database (D-058). Admin still does not write identity business tables (D-059). An operator token is not the caller credential. The route is not on the public gateway. Other Admin command APIs remain on D-060.
+
+**Decision D-161 — Verifiable operator identity in command APIs:** On every Admin command call, the main-plane service authenticates two things:
+- the calling service, by its own confidential Admin IdP client token (as in D-141)
+- the acting operator, by a cryptographically verifiable operator token, or by a delegated-token mechanism the owner has approved
+
+Rules:
+- An operator id in a header or body is never trusted. If one is present and differs from the token, the command is refused.
+- Issuer, audience, signature, expiry and the applicable authorization are validated for both tokens.
+- For sensitive commands, the operator's current eligibility, session and effective permission are verified at command time.
+- Audit records hold both the service and the operator.
+
+Amended 2026-12-24:
+- The delegated mechanism is Keycloak standard token exchange by `hamsu-admin-panel`, giving one audience per API.
+- Operator tokens live at most 60 s. Sensitive commands get a fresh, single-use token per call.
+- The contract is in `proposals/admin-operator-lifecycle.md` §15.2.
+
+Until a service implements this decision, it does not conform.
+
+**Decision D-163 — Admin token issuers and key delivery:**
+- Admin command tokens come only from `hamsu-admin`.
+- Main-plane services never connect to the Admin Keycloak. They receive its public signing keys one way through Vault, written by an Admin-plane publisher, with rotation overlap and fail-closed staleness. Private keys are never distributed.
+- Main-plane service-to-service tokens come from a separate `hamsu-services` realm on the main Keycloak, with one client per service and audience-restricted scopes (`proposals/admin-operator-lifecycle.md` §15.4).
+- The current `ADMIN_OIDC_JWKS_URL` path into `keycloak-admin` does not conform and is removed at cutover.
 
 `admin-panel.md` owns administrative capabilities exposed through that separate surface; `rbac.md` owns permission grants for administrative actors. This section owns the deployment and access-boundary constraint.
 

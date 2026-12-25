@@ -49,6 +49,15 @@ function paths(name: AdminIconId) {
       </>
     );
   }
+  if (name === "settings") {
+    return (
+      <>
+        <path {...common} d="M3 6h7M14 6h3M3 14h3M10 14h7" />
+        <circle {...common} cx="12" cy="6" r="2" />
+        <circle {...common} cx="8" cy="14" r="2" />
+      </>
+    );
+  }
   if (name === "review") {
     return (
       <>

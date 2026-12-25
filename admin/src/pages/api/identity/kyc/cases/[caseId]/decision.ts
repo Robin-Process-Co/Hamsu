@@ -1,11 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { clientIp } from "../../../../../../lib/http";
+import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "../../../../../../lib/operator-refusal";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "../../../../../../lib/command-delivery";
+import { OperatorTokenRefused } from "../../../../../../lib/operator-token";
 import {
   KycCommandUnavailable,
   dispatchFinalKycDecision,
-  finalKycCommandFromSession,
+  finalKycCommandFromInput,
 } from "../../../../../../lib/kyc-command-client";
-import { getKycCase, requireKycCapability, writeKycAudit } from "../../../../../../lib/kyc-review";
+import { getKycCase, requireKycCapability, reportLostAudit, writeKycAudit } from "../../../../../../lib/kyc-review";
 import { firstQueryValue, isUuid } from "../../../../../../lib/parties-query";
 
 /**
@@ -26,16 +29,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   let command;
   try {
-    command = finalKycCommandFromSession(access.session.keycloakUserId, {
+    command = finalKycCommandFromInput({
       ...(req.body && typeof req.body === "object" ? req.body : {}),
       verificationCaseId: caseId,
     });
     if (command.reason.length > 2000) throw new Error("VALIDATION");
-  } catch (err) {
-    if (err instanceof KycCommandUnavailable) {
-      res.status(503).json({ code: err.code, message: "Final decisions are unavailable" });
-      return;
-    }
+  } catch {
     res.status(400).json({ code: "VALIDATION", message: "Outcome and a reason are required" });
     return;
   }
@@ -50,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   try {
-    const result = await dispatchFinalKycDecision(command);
+    const result = await dispatchFinalKycDecision(access.session, command);
     await writeKycAudit({
       actorId: access.session.keycloakUserId,
       action: "admin.kyc.case.final_decision",
@@ -58,17 +57,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       caseId,
       ipAddress: clientIp(req),
       detail: { outcome: command.outcome, identityStatus: result.status },
-    });
+    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId, `answered ${result.status}`));
     res.status(result.status).json(result.body);
   } catch (err) {
     await writeKycAudit({
       actorId: access.session.keycloakUserId,
       action: "admin.kyc.case.final_decision",
-      status: "failure",
+      status: err instanceof CommandOutcomeUnknown ? "incomplete" : "failure",
       caseId,
       ipAddress: clientIp(req),
-      detail: { outcome: command.outcome, reason: "command_unavailable" },
-    }).catch(() => undefined);
+      detail: { outcome: command.outcome, reason: err instanceof CommandOutcomeUnknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable" },
+    }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId, err instanceof CommandOutcomeUnknown ? "outcome_unknown" : "not_executed"));
+    if (err instanceof OperatorTokenRefused) {
+      await endRefusedOperatorSession(access.session);
+      res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    if (err instanceof CommandOutcomeUnknown) {
+      res.status(504).json(OUTCOME_UNKNOWN_BODY);
+      return;
+    }
     res.status(503).json({
       code: err instanceof KycCommandUnavailable ? err.code : "KYC_COMMAND_UNAVAILABLE",
       message: "Final decisions are unavailable. Nothing was changed.",

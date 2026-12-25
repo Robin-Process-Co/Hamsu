@@ -1074,6 +1074,21 @@ Possession of a general support role, ticket access, or document view does **not
 - Retention: **180-day** automatic deletion from original attempt timestamp (**D-133**).
 - Export, advanced filtering, provider guarantees, and per-row view audit remain **OPEN**.
 
+### Operational configuration permissions (Decisions D-153, D-154)
+
+| Permission Catalog key | Capability boundary |
+|---|---|
+| `config:view` | Read the settings registry, published values, drafts, published versions, the configuration audit history and consumer synchronization status |
+| `config:manage` | Create, edit, submit and withdraw configuration drafts |
+| `config:approve` | Approve or reject a configuration draft written by someone else |
+| `config:publish` | Publish approved drafts as a new configuration version |
+
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant. **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited.
+
+Because the singleton Super Admin cannot grant to itself, the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+
+Still OPEN: the role mapping for these keys; whether the publisher must differ from the authors and approvers.
+
 ### Marketplace catalog and document permissions (Decisions D-124, D-146, D-148, D-149, D-150)
 
 The capability boundaries below exist in `opportunity-service` as internal Admin commands. No Permission Catalog key is created for them here, no role holds them by default, and `super_admin` gains nothing implicitly. Each command is refused for every caller until the owner records its key in this section.

@@ -21,15 +21,11 @@ function fail(code, message) {
 }
 
 /**
- * Temporary password for the restricted setup journey.
- * Development uses the known bootstrap temporary password so operators can
- * complete the mandatory setup sequence without an out-of-band file handoff.
- * Stage/production always use a cryptographically strong random secret (D-131).
+ * Temporary password for the restricted setup journey: random in every environment, never the
+ * development bootstrap value (D-131, super-admin.md section 2.4), which the realm's password
+ * policy refuses as well (D-164).
  */
 function temporaryPassword() {
-  if (appEnv === "development") {
-    return "hamsuadmin";
-  }
   return randomBytes(24).toString("base64url");
 }
 
@@ -125,6 +121,24 @@ async function clearUserRequiredActions(auth, userId) {
   }
 }
 
+/**
+ * The panel finishes a recovery with its setup client, which is closed outside setup (D-164). The next
+ * run of admin-idp-clients-provision.sh closes it again once the new authenticator is registered.
+ */
+async function openSetupClient(auth) {
+  const url = `${idp}/admin/realms/${realm}/clients`;
+  const res = await fetch(`${url}?clientId=hamsu-admin-singleton-setup`, { headers: auth });
+  if (!res.ok) fail("IDP_SETUP_CLIENT", `load setup client HTTP ${res.status}`);
+  const [client] = await res.json();
+  if (!client || client.enabled) return;
+  const put = await fetch(`${url}/${client.id}`, {
+    method: "PUT",
+    headers: auth,
+    body: JSON.stringify({ ...client, enabled: true }),
+  });
+  if (!put.ok) fail("IDP_SETUP_CLIENT", `open setup client HTTP ${put.status}`);
+}
+
 async function main() {
   if (!idp) fail("CONFIG", "ADMIN_IDP_URL required");
   if (!dbUrl) fail("CONFIG", "ADMIN_DB_URL required");
@@ -176,6 +190,7 @@ async function main() {
       );
     }
 
+    await openSetupClient(auth);
     const password = temporaryPassword();
     const reset = await fetch(
       `${idp}/admin/realms/${realm}/users/${userId}/reset-password`,

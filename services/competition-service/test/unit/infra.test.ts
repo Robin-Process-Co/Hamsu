@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { createSign, generateKeyPairSync } from "crypto";
 import { readFileSync } from "fs";
-import { createServer } from "http";
 import { join } from "path";
 import {
-  requireCommandPermission, requireMarketCommandCaller, requireReason, resetJwksCache,
+  authorizeCommand, requireCommandPermission, requireReason,
 } from "../../src/infra/admin-command";
 import { DomainError } from "../../src/infra/errors";
 import { fingerprint, runIdempotent, type IdempotencyStore, type StoredResponse } from "../../src/infra/idempotency";
 import { test } from "../harness";
+
+const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
 
 function memoryStore(fail: Partial<Record<keyof IdempotencyStore, () => boolean>> = {}) {
   const data = new Map<string, string>();
@@ -138,7 +138,7 @@ test("admin commands: no environment value activates an unresolved command or mo
       }
     }
     assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
-    assert.throws(() => requireCommandPermission("opportunity.cancel", "opportunity:cancel".replace(":", ".")), (e: DomainError) => e.code === "COMMAND_PERMISSION_REJECTED");
+    assert.throws(() => requireCommandPermission("opportunity.cancel", "opportunity:cancel".replace(":", ".")), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
   });
   for (const name of ["constructor", "toString", "__proto__", ""]) {
     assert.throws(() => requireCommandPermission(name, "x:y"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", name);
@@ -150,51 +150,22 @@ test("admin commands: no environment value activates an unresolved command or mo
 test("admin commands: the approved key must match exactly; there is no wildcard", () => {
   assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
   for (const stated of [undefined, "*", "super_admin", "kyc:decide", "opportunity:cancel "]) {
-    assert.throws(() => requireCommandPermission("opportunity.cancel", stated), (e: DomainError) => e.code === "COMMAND_PERMISSION_REJECTED");
+    assert.throws(() => requireCommandPermission("opportunity.cancel", stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
   }
   assert.throws(() => requireReason("  "), (e: DomainError) => e.code === "REASON_REQUIRED" && e.getStatus() === 400);
 });
 
-test("admin commands: caller token must be the marketplace client and audience of the Admin IdP", async () => {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const other = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1" };
-  const server = createServer((_, res) => res.end(JSON.stringify({ keys: [jwk] })));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  process.env.ADMIN_OIDC_ISSUER = "https://admin-idp.test/realms/admin";
-  process.env.ADMIN_OIDC_JWKS_URL = `http://127.0.0.1:${port}/jwks`;
-  process.env.MARKET_COMMAND_CLIENT_ID = "market-command";
-  process.env.MARKET_COMMAND_AUDIENCE = "market-command-api";
-  resetJwksCache();
-  const sign = (claims: Record<string, unknown>, key = privateKey, alg = "RS256") => {
-    const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
-    const head = `${enc({ alg, kid: "k1" })}.${enc(claims)}`;
-    return `Bearer ${head}.${createSign("RSA-SHA256").update(head).end().sign(key).toString("base64url")}`;
-  };
-  const good = {
-    iss: "https://admin-idp.test/realms/admin", exp: Math.floor(Date.now() / 1000) + 60,
-    azp: "market-command", aud: "market-command-api",
-  };
-  try {
-    await requireMarketCommandCaller(sign(good));
-    const refused = async (token: string | undefined) =>
-      requireMarketCommandCaller(token).then(() => "accepted", (e: DomainError) => e.getStatus());
-    assert.equal(await refused(undefined), 401);
-    assert.equal(await refused("Bearer not.a.token"), 401);
-    assert.equal(await refused(sign({ ...good, iss: "https://main-idp.test/realms/main" })), 401);
-    assert.equal(await refused(sign({ ...good, exp: Math.floor(Date.now() / 1000) - 1 })), 401);
-    assert.equal(await refused(sign(good, other.privateKey)), 401);
-    assert.equal(await refused(sign(good, privateKey, "none")), 401);
-    // A KYC command token (other client and audience) is not accepted here.
-    assert.equal(await refused(sign({ ...good, azp: "kyc-command", aud: "kyc-command-api" })), 403);
-    assert.equal(await refused(sign({ ...good, aud: "kyc-command-api" })), 403);
-    assert.equal(await refused(sign({ ...good, azp: "kyc-command" })), 403);
-    delete process.env.MARKET_COMMAND_AUDIENCE;
-    assert.equal(await refused(sign(good)), 503);
-  } finally {
-    server.close();
-  }
+test("admin commands: the KYC command credential and audience are not accepted by the marketplace API", async () => {
+  const kyc = adminRealm({ audience: "kyc-command-api", clientId: "kyc-command" });
+  const market = adminRealm({ audience: "market-command-api", clientId: "market-command" });
+  Object.assign(process.env, market.environment, { MARKET_COMMAND_CLIENT_ID: "market-command", MARKET_COMMAND_AUDIENCE: "market-command-api" });
+  const refused = (headers: Record<string, string>) =>
+    authorizeCommand(headers, "competition.view", "read").then(() => "accepted", (e: { code: string }) => e.code);
+  // The identity of a valid caller is settled first; the command itself still has no approved key.
+  assert.equal(await refused(market.headers("competition:view")), "PERMISSION_KEY_NOT_APPROVED");
+  assert.equal(await refused(kyc.headers("competition:view")), "COMMAND_AUTH_REQUIRED");
+  assert.equal(await refused({ ...market.headers(), authorization: `Bearer ${market.service({ azp: "kyc-command", client_id: "kyc-command" })}` }), "COMMAND_CLIENT_REJECTED");
+  assert.equal(await refused({ ...market.headers(), "x-admin-operator-token": market.operator({ aud: "kyc-command-api" }) }), "OPERATOR_TOKEN_INVALID");
 });
 
 test("public edge: Kong routes none of the internal command prefixes", () => {

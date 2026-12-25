@@ -77,6 +77,10 @@ Non-authoritative copy under D-104/D-116. Must support full API resync.
 
 In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
+**Synchronization (D-153).** The table is written only by the service's synchronization with `config-service`: the whole table is replaced in one transaction by a newer published snapshot. Nothing else populates it; operational SQL into this table is not a supported mechanism. Each consumer also keeps one row of state:
+
+`config_sync_state`: `singleton` BOOLEAN PK; `applied_version_no` BIGINT NOT NULL DEFAULT 0; `applied_config_version_id` UUID NULL; `last_synced_at` TIMESTAMPTZ NULL; `last_attempt_at` TIMESTAMPTZ NULL; `last_error` TEXT NULL. `applied_version_no` never decreases. D-157 adds `stale_alerted_at` and `blocked_alerted_at` TIMESTAMPTZ NULL: when the 300-second and 900-second alerts of the current outage were raised; both are cleared on recovery. The synchronization age is measured from `last_synced_at`.
+
 ---
 
 ## 1. Admin DB (`Admin DB`)
@@ -93,8 +97,14 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 - `created_at` TIMESTAMPTZ NOT NULL
 - `updated_at` TIMESTAMPTZ NOT NULL
 - `published_config_version_id` UUID NULL (opaque id assigned after successful publish into `PG-config`)
+- `revision` INTEGER NOT NULL DEFAULT 1 — raised by every edit (D-153)
+- `author_ids` JSONB NOT NULL — every operator who created or edited the draft (D-153)
+- `base_version_no` BIGINT NOT NULL — published version the draft was last compared with
+- `publication_id` UUID NULL — set while the draft is part of a publication request (D-153)
 
-Indexes: `(setting_key, status)`; `(updated_at)`.
+`status` also allows `withdrawn` (D-153): the author gave the draft up before publication. `draft_payload` holds `{ "value": …, "note": … }` for one setting.
+
+Indexes: unique `(setting_key)` where `status` is `draft`, `pending_approval`, `approved` or `rejected` (one open draft per setting); `(updated_at)`.
 
 **SMTP / gateway secrets (D-128 / D-129):** Admin Panel management of outbound SMTP settings (`admin-panel.md` Communications) must not place SMTP passwords or equivalent secret material in `draft_payload`. Non-secret connection metadata and opaque **secret references** (shape TBD) may appear only after an explicit further Decision; plaintext credentials remain in the approved secret store (`architecture.md` §8.4 / D-122), not in Admin DB configuration drafts. D-129 settles access assignment only; D-128 / D-129 do not mark the capability implemented.
 
@@ -106,8 +116,24 @@ Indexes: `(setting_key, status)`; `(updated_at)`.
 - `decision` TEXT NOT NULL CHECK (`approved` | `rejected`)
 - `justification` TEXT NULL
 - `decided_at` TIMESTAMPTZ NOT NULL
+- `draft_revision` INTEGER NOT NULL — the draft revision the decision was given on; a decision on an older revision is not valid (D-153)
 
-Indexes: `(draft_id)`.
+Indexes: `(draft_id, decided_at)`.
+
+### 1.2a `admin_config_draft_event` (D-160)
+
+Append-only history of a draft; a trigger refuses UPDATE and DELETE. One row per action, written in the transaction that performs the action.
+
+- `event_id` UUID PK
+- `draft_id` UUID NOT NULL FK → `admin_config_draft`
+- `draft_revision` INT NOT NULL
+- `action` TEXT NOT NULL (`create` | `edit` | `submit` | `withdraw` | `approve` | `reject` | `publish`)
+- `admin_actor_id` TEXT NOT NULL (Admin IdP subject)
+- `occurred_at` TIMESTAMPTZ NOT NULL
+- `value` JSONB NULL, `previous_value` JSONB NULL
+- `note` TEXT NULL
+
+Indexes: `(draft_id, occurred_at)`.
 
 ### 1.3 `admin_panel_audit`
 
@@ -594,6 +620,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 - `end_time` TIMESTAMPTZ NULL
 - `rule_version` TEXT NULL
 - `bound_config_version_id` UUID NULL (opaque `PG-config` version bound at `Active` under D-069; null until Active)
+- `fee_conditions` JSONB NULL, `fee_config_version_id` UUID NULL (D-155: the fee conditions bound at `Published` and the `PG-config` version they came from; set together, once; a trigger refuses any later change)
 - `parameters_locked_at` TIMESTAMPTZ NULL (set at `Active` for D-069-scoped parameters)
 - `created_at` TIMESTAMPTZ NOT NULL
 - `updated_at` TIMESTAMPTZ NOT NULL
@@ -752,6 +779,8 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 ---
 
 ## 4. `PG-competition` (`competition-service`, including billing)
+
+**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms, reserve replacement and the signature deadline are taken from them; `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
 
 ### 4.1 `competition_lock`
 
@@ -1069,12 +1098,20 @@ Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `c
 - `config_version_id` UUID PK
 - `version_no` BIGINT NOT NULL UNIQUE
 - `published_at` TIMESTAMPTZ NOT NULL
-- `published_by_admin_actor_id` TEXT NOT NULL
+- `published_by_admin_actor_id` TEXT NOT NULL — the subject of the publisher's verified operator token
 - `source_draft_ids` JSONB NULL
 - `is_current` BOOLEAN NOT NULL DEFAULT FALSE
+- `publication_id` UUID NOT NULL UNIQUE — the Admin backend's publication request; a repeated request returns this version (D-153)
+- `approval_evidence` JSONB NOT NULL — per change, as stated by the Admin backend (D-153, D-160): setting, draft, original author, every contributor, approver, publisher, approved draft revision and time, previous and new value, and the draft's action history
+- `changed_keys` JSONB NOT NULL — per change: setting, previous value, new value
+- `publication_auth` JSONB NULL — how the publisher was authenticated: command client, operator subject, identity-provider session, permission, correlation id. Never a token. NULL only for a version published before the operator-token contract
 
 Partial UNIQUE: at most one row with `is_current` = TRUE.
 Indexes: `(published_at DESC)`.
+
+`operator_token_use` (`token_id` TEXT PK, `expires_at` TIMESTAMPTZ NOT NULL, `used_at` TIMESTAMPTZ NOT NULL) records the operator token of each publication in the publication's transaction, so a token is accepted once; rows are removed after expiry. It holds token ids only.
+
+A version is a complete snapshot: it has one entry for every published setting, not only the changed ones. Rows are immutable (D-153): a trigger refuses every DELETE and every UPDATE except moving `is_current` from TRUE to FALSE.
 
 ### 6.2 `published_config_entry`
 
@@ -1089,11 +1126,26 @@ Published entries are for non-secret runtime configuration. They must not become
 UNIQUE (`config_version_id`, `setting_key`).
 Indexes: `(setting_key)`.
 
+Entries are immutable (D-153): a trigger refuses every UPDATE and DELETE.
+
 Setting-key catalog and business meaning: `admin-panel.md` and domain Docs—not duplicated as columns here.
 
 ### 6.3 Outbox
 
-`outbox_message` required; emit `config.published` (or equivalent) with `config_version_id` for D-104 consumers.
+`outbox_message` required; emit `config.published` with `config_version_id`, `version_no` and `published_at` for D-104 consumers. The event carries no configuration value (D-153).
+
+### 6.4 `consumer_sync_status` (D-153)
+
+- `consumer_service` TEXT PK
+- `applied_config_version_id` UUID NOT NULL FK → `published_config_version.config_version_id`
+- `applied_version_no` BIGINT NOT NULL
+- `reported_at` TIMESTAMPTZ NOT NULL
+
+What each consumer last reported as applied. Operational status for the Admin Panel; it is not configuration. A report never moves a consumer backwards.
+
+### 6.5 Setting registry (D-153)
+
+The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
 
 ---
 

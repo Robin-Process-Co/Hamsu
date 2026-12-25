@@ -129,6 +129,10 @@ assert.equal(/KYC_COMMAND|hamsu-admin-kyc-command/.test(client), false, "market 
 assert.match(client, /MARKET_COMMAND_CLIENT_SECRET_FILE/);
 assert.match(client, /\/internal\/marketplace/);
 assert.equal(/console\./.test(client), false, "the client never logs");
+// No command client names the operator (D-161): the services take it from the operator token.
+for (const name of ["market-command-client.ts", "kyc-command-client.ts", "support-api.ts", "operator-token.ts"]) {
+  assert.equal(/operatorId|x-admin-operator-id/.test(lib(name)), false, `${name} must not state an operator`);
+}
 
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

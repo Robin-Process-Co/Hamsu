@@ -9,6 +9,7 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
 import collection from "../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import { PERMISSION_LABELS, grantErrorMessage } from "../../lib/admin-labels";
+import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../lib/panel-write";
 
 type Grant = {
   grantId: string;
@@ -30,30 +31,31 @@ function permissionLabel(key: string): string {
  */
 export default function PermissionsPage() {
   const router = useRouter();
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  /** Whether the present list is on screen. Without it no change is offered. */
+  const [listed, setListed] = useState(false);
   const [grantableKeys, setGrantableKeys] = useState<string[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [granteeUsername, setGranteeUsername] = useState("");
   const [permissionKey, setPermissionKey] = useState("registration_email_delivery:view");
+  /** About a command. A list that could not be read has its own message and never replaces this one. */
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/rbac/grants");
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(
-        grantErrorMessage(body.code, `بارگذاری مجوزها ممکن نشد (${res.status})`),
-      );
-      setIsSuperAdmin(false);
+    const res = await fetch("/api/rbac/grants").catch(() => null);
+    const body = (await res?.json().catch(() => null)) ?? {};
+    if (!res?.ok) {
+      setListError(grantErrorMessage(body.code === "COMMAND_OUTCOME_UNKNOWN" ? null : body.code, `بارگذاری مجوزها ممکن نشد${res ? ` (${res.status})` : ""}.`));
+      setListed(false);
       return;
     }
-    setIsSuperAdmin(true);
+    setListed(true);
     setGrantableKeys((body.grantableKeys as string[]) || []);
     setGrants((body.grants as Grant[]) || []);
-    setError(null);
+    setListError(null);
   }, []);
 
   useEffect(() => {
@@ -89,16 +91,16 @@ export default function PermissionsPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(
-          grantErrorMessage(body.code, `اعطا ناموفق بود (${res.status})`),
-        );
+        setError(grantErrorMessage(body.code, panelWriteError(res.status, null, `درخواست پذیرفته نشد (${res.status}).`)));
+        await refresh();
         return;
       }
       setSuccess("مجوز اعطا شد. اثر آن در نشست بعدی / تازه‌سازی مجوز گیرنده اعمال می‌شود.");
       setGranteeUsername("");
       await refresh();
     } catch {
-      setError("اعطای مجوز ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
+      await refresh();
     } finally {
       setBusy(false);
     }
@@ -115,15 +117,15 @@ export default function PermissionsPage() {
       );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(
-          grantErrorMessage(body.code, `لغو ناموفق بود (${res.status})`),
-        );
+        setError(grantErrorMessage(body.code, panelWriteError(res.status, null, `درخواست پذیرفته نشد (${res.status}).`)));
+        await refresh();
         return;
       }
       setSuccess("مجوز لغو شد.");
       await refresh();
     } catch {
-      setError("لغو مجوز ممکن نشد.");
+      setError(PANEL_OUTCOME_UNKNOWN);
+      await refresh();
     } finally {
       setBusy(false);
     }
@@ -140,14 +142,19 @@ export default function PermissionsPage() {
       >
         {loading ? (
           <p>در حال بارگذاری…</p>
-        ) : !isSuperAdmin ? (
-          <StatusBanner tone="error">
-            فقط ابرمدیر یکتا می‌تواند مجوزها را مدیریت کند.
-          </StatusBanner>
-        ) : (
+        ) : null}
+        {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
+        {listError ? (
           <>
-            {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-            {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
+            <StatusBanner tone="error">{listError}</StatusBanner>
+            <div>
+              <Button variant="secondary" onClick={() => void refresh()}>خواندن دوبارهٔ فهرست</Button>
+            </div>
+          </>
+        ) : null}
+        {!listed ? null : (
+          <>
             <Panel title="اعطای مجوز">
               <form className={collection.toolbar} onSubmit={(e) => void onGrant(e)}>
                 <FieldGrid>

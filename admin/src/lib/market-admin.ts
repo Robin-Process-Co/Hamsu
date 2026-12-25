@@ -2,10 +2,13 @@ import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
+import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";
 import { MarketCommandUnavailable, dispatchMarketCommand, fetchMarketContent } from "./market-command-client";
+import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "./operator-refusal";
+import { OperatorTokenRefused } from "./operator-token";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
 function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
@@ -22,7 +25,7 @@ function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | nul
 async function audit(
   actorId: string,
   action: string,
-  status: "success" | "failure" | "denied",
+  status: "success" | "failure" | "denied" | "incomplete",
   req: NextApiRequest,
   target: string | undefined,
   detail: Record<string, unknown>,
@@ -37,7 +40,8 @@ async function audit(
       detail,
     });
   } catch {
-    // A failed audit write never turns a denial into an approval.
+    // A failed audit write never turns a denial into an approval, and never hides what was done.
+    console.error(JSON.stringify({ level: "error", service: "admin-panel", event: "admin_audit_write_failed", action, status, target: target ?? null }));
   }
 }
 
@@ -126,7 +130,8 @@ export async function forwardMarketCommand(
       service: marketCommandService(command),
       method: input.method,
       path: input.path,
-      operatorId: access.session.keycloakUserId,
+      session: access.session,
+      sensitive: input.method !== "GET",
       permission: access.permission,
       body: input.body,
       requestId,
@@ -141,11 +146,21 @@ export async function forwardMarketCommand(
     res.status(result.status).json(result.body);
   } catch (err) {
     if (input.method !== "GET") {
-      await audit(access.session.keycloakUserId, action, "failure", req, input.target, {
+      const unknown = err instanceof CommandOutcomeUnknown;
+      await audit(access.session.keycloakUserId, action, unknown ? "incomplete" : "failure", req, input.target, {
         ...(input.auditDetail ?? {}),
-        reason: "command_unavailable",
+        reason: unknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable",
         requestId,
       });
+    }
+    if (err instanceof OperatorTokenRefused) {
+      await endRefusedOperatorSession(access.session);
+      res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
+    if (err instanceof CommandOutcomeUnknown) {
+      res.status(504).json(OUTCOME_UNKNOWN_BODY);
+      return;
     }
     res.status(503).json({
       code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
@@ -171,7 +186,8 @@ export async function forwardMarketContent(
     const result = await fetchMarketContent({
       service: marketCommandService(command),
       path: input.path,
-      operatorId: access.session.keycloakUserId,
+      session: access.session,
+      sensitive: true, // The file may hold personal or commercial data (Decision D-161).
       permission: access.permission,
       requestId,
     });
@@ -190,7 +206,15 @@ export async function forwardMarketContent(
     res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
     res.status(200).send(result.bytes);
   } catch (err) {
-    await audit(access.session.keycloakUserId, action, "failure", req, input.target, { reason: "command_unavailable", requestId });
+    await audit(access.session.keycloakUserId, action, "failure", req, input.target, {
+      reason: err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable",
+      requestId,
+    });
+    if (err instanceof OperatorTokenRefused) {
+      await endRefusedOperatorSession(access.session);
+      res.status(401).json(OPERATOR_REFUSED_BODY);
+      return;
+    }
     res.status(503).json({
       code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
       message: "Marketplace commands are unavailable.",

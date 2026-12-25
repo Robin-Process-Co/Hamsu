@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { chromium } from "playwright";
 
-const origin = process.env.ADMIN_PANEL_ORIGIN || "https://admin.149-33-57-212.sslip.io";
+const origin = process.env.ADMIN_PANEL_ORIGIN || "https://norvex407.site";
 const recoveryDir = process.env.ADMIN_RECOVERY_OUT_DIR || "/opt/hamsu/var/admin-recovery";
 
 function loadTempPassword() {

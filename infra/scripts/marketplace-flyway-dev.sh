@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-, competition- and notification-service (D-084).
-# Authorized Linux host only; deploy-vps runs it after identity is ready and before the
+# Development Flyway migrations for opportunity-, competition-, config- and notification-service (D-084).
+# Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
 # Safeguards (owner authorization 2026-12-23):
@@ -8,10 +8,13 @@
 #     official 13.15.0 that ci.yml uses; the base reference is checked on the built image
 #   - each database must exist and be owned by the migration user
 #   - a database without Flyway history must be empty; anything else is drift and stops here
-#   - validate before (pending migrations allowed) and after (nothing pending) every migrate
+#   - every database is checked and validated (pending migrations allowed) before any database
+#     is migrated, so drift in one stops the run with nothing changed in the others
+#   - validate after every migrate (nothing pending)
 #   - clean is disabled; no baseline, repair or out-of-order run is ever issued
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
+# Option --check: the first phase only; nothing is migrated.
 # COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
 set -euo pipefail
 
@@ -23,7 +26,7 @@ COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/dock
 NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition notification)
+SERVICES=(opportunity competition config notification)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
@@ -62,6 +65,8 @@ version() {
   psql_main -d "$1" -c "SELECT COALESCE(MAX(version::int), 0) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
 }
 
+# Phase 1: nothing is changed. Every database must pass before the first migrate.
+declare -A OWNER BEFORE
 for service in "${SERVICES[@]}"; do
   owner="$(psql_main -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '${service}'")"
   [[ -n "$owner" ]] || fail "${service}: database does not exist"
@@ -77,10 +82,30 @@ for service in "${SERVICES[@]}"; do
     [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
     before=0
   fi
+  # V8 binds fee conditions at publication and never afterwards, and the first synchronization
+  # replaces hand-placed settings. Existing rows need a decision of the owner first.
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 2 && "$before" -lt 8 ]]; then
+    case "$service" in
+      opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
+      competition) published="SELECT count(*) FROM competition_opportunity" ;;
+    esac
+    settings="$(psql_main -d "$service" -c "SELECT count(*) FROM config_local_read_model")"
+    published="$(psql_main -d "$service" -c "$published")"
+    log "service=${service} settings_rows=${settings} published_rows=${published}"
+    [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
+  fi
+  OWNER[$service]="$owner"
+  BEFORE[$service]="$before"
+done
+log "precheck=ok databases=${#SERVICES[@]}"
+if [[ "${1:-}" == --check ]]; then exit 0; fi
+
+# Phase 2: migrate, one database at a time. Flyway runs each migration in its own transaction.
+for service in "${SERVICES[@]}"; do
   step "$service" migrate migrate
   step "$service" "validate after migrate" validate
   after="$(version "$service")"
-  log "service=${service} owner=${owner} version_before=${before} version_after=${after} validate=ok"
+  log "service=${service} owner=${OWNER[$service]} version_before=${BEFORE[$service]} version_after=${after} validate=ok"
 done
 unset FLYWAY_PASSWORD
 log "PASS image=${FLYWAY_IMAGE} id=$(docker image inspect --format '{{.Id}}' "$FLYWAY_IMAGE")"

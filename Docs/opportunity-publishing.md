@@ -254,6 +254,18 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 - After `Active`, essential terms cannot be changed through normal editing; any exceptional post-lock amendment requires an authorized process under RBAC and audit (**procedure catalog not invented by D-069**).
 - Between `Published` and `Active`, parameters not already locked by D-016 may still be corrected only through workflows explicitly permitted by this document and RBAC; once `Active`, D-069 applies.
 - **Historical (superseded):** “Lock on first valid offer” as the general mutable-parameter trigger is superseded by D-069 (`competition-rules.md` §3.3–3.4).
+
+### Fee conditions bound at publication (Decision D-155)
+
+**Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. A configuration version published later applies only to opportunities published after it. A remainder opportunity is a new publication and binds the conditions in force when it is created. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
+
+### Published limits used at submission and publication (Decisions D-157, D-158)
+
+- **Currency:** only `IRR` is enabled in this phase (D-158).
+- **Platform day:** the daily publication limit (D-020) counts the `Asia/Tehran` calendar day (D-158). Timestamps are stored in UTC.
+- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published.
+- **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders.
+- **Outage:** after 900 seconds without a successful configuration synchronization, publication (a remainder included) and activation are refused until synchronization recovers (D-157). Active opportunities continue on their bound rules.
 - **Decision D-024:** Organizer **direct self-cancellation** remains available after publication (with or without valid offers); it is not blocked by an admin-only exception gate for organizer-initiated cancel. The reason must be recorded, participating actors notified immediately, and the organizer penalty / threshold rules applied.
 - Administrative cancellation (non-organizer) follows Decision D-075 / RBAC `opportunity:cancel` (day-one `super_admin` default; others need explicit grant) with exception/audit controls.
 

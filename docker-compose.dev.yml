@@ -49,7 +49,10 @@ services:
     volumes:
       - pg-admin-data:/var/lib/postgresql/data
       - ./infra/postgres/init-admin-dbs.sql:/docker-entrypoint-initdb.d/01-init-admin-dbs.sql:ro
-    # No host publish. Other containers use postgres-admin:5432 on backend-net.
+    # No host publish. Other containers use postgres-admin:5432 on backend-net; keycloak-admin on admin-idp-net.
+    networks:
+      - backend-net
+      - admin-idp-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hamsu_admin -d admin"]
       interval: 5s
@@ -168,7 +171,10 @@ services:
     volumes:
       - keycloak-admin-data:/opt/keycloak/data
       - ./infra/keycloak/hamsu-admin-realm.json:/opt/keycloak/data/import/hamsu-admin-realm.json:ro
-    # No host publish. Admin uses http://keycloak-admin:8080 on backend-net.
+    # No host publish, and not on backend-net: main-plane services cannot reach the Admin identity
+    # provider (D-055, D-163). Only the Admin plane shares admin-idp-net.
+    networks:
+      - admin-idp-net
     depends_on:
       postgres-admin:
         condition: service_healthy
@@ -186,6 +192,8 @@ services:
     volumes:
       - ./infra/scripts/admin-idp-bootstrap.sh:/bootstrap.sh:ro
     entrypoint: ["/bin/sh", "/bootstrap.sh"]
+    networks:
+      - admin-idp-net
     depends_on:
       - keycloak-admin
 
@@ -209,7 +217,7 @@ services:
     depends_on:
       - frontend
 
-  # Public edge: main PWA on :80; Admin Panel on separate HTTPS hostname (D-054/D-055).
+  # Public edge: one HTTPS hostname per plane; every other name is refused (D-054/D-055, D-143).
   edge-proxy:
     # Official stable 1.30.9 + Alpine apk upgrade (infra/docker/nginx-edge; IMAGE_PINS.md).
     build:
@@ -274,7 +282,10 @@ services:
       # AppRole files. Without that overlay Finnotech stays unconfigured (fail closed).
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
-      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      # D-161/D-163: tokens are checked against Vault-delivered public keys; there is no path to the
+      # Admin identity provider. Without the file every Admin command is refused (503).
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://localhost:3100}
       # D-141 internal final-KYC command caller (client id and audience are not secrets).
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
@@ -325,11 +336,21 @@ services:
       # yet, so organizer and participant commands stay refused (no bypass).
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
-      # Admin command path (D-141 pattern): only tokens of the dedicated client, for this audience.
+      # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
-      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      # D-161/D-163: tokens are checked against Vault-delivered public keys; there is no path to the
+      # Admin identity provider. Without the file every Admin command is refused (503).
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
       MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
       MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
+      # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
+      CONFIG_SERVICE_URL: http://config-service:3007
+      CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      CONFIG_READ_CLIENT_ID: svc-opportunity-service
+      CONFIG_RECONCILE_SECONDS: "60"
+      # No value is approved yet; without one the event consumers do not start.
+      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
@@ -354,11 +375,21 @@ services:
       # yet, so organizer and participant commands stay refused (no bypass).
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
-      # Admin command path (D-141 pattern): only tokens of the dedicated client, for this audience.
+      # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
-      ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
+      # D-161/D-163: tokens are checked against Vault-delivered public keys; there is no path to the
+      # Admin identity provider. Without the file every Admin command is refused (503).
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
       MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
       MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
+      # Configuration synchronization (D-153, D-157) with this service's own identity (D-163).
+      CONFIG_SERVICE_URL: http://config-service:3007
+      CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      CONFIG_READ_CLIENT_ID: svc-competition-service
+      CONFIG_RECONCILE_SECONDS: "60"
+      # No value is approved yet; without one the event consumers do not start.
+      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
     # No host publish. Kong reaches competition-service:3003 on backend-net.
     depends_on:
       postgres:
@@ -406,8 +437,7 @@ services:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      # No SMTP password here: it comes only from Vault (docker-compose.vault.yml).
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
       SMTP_FROM: ${SMTP_FROM:-}
       # SMS provider mapping OPEN (D-121); resolve dynamically when SMS capability is built (D-127)
@@ -416,7 +446,6 @@ services:
       IDENTITY_BASE_URL: http://identity-service:3001
       NOTIFICATION_CENTER_ENABLED: ${NOTIFICATION_CENTER_ENABLED:-false}
     volumes:
-      - ./infra/secrets/smtp_password:/run/secrets/smtp_password:ro
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     # No host publish. Kong reaches notification-service:3005 on backend-net.
     depends_on:
@@ -455,6 +484,17 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/config
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
       # Main plane never reads Admin DB drafts (D-057/D-103)
+      # Admin commands (D-153, D-161): keys delivered through Vault, no path to the Admin identity provider.
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
+      CONFIG_COMMAND_CLIENT_ID: hamsu-admin-config-command
+      CONFIG_COMMAND_AUDIENCE: hamsu-config-command
+      # Consumers (D-163): tokens of the service realm, one client per consumer.
+      CONFIG_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      CONFIG_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      CONFIG_READ_AUDIENCE: hamsu-config-read
+      CONFIG_READ_CLIENTS: svc-opportunity-service=opportunity-service,svc-competition-service=competition-service
     # No host publish. Kong reaches config-service:3007 on backend-net.
     depends_on:
       postgres:
@@ -471,11 +511,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       # Browser-facing origin; client paths are /api/v1/* via edge → Kong (main plane only)
-      NEXT_PUBLIC_API_BASE_URL: http://149.33.57.212
-      # Main PWA only — never point at Admin IdP or Admin APIs (D-055)
-      NEXT_PUBLIC_KEYCLOAK_URL: http://149.33.57.212:8080
-      NEXT_PUBLIC_KEYCLOAK_REALM: hamsu-main
-      NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: hamsu-pwa
+      NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
     # Host port optional; public entry is edge-proxy :80
     expose:
       - "3000"
@@ -498,17 +534,16 @@ services:
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       ADMIN_DB_URL: postgres://hamsu_admin:${POSTGRES_ADMIN_PASSWORD:-dev-admin-postgres-change-me}@postgres-admin:5432/admin
       ADMIN_IDP_URL: ${ADMIN_IDP_URL:-http://keycloak-admin:8080}
-      ADMIN_IDP_PUBLIC_URL: ${ADMIN_IDP_PUBLIC_URL:-http://149.33.57.212:8081}
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       ADMIN_OIDC_JWKS_URL: ${ADMIN_OIDC_JWKS_URL:-http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/certs}
       ADMIN_OIDC_CLIENT_ID: hamsu-admin-panel
       ADMIN_OIDC_CLIENT_SECRET: ${ADMIN_OIDC_CLIENT_SECRET:-change-me-admin-panel-client-secret}
       ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID: ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_ID:-hamsu-admin-password-check}
       ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET: ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:-change-me-admin-password-check-client-secret}
-      ADMIN_BOOTSTRAP_CLIENT_ID: admin-bootstrap
-      ADMIN_BOOTSTRAP_CLIENT_SECRET: ${ADMIN_BOOTSTRAP_CLIENT_SECRET:-change-me-admin-bootstrap-client-secret}
-      KEYCLOAK_ADMIN_ADMIN_USER: admin
-      KEYCLOAK_ADMIN_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
+      # D-164: this application never holds the realm administrator. Two narrow clients replace it;
+      # their secrets are delivered files (Vault). An empty path fails closed.
+      ADMIN_IDP_READER_SECRET_FILE: ${ADMIN_IDP_READER_SECRET_FILE:-}
+      ADMIN_IDP_SETUP_SECRET_FILE: ${ADMIN_IDP_SETUP_SECRET_FILE:-}
       ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-dev-admin-session-secret-change-me}
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: ${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-true}
       ADMIN_PANEL_ORIGIN: ${ADMIN_PANEL_ORIGIN:-http://127.0.0.1:3100}
@@ -525,13 +560,20 @@ services:
       # D-141 final-KYC command client. The secret is a delivered file (Vault KV), never env.
       # Empty path fails closed: final decisions are unavailable.
       KYC_COMMAND_CLIENT_ID: hamsu-admin-kyc-command
+      KYC_COMMAND_AUDIENCE: hamsu-identity-kyc-command
       KYC_COMMAND_CLIENT_SECRET_FILE: ${KYC_COMMAND_CLIENT_SECRET_FILE:-}
       # Dedicated marketplace command client (D-141 pattern), separate from the KYC client. The
       # services are called on the backend network, never through Kong. Empty path fails closed.
       MARKET_COMMAND_CLIENT_ID: hamsu-admin-market-command
+      MARKET_COMMAND_AUDIENCE: hamsu-marketplace-command
       MARKET_COMMAND_CLIENT_SECRET_FILE: ${MARKET_COMMAND_CLIENT_SECRET_FILE:-}
       OPPORTUNITY_COMMAND_BASE_URL: http://opportunity-service:3002
       COMPETITION_COMMAND_BASE_URL: http://competition-service:3003
+      # Dedicated configuration command client (D-153). Empty path fails closed.
+      CONFIG_COMMAND_CLIENT_ID: hamsu-admin-config-command
+      CONFIG_COMMAND_AUDIENCE: hamsu-config-command
+      CONFIG_COMMAND_CLIENT_SECRET_FILE: ${CONFIG_COMMAND_CLIENT_SECRET_FILE:-}
+      CONFIG_COMMAND_BASE_URL: http://config-service:3007
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
     volumes:
@@ -544,6 +586,7 @@ services:
     networks:
       - backend-net
       - frontend-net
+      - admin-idp-net
     depends_on:
       postgres-admin:
         condition: service_healthy
@@ -556,6 +599,9 @@ networks:
   frontend-net:
     driver: bridge
   monitoring-net:
+    driver: bridge
+  # Admin identity provider and its Admin-plane clients only (D-163).
+  admin-idp-net:
     driver: bridge
 
 volumes:

@@ -8,7 +8,7 @@ import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
-import type { MarketDocument, Opportunity } from "@/lib/market/types";
+import type { DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
 import { DocumentManager } from "./DocumentManager";
@@ -31,7 +31,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
   const { t } = useTranslation("market");
   const { locale = "fa" } = useRouter();
   const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
-  const documentLoad = useLoad<{ items: MarketDocument[] }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
+  const documentLoad = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
   const [busy, setBusy] = useState<"submit" | "cancel" | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [problems, setProblems] = useState<Array<{ field: string; code: string }>>([]);
@@ -170,7 +170,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       {owner || documents.some((d) => d.kind === "opportunity") ? (
         <Panel id="documents" title={t("market:documents.title")}>
           {owner ? (
-            <DocumentManager
+            <DocumentManager limits={documentLoad.data?.limits}
               opportunityId={item.opportunityId}
               kind="opportunity"
               requirements={organizerDocuments}
