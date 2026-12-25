@@ -16,6 +16,7 @@ import {
   revokeOtherAccountSessions,
   type AccountSession,
 } from "@/lib/auth/api";
+import { signInPath } from "@/lib/auth/sessionHold";
 import styles from "@/components/account/account.module.css";
 
 type Status = { tone: "success" | "error"; text: string } | null;
@@ -33,7 +34,7 @@ export default function AccountSecurityPage() {
   const [pendingOthers, setPendingOthers] = useState(false);
   const [status, setStatus] = useState<Status>(null);
 
-  const toLogin = useCallback(() => void router.replace("/auth/login"), [router]);
+  const toLogin = useCallback(() => void router.replace(signInPath()), [router]);
 
   const load = useCallback(async () => {
     setLoadFailed(false);

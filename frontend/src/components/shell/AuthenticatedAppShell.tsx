@@ -5,7 +5,8 @@ import { useTranslation } from "next-i18next/pages";
 import { existingPolicySnapshot } from "@/lib/access/capabilities";
 import { fetchBrowserSession, isAuthIntegrationError, logoutBrowserSession, type BrowserSession } from "@/lib/auth/api";
 import {
-  announceSignOut, askForReview, listenForSignOut, refreshHeldPage, releaseHold, sessionEnded, useHoldPhase, useSignInRedirect,
+  announceSignOut, askForReview, listenForSignOut, noteSession, refreshHeldPage, releaseHold, sessionEnded, signInPath, useHoldPhase,
+  useSignInRedirect,
 } from "@/lib/auth/sessionHold";
 import { SessionMeProvider, useSessionMeState } from "@/lib/auth/useSessionMe";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
@@ -50,6 +51,9 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
 
   // Typed text belongs to one account: when another account answers, the page starts again empty.
   const accountId = sessionMe.me?.userAccountId ?? null;
+  useEffect(() => {
+    if (accountId) noteSession(true);
+  }, [accountId]);
   const [owner, setOwner] = useState<{ id: string | null; round: number }>({ id: null, round: 0 });
   if (accountId && accountId !== owner.id) setOwner({ id: accountId, round: owner.id ? owner.round + 1 : owner.round });
   const discardPage = useCallback(() => setOwner((prev) => ({ ...prev, round: prev.round + 1 })), []);
@@ -61,13 +65,14 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
   const leaveSignedOut = useCallback(() => {
     flushSync(() => setSignedOut(true));
     releaseHold();
+    noteSession(false);
     void router.replace("/auth/login?logged_out=1");
   }, [router]);
 
   const hold = useHoldPhase();
   const [resuming, setResuming] = useState(false);
   const [resumeFailed, setResumeFailed] = useState(false);
-  useSignInRedirect(useCallback(() => void router.replace("/auth/login?expired=1"), [router]));
+  useSignInRedirect(useCallback(() => void router.replace(signInPath()), [router]));
   useEffect(() => listenForSignOut(leaveSignedOut), [leaveSignedOut]);
 
   /** The user says they signed in again: same account and fresh state, or the page stays held. */

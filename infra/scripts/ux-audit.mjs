@@ -289,6 +289,23 @@ const unknownOutcome = (form, answer) => async (page) => {
   await review.waitFor({ state: "detached" });
   check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
 };
+/** A publication that was not confirmed: its own text, the hold of the panel, and nothing sent twice. */
+const publicationUnknown = async (page) => {
+  let posts = 0;
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.route("**/api/config/publications", (r) => { posts += 1; return r.fulfill({ status: 503, json: { code: "PUBLICATION_OUTCOME_UNKNOWN" } }); });
+  const publish = async () => {
+    await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).click();
+    await page.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
+  };
+  await page.getByRole("checkbox", { name: "انتخاب برای انتشار" }).check();
+  await publish();
+  await page.locator('[data-command-hold="review"]').waitFor();
+  await page.getByText("نتیجهٔ انتشار تأیید نشد").waitFor();
+  await publish();
+  await page.getByText("این درخواست ارسال نشد").waitFor();
+  check(posts === 1, `one publication before the confirmation, got ${posts}`);
+};
 /** Another page of the panel does not lift an unknown outcome; it leads back to the page that can. */
 const unknownElsewhere = async (page) => {
   const { server, send } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
@@ -748,12 +765,38 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** Someone who is not signed in opens a protected page: asked to sign in, never told that a session ended. */
+const signedOutVisit = (lang, route) => async (page) => {
+  await page.route("**/api/v1/**", (r) => r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
+  const prefix = lang === "en" ? "/en" : "";
+  await page.goto(`${BASE}${prefix}${route}`, { waitUntil: "load" });
+  await page.waitForURL(new RegExp(`${prefix}/auth/login\\?expired=0$`));
+  await page.getByText(lang === "fa" ? "برای دیدن این صفحه وارد شوید" : "Sign in to see this page").waitFor();
+  check(!/پایان رسید|has ended/.test(await page.locator("body").innerText()), "no claim that a session ended");
+  await page.evaluate(() => document.fonts.ready);
+};
+/** An address that does not exist: the page's language, one heading and a way back. */
+const notFound = (lang) => async (page) => {
+  const prefix = lang === "en" ? "/en" : "";
+  const answer = await page.goto(`${BASE}${prefix}/no-such-page`, { waitUntil: "networkidle" });
+  check(answer.status() === 404, `status 404, got ${answer.status()}`);
+  await page.getByRole("heading", { level: 1, name: lang === "fa" ? "این صفحه پیدا نشد" : "Page not found" }).waitFor();
+  const home = page.locator("section a");
+  check((await home.getAttribute("href")) === (prefix || "/"), "a link to the home page of this language");
+  await home.hover();
+  await painted(page);
+  check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
-  ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))),
+  ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
+    both("not-found", notFound), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],
+  ),
   "main-forms": () => [
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
@@ -793,6 +836,8 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", admin("/system/configuration?tab=drafts")],
+    ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
     ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
     ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],

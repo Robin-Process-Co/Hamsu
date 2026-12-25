@@ -23,6 +23,7 @@ export function LoginForm() {
   const errorKey = code ? (ERRORS[code] ?? "loginRejected") : "";
   const loggedOut = router.query.logged_out === "1";
   const expired = router.query.expired === "1";
+  const required = router.query.expired === "0";
   const cancelled = router.query.cancelled === "1";
 
   return (
@@ -42,6 +43,7 @@ export function LoginForm() {
           {t("auth:loginExpired")}
         </Alert>
       ) : null}
+      {required ? <Alert tone="info">{t("auth:loginRequired")}</Alert> : null}
       {cancelled ? (
         <Alert tone="info" title={t("auth:loginCancelledTitle")}>
           {t("auth:loginCancelled")}

@@ -31,11 +31,23 @@ export const isHeld = (): boolean => phase !== "none";
 export const releaseHold = (): void => enter("none");
 export const askForReview = (): void => enter("review");
 
+/** True after this page load has seen a signed-in account. */
+let sessionSeen = false;
+export const noteSession = (signedIn: boolean): void => {
+  sessionSeen = signedIn;
+};
+
+/**
+ * The sign-in page after a 401. It says that a session ended only when one was seen here; anyone
+ * else is asked to sign in. Any value of `expired` keeps the page from starting sign-in by itself.
+ */
+export const signInPath = (): string => `/auth/login?expired=${sessionSeen ? "1" : "0"}`;
+
 /** A read or a command was answered with 401. Never called for a network failure. */
 export function sessionEnded(): void {
   if (phase !== "none" || typedForms.size > 0) enter("ended");
   else if (goToSignIn) goToSignIn();
-  else window.location.assign("/auth/login?expired=1");
+  else window.location.assign(signInPath());
 }
 
 export function useHoldPhase(): HoldPhase {
