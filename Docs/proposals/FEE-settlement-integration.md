@@ -259,7 +259,13 @@ Echoed fields are checks, not sources: the ledger takes the allocation, the part
 
 ### B.4 Reconciliation
 
-The ledger's reconciliation compares settled invoices with credits inside `competition-service`. It cannot see a confirmation that `contract-service` holds and never delivered. A complete reconciliation needs a read of confirmations by period from `contract-service`; that interface does not exist and is the producer's to define.
+The ledger's reconciliation compares settled invoices with credits inside `competition-service`. It cannot see a confirmation that `contract-service` holds and never delivered.
+
+**Built on PR #44 (2026-12-25), no route, nothing activated:**
+
+- `contract-service`, `payment-records.ts`: `listPaymentRecords` gives the successful confirmations of a period (by `confirmed_at`, paged by confirmation id, at most 500 a page), each with its withdrawal and with the delivery state of its own events (`event_id`, published or still in the outbox). It never carries a withdrawal reason, an evidence reference, a justification or an operator. `commandOutcome(requestId)` answers what a command did, or that nothing is recorded under its request id: this is the read after an unknown outcome, and the command is not sent again to find out. `resendPaymentEvents` puts already published events back in line with their own `event_id` and payload; it repeats a delivery, not a command.
+- `competition-service`, `payment-reconciliation.ts`: `reconcilePaymentRecords` compares those records with `invoice_settlement` and `volume_correction` and reports: confirmations not applied here, withdrawals not applied here, records that differ, records and withdrawals here that the owner does not know. It writes, applies and sends nothing. Without the read of the owner's records it refuses with `CONFIRMATION_SOURCE_UNAVAILABLE`; it never reports agreement it could not establish.
+- **Not built:** the service-to-service transport of that read (it needs the audiences of I-4), a route or schedule that runs the reconciliation, and a route for the resend. In the CI test the read is a direct call between the two services' code.
 
 ### B.6 The producer in `contract-service` (built on this branch; not wired)
 
@@ -267,7 +273,8 @@ The ledger's reconciliation compares settled invoices with credits inside `compe
 - **`confirmPayment`** (`src/payment/payment-confirmation.ts`): validates the command; replays a repeated `request_id`; sets `confirmed_at` from the service clock; refuses a payment time later than that clock (D-174); reads allocation, liable party, amount, currency and status from the invoice owner; inserts the confirmation and the outbox event in one transaction. The event is built from the stored row.
 - **No second source of truth:** the service keeps no invoice. The amount comes from the invoice owner at confirmation time and is checked again by the consumer against the invoice.
 - **Fail closed:** the invoice read is a port whose default refuses with `INVOICE_SOURCE_UNAVAILABLE`. No approved read from `competition-service` exists (B-3), so in a deployed service nothing could be confirmed.
-- **Not built, deliberately:** an HTTP route; the operator authorization (waits for PR #42; D-005 permission and the Admin flow); the broker publisher process and its credentials (infrastructure, Agent1); receipts (`payment_receipt`); rejection records; the withdrawal of part C.
+- **Not built, deliberately:** an HTTP route; the operator authorization (D-005 permission, the audiences of I-4 and the Admin flow); broker credentials of its own (infrastructure owner); receipts (`payment_receipt`); rejection records.
+- **Publisher (built 2026-12-25, switched off):** `workers.ts` publishes the outbox through the shared publisher only while `FINANCIAL_PAYMENT_PUBLISHER_ENABLED` is exactly `true` in the environment; nothing in the repository sets it. While it is off the service opens no broker connection and events stay in the outbox in order. Every event is published persistent, confirmed by the broker and **mandatory**: when no queue is bound for its key the broker returns it, the publish fails with `EVENT_UNROUTABLE`, the row stays pending and is tried again, and the event type and id are logged. A publish that fails for another reason replaces the connection. A row is marked published only after the broker's confirmation, so a process that ends in between publishes the same `event_id` again.
 
 | Test (`contract-service/test/integration/payment-confirmation.test.ts`, PostgreSQL in CI) | Shows |
 |---|---|
@@ -814,7 +821,9 @@ No permission is granted and nothing below is activated. Names of permissions ar
 | I-7 | Historical invoice numbers | None authorized. If the gate finds invoices: stop V10, keep every record, produce the read-only assessment, ask before any backfill | Not needed unless the gate count is not zero | The count, by the infrastructure owner inside the authorized deployment run |
 | I-8 | Activation | Coordinated with the infrastructure owner under the existing deployment authorization; Tiered, partial payments, refunds and non-IRR stay disabled; no incomplete financial route or command is activated | PR #40 ready for the infrastructure owner's gate; PR #44 draft | Restricted database roles; gate count; reviews; the acceptance work of part G |
 
-## J. Financial export to Excel — PROPOSAL (nothing built, nothing activated)
+## J. Financial export to Excel — design APPROVED for implementation on 2026-12-25 (nothing built, nothing activated, no permission granted)
+
+Approved limits: 10,000 rows per file, a mandatory date range, one running export per operator, bounded execution with no partial file. Both the export permission and the matching read authorization are enforced in the backend. Names of the two export permissions are still to be set with the catalogue owner. The XLSX library needs its D-132 review first.
 
 | Subject | Proposal |
 |---|---|
@@ -828,7 +837,11 @@ No permission is granted and nothing below is activated. Names of permissions ar
 | Limits | Synchronous up to a row limit to be approved (proposed 10 000 rows per file), a date range is mandatory, one running export per operator, a time limit after which the export fails without a partial file |
 | Dependency | Writing `.xlsx` needs a library; selecting one is a D-132 task (latest supported stable, scan, pin) and is not done here |
 
-## K. Held-competition escalation — PROPOSAL (nothing sent, no template active)
+## K. Held-competition escalation — thresholds and draft wording APPROVED on 2026-12-25 (nothing built, nothing sent, no template published, no recipient)
+
+Approved defaults, as configurable values of the Admin configuration platform: stage 1 at 15 minutes, stage 2 at 2 hours, stage 3 at 24 hours; three failed retries reach stage 1 early. The texts below are draft template content; publication keeps its own two-person approval.
+
+**Agreed with the communications platform (Agent3, 2026-12-25, design only):** `competition-service` evaluates the stages and emits `allocation.hold_stage_reached` with `stage` 1 to 3; `dedupe_key` is `incident_id:event_type:stage`; `allocation.hold_released` carries `release_cause` = `completed` \| `reason_changed` \| `cancelled` (all three cancel unsent messages, only `completed` sends a recovery, and only if a stage was reached). A stage event carries `started_at`, `observed_at`, `stage`, `reason_code`, `retry_count`, `next_retry_at` (nullable), `opportunity_id` and `title`; the title is the only free text. Template keys `competition.allocation_hold.stage1`, `.stage_ongoing`, `.recovered`, placeholders in double braces. The platform renders reason and required action from `reason_code` and needs the closed code list with owner-approved Persian and English labels and actions: **without them nothing is published — open owner decision.** Delivery is Persian only today (D-097). Threshold keys live in this service's registry (`allocation.hold_escalation.*`).
 
 Delivery belongs to the shared communications platform. This part proposes what it would be asked to send.
 
@@ -850,3 +863,79 @@ Texts proposed for review (operators; placeholders in braces):
 | Stage 2 and 3 | تخصیص رقابت «{title}» ({opportunity_id}) همچنان متوقف است. دلیل: {reason}. مدت: {duration}. اقدام لازم: {required_action}. | Allocation of competition "{title}" ({opportunity_id}) is still on hold. Reason: {reason}. Duration: {duration}. Action needed: {required_action}. |
 | Recovery | تخصیص رقابت «{title}» ({opportunity_id}) پس از {duration} توقف انجام شد. | Allocation of competition "{title}" ({opportunity_id}) completed after {duration} on hold. |
 
+## L. Event deduplication (`EVENT_DEDUP_TTL_SECONDS`) — RECOMMENDATION for the owner, 2026-12-25
+
+Coordinated with the communications platform (Agent3, facts below as reported, not verified by Agent2). The infrastructure owner's facts about broker and Redis operation on the server are **not yet received**; where they matter the text says so.
+
+**What the marker is.** `opportunity-service` and `competition-service` write `evt:<queue>:<event_id>` to Redis after a handler succeeded and skip an event that has one. It saves work on a repeated delivery. It is not a record.
+
+**Facts.**
+
+| Subject | Fact |
+|---|---|
+| Replay and recovery period | No finite upper bound. Consumer queues and their dead-letter queues are durable quorum queues without message TTL (none is set in the repository), so an operator can replay a dead-lettered message at any age. A pending outbox row is retried without an age limit; a process that ends after the broker confirmed and before the row is marked publishes again. `notification-service` reports the same for its queues |
+| RabbitMQ retention and dead-lettering | Delivery limit per queue (`EVENT_MAX_DELIVERIES`), then the queue's `.dlq`. Nothing expires. A held payment event waits in the parking queue without limit |
+| Outbox retention | No code deletes published rows in the four services of this document; resend of a payment event reuses its `event_id` |
+| Delayed and out-of-order delivery | Handled in the handlers, not by the marker: see the table below |
+| Redis restart, eviction, expiry | The development compose file runs Redis with append-only persistence; the server's settings and eviction policy are the infrastructure owner's and not known here. When a marker is lost, the next delivery of that event runs its handler again |
+| `notification-service` | Uses no Redis marker: `event_inbox(event_id PRIMARY KEY)` written in the transaction of the effect, never deleted; losing Redis changes nothing there (reported by Agent3) |
+
+**What protects each handler without the marker (read from the code).**
+
+| Event | Consumer | Protection in PostgreSQL |
+|---|---|---|
+| `payment.confirmed` | competition | Primary key `invoice_settlement.payment_confirmation_id`; a repeat writes nothing. **Since 2026-12-25 applied without the marker** |
+| `payment.confirmation_withdrawn` | competition | Unique `volume_correction.withdrawal_id` and `payment_confirmation_id`; **applied without the marker** |
+| `opportunity.published` | competition | `INSERT … ON CONFLICT (opportunity_id) DO NOTHING` |
+| `opportunity.activated`, `opportunity.cancelled` | competition | Guarded update (`phase = 'open'`, changed rule version only) |
+| participant compliance | competition | Upsert that applies only a later `event_time` |
+| `config.published` | both | Applied version compared under a row lock |
+| competition outcomes (`allocation.started`, closed, finalized) | opportunity | State-guarded transitions; a repeat finds another state and does nothing |
+| remainder request | opportunity | One pending job per parent |
+
+Not verified for every handler by a test that runs it twice without a marker; the financial ones are.
+
+**Why the financial handlers no longer use the marker.** It could only do harm there: if this service lost a settlement (a restore, a repair) while the marker survived, the owner's resend of the same event would be skipped for as long as the marker lives, and the reconciliation of B.4 could never be resolved by delivery. With the marker out of the path, financial duplicate protection after any TTL is the primary key, as before it.
+
+**Recommendation.** (1) Treat the marker as an optimization and say so in the runbook; correctness is the PostgreSQL column of the table above. (2) Set `EVENT_DEDUP_TTL_SECONDS` to **604800 (7 days)**: long enough to cover the automatic repeats that actually occur in bulk (redelivery after a consumer restart, the delivery-limit loop, an outbox that republishes after a publisher outage of some days), short enough that Redis memory stays bounded by one week of events. A longer value buys nothing, because no value covers a manual replay from a dead-letter queue, and that case is covered by the handlers. (3) Before the value is set on the server, the infrastructure owner confirms the Redis persistence and eviction policy there; with an evicting policy the value is an upper bound only. **Decision needed: the owner's approval of the value and of (1).**
+
+**Readiness shown in CI before any financial publisher is enabled** (test "payment delivery, real producer to real consumer", PostgreSQL and RabbitMQ): durable inbox, parking and dead-letter queues with their bindings exist before the first publish; publisher confirmations; an unroutable event fails its publish; outbox recovery after a publisher that ends between confirmation and marking; reconciliation finds a lost withdrawal event and the resend closes the difference; a command outcome is read by request id. **SIMULATED in that test:** the two service-to-service reads are direct calls, because their routes and audiences do not exist.
+
+## M. Database roles and the limits of the database guard — state 2026-12-25
+
+The platform role architecture is the infrastructure owner's (owner role without login, migration login, runtime role without login, alternating runtime logins). This service supplied its privilege list; it builds no role design of its own. Until the platform's grant file exists, CI uses a fixture with that list.
+
+| Subject | State on PR #44 |
+|---|---|
+| Runtime role | `SELECT` and `INSERT` only on the append-only tables; on `invoice` `UPDATE` of `status`, `settled_at`, `updated_at` only; on `invoice_number_counter` `UPDATE` of `last_value` only; no `DELETE` on financial tables; no DDL, `TRUNCATE`, trigger or ownership |
+| `volume_ledger_milestone` | Runtime role: `SELECT` only. `INSERT` belongs to a separate role for the owner-authorized historical import, which runs on its own connection (`executeHistoricalImport`, parameter `transaction`). Tested: the runtime role is refused directly and through the import, nothing of the import stays, and without the milestones a tier is not determined (the allocation is held). `trading_party_identity_confirmed` has no writer in the service at all |
+| Tested under the restricted role (CI fixture) | Publication to invoice issuance; payment confirmation; withdrawal; ledger reconciliation; tier determination; the historical import under the import role; negative cases for direct insertion, counter movement, deletion, truncation, number reuse, trigger and schema manipulation and privilege escalation |
+| Not yet | The platform's own grant file and logins; `contract-service` under a restricted role (its tables are append-only, so its list is `SELECT`, `INSERT` and the outbox columns); the same for `opportunity-service` and `config-service` |
+
+**Accepted limits of the database guard (not solved by it):**
+
+- **Solar Hijri year at Nowruz.** PostgreSQL has no Solar Hijri calendar. The exact year is computed by the service from verified calendar data (`KNOWN_YEAR_STARTS` 1404 to 1409, checked before the first number is issued by a process, and in the built container image by CI); a runtime that fails the check issues nothing. The database only bounds the year: in Tehran time a date before 19 March must carry Gregorian year − 622, a date after 21 March Gregorian year − 621, and **on 19, 20 and 21 March either year is accepted**. Inside those three days a wrong year from the service would not be refused by the database. The service's own check is what decides there. The trigger uses a fixed offset of +03:30, correct while Iran keeps no daylight saving time (abolished in 2022); a change of that law would need a migration.
+- **A false issuance time.** The year check compares the number with `issued_at`, which the inserting role supplies. A role that may insert an invoice can state another time and so another year. The service takes the time from the database clock.
+- **An invoice that should not exist.** `INSERT` is `INSERT`: the database cannot know whether an allocation deserves an invoice.
+- **Gaps.** A number taken by a transaction that rolls back is not reused; gapless numbering is not required (D-180).
+- **Advisory locks.** Any login of the database can take the ledger's advisory locks and delay it; no privilege controls that.
+
+## N. Contracts for TASK 17 — financial API and events, with their real activation state (2026-12-25)
+
+Nothing in this table is operational. "Built" means code and CI tests on PR #44, a draft that is neither merged nor deployed.
+
+| Contract | Authentication and permission | Shape, errors, paging | State |
+|---|---|---|---|
+| `GET /api/v1/invoices` (Main, payer) | Main session; ownership from the canonical trading party and current authorized representation, never from caller-supplied identifiers | `PayerInvoiceListDto`; cursor paging; status filter without `partially_paid`; 401, 503 | Built; Main menu item M07 inactive |
+| `GET /api/v1/invoices/{invoiceId}` | As above; one identical not-found for unknown and foreign invoices | `PayerInvoiceDetailDto` with confirmations and history, no reason, operator, evidence or ledger entry; 404; 503 `FINANCIAL_READ_DISABLED` while `FINANCIAL_INVOICE_DETAIL_READ_ENABLED` is not `true` | Built; switched off |
+| Admin invoice and confirmation reads | Dual token (D-161/D-163), audience `hamsu-contract-finance-read` (approved name, not provisioned), permission `invoice:view` (approved name, not registered, granted to nobody) | Not specified in detail yet | Not built |
+| Admin correction details | As above with `payment_correction:view`; never implied by confirmation authority | — | Not built |
+| Admin held competitions | `competition_hold:view`; read-only, no release or override | Fields of part F | Not built |
+| Confirm payment / withdraw confirmation (commands) | Audience `hamsu-contract-command` (approved name, not provisioned); `payment:confirm` for confirmation; withdrawal only the singleton Super Admin, no delegable key; single-use operator token | Idempotent by `request_id` (replay returns the first result; a reused id with other content is refused); `INVOICE_ALREADY_CONFIRMED`, `INVOICE_NOT_CONFIRMABLE`, `PAYMENT_DATED_IN_FUTURE`, `CURRENCY_NOT_ENABLED`, `INVOICE_SOURCE_UNAVAILABLE`, `CONFIRMATION_ALREADY_WITHDRAWN`, `CORRECTION_REASON_REQUIRED` | Functions built and tested; **no route**; invoice read port fails closed |
+| Command outcome by `request_id` | With the command audience | `confirmation` \| `withdrawal` \| nothing recorded | Function built; no route |
+| Payment records by period (service to service) | Service identity, read audience | `from`, `before` (mandatory, ISO-8601 with offset), `after`, `limit` ≤ 500; no reason, evidence or operator | Function built; no route |
+| Financial Excel export | Export permission plus the matching read permission | ≤ 10,000 rows, mandatory date range, one per operator, no partial file | Approved for implementation; not built |
+| Event `payment.confirmed` v1 | Producer `contract-service`, mandatory publish | Payload of B.2 | Producer built, **publisher switched off**; consumer built, **held** while `FINANCIAL_PAYMENT_EVENTS_ENABLED` is not `true` |
+| Event `payment.confirmation_withdrawn` v1 | As above | Part C | As above |
+| Events `fee.settlement_conflict` and the ledger's refusals | Producer `competition-service` | Reason codes, no amounts of other parties | Built; emitted only when a payment event is applied |
+| Events `allocation.hold_started`, `allocation.hold_stage_reached`, `allocation.hold_released` | Producer `competition-service`; consumer the communications platform | Part K | Not built |
