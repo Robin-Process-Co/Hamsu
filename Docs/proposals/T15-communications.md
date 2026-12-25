@@ -221,6 +221,64 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 
 Closed or moved: permission holders and recipients (assigned in the Panel), monitoring (Agent1), rotation baseline (approved) and custody (infrastructure and security), backup retention (Agent1), categories, hours and SLA (configured in the Panel).
 
+## 3D. SLA policy ownership (proposed; not an approved architecture)
+
+The implementation stays as it is until this is decided.
+
+| Question | A — `notification-service` owns support policy (recommended) | B — `config-service` holds versioned domain documents |
+|---|---|---|
+| Authoritative source | `support_policy_version`; `config-service` stays authoritative for marketplace settings only | `config-service`; `notification-service` keeps a replica |
+| Publication and approval | draft, then a different operator publishes (built) | existing draft, approval and publication screens, extended to documents |
+| Immutable versions | enforced by a database trigger (built) | exists for scalar settings; documents to be built |
+| Effective date | the publication instant; a future date is not built | the same work is needed |
+| Audit | `communication_audit` and the version rows | configuration history |
+| Rollback | publish the earlier content as a new version; tickets keep theirs | the same |
+| Recovery | restored with the notification database | two databases must be restored consistently |
+| Competing sources | none while no setting exists in both | none |
+| Cost and failure | a second place where Admin publishes | third consumer: replica, staleness rule (D-157 thresholds), alert path; ticket targets depend on `config-service` |
+
+Reassess A if a second domain needs the same kind of document.
+
+## 3E. SLA decision matrix
+
+Only the four first-response values are approved. Everything marked *proposed* is inactive until a policy is published.
+
+| Case | Priority | First response | Resolution | Clock | Escalation | Staffing |
+|---|---|---|---|---|---|---|
+| critical security incident | critical | 30 min (approved) | none approved | proposed: `elapsed` | at risk and breach recorded | proposed `elapsed` needs a named on-call; none is committed |
+| widespread service outage | critical | 30 min | none approved | proposed: `elapsed` | same | same |
+| critical financial operational incident | critical | 30 min | none approved | proposed: `elapsed` | same | same |
+| high | high | 2 business hours | none approved | business | same | working hours |
+| normal | normal | 8 business hours | none approved | business | same | working hours |
+| low | low | 24 business hours | none approved | business | same | working hours |
+
+The three critical cases are categories of one priority. A support ticket is not the incident process of the platform: these targets concern tickets only.
+
+| Event | Effect on deadlines (built) | Alternative awaiting approval |
+|---|---|---|
+| waiting for customer | none; the clock runs | pause resolution (never first response) and extend by the working time waited |
+| reassignment | none | none proposed |
+| reopening | none; the original resolution instant stays | a new resolution target from the reopening |
+| holiday or weekend | skipped on the business clock, counted on `elapsed` | — |
+| new policy or calendar version | existing tickets keep their version and instants | — |
+| priority change | recounted from creation under the ticket's own version | — |
+
+The clock is the database server's; the calendar is local to the policy time zone.
+
+**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled`; `pending`, `delivered` and `failed` are reserved for a delivery that is not built. Nothing is sent, assigned or added as a recipient.
+
+## 3F. Support ticket policy (proposal)
+
+| Matter | Proposal |
+|---|---|
+| who closes | the assignee or a holder of `support:manage`; today only the assignee can |
+| automatic or manual | manual; automatic closing of resolved tickets after the 7-day window is a separate approval. Retention counts from closure, so unclosed tickets are never deleted |
+| pause and resume | pause only resolution while waiting for the customer; first response never pauses |
+| reopening | keep the first-response result; set a new resolution target from the reopening under the ticket's version |
+| organization representative | granted per ticket by a holder of `support:manage`, only while identity-service confirms the representation; revocation by the same key |
+| change of representation | access ends at the next request (checked on every read); history keeps who had it |
+| escalation recipients and staffing | the group named in the published policy; members chosen in the Panel; being a member creates no on-call duty |
+
 ## 4. Settings `notification-service` reads (names only)
 
 | Name | Purpose | When missing or invalid |

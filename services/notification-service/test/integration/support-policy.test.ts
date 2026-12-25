@@ -4,6 +4,7 @@ import { test } from "../harness";
 import { createGroup, setGroupActive } from "../../src/contacts/registry";
 import { query } from "../../src/infra/db";
 import { DEFAULT_TARGETS } from "../../src/support/calendar";
+import { recordEscalations, ticketEscalations } from "../../src/support/escalation";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../../src/support/policy";
 import * as support from "../../src/support/tickets";
 
@@ -67,6 +68,27 @@ test("support policy: the first response is the first reply the customer can see
   const [mine] = (await support.listAssignedTickets(author)) as unknown as { firstResponse: { state: string } }[];
   assert.equal(mine.firstResponse.state, "met");
   assert.ok(!JSON.stringify(await support.ownConversation(customer, id)).includes("dueAt"));
+});
+
+test("support escalation: recorded once per level and due time; a late reply stays a breach", async () => {
+  const id = await open();
+  await query("TRUNCATE support_escalation");
+  await query(
+    `UPDATE customer_ticket SET first_response_at_risk_at = clock_timestamp() - interval '1 second',
+            first_response_due_at = clock_timestamp() + interval '1 hour' WHERE ticket_id = $1`, [id],
+  );
+  await recordEscalations();
+  await recordEscalations();
+  const levels = async () => (await ticketEscalations(id) as { level: string; notification: string }[]);
+  assert.deepEqual((await levels()).map((r) => [r.level, r.notification]), [["approaching", "not_enabled"]]);
+  // Answered after the deadline while the worker was not running.
+  await query(
+    `UPDATE customer_ticket SET first_response_due_at = clock_timestamp() - interval '1 minute',
+            first_responded_at = clock_timestamp() WHERE ticket_id = $1`, [id],
+  );
+  await recordEscalations();
+  assert.equal((await levels()).filter((r) => r.level === "breached").length, 1);
+  assert.equal(await recordEscalations(), 0);
 });
 
 test("support policy: a disabled group cannot be the escalation recipient", async () => {

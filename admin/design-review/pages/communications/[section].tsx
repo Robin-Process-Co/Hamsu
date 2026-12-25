@@ -85,7 +85,7 @@ const POLICY: SupportPolicy = {
 };
 const OPERATORS = [{ id: "me", name: "من (نمونه)" }, { id: "o2", name: "کارشناس دوم (نمونه)" }];
 const TICKETS: Ticket[] = [
-  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, priority: "high", firstResponse: { dueAt: at(1), state: "at_risk" }, assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
+  { id: "t1", reference: "T-1001", subject: "پرسش درباره وضعیت احراز هویت", status: "in_progress", assigneeId: "me", unread: 1, priority: "high", firstResponse: { dueAt: at(1), state: "at_risk" }, escalations: [{ target: "first_response", level: "approaching", recordedAt: at(-1), notification: "not_enabled" }], assignments: [{ at: at(-4), assigneeId: "me" }], updatedAt: at(-2), messages: [
     { seq: 1, from: "customer", internal: false, body: "سلام، وضعیت درخواست من چیست؟", createdAt: at(-5) },
     { seq: 2, from: "operator", internal: true, body: "پرونده در صف بررسی است (یادداشت نمونه).", createdAt: at(-3) },
     { seq: 3, from: "operator", internal: false, body: "درخواست شما ثبت شده و در حال بررسی است.", createdAt: at(-2) },

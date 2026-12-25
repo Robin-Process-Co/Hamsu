@@ -82,7 +82,7 @@ export async function cleanClosedTickets(batch = 50): Promise<number> {
          (SELECT attachment_id FROM support_attachment WHERE ticket_id = ANY($1::uuid[]))`, [ids],
     );
     for (const table of ["support_attachment", "customer_ticket_message", "customer_ticket_history",
-      "support_ticket_read", "support_ticket_access", "customer_ticket"]) {
+      "support_ticket_read", "support_ticket_access", "support_escalation", "customer_ticket"]) {
       await db.query(`DELETE FROM ${table} WHERE ticket_id = ANY($1::uuid[])`, [ids]);
     }
     await logRun(db, "support", cutoff, ids.length);

@@ -8,6 +8,7 @@ import { unconfiguredSms } from "./delivery/providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
 import { beat } from "./ops/status";
+import { recordEscalations } from "./support/escalation";
 
 const DISPATCH_EVERY_MS = 15_000;
 const CLEAN_EVERY_MS = 24 * 3600 * 1000;
@@ -31,6 +32,7 @@ export function startWorkers(): void {
       await sendDueReminders();
       await dispatchDue(providers);
       await beat("delivery");
+      await recordEscalations();
       if (attachmentPorts()) await rescanDue();
       if (process.env.RETENTION_CLEANUP_ENABLED === "true" && Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
         cleanedAt = Date.now();

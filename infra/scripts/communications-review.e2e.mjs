@@ -144,6 +144,7 @@ for (const width of WIDTHS) {
         await page.getByRole("button", { name: "ارسال پاسخ" }).click();
         await must(page.getByText("پاسخ نمونه", { exact: true }));
         if (!(await page.getByRole("region", { name: "گفتگوی T-1001" }).count())) throw new Error("conversation region missing");
+        await must(page.getByRole("list", { name: "تشدیدهای ثبت‌شده" }).getByText("پیامی ارسال نمی‌شود"));
         await page.getByLabel("پاسخ به مشتری").fill("متن ناتمام");
         const openButton = page.getByRole("button", { name: "باز کردن T-1001" });
         await openButton.click();

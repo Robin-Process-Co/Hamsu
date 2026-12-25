@@ -1195,6 +1195,7 @@ Support retention: two years after `closed_at`. A resolved ticket that was never
 | `support_policy_version` | versioned calendar, targets, categories and escalation; one draft, one active; content immutable; publisher differs from author |
 | `customer_ticket.priority`, `category` | set by `support:manage`; a new ticket is `normal` |
 | `customer_ticket.sla_policy_version`, `*_due_at`, `*_at_risk_at`, `first_responded_at` | the version and instants a ticket was given; a later version changes none of them |
+| `support_escalation` (V15) | one record per ticket, target, level (`approaching`, `breached`) and due instant; policy version, group, message state (`not_enabled` until delivery is built) |
 
 ## 8. `PG-audit` (`audit-service`)
 

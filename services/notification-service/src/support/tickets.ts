@@ -16,6 +16,7 @@ import { query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { audit } from "../admin/audit";
 import { slaState, PRIORITIES, type Priority } from "./calendar";
+import { ticketEscalations } from "./escalation";
 import { applyTargets, policyVersion } from "./policy";
 import { represents } from "./representation";
 
@@ -447,7 +448,7 @@ export async function operatorConversation(operatorId: string, ticketId: string)
   return {
     ...sla,
     id: ticket.ticket_id, reference: `T-${ticket.number}`, subject: ticket.subject, status: ticket.status,
-    version: ticket.row_version, messages, history: events,
+    version: ticket.row_version, messages, history: events, escalations: await ticketEscalations(ticket.ticket_id),
   };
 }
 

@@ -15,6 +15,7 @@ export type Ticket = {
   unread?: number; assignments?: { at: string; assigneeId: string }[];
   priority?: Priority; category?: string | null;
   firstResponse?: Target | null; resolution?: Target | null;
+  escalations?: { target: "first_response" | "resolution"; level: "approaching" | "breached"; recordedAt: string; notification: "not_enabled" | "pending" | "delivered" | "failed" }[];
   messages: { seq: number; from: "customer" | "operator"; internal: boolean; body: string; createdAt: string }[];
 };
 export type Operator = { id: string; name: string };
@@ -23,6 +24,10 @@ export type Target = { dueAt: string; state: "met" | "on_track" | "at_risk" | "b
 const TARGET_STATE: Record<Target["state"], [string, Tone]> = {
   met: ["انجام شد", "good"], on_track: ["در مهلت", "plain"], at_risk: ["نزدیک سررسید", "warn"], breached: ["گذشته از مهلت", "bad"],
 };
+const ESCALATION_TARGET = { first_response: "اولین پاسخ", resolution: "رفع" } as const;
+const ESCALATION_LEVEL = { approaching: "نزدیک سررسید", breached: "گذشته از مهلت" } as const;
+// A record is not a delivery: each says what happened to its message.
+const ESCALATION_MESSAGE = { not_enabled: "پیامی ارسال نمی‌شود", pending: "پیام در صف ارسال", delivered: "پیام تحویل شد", failed: "ارسال پیام ناموفق" } as const;
 /** No published policy, no target: nothing is shown as due. */
 const target = (t?: Target | null) =>
   t ? <><Tag tone={TARGET_STATE[t.state][1]}>{TARGET_STATE[t.state][0]}</Tag> {when(t.dueAt)}</> : "—";
@@ -135,6 +140,11 @@ export function SupportInbox({ can, me, operators, tickets, categories = [], onA
                   ) : null}
                   {assign ? assignSelect(open) : null}
                   {open.resolution ? <p className={styles.muted}>مهلت رفع: {target(open.resolution)}</p> : null}
+                  {open.escalations?.length ? (
+                    <ul className={styles.muted} aria-label="تشدیدهای ثبت‌شده">
+                      {open.escalations.map((e, i) => <li key={`${e.recordedAt}-${i}`}>{when(e.recordedAt)} — {ESCALATION_TARGET[e.target]}، {ESCALATION_LEVEL[e.level]}: {ESCALATION_MESSAGE[e.notification]}</li>)}
+                    </ul>
+                  ) : null}
                   {can("support:manage") && open.status !== "closed" ? (
                     <div className={styles.row}>
                       <SelectInput label={`اولویت ${open.reference}`} value={open.priority ?? "normal"} disabled={sending}
