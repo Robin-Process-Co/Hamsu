@@ -495,7 +495,7 @@ D-097); the effect of an expired passport on participation is not part of D-221.
 ## Identity status change notices (D-222) — proposal, nothing built
 
 Affected users are told when their identity status changes (revocation,
-re-verification required). The text carries no evidence detail and no
+re-verification required, reactivation after re-verification; D-223). The text carries no evidence detail and no
 identifier, as D-178 item 18 already requires for verification notices.
 
 It uses the same path as the passport notices: identity-service publishes the
