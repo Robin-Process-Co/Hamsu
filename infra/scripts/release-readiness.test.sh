@@ -23,7 +23,7 @@ db -d postgres -c "CREATE ROLE limited_ci LOGIN"
 for d in opportunity competition contract; do db -d postgres -c "CREATE DATABASE $d"; done
 HISTORY="CREATE TABLE flyway_schema_history (version TEXT, success BOOLEAN); INSERT INTO flyway_schema_history VALUES ('1', true), ('8', true)"
 db -d opportunity -c "$HISTORY; CREATE TABLE opportunity (published_at TIMESTAMPTZ); INSERT INTO opportunity VALUES (now()), (NULL); CREATE TABLE config_local_read_model (id INT)"
-db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci')"
+db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT, event_type TEXT, attempt_count INT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci', 'config.sync_test', 2)"
 mq() { docker exec "$Q" rabbitmqadmin -q "$@" >/dev/null; }
 mq declare exchange name=hamsu.domain type=topic durable=true
 mq declare queue name=contract.events durable=true
@@ -69,15 +69,23 @@ has "release_state=consistent"
 has "database=opportunity state=migrated version=8 tables=3"
 has "database=config state=missing"
 has "database=contract state=empty version=none tables=0"
-has "rows published_opportunities=1 opportunity_settings=0 opportunity_unsent_events=no_table"
+has "rows opportunities=2 published_opportunities=1 opportunity_settings=0 opportunity_unsent_events=no_table"
 has "rows competitions=2 invoices=1 competition_settings=no_table competition_unsent_events=1"
 has "rows open_competitions=0 open_reservations=0"
+has "unsent database=competition event=config.sync_test count=1 attempts=2"
+has "broker_users=1"
 has "queue=contract.events messages=1"
 has "payment_queues=1 payment_bindings=1"
 has "PASS"
 if grep -qE 'secret-ci|content-ci|root_ci' "$DIR/log"; then echo "FAIL the log holds a value, a row or a message"; FAIL=1; else echo "PASS the log holds names and counts only"; fi
 if [[ "$(state)" == "$before" ]]; then echo "PASS no record and no message was changed"; else echo "FAIL something changed"; FAIL=1; fi
 if [[ "$(real ps -q --status running | wc -l)" == 8 ]]; then echo "PASS a consistent release is left alone"; else echo "FAIL a service was stopped"; FAIL=1; fi
+db -d competition -c "UPDATE outbox_message SET event_type = 'allocation.finalized'"
+refused "an event that nobody would receive" "competition holds unsent events of type allocation.finalized"
+db -d competition -c "ALTER TABLE outbox_message RENAME COLUMN attempt_count TO renamed"
+refused "events that cannot be read" "database competition cannot be read"
+db -d competition -c "ALTER TABLE outbox_message RENAME COLUMN renamed TO attempt_count"
+db -d competition -c "UPDATE outbox_message SET event_type = 'config.sync_test'"
 config '{"FINANCIAL_ONE_ENABLED":"true"}' '{}'; refused "a switch set to true" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"False-secret-ci"}' '{}'; refused "an ambiguous switch" "competition-service: FINANCIAL_ONE_ENABLED is not off"
 config '{"FINANCIAL_ONE_ENABLED":"false"}' '{"FINANCIAL_OTHER":"secret-ci"}'; refused "another financial setting" "contract-service: FINANCIAL_OTHER is not off"

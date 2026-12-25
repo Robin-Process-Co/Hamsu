@@ -120,6 +120,18 @@ dl.sectionList > dd {
   overflow-wrap: anywhere;
 }
 
+/* Inside a table cell on a phone the two columns do not fit, so each value goes under its label. */
+@media (max-width: 720px) {
+  .table dl.sectionList {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .table dl.sectionList > dd {
+    margin-block-end: var(--space-2);
+  }
+}
+
 .unavailable {
   color: var(--text-secondary);
 }

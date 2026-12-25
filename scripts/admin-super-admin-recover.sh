@@ -51,18 +51,19 @@ export ADMIN_RECOVERY_OPERATOR="${USER:-operator}"
 mkdir -p "${OUT_DIR}"
 chmod 700 "${OUT_DIR}"
 
-COMPOSE_FILE="${ROOT}/docker-compose.dev.yml"
+# Both files: the panel's database login is delivered by the Vault overlay.
+compose() { docker compose -f "${ROOT}/docker-compose.dev.yml" -f "${ROOT}/docker-compose.vault.yml" "$@"; }
 
 # Prefer executing via admin-panel container Node if Compose is available.
 if command -v docker >/dev/null 2>&1 \
-  && docker compose -f "${COMPOSE_FILE}" ps admin-panel >/dev/null 2>&1; then
-  # Do not pass empty ADMIN_DB_URL from the host — preserve the container Compose value.
+  && compose ps admin-panel >/dev/null 2>&1; then
+  # ADMIN_DB_URL is not passed: the container has its own login of the Admin database.
   # Copy the host recovery worker into the running container so edits apply before rebuild.
-  CID="$(docker compose -f "${COMPOSE_FILE}" ps -q admin-panel)"
+  CID="$(compose ps -q admin-panel)"
   if [ -n "${CID}" ]; then
     docker cp "${ROOT}/scripts/admin-recover.mjs" "${CID}:/app/scripts/admin-recover.mjs"
   fi
-  docker compose -f "${COMPOSE_FILE}" exec -T \
+  compose exec -T \
     -e HAMSU_APP_ENV \
     -e ADMIN_IDP_URL=http://keycloak-admin:8080 \
     -e KEYCLOAK_ADMIN_ADMIN_USER \
@@ -71,7 +72,7 @@ if command -v docker >/dev/null 2>&1 \
     -e ADMIN_RECOVERY_OUT_DIR=/tmp/admin-recovery \
     -e ADMIN_RECOVERY_OPERATOR \
     admin-panel sh -c 'mkdir -p /tmp/admin-recovery && node /app/scripts/admin-recover.mjs' \
-    || docker compose -f "${COMPOSE_FILE}" run --rm --no-deps \
+    || compose run --rm --no-deps \
       -v "${ROOT}/scripts/admin-recover.mjs:/recover.mjs:ro" \
       -v "${OUT_DIR}:/recovery-out" \
       -e HAMSU_APP_ENV \

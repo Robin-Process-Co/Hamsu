@@ -11,6 +11,7 @@ import { workspaceFromCategory } from "@/lib/navigation/workspace";
 import { AuthenticatedAppShell } from "../shell/AuthenticatedAppShell";
 import { DashboardView, liveDashboardContent, type DashboardContent } from "./DashboardView";
 import { STEP_META } from "../verification/JourneyParts";
+import { StepNav } from "../verification/VerificationJourney";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -216,11 +217,11 @@ test("the email is shown as an account detail, not as a greeting name", () => {
   assert.match(html, /<bdi[^>]*dir="ltr"[^>]*>synthetic@example\.test<\/bdi>/);
 });
 
-test("signed-in navigation is limited to dashboard, verification and account security", () => {
+test("signed-in navigation is limited to dashboard, the read-only marketplace, verification and account security", () => {
   const html = renderToStaticMarkup(createElement(AuthenticatedAppShell, { title: "x", children: null }));
   const hrefs = Array.from(new Set(Array.from(html.matchAll(/<a\b[^>]*\shref="([^"]+)"/g), (m) => m[1])));
   // The skip link is an in-page fragment, not a destination.
-  assert.deepEqual(hrefs.filter((h) => !h.startsWith("#")).sort(), ["/account/security", "/dashboard", "/verification"]);
+  assert.deepEqual(hrefs.filter((h) => !h.startsWith("#")).sort(), ["/account/security", "/dashboard", "/market", "/offers", "/opportunities", "/verification"]);
   assert.deepEqual(hrefs.filter((h) => h.startsWith("#")), ["#main-content"]);
   for (const absent of ["admin", "role", "/auth/support"]) assert.equal(hrefs.some((h) => h.includes(absent)), false, absent);
 });
@@ -239,4 +240,36 @@ test("every journey string exists in Persian and English", () => {
       assert.ok(v.status[status]?.label && v.status[status]?.title && v.status[status]?.body, `${locale} status ${status}`);
     }
   }
+});
+
+test("an inactive service is named as such: no promise, no action asked, nothing called temporary", () => {
+  const later = { fa: /موقتاً|بعداً|به‌زودی|دوباره سر بزنید/, en: /temporar|later|soon|check again|try again/i };
+  const nothingToDo = { fa: /لازم نیست کاری انجام دهید/, en: /nothing for you to do/ };
+  for (const locale of ["fa", "en"] as const) {
+    const v = JSON.parse(readFileSync(join(root, `public/locales/${locale}/verification.json`), "utf8"));
+    const j = v.journey;
+    const status = j.status.temporarily_unavailable;
+    for (const text of [v.providerNotReady, j.unavailableTitle, j.state.provider_unavailable, status.label, status.title, status.body, j.status.correction_required.unavailable]) {
+      assert.doesNotMatch(text, later[locale], text);
+      assert.doesNotMatch(text, /finnotech|فین‌تک|شاهکار|shahkar/i, text);
+    }
+    for (const text of [v.providerNotReady, status.body]) assert.match(text, nothingToDo[locale]);
+    // The user did nothing on this step, so no text speaks about a change.
+    assert.doesNotMatch(v.providerNotReady, /تغییری اعمال نشد|Nothing was changed/);
+    assert.ok(j.viewPrevious && j.viewNext && !j.previous && !j.next, `${locale} the controls view steps`);
+  }
+});
+
+test("the step controls say that they show a step, and name a next step that cannot be done now", () => {
+  const nav = (state: "locked" | "provider_unavailable" | "current" | "complete") => renderToStaticMarkup(createElement(StepNav, {
+    previous: { id: "registration", state: "complete", actionable: false, correctionReason: null },
+    following: { id: "possession", state, actionable: state === "current", correctionReason: null },
+    onView: () => undefined,
+  }));
+  for (const state of ["locked", "provider_unavailable"] as const) {
+    const html = nav(state);
+    assert.match(html, /journey\.viewPrevious/);
+    assert.ok(html.includes(`verification:journey.viewNext (verification:journey.state.${state})`), state);
+  }
+  for (const state of ["current", "complete"] as const) assert.ok(!nav(state).includes("journey.state."), state);
 });

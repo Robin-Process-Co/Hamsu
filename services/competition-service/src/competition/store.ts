@@ -95,7 +95,7 @@ export async function lockCompetition(db: Db, opportunityId: string): Promise<bo
  * Whether the participant may offer as far as compliance goes. An opportunity that asks for
  * nothing always passes; otherwise only a recorded `complete` does (fail closed).
  */
-export async function complianceSatisfied(db: Db, competition: Competition, partyId: string): Promise<boolean> {
+export async function complianceSatisfied(db: Db, competition: Competition, partyId: string | null): Promise<boolean> {
   if (!competition.participantComplianceRequired) return true;
   const rows = await query<{ complete: boolean }>(
     "SELECT complete FROM participant_compliance WHERE opportunity_id = $1 AND party_id = $2",
