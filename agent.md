@@ -259,6 +259,8 @@ Recommended `main` protection, not activated without separate owner approval: re
 
 A merge to `main` must not deploy the shared VPS. For `vps-development`, owner authorization for a deployment covers retries of the same SHA within the task. Dispatch explicitly from `main` with an exact commit SHA on `main`. Require successful CI and D-132 checks for that SHA and enforce a main-only environment policy. No additional GitHub reviewer click is required for development. Keep production approvals unchanged.
 
+**Technical documentation (D-214).** MasterAgent may update, reconcile and merge technical documentation through Pull Requests without a separate owner approval, after review and the required CI and security checks. Documentation edits never change an approved owner policy, keep decision history and keep confidential information out of the public repository. This does not extend to code, configuration, workflows or deployment.
+
 ### 11.8 Feature Delivery and Branch Lifecycle
 
 - Merge is part of feature delivery, not a separate task.
