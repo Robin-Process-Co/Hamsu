@@ -1039,7 +1039,7 @@ Agent3's areas (support and notification) were not reachable from this session f
 | Phase | Status | Evidence or remaining work |
 |---|---|---|
 | P1 Admin IdP hardening | Implemented, except the provisioner | `admin-panel` holds no realm administrator. The reader and the singleton-setup client replace it, with secrets from Vault. Lockout, single-use TOTP and password policy are set by provisioning. Real Keycloak 26.8.4 and Vault 2.2.2: 12 of 12 isolation checks passed (CI run 51565917894). The provisioner is created with P6, so that no unused credential with write rights exists. |
-| P2 Key delivery | Implemented; `hamsu-services` realm not started | Publisher, Vault, Agent and shared key reader. The realm for service-to-service credentials follows with its first consumer. |
+| P2 Key delivery | Implemented; `hamsu-services` realm implemented, not deployed | Publisher, Vault, Agent and shared key reader. The realm and the first two clients (`svc-opportunity-service`, `svc-competition-service`, scope `hamsu-config-read`) come from `infra/scripts/service-identity-provision.sh`, tested against real Keycloak and Vault. |
 | P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
 | P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
 | P5 D-056 claims | Not started | Claim mechanism approved (D-165). The trading side is blocked until the owner approves its check point (§15.6). |

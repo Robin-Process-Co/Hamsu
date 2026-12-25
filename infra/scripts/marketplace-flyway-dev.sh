@@ -14,6 +14,7 @@
 #   - clean is disabled; no baseline, repair or out-of-order run is ever issued
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
+# Option --check: the first phase only; nothing is migrated.
 # COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
 set -euo pipefail
 
@@ -81,6 +82,19 @@ for service in "${SERVICES[@]}"; do
     [[ "$objects" == "0" ]] || fail "${service}: ${objects} objects without Flyway history (schema drift)"
     before=0
   fi
+  # V8 binds fee conditions at publication and never afterwards, and the first synchronization
+  # replaces hand-placed settings. Existing rows need a decision of the owner first.
+  # Only the two consumers have these tables; config and contract do not.
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 2 && "$before" -lt 8 ]]; then
+    case "$service" in
+      opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
+      competition) published="SELECT count(*) FROM competition_opportunity" ;;
+    esac
+    settings="$(psql_main -d "$service" -c "SELECT count(*) FROM config_local_read_model")"
+    published="$(psql_main -d "$service" -c "$published")"
+    log "service=${service} settings_rows=${settings} published_rows=${published}"
+    [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
+  fi
   # competition V10 numbers no existing invoice and stops on one (D-180). Checked here, so that it
   # stops before any database is migrated, not after the others were.
   if [[ "$service" == "competition" && "$before" -lt 10 && -f "$ROOT/services/competition-service/flyway/sql/V10__invoice_number.sql" ]]; then
@@ -94,6 +108,7 @@ for service in "${SERVICES[@]}"; do
   BEFORE[$service]="$before"
 done
 log "precheck=ok databases=${#SERVICES[@]}"
+if [[ "${1:-}" == --check ]]; then exit 0; fi
 
 # Phase 2: migrate, one database at a time. Flyway runs each migration in its own transaction.
 for service in "${SERVICES[@]}"; do

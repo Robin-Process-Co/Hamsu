@@ -176,7 +176,8 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
-            # Stop here, with nothing changed, if the Admin realm cannot take the clients of this release.
+            # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
+            bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
 
@@ -243,7 +244,8 @@ jobs:
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
             # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
-            #     baseline. Drift or a failed history stops the deployment before any service changes.
+            #     baseline. The backup step already ran the same check before any change; a failure here
+            #     comes after Keycloak and identity-service were replaced, and before the market services.
             bash infra/scripts/marketplace-flyway-dev.sh
             # 3b) Every remaining application service is built from this SHA and recreated, so no
             #     service keeps an image from an earlier revision (labels checked at the end).
@@ -269,6 +271,12 @@ jobs:
             # D-161/D-163: operator token exchange, signing-key publisher and Agent. Idempotent. Until it
             # has run once, Admin commands are refused (fail closed); nothing else depends on it.
             bash infra/scripts/admin-operator-contract-provision.sh
+            # D-163: realm, clients and Agents of the main-plane services (configuration reads first).
+            bash infra/scripts/service-identity-provision.sh
+            # notification-service secrets: read-only AppRole, contact keyring (created once), Agent. The
+            # bootstrap above removes every vault container, so the Agent is started again here.
+            # After the Admin secrets: a failure here must not leave Admin sign-in closed.
+            bash infra/scripts/notification-vault-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.

@@ -4,6 +4,25 @@
 # Do not enable SMTP_SECURE_STORAGE_READY until synthetic verification + enable-ready.
 # Image pin + separate D-132 exception: SE-132-VAULT-2.2.2-18c03dcc
 
+# Delivers the identity of one main-plane service (D-163); see infra/scripts/service-identity-provision.sh.
+x-service-identity-agent: &service-identity-agent
+  image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+  user: "0:0"
+  restart: unless-stopped
+  depends_on:
+    - vault
+  entrypoint: ["/bin/sh", "-c"]
+  command:
+    - |
+      set -e
+      if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+        echo "vault-agent: waiting for AppRole files from service-identity-provision"
+        sleep infinity
+      fi
+      exec vault agent -config=/vault/agent/agent-service-identity.hcl
+  networks:
+    - backend-net
+
 services:
   vault:
     image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
@@ -49,6 +68,41 @@ services:
       - hamsu-smtp-secret:/run/secrets
     networks:
       - backend-net
+
+  # notification-service secrets: SMTP password and contact-encryption keyring, rendered by a
+  # dedicated AppRole (policy notification-runtime-read). Provisioned by
+  # infra/scripts/notification-vault-provision.sh; only its own AppRole files are mounted.
+  vault-agent-notification:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-notification: waiting for AppRole files from notification-vault-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-notification.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-notification:/vault/approle:ro
+      - hamsu-notification-secrets:/run/secrets
+    networks:
+      - backend-net
+
+  notification-service:
+    environment:
+      SMTP_SECRET_BACKEND: vault
+      SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
+      CONTACT_KEYS_FILE: /run/vault-secrets/contact_keys.json
+    volumes:
+      - hamsu-notification-secrets:/run/vault-secrets:ro
 
   # Admin runtime secrets (D-141 command client secret, D-142 read connection), rendered from
   # Vault by a dedicated AppRole (policy admin-runtime-read). Provisioned by
@@ -122,11 +176,41 @@ services:
     networks:
       - backend-net
 
+  vault-agent-opportunity:
+    <<: *service-identity-agent
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE_IDENTITY: opportunity
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-services/opportunity:/vault/approle:ro
+      - hamsu-opportunity-identity:/run/secrets
+
   opportunity-service:
+    environment:
+      CONFIG_READ_CLIENT_SECRET_FILE: /run/service-identity/client_secret
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
+      - hamsu-opportunity-identity:/run/service-identity:ro
+
+  vault-agent-competition:
+    <<: *service-identity-agent
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE_IDENTITY: competition
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-services/competition:/vault/approle:ro
+      - hamsu-competition-identity:/run/secrets
 
   competition-service:
+    environment:
+      CONFIG_READ_CLIENT_SECRET_FILE: /run/service-identity/client_secret
+    volumes:
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
+      - hamsu-competition-identity:/run/service-identity:ro
+
+  config-service:
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
 
@@ -164,6 +248,7 @@ services:
       # Vault-rendered runtime secrets; files are read on use, never logged.
       KYC_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/kyc_command_client_secret
       MARKET_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/market_command_client_secret
+      CONFIG_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/config_command_client_secret
       IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
       ADMIN_IDP_READER_SECRET_FILE: /run/vault-admin-secrets/admin_idp_reader_secret
       ADMIN_IDP_SETUP_SECRET_FILE: /run/vault-admin-secrets/admin_idp_singleton_setup_secret
@@ -180,5 +265,8 @@ services:
 volumes:
   vault-data:
   hamsu-smtp-secret:
+  hamsu-notification-secrets:
   hamsu-admin-runtime-secrets:
   hamsu-admin-signing-keys:
+  hamsu-opportunity-identity:
+  hamsu-competition-identity:
