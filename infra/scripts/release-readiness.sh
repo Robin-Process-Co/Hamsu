@@ -149,11 +149,14 @@ rows() {
   local present; present=$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL")
   if [[ "$present" == t ]]; then sql "$1" "SELECT count(*) FROM $2 WHERE $3"; else echo no_table; fi
 }
-# Which events wait in an outbox, and whether sending was ever tried. No payload.
+# Which events wait in an outbox. "attempts" stays 0 while the broker refuses the login. No payload.
+# A synchronization alert may go out unheard. Any other event may not: while no consumer runs, the broker
+# confirms and drops what no queue receives.
 unsent_types() {
   local type count attempts
   while read -r type count attempts; do
     if [[ -n "$type" ]]; then echo "readiness: unsent database=$1 event=$type count=$count attempts=$attempts"; fi
+    if [[ -n "$type" && "$type" != config.sync_* ]]; then refused="${refused:+$refused; }$1 holds unsent events of type $type, and no consumer would receive them"; fi
   done < <(sql "$1" "SELECT concat_ws(' ', event_type, count(*), max(attempt_count)) FROM outbox_message WHERE published_at IS NULL GROUP BY event_type ORDER BY event_type")
 }
 declare -A exists

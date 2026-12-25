@@ -45,9 +45,11 @@ password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$ENV_FILE" | tail -1)
 if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
   password=$(openssl rand -hex 24)
   [[ "$password" =~ ^[0-9a-f]{48}$ ]] || fail "no password could be made"
+  # The copy has the owner and mode of the file and replaces it in one step, so a cut run leaves it whole.
+  trap 'rm -f "$ENV_FILE.next"' EXIT
+  cp -p "$ENV_FILE" "$ENV_FILE.next"
   { grep -v '^RABBITMQ_PASSWORD=' "$ENV_FILE" || true; echo "RABBITMQ_PASSWORD=$password"; } >"$ENV_FILE.next"
-  cat "$ENV_FILE.next" >"$ENV_FILE" # keeps owner and mode
-  rm -f "$ENV_FILE.next"
+  mv -f "$ENV_FILE.next" "$ENV_FILE"
   echo "broker: password=created"
 fi
 
