@@ -250,6 +250,11 @@ export async function submitOffer(
     if (!(await lockCompetition(db, input.opportunityId))) throw notFound("Competition not found");
     const competition = await loadCompetition(db, input.opportunityId);
     if (!competition) throw notFound("Competition not found");
+    // Decision D-155: without bound fee conditions no allocation can ever be formed, so the
+    // competition takes no offers. Nothing is recorded against the participant.
+    if (!competition.feeConditions) {
+      throw conflict("FEE_CONDITIONS_NOT_BOUND", "This competition is restricted and does not accept offers");
+    }
 
     // competition-rules.md §2.5: an actor is never organizer and participant of one opportunity.
     if (actor.partyId === competition.organizerPartyId) {

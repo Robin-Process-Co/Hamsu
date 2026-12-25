@@ -20,17 +20,17 @@
 .filter {
   min-height: 44px;
   padding-inline: var(--space-4);
-  border: 1px solid var(--border-subtle, #d5dde3);
-  border-radius: 8px;
-  background: var(--surface-default, #fff);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
 .filter[aria-pressed="true"] {
-  background: var(--action-primary, #006b64);
-  color: #fff;
+  background: var(--action-primary);
+  color: var(--text-inverse);
   border-color: transparent;
 }
 
@@ -50,7 +50,7 @@
 }
 
 .tableWrap:focus-visible {
-  outline: 2px solid var(--action-primary, #006b64);
+  outline: 2px solid var(--action-primary);
   outline-offset: 2px;
 }
 
@@ -63,7 +63,7 @@
 .table th,
 .table td {
   padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--border-subtle, #d5dde3);
+  border-block-end: 1px solid var(--border-subtle);
   text-align: start;
   vertical-align: top;
   /* Cells never wrap: a narrow screen scrolls the labelled region instead of squashing columns. */
@@ -73,7 +73,7 @@
 .table th {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-muted, #5b6b75);
+  color: var(--text-secondary);
 }
 
 .table td.wrap {
@@ -108,7 +108,7 @@
 
 .terms dt {
   font-size: 13px;
-  color: var(--text-muted, #5b6b75);
+  color: var(--text-secondary);
 }
 
 .terms dd {
@@ -130,7 +130,7 @@
 }
 
 .muted {
-  color: var(--text-muted, #5b6b75);
+  color: var(--text-secondary);
 }
 
 /* List views as tabs. The row scrolls sideways on a narrow screen instead of wrapping into a cluster. */
@@ -146,30 +146,13 @@
 }
 
 
-.select select:focus-visible,
 .textButton:focus-visible {
-  outline: 2px solid var(--action-primary, #006b64);
+  outline: 2px solid var(--action-primary);
   outline-offset: -2px;
 }
 
-.select {
-  display: grid;
-  gap: var(--space-1);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted, #5b6b75);
-}
-
-.select select {
-  min-height: 44px;
+.toolbarField {
   min-width: 12rem;
-  padding-inline: var(--space-3);
-  border: 1px solid var(--border-subtle, #d5dde3);
-  border-radius: 8px;
-  background: var(--surface-default, #fff);
-  color: inherit;
-  font: inherit;
-  font-weight: 400;
 }
 
 .subject {
@@ -182,18 +165,18 @@
 .textButton {
   min-height: 44px;
   padding-inline: var(--space-3);
-  border: 1px solid var(--border-subtle, #d5dde3);
-  border-radius: 8px;
-  background: var(--surface-default, #fff);
-  color: var(--action-primary, #006b64);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--action-primary);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
 .textButton[aria-pressed="true"] {
-  background: var(--action-primary, #006b64);
-  color: #fff;
+  background: var(--action-primary);
+  color: var(--text-inverse);
 }
 
 /*
@@ -225,9 +208,9 @@
   .cards tr {
     margin-block-end: var(--space-3);
     padding: var(--space-3);
-    border: 1px solid var(--border-subtle, #d5dde3);
-    border-radius: 8px;
-    background: var(--surface-default, #fff);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--surface-default);
   }
 
   .cards td {
@@ -242,8 +225,26 @@
 
   .cards td::before {
     content: attr(data-label);
-    color: var(--text-muted, #5b6b75);
+    color: var(--text-secondary);
     font-size: 13px;
+  }
+
+  /* Every part of a value stays in the value column, and a tag keeps its own width. */
+  .cards td > * {
+    grid-column: 2;
+  }
+
+  .cards td > span {
+    justify-self: start;
+  }
+
+  /* A left-to-right identifier must not turn its card row around: the label stays at the start. */
+  .cards td.mono {
+    direction: inherit;
+  }
+
+  .cards td.mono::before {
+    font-family: var(--font-family);
   }
 
   .cards td.cardTitle {
@@ -271,7 +272,7 @@
     margin-block-end: 0;
     padding: var(--space-2) 0;
     border: 0;
-    border-block-end: 1px solid var(--border-subtle, #d5dde3);
+    border-block-end: 1px solid var(--border-subtle);
     border-radius: 0;
   }
 
@@ -295,8 +296,7 @@
     display: none;
   }
 
-  .select,
-  .select select {
+  .toolbarField {
     width: 100%;
   }
 }
@@ -323,7 +323,7 @@
 .check input {
   width: 20px;
   height: 20px;
-  accent-color: var(--action-primary, #006b64);
+  accent-color: var(--action-primary);
 }
 
 .checks {
@@ -342,9 +342,9 @@
 }
 
 .disclosure {
-  border: 1px solid var(--border-subtle, #d5dde3);
-  border-radius: 8px;
-  background: var(--surface-default, #fff);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
 }
 
 .disclosure + .disclosure {
@@ -363,44 +363,44 @@
 }
 
 .disclosure > summary:focus-visible {
-  outline: 2px solid var(--action-primary, #006b64);
+  outline: 2px solid var(--action-primary);
   outline-offset: -2px;
 }
 
 .disclosure > summary small {
   font-weight: 400;
-  color: var(--text-muted, #5b6b75);
+  color: var(--text-secondary);
 }
 
 .disclosureBody {
   padding: var(--space-3);
-  border-block-start: 1px solid var(--border-subtle, #d5dde3);
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .tag {
   display: inline-block;
   padding: 2px var(--space-2);
   border-radius: 999px;
-  background: var(--surface-subtle, #eef2f4);
-  color: var(--text-primary, #16232b);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .tagOk {
-  background: #e3f3ec;
-  color: #14553a;
+  background: var(--status-success-surface);
+  color: var(--status-success-text);
 }
 
 .tagWarn {
-  background: #fbefd5;
-  color: #6b4a00;
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
 }
 
 .tagBad {
-  background: #fbe3e1;
-  color: #8a1c13;
+  background: var(--status-error-surface);
+  color: var(--status-error-text);
 }
 
 .sectionTitle {
@@ -417,8 +417,8 @@
   margin: 0;
   padding: var(--space-3);
   overflow: auto;
-  border-radius: 8px;
-  background: var(--surface-subtle, #eef2f4);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
   direction: ltr;
   text-align: left;
   font-size: 12px;
@@ -444,13 +444,13 @@
 
 .summaryGrid div {
   padding: var(--space-3);
-  border: 1px solid var(--border-subtle, #d5dde3);
-  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
 }
 
 .summaryGrid dt {
   font-size: 13px;
-  color: var(--text-muted, #5b6b75);
+  color: var(--text-secondary);
 }
 
 .summaryGrid dd {
@@ -473,11 +473,15 @@
   white-space: nowrap;
 }
 
-@media (max-width: 720px) {
-  .sectionLinks {
-    flex-wrap: wrap;
+@media (max-width: 720px), (pointer: coarse) {
+  .sectionLinks a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-min);
   }
+}
 
+@media (max-width: 720px) {
   /* Secondary cells fold away on a phone until the row is opened. */
   .cards td.extra {
     display: none;

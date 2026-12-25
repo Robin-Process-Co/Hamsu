@@ -8,7 +8,7 @@ import {
   type Content, type DocumentKind,
 } from "../documents/documents";
 import { badRequest, requireUuid } from "../infra/errors";
-import { requireOrganizer, requireParty } from "../infra/identity";
+import { requireLeaving, requireOrganizer, requireParticipant, requireParty, requireViewer } from "../infra/identity";
 import { ErrorDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -66,7 +66,7 @@ export class MarketCatalogController {
     description: "Categories, products, units, packaging types and delivery bases an organizer can choose from.",
   })
   async catalog(@Headers() headers: HeaderBag) {
-    await requireParty(headers);
+    await requireViewer(headers);
     return publicCatalog();
   }
 }
@@ -104,15 +104,15 @@ export class OpportunityDocumentsController {
   @Delete("documents/:documentId")
   @ApiOperation({ summary: "Detach a document the caller uploaded (draft, or offer evidence while offers are open)" })
   async remove(@Headers() headers: HeaderBag, @Param("documentId") documentId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return removeDocument(actor, requireUuid(documentId, "documentId"));
   }
 
   @Get(":id/documents")
   @ApiOperation({ summary: "Documents of an opportunity the caller may see" })
   async list(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return listDocuments(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return listDocuments(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Post(":id/documents")
@@ -135,7 +135,7 @@ export class OpportunityDocumentsController {
     @Req() req: Request,
   ) {
     if (kind !== "opportunity" && kind !== "offer") throw badRequest("VALIDATION_FAILED", "kind must be opportunity or offer", { field: "kind" });
-    const actor = kind === "opportunity" ? await requireOrganizer(headers) : (await requireParty(headers)).actor;
+    const actor = kind === "opportunity" ? await requireOrganizer(headers) : await requireParticipant(headers);
     if (!Buffer.isBuffer(req.body)) {
       throw badRequest("VALIDATION_FAILED", "Send the file as the request body with its content type", { field: "file" });
     }
@@ -151,15 +151,15 @@ export class OpportunityDocumentsController {
   @Get(":id/compliance")
   @ApiOperation({ summary: "The participant's declarations and requested documents for this opportunity (D-146, D-148)" })
   async compliance(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getCompliance(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return getCompliance(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Put(":id/compliance")
   @ApiOperation({ summary: "Save the participant's declarations against the participant requirements" })
   @ApiResponse({ status: 422, type: ErrorDto, description: "DECLARATION_INVALID" })
   async saveCompliance(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: { declared?: unknown }) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireParticipant(headers);
     return saveCompliance(actor, requireUuid(id, "id"), body?.declared);
   }
 }

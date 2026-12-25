@@ -511,7 +511,7 @@ Support staff with explicit authorization shall also review and verify the appli
 
 Identity approval and mobile verification shall remain independently distinguishable.
 
-An Iranian mobile number is not a general requirement. The prevalence of Iranian numbers among applicants shall not turn it into a mandatory condition.
+**During the MVP an Iranian mobile number with SMS verification is required of non-Iranian applicants as well (D-210, 2026-12-25).** International numbers and international SMS are deferred. This replaces the earlier rule that an Iranian number is not a general requirement, here and in the statements that repeat it (AC-28, AC-39, AC-44 and the closing lists); those are reworded with the implementation, which does not exist yet.
 
 Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
 

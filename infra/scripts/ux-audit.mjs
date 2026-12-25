@@ -1,0 +1,1236 @@
+// TASK 16 UX audit: screenshots and measured presentation defects of one surface, on loopback only.
+//
+//   SURFACE=main-public|main-forms|main-review|admin-review BASE_URL=http://127.0.0.1:PORT node infra/scripts/ux-audit.mjs
+//
+// main-public is the real production build without a backend; main-forms is the same code with the
+// marketplace preview flag and simulated answers; the two review surfaces are the synthetic
+// design-review builds. The run records defects and fails only when a page cannot be
+// captured or a tested behaviour differs, so a presentation finding never blocks unrelated work.
+// An empty axe result is not WCAG conformance.
+import { createRequire } from "node:module";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const require = createRequire(path.resolve("frontend/package.json"));
+const { chromium } = require("playwright");
+const AXE = require.resolve("axe-core/axe.min.js");
+
+const SURFACE = process.env.SURFACE;
+const BASE = process.env.BASE_URL;
+const OUT = process.env.OUT_DIR || "ux-audit-evidence";
+const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
+const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
+const WORKERS = 4;
+// ONLY=<page>,<page> REPEAT=<n> runs these scenarios n times per width, without the measurements, to show that it is repeatable.
+const ONLY = process.env.ONLY || null;
+const REPEAT = Number(process.env.REPEAT || 1);
+// The policy PR 48 adds at the Admin edge. Applying it here shows whether a page breaks on it.
+const ADMIN_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+if (!BASE || !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error("BASE_URL must be a loopback origin");
+
+const open = (route) => (page) => page.goto(BASE + route, { waitUntil: "networkidle" });
+
+/** Opens one Main review page in a language and data state, then hides the review toolbar. */
+const review = (target, lang, data = "ready") => async (page) => {
+  await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  if (lang === "en") await page.getByRole("button", { name: "English" }).click();
+  if (target) await page.locator(`a[href$="${target}"], a[href$="${target}/"]`).first().evaluate((a) => a.click());
+  const state = page.locator("select").filter({ has: page.locator('option[value="partial"]') });
+  if (data !== "ready") await state.selectOption(data);
+  await state.evaluate((el) => { el.closest("section").style.display = "none"; });
+  const titles = await page.locator("h1").allInnerTexts();
+  check(titles.length === 1, `one level-one heading, got ${titles.join(" | ")}`);
+};
+
+/** Every style change is painted: reduced motion still leaves a transition of one frame. */
+const painted = (page) => page.evaluate(async () => {
+  await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+  await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+});
+
+/** Counts in the navigation use the digits of the page language. */
+const dashboard = (lang) => async (page) => {
+  await review("", lang)(page);
+  const badge = await page.locator('nav [class*="navBadge"]').first().textContent({ timeout: 5000 });
+  check((lang === "fa" ? /^[۰-۹]+/ : /^[0-9]+/).test(badge.trim()), `a count in ${lang} digits, got ${badge}`);
+};
+
+/** Invoice numbers read left to right in both languages, also beyond six digits. */
+const INVOICES = [["INV-1405-000001", "INV-1405-000002"], ["INV-1405-000003"], ["INV-1405-1000000", "INV-1404-000417"]];
+/** The painted place of every character, wherever the layout puts the number: a cell, a card title or a fact. */
+const paintedLtr = async (page, number, oneLine = true) => {
+  const seen = await page.evaluate(([text, whole]) => {
+    const found = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const start = node.data.indexOf(text);
+      const el = node.parentElement;
+      if (start < 0 || !el.checkVisibility() || el.closest(".visually-hidden") || !el.getClientRects().length) continue;
+      el.scrollIntoView({ block: "center" });
+      const boxes = [...text].map((_, i) => {
+        const range = document.createRange();
+        range.setStart(node, start + i);
+        range.setEnd(node, start + i + 1);
+        return range.getBoundingClientRect();
+      });
+      const shown = (b) => {
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return b.left >= 0 && b.right <= innerWidth && Boolean(hit) && (el.contains(hit) || hit.contains(el));
+      };
+      const ordered = boxes.every((b, i) => i === 0 || (Math.abs(b.top - boxes[i - 1].top) < 2 ? b.left >= boxes[i - 1].right - 1 : !whole && b.top > boxes[i - 1].top && b.left < boxes[i - 1].left));
+      found.push({ ordered, shown: boxes.every(shown), size: parseFloat(getComputedStyle(el).fontSize) });
+    }
+    scrollTo(0, 0);
+    return found;
+  }, [number, oneLine]);
+  check(seen.length > 0, `${number} on the page`);
+  check(seen.every((s) => s.ordered), `${number} painted from left to right${oneLine ? " on one line" : ""}`);
+  check(seen.every((s) => s.shown), `${number} complete and not covered or cut`);
+  check(seen.every((s) => s.size >= 12), `${number} at 12px or more`);
+};
+const finance = (lang) => async (page) => {
+  await review("#M07", lang)(page);
+  for (const tab of [1, 2, 0]) {
+    await page.getByRole("tab").nth(tab).click();
+    const selected = await page.getByRole("tab").evaluateAll((els) => els.map((el) => el.getAttribute("aria-selected")));
+    check(selected.every((s, i) => s === String(i === tab)), `only tab ${tab} selected, got ${selected}`);
+    for (const number of INVOICES[tab]) await paintedLtr(page, number);
+  }
+};
+/** The detail view of the longest number, and of an invoice from before numbering. */
+const financeDetail = (lang, name, number, label) => async (page) => {
+  await review("#M07", lang)(page);
+  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("button", { name }).locator("visible=true").first().click();
+  await page.locator("dt").getByText(label, { exact: true }).waitFor();
+  await paintedLtr(page, number, number.startsWith("INV-")); // a 36-character identifier may take two lines
+};
+
+const admin = (route) => async (page) => {
+  await page.goto(`${BASE}/api/auth/review-enter`, { waitUntil: "networkidle" });
+  await page.goto(BASE + route, { waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+};
+
+/** The status filter by keyboard and by choice: both must change the list and the address. */
+const filteredOpportunities = async (page) => {
+  await admin("/marketplace/opportunities?state=all")(page);
+  const filter = page.getByLabel("وضعیت فرصت");
+  await filter.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.getByText("موردی با این وضعیت وجود ندارد.").waitFor();
+  await filter.selectOption("Published");
+  await page.getByRole("link", { name: "فرصت نمونه سه" }).waitFor();
+  await page.waitForURL(/state=Published/);
+};
+
+const TYPED = "دلیل نمونه که نباید از دست برود";
+const NOTICE = {
+  signed_out: "نشست کاربری شما منقضی شده است. اطلاعات واردشده حفظ شده‌اند. لطفاً دوباره وارد شوید و پس از بررسی اطلاعات، درخواست خود را مجدداً ارسال کنید.",
+  unknown: "نتیجه‌ی درخواست مشخص نیست و ممکن است ثبت شده باشد. اطلاعات واردشده حفظ شده‌اند. پیش از ارسال دوباره، وضعیت تازه را بخوانید.",
+  stale: "دوباره وارد شده‌اید. تا وضعیت تازه‌ی این صفحه خوانده نشود، درخواستی ارسال نمی‌شود.",
+  review: "وضعیت این صفحه تازه شد. درخواست قبلی به‌صورت خودکار تکرار نمی‌شود. وضعیت و اطلاعات واردشده را بررسی کنید و در صورت نیاز، خودتان درخواست را دوباره ثبت کنید.",
+};
+const STILL_UNKNOWN = "نتیجه‌ی درخواست قبلی همچنان مشخص نیست و ممکن است ثبت شده باشد. ";
+const HELD_AGAIN = "این درخواست ارسال نشد. ابتدا پیام بالای صفحه را بررسی کنید.";
+const check = (ok, what) => { if (!ok) throw new Error(`EXPECTED ${what}`); };
+const MARKET_FORM = { route: "/marketplace/opportunities/00000000-0000-4000-8000-000000000503", resource: "/api/marketplace/opportunities/", send: ["لغو مدیریتی فرصت"] };
+const KYC_FORM = { route: "/identity/kyc/cases/00000000-0000-4000-8000-000000000301", resource: "/api/identity/kyc/cases/", send: ["درخواست اصلاح از متقاضی", "ارسال درخواست"] };
+
+/**
+ * One operator form with a typed reason and a simulated server: `answer` decides what each command
+ * gets, and `server` is the session the page sees. All of it is SIMULATED: whether and when the
+ * identity provider refuses an operator is proven only by the Keycloak tests of the Admin app.
+ */
+async function commandForm(page, form, answer) {
+  const server = { signedIn: true, username: null, denied: false, failReads: false, sent: 0, reads: 0 };
+  await page.route("**/api/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (pathname === "/api/auth/logout") {
+      server.signedIn = false;
+      await page.context().clearCookies(); // as the real route does; the middleware reads this cookie
+      return json(200, { ok: true, identityProviderSignedOut: server.identityProviderSignedOut });
+    }
+    if (r.request().method() === "POST") { server.sent += 1; return answer(server, json, r); }
+    if (pathname === "/api/auth/review-enter") return r.fallback();
+    if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
+    if (pathname === "/api/auth/me" && server.username) return json(200, { ...(await (await r.fetch()).json()), username: server.username });
+    if (pathname === "/api/marketplace/capabilities" && server.denied) return json(200, { commands: { "opportunity.review": { keyApproved: true, granted: true } } });
+    if (pathname.startsWith(form.resource)) {
+      server.reads += 1;
+      if (server.failReads) return json(503, { code: "UNAVAILABLE" });
+    }
+    return r.fallback();
+  });
+  await admin(form.route)(page);
+  const reason = page.getByLabel(/^دلیل/);
+  await reason.fill(TYPED);
+  const send = async () => { for (const name of form.send) await page.getByRole("button", { name, exact: true }).click(); };
+  /** The notice of a phase: its exact text in the page's own alert, the focus on it, and nothing lost. */
+  const notice = async (phase, sent, { formShown = true, prefix = "" } = {}) => {
+    const box = page.locator(`[data-command-hold="${phase}"]`);
+    await box.waitFor();
+    const text = (await box.locator('[role="alert"] p').innerText()).replace(/\s+/g, " ").trim();
+    check(text.endsWith(prefix + NOTICE[phase]) && (prefix !== "" || !text.includes(STILL_UNKNOWN.trim())), `the ${phase} message, got: ${text}`);
+    await page.waitForFunction((p) => document.activeElement?.getAttribute("data-command-hold") === p, phase);
+    check(new URL(page.url()).pathname === form.route, `to stay on the page, got ${page.url()}`);
+    if (formShown) check((await reason.inputValue()) === TYPED, "the typed text to be kept");
+    else check((await reason.count()) === 0, "no form for a case that could not be read");
+    check(server.sent === sent, `${sent} sent commands, got ${server.sent}`);
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+    check(!stored.includes(TYPED) && !stored.includes(encodeURIComponent(TYPED)), "no typed text outside component memory");
+    return box;
+  };
+  return { server, reason, send, notice };
+}
+
+const endSession = (server, json) => { server.signedIn = false; return json(401, { code: "UNAUTHORIZED" }); };
+
+/** Without a session a held page shows the typed text, but no record it is about. */
+const RECORDS = "main dl, main table, main details";
+const recordsHidden = async (page) => {
+  check((await page.locator(RECORDS).count()) === 0, "no records on an ended session");
+};
+
+/** Session ended: held page, sign-in path, and no command leaves while it is held. */
+const refused = (form) => async (page) => {
+  const { server, send, notice } = await commandForm(page, form, endSession);
+  const account = await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username);
+  await send();
+  const box = await notice("signed_out", 1);
+  check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
+  await recordsHidden(page);
+  const signIn = box.getByRole("link", { name: "ورود دوباره در برگه‌ی تازه" });
+  check((await signIn.getAttribute("href")) === "/login" && (await signIn.getAttribute("target")) === "_blank", "a sign-in link in a new tab");
+  await signIn.hover();
+  check((await signIn.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable sign-in link under the pointer");
+  await page.keyboard.press("Tab");
+  check(await signIn.evaluate((el) => el === document.activeElement), "the sign-in link to be the next keyboard stop");
+  await send();
+  await page.getByText(HELD_AGAIN).waitFor();
+  await notice("signed_out", 1);
+  await box.getByRole("button", { name: "وارد شدم، ادامه" }).click(); // still signed out
+  await page.getByText("هنوز وارد نشده‌اید.").waitFor();
+  check(server.sent === 1, "no replay of the command");
+};
+
+/**
+ * Opens the market form again from a page that may still be loading. `networkidle` cannot be used
+ * here: a prefetch of the page being left can be reported after the new page has committed. It then
+ * never ends and is counted for the new page, which has long been ready (run 51684214943). The form
+ * itself says when it is ready: it appears only after the account, its rights and the record are read.
+ */
+const reopenForm = async (page, server) => {
+  const account = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/me");
+  const reads = server.reads;
+  await page.goto(BASE + MARKET_FORM.route, { waitUntil: "load" });
+  check((await account).ok(), "a signed-in account on the reopened page");
+  const reason = page.getByLabel(/^دلیل/);
+  await reason.waitFor();
+  check(server.reads > reads, "the record to be read for the reopened page");
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  return reason;
+};
+
+/** Signs in again as the same operator and returns to the page, as a new tab would cause. */
+const signInAgain = async (page, server) => {
+  server.signedIn = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+};
+
+/** After a new sign-in: rights and state are read again, and only the operator can send again. */
+const resumed = (form, resend) => async (page) => {
+  let ended = false;
+  const { server, send, notice, reason } = await commandForm(page, form, (s, json) => {
+    if (ended) return json(200, {});
+    ended = true;
+    return endSession(s, json);
+  });
+  await send();
+  await notice("signed_out", 1);
+  const reads = server.reads;
+  server.failReads = true;
+  await signInAgain(page, server);
+  await page.getByText("وضعیت تازه خوانده نشد. دوباره تلاش کنید.").waitFor();
+  const stale = await notice("stale", 1);
+  server.failReads = false;
+  await stale.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+  const box = await notice("review", 1);
+  check(server.reads >= reads + 2, "the resource to be read again");
+  if (!resend) return;
+  await send();
+  await notice("review", 1);
+  await box.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await box.waitFor({ state: "detached" });
+  check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+  await send();
+  await page.waitForFunction(() => !document.querySelector("textarea")?.value);
+  check(server.sent === 2, "exactly one new command after the confirmation");
+};
+
+/**
+ * No answer, or one that proves nothing: never called "not executed". The state is read at once; as
+ * long as that fails nothing can be sent, and a case that cannot be read is not shown.
+ */
+const unknownOutcome = (form, answer) => async (page) => {
+  const { server, reason, send, notice } = await commandForm(page, form, (s, json, r) => { s.failReads = true; return answer(s, json, r); });
+  const formShown = form !== KYC_FORM;
+  await send();
+  await page.getByText("وضعیت تازه خوانده نشد. دوباره تلاش کنید.").waitFor();
+  const box = await notice("unknown", 1, { formShown });
+  check(!/تغییری (انجام|اعمال) نشد/.test(await page.locator("main").innerText()), "no claim that nothing was changed");
+  if (formShown) {
+    await send();
+    await notice("unknown", 1);
+  }
+  server.failReads = false;
+  const reads = server.reads;
+  await box.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+  const review = await notice("review", 1, { prefix: STILL_UNKNOWN });
+  check(server.reads > reads, "the state to be read before a new command");
+  await send();
+  await notice("review", 1, { prefix: STILL_UNKNOWN });
+  await review.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await review.waitFor({ state: "detached" });
+  check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+};
+/** The drafts as cards on a phone: every part of a value stands beside its label, not under it. */
+const configurationDrafts = async (page) => {
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).waitFor();
+  const wrong = await page.locator("td[data-label]").evaluateAll((cells) => cells
+    .filter((td) => getComputedStyle(td).display === "grid")
+    .flatMap((td) => [...td.children].filter((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 2 && box.right > td.getBoundingClientRect().right - 100;
+    }).map((el) => `${td.dataset.label}: ${el.textContent.slice(0, 30)}`)));
+  check(!wrong.length, `values in the label column: ${wrong.join(" | ")}`);
+};
+/** A publication that was not confirmed: its own text, the hold of the panel, and nothing sent twice. */
+const publicationUnknown = async (page) => {
+  let posts = 0;
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.route("**/api/config/publications", (r) => { posts += 1; return r.fulfill({ status: 503, json: { code: "PUBLICATION_OUTCOME_UNKNOWN" } }); });
+  const publish = async () => {
+    await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).click();
+    await page.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
+  };
+  await page.getByRole("checkbox", { name: "انتخاب برای انتشار" }).check();
+  await publish();
+  await page.locator('[data-command-hold="review"]').waitFor();
+  await page.getByText("نتیجهٔ انتشار تأیید نشد").waitFor();
+  await publish();
+  await page.getByText("این درخواست ارسال نشد").waitFor();
+  check(posts === 1, `one publication before the confirmation, got ${posts}`);
+};
+/** Another page of the panel does not lift an unknown outcome; it leads back to the page that can. */
+const unknownElsewhere = async (page) => {
+  const { server, send } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
+  await send();
+  await page.locator('[data-command-hold="review"]').waitFor();
+  await page.locator('main a[href="/marketplace/competitions"]').click();
+  await page.waitForURL(/\/marketplace\/competitions$/);
+  const box = page.locator('[data-command-hold="unknown"]');
+  await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
+  check((await box.getByRole("button").count()) === 0, "no way to confirm the outcome from another page");
+  check((await box.getByRole("link", { name: "رفتن به همان صفحه" }).getAttribute("href")) === MARKET_FORM.route, "a link to the page of the command");
+  check(server.sent === 1, "one command");
+};
+/** The identity provider refused the operator: not an expiry, so the text goes and sign-in opens. */
+const operatorRefused = async (page) => {
+  const { server, send } = await commandForm(page, MARKET_FORM, (s, json) => { s.signedIn = false; return json(401, { code: "OPERATOR_TOKEN_INVALID" }); });
+  await page.context().clearCookies();
+  await send();
+  await page.waitForURL(/\/login\?session=refused$/);
+  await page.getByText("سامانهٔ هویت نشست شما را دیگر نپذیرفت.").waitFor();
+  check(server.sent === 1, "one command");
+};
+/** The command never left the panel: said so, and the page stays usable. */
+const notSent = async (page) => {
+  const { reason, send } = await commandForm(page, MARKET_FORM, (_s, json) => json(503, { code: "MARKET_COMMAND_UNAVAILABLE" }));
+  await send();
+  await page.getByRole("alert").getByText("ارتباط با سرویس بازار برقرار نیست. تغییری انجام نشد.").waitFor();
+  check((await reason.inputValue()) === TYPED && (await page.locator("[data-command-hold]").count()) === 0, "the page to stay usable");
+};
+
+/** The session ran out while the operator was away; coming back to the page finds it, before any command. */
+const awayTooLong = async (page, form) => {
+  const tools = await commandForm(page, form, (_s, json) => json(200, {}));
+  const account = await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username);
+  tools.server.signedIn = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await tools.notice("signed_out", 0);
+  await recordsHidden(page);
+  check(!(await page.locator("body").innerText()).includes(account), "no signed-in account on an ended session");
+  await tools.send();
+  await tools.notice("signed_out", 0);
+  return tools;
+};
+const idleHeld = (form) => async (page) => { await awayTooLong(page, form); };
+const idleResumed = (form) => async (page) => {
+  const { server, send, notice, reason } = await awayTooLong(page, form);
+  const reads = server.reads;
+  await signInAgain(page, server);
+  const box = await notice("review", 0);
+  check(server.reads > reads, "the state to be read again");
+  check((await page.locator(RECORDS).count()) > 0, "the records to be shown again");
+  await box.getByRole("button", { name: "بررسی کردم" }).press("Enter");
+  await box.waitFor({ state: "detached" });
+  check(server.sent === 0 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
+  await send();
+  await page.waitForFunction(() => !document.querySelector("textarea")?.value);
+  check(server.sent === 1, "exactly one command after the confirmation");
+};
+/** The right was withdrawn while the operator was away: the text goes with it. */
+const idleLostRight = async (page) => {
+  const { server, reason } = await awayTooLong(page, MARKET_FORM);
+  server.denied = true;
+  await signInAgain(page, server);
+  await reason.waitFor({ state: "detached" });
+  check(server.sent === 0, "no command");
+};
+/** Nothing typed: an ended session still goes to sign-in at once. */
+const idleWithoutText = async (page) => {
+  const { server, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  await reason.fill("");
+  server.signedIn = false;
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForURL(/\/login$/);
+};
+/** Signing out in one tab drops the text of the other open tabs. */
+const signedOutElsewhere = async (page) => {
+  const { server } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  const other = await page.context().newPage();
+  await other.route("**/api/auth/*", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === "/api/auth/logout") {
+      server.signedIn = false;
+      await page.context().clearCookies();
+      return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    }
+    if (!server.signedIn) return r.fulfill({ status: 401, contentType: "application/json", body: '{"code":"UNAUTHORIZED"}' });
+    return r.fallback();
+  });
+  await other.goto(`${BASE}/`, { waitUntil: "networkidle" });
+  await other.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/login$/);
+  await other.close();
+  server.signedIn = true;
+  await page.request.get(`${BASE}/api/auth/review-enter`, { maxRedirects: 0 }); // the synthetic sign-in, in the same cookie store
+  const reason = await reopenForm(page, server);
+  check((await reason.inputValue()) === "" && server.sent === 0, "no text after a sign-out in another tab");
+};
+
+/** The right was withdrawn: its own message, no hold, and the text goes with the right. */
+const denied = async (page) => {
+  const { server, send, reason } = await commandForm(page, MARKET_FORM, (s, json) => { s.denied = true; return json(403, { code: "FORBIDDEN" }); });
+  await send();
+  await page.getByRole("alert").getByText("مجوز این عملیات برای حساب شما ثبت نشده است.").waitFor();
+  await reason.waitFor({ state: "detached" });
+  check((await page.locator("[data-command-hold]").count()) === 0 && server.sent === 1, "a denial not to be treated as a lost session");
+};
+
+/** The target service answers 401 while the Admin session is fine. */
+const serviceRefusal = async (page) => {
+  const { send, reason } = await commandForm(page, MARKET_FORM, (_s, json) => json(401, { code: "OPERATOR_TOKEN_INVALID" }));
+  await send();
+  await page.getByRole("alert").getByText("سرویس مقصد این درخواست را نپذیرفت و درخواست ثبت نشد. نشست شما همچنان معتبر است.").waitFor();
+  check((await reason.inputValue()) === TYPED && (await page.locator("[data-command-hold]").count()) === 0, "the page to stay usable");
+};
+
+/** Another account signs in: the first operator's text must not be shown to it. */
+const switchedAccount = async (page) => {
+  const { server, send, notice } = await commandForm(page, MARKET_FORM, endSession);
+  await send();
+  await notice("signed_out", 1);
+  await page.evaluate(() => { window.firstOperatorPage = true; });
+  server.username = "another.synthetic";
+  const left = page.waitForURL((url) => url.pathname === "/");
+  await signInAgain(page, server);
+  await left;
+  check(!(await page.evaluate(() => window.firstOperatorPage)), "a full load that drops the first operator's memory");
+  const reason = await reopenForm(page, server);
+  check((await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username)) === server.username, "the other account to be signed in");
+  check((await reason.inputValue()) === "" && server.sent === 1, "an empty form for the other account");
+};
+
+/** Explicit sign-out from a held page drops the text and the hold. */
+const signedOut = async (page) => {
+  const { server, send, notice } = await commandForm(page, MARKET_FORM, (s, _json, r) => { s.failReads = true; return r.abort(); });
+  await send();
+  await notice("unknown", 1);
+  server.failReads = false;
+  await page.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/login$/);
+  server.signedIn = true;
+  await admin(MARKET_FORM.route)(page);
+  check((await page.getByLabel(/^دلیل/).inputValue()) === "" && (await page.locator("[data-command-hold]").count()) === 0, "no text and no hold after sign-out");
+};
+
+/** The panel session ended but the identity provider did not confirm: never shown as a full sign-out. */
+const signOutUnconfirmed = async (page) => {
+  const { server } = await commandForm(page, MARKET_FORM, (_s, json) => json(200, {}));
+  server.identityProviderSignedOut = false;
+  await page.getByRole("button", { name: "خروج", exact: true }).click();
+  await page.getByText("سامانهٔ هویت پایان نشست خود را تأیید نکرد").waitFor();
+  check(server.sent === 0, "no command");
+};
+
+/**
+ * The low-emphasis button beside a decision (UX-19) must be readable in every state. The disabled
+ * state is exempt from the WCAG ratio; it only has to differ from its background.
+ */
+const cancelButton = async (page) => {
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const { send } = await commandForm(page, KYC_FORM, async (_s, json) => { await waiting; return json(200, {}); });
+  await page.getByRole("button", { name: KYC_FORM.send[0], exact: true }).click();
+  const cancel = page.getByRole("button", { name: "انصراف", exact: true });
+  const readable = async (state, least = 4.5) => {
+    const ratio = await cancel.evaluate((el) => window.textContrast(el));
+    check(ratio >= least, `a readable cancel button (${state}), got ${ratio?.toFixed(2)}`);
+  };
+  await page.mouse.move(0, 0);
+  await readable("default");
+  await cancel.hover();
+  await readable("hover");
+  await page.mouse.down();
+  await readable("active");
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await page.getByRole("button", { name: KYC_FORM.send[1], exact: true }).focus();
+  await page.keyboard.press("Tab");
+  check(await cancel.evaluate((el) => el === document.activeElement && getComputedStyle(el).outlineStyle !== "none"), "a visible keyboard focus on the cancel button");
+  await readable("focus");
+  await page.getByRole("button", { name: KYC_FORM.send[1], exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll("button:disabled")].some((el) => el.innerText.trim() === "انصراف"));
+  await readable("disabled", 1.5);
+  release();
+  await cancel.waitFor({ state: "detached" });
+  await page.getByLabel(/^دلیل/).fill(TYPED);
+  await page.getByRole("button", { name: KYC_FORM.send[0], exact: true }).click();
+  await cancel.waitFor();
+};
+
+const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
+const competitionTab = (name) => async (page) => {
+  await admin(COMPETITION)(page);
+  await page.getByRole("tab", { name }).click();
+};
+const invoices = async (page) => {
+  await competitionTab(/^صورت‌حساب‌ها/)(page);
+  const shown = await page.getByRole("table").innerText();
+  for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
+};
+
+/** A blank registration step: every message under its field, and the focus on the first one. */
+const blankRegistration = (lang, choices, first) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  for (const choice of choices) {
+    const group = page.locator('[role="group"][aria-labelledby="reg-question"]');
+    check((await group.locator("#reg-question").innerText()).trim() !== "", "a question above the choices");
+    await group.getByRole("button").nth(choice).click();
+  }
+  await page.locator('button[type="submit"]').click();
+  await page.waitForFunction((id) => document.activeElement?.id === id, first);
+  const invalid = await page.locator('form [aria-invalid="true"]').count();
+  check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
+};
+
+// ---- Main forms after the session ended. Every answer is SIMULATED; no identity service runs. ----
+const OPPORTUNITY = "00000000-0000-4000-8000-0000000007c1";
+const DRAFT_TITLE = "Sample title that must not be lost";
+const words = {
+  fa: { signIn: "ورود در برگهٔ تازه", resume: "وارد شدم، ادامه", confirm: "بررسی کردم", offer: "ثبت پیشنهاد" },
+  en: { signIn: "Sign in in a new tab", resume: "I have signed in, continue", confirm: "I have checked it", offer: "Submit offer" },
+};
+const simulatedCompetition = (ruleVersion) => ({
+  opportunityId: OPPORTUNITY, title: "Synthetic competition", priceUnit: "USD/t", quantityUnit: "t", mode: "auction", divisible: true,
+  transactionCurrency: "USD", basePrice: "100", priceStep: "1", maxPriceStep: null, quantityCap: "500", minimumQuantity: "10", quantityStep: "10",
+  priceWeight: "70", quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null, fullCompletionRequired: false,
+  startTime: new Date(Date.now() - 3_600_000).toISOString(), endTime: new Date(Date.now() + 86_400_000).toISOString(), withdrawalDeadline: null,
+  ruleVersion, status: "open", outcomeReason: null, activeOfferCount: 0, viewerIsOrganizer: false, viewerCanParticipate: true,
+  complianceRequired: false, viewerComplianceComplete: null, serverTime: new Date().toISOString(),
+});
+const simulatedAccount = (id) => ({
+  userAccountId: id, email: `${id}@example.test`, accountCategory: "non_iranian_individual", registrationLifecycle: "active_restricted",
+  emailVerified: true, passwordSet: true, limitedDashboard: true, verificationRequired: true, participationBlocked: true,
+  mobile: { recorded: false, e164Masked: null, ownershipMatchStatus: "not_checked", accessVerified: false, manuallyVerified: false, smsDeliverySupported: null, usableForRecovery: false },
+  verificationCases: [], visualKyc: "not_submitted", passportRecorded: false, nextSteps: [],
+  providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
+});
+
+async function mainForm(page, lang, route, reads = () => null) {
+  const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
+  await page.route("**/api/v1/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (pathname === "/api/v1/auth/logout") { server.signedIn = false; return json(200, {}); }
+    if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
+    if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
+    if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    if (r.request().method() !== "GET") {
+      const body = r.request().postDataJSON();
+      server.commands.push({ ...body, key: r.request().headers()["idempotency-key"] });
+      if (server.answer === "rules") return json(422, { code: "RULES_NOT_ACCEPTED", message: "synthetic", details: { ruleVersion: server.ruleVersion } });
+      if (server.answer !== "lost") {
+        server.offer = {
+          versionId: "00000000-0000-4000-8000-0000000007d1", versionNo: 1, unitPrice: body.unitPrice, quantity: body.quantity, allOrNothing: false,
+          minAcceptableQuantity: null, submissionTime: new Date().toISOString(), registrationNumber: "SYN-1", automatic: false, effective: true,
+        };
+      }
+      if (server.answer !== "accept") return r.abort();
+      return json(200, { status: "accepted", versionNo: 1, registrationNumber: "SYN-1", submissionTime: new Date().toISOString(), rank: 1 });
+    }
+    if (server.failReads) return json(503, { code: "UNAVAILABLE" });
+    if (server.denied) return json(403, { code: "FORBIDDEN" });
+    const read = reads(pathname);
+    if (read) return json(200, read);
+    if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
+    if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
+    if (pathname.endsWith("/my-offer")) {
+      const mine = server.offer && { offerId: "00000000-0000-4000-8000-0000000007e1", status: "active", alias: "P-1", rank: 1, exitReason: null, exitedAt: null, currentVersionId: server.offer.versionId };
+      return json(200, { offer: mine, automaticBidding: null, versions: server.offer ? [server.offer] : [], rejections: [] });
+    }
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return json(200, simulatedCompetition(server.ruleVersion));
+    return json(503, { code: "UNAVAILABLE" });
+  });
+  await page.goto(`${BASE}${lang === "en" ? "/en" : ""}${route}`, { waitUntil: "load" });
+  // The account is read after hydration, so typing before this would not reach the form.
+  await page.waitForFunction(() => document.body.textContent.includes("account-one@example.test"));
+  const { signIn, resume, confirm } = words[lang];
+  const hold = (phase) => page.locator(`[data-session-hold="${phase}"]`);
+  /** `online` makes the page read its session at once, as a return to the tab does after 15 seconds. */
+  const readSession = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const held = async (phase, field, value) => {
+    await hold(phase).waitFor();
+    await page.waitForFunction((p) => document.activeElement?.getAttribute("data-session-hold") === p, phase);
+    check((await field.inputValue()) === value, "the typed text to be kept");
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+    check(!stored.includes(value) && !stored.includes(encodeURIComponent(value)), "no typed text outside component memory");
+    check((await page.evaluate(async () => (await indexedDB.databases()).length)) === 0, "no IndexedDB database");
+  };
+  return { server, signIn, resume, confirm, hold, readSession, held };
+}
+
+const typedDraft = async (page, lang) => {
+  const form = await mainForm(page, lang, "/opportunities/new");
+  const title = page.locator("#f-title");
+  await title.fill(DRAFT_TITLE);
+  return { ...form, title };
+};
+/** Expiry found by a read: the draft form stays, says so, and offers sign-in in a new tab. */
+const draftHeld = (lang) => async (page) => {
+  const f = await typedDraft(page, lang);
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  check((await page.getByRole("link", { name: f.signIn }).getAttribute("target")) === "_blank", "sign-in in a new tab");
+  await page.getByRole("button", { name: f.resume }).click();
+  await page.locator('[data-session-hold="ended"] [role="alert"] p').nth(2).waitFor(); // still not signed in
+  check(f.server.commands.length === 0, "no command");
+};
+const draftResumed = (lang) => async (page) => {
+  const f = await typedDraft(page, lang);
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  Object.assign(f.server, { signedIn: true, failReads: true });
+  await page.getByRole("button", { name: f.resume }).click();
+  await page.locator('[data-session-hold="ended"] [role="alert"] p').nth(2).waitFor(); // signed in, state not read
+  f.server.failReads = false;
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.held("review", f.title, DRAFT_TITLE);
+  await page.getByRole("button", { name: f.confirm }).click();
+  await f.hold("review").waitFor({ state: "detached" });
+  check((await f.title.inputValue()) === DRAFT_TITLE, "the typed text to be kept");
+  check(f.server.commands.length === 0, "nothing sent without the user");
+};
+/** Another account signed in: the form starts again empty. */
+const draftOtherAccount = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  Object.assign(f.server, { signedIn: true, account: "account-two" });
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.hold("ended").waitFor({ state: "detached" });
+  check((await f.title.inputValue()) === "", "no text of the other account");
+};
+/** An explicit sign-out in another tab removes the text at once and asks nothing. */
+const draftSignedOutElsewhere = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  const other = await page.context().newPage();
+  await other.route("**/api/**", (r) => r.abort());
+  await other.goto(`${BASE}/auth/support`);
+  await other.evaluate(() => { const c = new BroadcastChannel("hamsu-main-sign-out"); c.postMessage(null); });
+  await page.waitForURL(/\/auth\/login\?logged_out=1/);
+  await other.close();
+};
+/** Signing out from the held page itself drops the text, also for the next sign-in. */
+const draftSignedOut = async (page) => {
+  const f = await typedDraft(page, "fa");
+  f.server.signedIn = false;
+  await f.readSession();
+  await f.held("ended", f.title, DRAFT_TITLE);
+  await page.locator('[class*="accountButton"]').click();
+  await page.locator('[class*="accountButton"] + div').getByRole("button", { name: "خروج", exact: true }).click();
+  await page.waitForURL(/\/auth\/login\?logged_out=1/);
+  f.server.signedIn = true;
+  await page.goto(`${BASE}/opportunities/new`, { waitUntil: "load" });
+  await page.waitForFunction(() => document.body.textContent.includes("account-one@example.test"));
+  check((await f.title.inputValue()) === "" && (await page.locator("[data-session-hold]").count()) === 0, "no text and no hold after sign-out");
+};
+/** The step row at every phone and tablet width: no overflow, no overlap, whole numbers, full touch targets. */
+const draftSteps = (lang) => async (page) => {
+  await mainForm(page, lang, "/opportunities/new");
+  const { height } = page.viewportSize();
+  const { width: chosen } = page.viewportSize();
+  for (const width of [320, 344, 360, 361, 375, 390, 412, 430, 480, 481, 540, 600, 767, 768, 900, 1024, 1180, 1181, 1440, chosen]) {
+    await page.setViewportSize({ width, height });
+    const steps = await page.locator('ol:has(button[aria-current="step"]) button').evaluateAll((els) => els.map((el) => {
+      const box = (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }; };
+      return { button: box(el), number: box(el.querySelector('span[aria-hidden="true"]')) };
+    }));
+    check(steps.length === 6, `six stages at ${width}`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `no sideways scrolling at ${width}`);
+    for (const { button, number } of steps) {
+      check(button.width >= 43.5 && button.height >= 43.5, `a full touch target at ${width}, got ${button.width}x${button.height}`);
+      check(number.left >= button.left - 0.5 && number.right <= button.right + 0.5, `the number inside its stage at ${width}`);
+      check(button.left >= 0 && button.right <= width, `the stage inside the page at ${width}`);
+    }
+    const row = steps.map((s) => s.button).sort((a, b) => a.left - b.left);
+    check(row.every((b, i) => i === 0 || b.left >= row[i - 1].right), `stages that do not overlap at ${width}`);
+  }
+};
+const filledOffer = async (page, lang) => {
+  const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
+  const price = page.locator("#offer-price");
+  await price.fill("123");
+  await page.locator("#offer-quantity").fill("100");
+  await page.locator("#offer-rules").check();
+  return { ...f, price, send: page.getByRole("button", { name: words[lang].offer, exact: true }) };
+};
+/** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
+const offerRevoked = async (page) => {
+  const f = await filledOffer(page, "fa");
+  f.server.signedIn = false;
+  await f.send.click();
+  await f.held("ended", f.price, "123");
+  Object.assign(f.server, { signedIn: true, denied: true });
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.price.waitFor({ state: "detached" });
+  check(f.server.commands.length === 0, "no offer after the right was withdrawn");
+};
+/** The rules changed meanwhile: said as such, not as an offer that was judged and refused. */
+const offerRulesChanged = (lang) => async (page) => {
+  const f = await filledOffer(page, lang);
+  Object.assign(f.server, { answer: "rules", ruleVersion: "2" });
+  await f.send.click();
+  await page.locator("form").getByRole("alert").getByText(lang === "fa" ? "قواعد رقابت تغییر کرده است." : "The competition rules changed.").waitFor();
+  check((await f.price.inputValue()) === "123" && f.server.commands.length === 1, "the text kept and one command");
+  // The page reads the new version by itself; the consent to the old one must not count for it.
+  await page.waitForFunction(() => !document.querySelector("#offer-rules").checked);
+  check((await f.price.inputValue()) === "123" && (await f.send.isDisabled()), "no offer before a consent to the new rules");
+  await page.locator("#offer-rules").check();
+  f.server.answer = "accept";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  const versions = f.server.commands.map((c) => c.acceptedRuleVersion);
+  check(versions.join() === "1,2", `each offer to carry the version that was ticked, got ${versions}`);
+};
+/** No answer and nothing recorded: the state is read, the text stays, and a repeat carries the same key. */
+const offerLost = async (page) => {
+  const f = await filledOffer(page, "fa");
+  f.server.answer = "lost";
+  await f.send.dblclick();
+  await page.locator('form [role="alert"]').waitFor();
+  await page.waitForFunction(() => ![...document.querySelectorAll("form button[type=submit]")].some((b) => b.disabled));
+  check((await f.price.inputValue()) === "123" && f.server.commands.length === 1, "the text kept and one command");
+  await page.waitForTimeout(500);
+  check(f.server.commands.length === 1, "no automatic repeat");
+  f.server.answer = "accept";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  const keys = f.server.commands.map((c) => c.key);
+  check(keys.length === 2 && keys[0] && keys[0] === keys[1], "a repeat by the user with the same idempotency key");
+};
+/** No answer, but the offer was recorded: the page shows it instead of inviting a second one. */
+const offerLostRecorded = async (page) => {
+  const f = await filledOffer(page, "fa");
+  f.server.answer = "lost-recorded";
+  await f.send.click();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  await page.locator('[aria-labelledby="position-title"]').getByText(/[۱1][۲2][۳3]/).first().waitFor();
+  check(f.server.commands.length === 1, "one command");
+};
+/** An offer refused by an ended session: sent once only, by the user, after the review. */
+const offerHeld = (lang, finish) => async (page) => {
+  const f = await filledOffer(page, lang);
+  const { price, send } = f;
+  f.server.signedIn = false;
+  await send.click();
+  await f.held("ended", price, "123");
+  f.server.signedIn = true; // signed in again in another tab; the page has not been reviewed
+  await send.click();
+  await page.waitForTimeout(300);
+  check(f.server.commands.length === 0, "no offer from a held page");
+  if (!finish) return;
+  await page.getByRole("button", { name: f.resume }).click();
+  await f.held("review", price, "123");
+  check(f.server.commands.length === 0, "no automatic replay");
+  await page.getByRole("button", { name: f.confirm }).click();
+  await send.dblclick();
+  await page.waitForFunction(() => document.querySelector("#offer-price")?.value === "");
+  check(f.server.commands.length === 1 && f.server.commands[0].unitPrice === "123", "one offer, sent by the user");
+};
+/** Identity data is never kept: the verification page goes to sign-in. */
+const identityNotKept = async (page) => {
+  const f = await mainForm(page, "fa", "/verification");
+  await page.locator("#passport-number").fill("SYNTHETIC1");
+  f.server.signedIn = false;
+  await f.readSession();
+  await page.waitForURL(/\/auth\/login\?expired=1/);
+};
+
+/** Someone who is not signed in opens a protected page: asked to sign in, never told that a session ended. */
+const signedOutVisit = (lang, route) => async (page) => {
+  await page.route("**/api/v1/**", (r) => r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
+  const prefix = lang === "en" ? "/en" : "";
+  await page.goto(`${BASE}${prefix}${route}`, { waitUntil: "load" });
+  await page.waitForURL(new RegExp(`${prefix}/auth/login\\?expired=0$`));
+  await page.getByText(lang === "fa" ? "برای دیدن این صفحه وارد شوید" : "Sign in to see this page").waitFor();
+  check(!/پایان رسید|has ended/.test(await page.locator("body").innerText()), "no claim that a session ended");
+  await page.evaluate(() => document.fonts.ready);
+};
+/** An address that does not exist: the page's language, one heading and a way back. */
+const notFound = (lang) => async (page) => {
+  const prefix = lang === "en" ? "/en" : "";
+  const answer = await page.goto(`${BASE}${prefix}/no-such-page`, { waitUntil: "networkidle" });
+  check(answer.status() === 404, `status 404, got ${answer.status()}`);
+  await page.getByRole("heading", { level: 1, name: lang === "fa" ? "این صفحه پیدا نشد" : "Page not found" }).waitFor();
+  const home = page.locator("section a");
+  check((await home.getAttribute("href")) === (prefix || "/"), "a link to the home page of this language");
+  await home.hover();
+  await painted(page);
+  check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
+};
+
+// ---- The read-only marketplace of an ordinary build (Decision D-195). Every answer is SIMULATED. ----
+const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+const listed = (n, over) => ({
+  opportunityId: `00000000-0000-4000-8000-0000000008c${n}`, state: "Active", title: `Synthetic opportunity ${n}`, mode: "auction", divisible: true,
+  transactionCurrency: "USD", priceUnit: "USD/t", quantityUnit: "t", quantityCap: "500", minimumQuantity: "10", quantityStep: "10", basePrice: "100",
+  priceStep: "1", maxPriceStep: null, priceWeight: "70", quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null,
+  fullCompletionRequired: false, automaticExtensionEnabled: false, startTime: at(-1), endTime: at(24), withdrawalDeadline: null, ruleVersion: "1",
+  parametersLockedAt: null, publishedAt: at(-48), isRemainder: false, parentOpportunityId: null, closureReason: null, viewerIsOrganizer: false, ...over,
+});
+const LISTED = [listed(1), listed(2, { state: "Published", mode: "tender", startTime: at(24), endTime: at(48) }), listed(3, { viewerIsOrganizer: true })];
+const MINE = [
+  listed(4, { state: "Draft", viewerIsOrganizer: true, rowVersion: "1", publishedAt: null }),
+  listed(5, { viewerIsOrganizer: true, rowVersion: "1" }),
+];
+const offered = (n, over) => ({
+  offerId: `00000000-0000-4000-8000-0000000008e${n}`, opportunityId: LISTED[0].opportunityId, title: `Synthetic opportunity ${n}`, priceUnit: "USD/t",
+  quantityUnit: "t", withdrawalDeadline: null, status: "active", mode: "auction", transactionCurrency: "USD", unitPrice: "123", quantity: "20", versionNo: 1,
+  rank: 1, startTime: at(-1), endTime: at(24), competitionPhase: "open", competitionOutcome: null, allocation: null, updatedAt: at(-1), ...over,
+});
+const OFFERED = [offered(1), offered(2, {
+  endTime: at(-0.5), competitionPhase: "closed",
+  allocation: { allocationId: "00000000-0000-4000-8000-0000000008f1", status: "provisional", quantity: "20", reserveInvitation: false, reservationExpiresAt: at(12), confirmedAt: null },
+})];
+const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page) => {
+  const pageOf = (items) => ({ items: empty ? [] : items, nextCursor: null, serverTime: at(0) });
+  const { server } = await mainForm(page, lang, route, (pathname) => {
+    if (failed && pathname.endsWith(failed)) return null; // answered with 503
+    if (pathname === "/api/v1/opportunities") return pageOf(LISTED);
+    if (pathname === "/api/v1/opportunities/mine") return pageOf(MINE);
+    if (pathname === "/api/v1/offers") return pageOf(OFFERED);
+    if (pathname.endsWith("/documents")) return { items: [] };
+    return [...LISTED, ...MINE].find((item) => pathname === `/api/v1/opportunities/${item.opportunityId}`) ?? null;
+  });
+  await page.getByText(lang === "fa" ? "بازار فعلاً فقط برای مشاهده است" : "The marketplace is view-only for now").waitFor();
+  await page.waitForFunction(() => !document.querySelector('main [class*="skeleton"]'));
+  check((await page.locator("main").first().innerText()).includes("Synthetic opportunity") !== empty, "the records, or an empty state");
+  if (failed) await page.locator("#documents").getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
+  const links = await page.locator("main a[href]").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+  check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
+  check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
+  const text = await page.locator("main").first().innerText();
+  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|پاسخ به تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Answer allocation/;
+  check(!action.test(text), "no invitation to an action");
+  for (const closed of ["/opportunities/new", `/market/${LISTED[0].opportunityId}/compete`]) {
+    const answer = await page.request.get(`${BASE}${lang === "en" ? "/en" : ""}${closed}`);
+    check(answer.status() === 404, `${closed} to answer 404, got ${answer.status()}`);
+  }
+  check((await page.locator('nav a[href$="/market"], nav a[href$="/opportunities"], nav a[href$="/offers"]').count()) >= (page.viewportSize().width >= 1280 ? 3 : 0), "the three menu entries");
+  check(server.commands.length === 0, "no command");
+};
+
+const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
+const SURFACES = {
+  "main-public": () => [
+    ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
+    ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
+  ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
+    both("not-found", notFound), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
+      .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
+    [
+      ["market-list-empty", readOnlyMarket("fa", "/market", true), DEEP_WIDTHS], ["market-my-opportunities-empty", readOnlyMarket("fa", "/opportunities", true), DEEP_WIDTHS],
+      ["market-my-offers-empty", readOnlyMarket("en", "/offers", true), DEEP_WIDTHS],
+      ["market-documents-failed", readOnlyMarket("fa", `/market/${LISTED[0].opportunityId}`, false, "/documents"), DEEP_WIDTHS],
+      ["market-draft-edit", readOnlyMarket("fa", `/opportunities/${MINE[0].opportunityId}?edit=1`), DEEP_WIDTHS],
+    ],
+    [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],
+  ),
+  "main-forms": () => [
+    ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
+    ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
+    ...both("draft-held", draftHeld),
+    ...both("offer-held", (lang) => offerHeld(lang, false)),
+    ...[
+      ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
+      ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
+      ["draft-signed-out-elsewhere", draftSignedOutElsewhere], ["offer-resumed-fa", offerHeld("fa", true)],
+      ["offer-resumed-en", offerHeld("en", true)], ["identity-not-kept", identityNotKept],
+    ].map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("draft-steps", draftSteps).map(([name, go]) => [name, go, new Set([390])]),
+  ],
+  "main-review": () => [
+    ...both("dashboard", dashboard),
+    ...["loading", "empty", "partial"].map((data) => [`dashboard-${data}-fa`, review("", "fa", data)]),
+    ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["verification", "/verification"]]
+      .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
+    ...both("finance", finance),
+    ["finance-detail-fa", financeDetail("fa", /INV-1405-1000000/, "INV-1405-1000000", "شماره صورتحساب")],
+    ["finance-detail-en", financeDetail("en", /INV-1405-1000000/, "INV-1405-1000000", "Invoice number")],
+    ["finance-unnumbered-fa", financeDetail("fa", /بدون شماره/, "00000000-0000-4000-8000-000000000a01", "شناسه صورتحساب")],
+    ["market-empty-fa", review("#M02", "fa", "empty")],
+  ],
+  "admin-review": () => [
+    ["login", open("/login")],
+    ["dashboard", admin("/")], ["parties", admin("/identity/parties")], ["kyc-queues", admin("/identity/kyc/queues")],
+    ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
+    ["market-opportunities", admin("/marketplace/opportunities?state=all")],
+    ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
+    ["market-opportunities-filtered", filteredOpportunities],
+    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
+    ["kyc-cancel-button", cancelButton],
+    ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
+    ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
+    ["command-resent-market", resumed(MARKET_FORM, true), DEEP_WIDTHS], ["command-resent-kyc", resumed(KYC_FORM, true), DEEP_WIDTHS],
+    ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
+    ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
+    ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts],
+    ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
+    ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
+    ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
+    ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],
+    ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
+    ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
+    ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
+    ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
+    ["email-delivery", admin("/communications/registration-email-delivery")],
+    ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
+  ],
+};
+if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
+
+/**
+ * Contrast of an element's text against the colours painted behind it, or null when a background
+ * image or an unknown colour format makes the arithmetic unreliable. Runs in the browser.
+ */
+function textContrast(el) {
+  const rgba = (value) => {
+    const parts = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null;
+    return parts && [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  };
+  const over = (top, back, alpha) => back.map((c, i) => top[i] * alpha + c * (1 - alpha));
+  const light = (color) => {
+    const [r, g, b] = color.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const chain = [];
+  for (let node = el; node; node = node.parentElement) chain.unshift(getComputedStyle(node));
+  let back = [255, 255, 255];
+  let faded = null; // what lies behind the outermost translucent element, and its opacity
+  for (const style of chain) {
+    const color = rgba(style.backgroundColor);
+    if (!color || style.backgroundImage !== "none") return null;
+    if (!faded && Number(style.opacity) < 1) faded = { back, opacity: Number(style.opacity) };
+    back = over(color, back, color[3]);
+  }
+  const color = rgba(chain.at(-1).color);
+  if (!color) return null;
+  let text = over(color, back, color[3]);
+  if (faded) [text, back] = [text, back].map((c) => over(c, faded.back, faded.opacity));
+  const [a, b] = [light(text), light(back)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** Facts read from the rendered page. Runs in the browser. */
+function measure() {
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  };
+  const name = (el) => (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40);
+  const root = document.documentElement;
+  const small = [...document.querySelectorAll("a[href], button, select, input:not([type=hidden]), summary")]
+    // Links inside a sentence are exempt from the target-size rule; a labelled choice control uses its label.
+    .filter((el) => visible(el) && !el.closest(".visually-hidden") && !(el.tagName === "A" && getComputedStyle(el).display === "inline"))
+    .map((el) => {
+      const box = (["checkbox", "radio"].includes(el.type) && el.closest("label")) || el;
+      const r = box.getBoundingClientRect();
+      return { name: name(box), width: Math.round(r.width), height: Math.round(r.height) };
+    })
+    .filter((t) => t.height < 44 || t.width < 44);
+  // axe reports text in exactly the colour of its background as "incomplete", not as a violation.
+  const lowContrast = [];
+  for (const el of document.querySelectorAll("button, button *, a[href], a[href] *")) {
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!own || !visible(el) || el.closest(".visually-hidden, :disabled")) continue;
+    const ratio = window.textContrast(el);
+    if (ratio !== null && ratio < 4.5) lowContrast.push({ name: name(el), ratio: Number(ratio.toFixed(2)) });
+  }
+  const tiny = new Set();
+  for (const el of document.querySelectorAll("body *")) {
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (own && visible(el) && parseFloat(getComputedStyle(el).fontSize) < 12) tiny.add(`${getComputedStyle(el).fontSize} ${name(el)}`);
+  }
+  return {
+    overflow: Math.max(0, root.scrollWidth - root.clientWidth),
+    smallTargets: small,
+    lowContrast,
+    textBelow12px: [...tiny],
+    headings1: [...document.querySelectorAll("h1")].filter((el) => el.checkVisibility()).length,
+    wordmarks: [...document.images].filter((i) => /\/brand\/.*Logo/.test(i.src) && visible(i)).length,
+    lang: root.lang, dir: root.dir,
+  };
+}
+
+/**
+ * The focused element: does it show its focus, and is it covered (a sticky header or footer)? Its own
+ * outline or shadow counts, or the outline of a frame around it, but a frame only when that outline
+ * is absent without the focus. Runs in the browser.
+ */
+function focusState() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const outlined = (node) => { const s = getComputedStyle(node); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; };
+  let box = outlined(el) ? el : null;
+  if (!box) {
+    for (let node = el.parentElement, i = 0; node && i < 3 && !box; node = node.parentElement, i += 1) if (outlined(node)) box = node;
+    if (box) {
+      el.blur();
+      const permanent = outlined(box);
+      el.focus({ preventScroll: true });
+      if (permanent || !outlined(box)) box = null;
+    }
+  }
+  /** The outline against what is painted just outside the element, whoever paints it; null on an image or gradient. */
+  const outlineContrast = (node) => {
+    const rgba = (value) => { const p = /^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null; return p && [p[0], p[1], p[2], p[3] ?? 1]; };
+    const light = (c) => { const [x, y, z] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
+    const b = node.getBoundingClientRect();
+    const at = [[b.left - 4, (b.top + b.bottom) / 2], [b.right + 4, (b.top + b.bottom) / 2], [(b.left + b.right) / 2, b.top - 4], [(b.left + b.right) / 2, b.bottom + 4]]
+      .find(([x, y]) => x > 0 && y > 0 && x < innerWidth && y < innerHeight);
+    const ring = rgba(getComputedStyle(node).outlineColor);
+    if (!at || !ring) return null;
+    let back = [255, 255, 255];
+    for (const layer of document.elementsFromPoint(...at).reverse()) {
+      const style = getComputedStyle(layer);
+      const color = rgba(style.backgroundColor);
+      if (!color || style.backgroundImage !== "none" || layer.tagName === "IMG") return null;
+      back = back.map((c, i) => color[i] * color[3] + c * (1 - color[3]));
+    }
+    const [x, y] = [light(ring.slice(0, 3)), light(back)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const contrast = box ? outlineContrast(box) : null;
+  const r = el.getBoundingClientRect();
+  const label = el.closest("label") ?? el.labels?.[0] ?? null;
+  // A reveal or calendar button inside the same field is not a cover; anything fixed or sticky is.
+  const besideInField = (hit) => el.matches("input") && el.parentElement.contains(hit) && !["fixed", "sticky"].includes(getComputedStyle(hit).position);
+  const points = [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.8], [0.9, 0.8]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y])
+    .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+  const free = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (el.contains(hit) || hit.contains(el) || label?.contains(hit) || besideInField(hit)); });
+  const seen = r.width <= 1 || r.height <= 1 || el.closest(".visually-hidden") ? null : points.length === 0 ? "none" : free.length === 0 ? "none" : free.length < points.length ? "part" : "all";
+  return {
+    name: (el.getAttribute("aria-label") || el.innerText || el.id || el.tagName).trim().slice(0, 40),
+    shown: Boolean(box) || getComputedStyle(el).boxShadow !== "none",
+    contrast: contrast === null ? null : Number(contrast.toFixed(2)),
+    seen,
+    by: points.map(([x, y]) => document.elementFromPoint(x, y)).filter((hit) => hit && !el.contains(hit) && !hit.contains(el)).map((hit) => `${hit.tagName}.${hit.className}`.slice(0, 60))[0] ?? null,
+  };
+}
+
+/** Tabs through the page and back: the order, stops without a clear indicator (WCAG 2.4.7, 1.4.11) and covered stops (2.4.11). */
+async function focusStops(page) {
+  const focusOrder = [];
+  const focusWithoutIndicator = [];
+  const focusContrastUnsure = [];
+  const focusCovered = [];
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press(key);
+      await painted(page);
+      const stop = await page.evaluate(focusState);
+      if (!stop) break;
+      if (key === "Tab") {
+        focusOrder.push(stop.name);
+        if (stop.shown && stop.contrast === null) focusContrastUnsure.push(stop.name);
+        if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) focusWithoutIndicator.push(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
+      }
+      if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen, by: stop.by });
+    }
+  }
+  return { focusOrder, focusWithoutIndicator, focusContrastUnsure, focusCovered };
+}
+
+/**
+ * Target size while the page is scrolled. A sticky header always slides over some content, so each
+ * target axe reports there is scrolled into view and checked again: what is still too small or
+ * covered is a defect. Both lists are recorded. Runs in the browser.
+ */
+async function scrolledTargets() {
+  const options = { runOnly: { type: "rule", values: ["target-size"] } };
+  const passing = new Set();
+  const defects = new Set();
+  const end = document.documentElement.scrollHeight - innerHeight;
+  if (end < 40) return { scrolled: false, passing: [], defects: [] };
+  for (const part of [0.15, 0.4, 0.7, 1]) {
+    scrollTo(0, end * part);
+    const run = await window.axe.run(document, options);
+    for (const node of run.violations.flatMap((v) => v.nodes)) {
+      const name = node.target.join(" ");
+      document.querySelector(node.target[0])?.scrollIntoView({ block: "nearest" });
+      const again = await window.axe.run(document, options);
+      (again.violations.some((v) => v.nodes.some((n) => n.target.join(" ") === name)) ? defects : passing).add(name);
+      scrollTo(0, end * part);
+    }
+  }
+  scrollTo(0, 0);
+  return { scrolled: true, passing: [...passing], defects: [...defects] };
+}
+
+mkdirSync(OUT, { recursive: true });
+const browser = await chromium.launch();
+const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
+const total = queue.length;
+if (!total) throw new Error(`no scenario named ${ONLY}`);
+const results = [];
+
+/** Keyboard focus kept as a picture, for a person to judge: dark and light sections, and controls near a bottom bar. */
+const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=1', walkthrough: '[role="tab"][aria-selected="true"]', question: "summary >> nth=0", footer: "footer a >> nth=1" };
+const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
+async function focusPictures(page, name, width) {
+  for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
+    await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
+    await painted(page);
+    await page.screenshot({ path: `${OUT}/${name}-${width}-focus-${part}.png` });
+  }
+}
+
+/** What the page asked for and where it went, so that a failure in CI can be explained afterwards. */
+function follow(page) {
+  const started = Date.now();
+  const events = [];
+  const pending = new Map();
+  const where = (url) => url.replace(BASE, "").slice(0, 120);
+  const note = (what) => { events.push(`${Date.now() - started}ms ${what}`); if (events.length > 120) events.shift(); };
+  page.on("request", (r) => { pending.set(r, `${r.method()} ${r.resourceType()} ${where(r.url())}`); note(`request ${pending.get(r)}`); });
+  page.on("requestfinished", (r) => { note(`finished ${pending.get(r)}`); pending.delete(r); });
+  page.on("requestfailed", (r) => { note(`failed ${pending.get(r)} ${r.failure()?.errorText}`); pending.delete(r); });
+  page.on("framenavigated", (f) => note(`navigated ${where(f.url())}`));
+  page.on("domcontentloaded", () => note("domcontentloaded"));
+  page.on("load", () => note("load"));
+  return () => ({ at: where(page.url()), pending: [...pending.values()], events });
+}
+
+async function capture({ name, go, width }) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
+  await context.addInitScript(`window.textContrast = ${textContrast}`);
+  const page = await context.newPage();
+  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
+  const trail = follow(page);
+  page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
+  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
+  if (SURFACE === "admin-review") {
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") return route.fallback();
+      const response = await route.fetch({ maxRedirects: 0 });
+      return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": ADMIN_CSP, "x-frame-options": "DENY" } });
+    });
+  }
+  try {
+    await go(page);
+    if (REPEAT > 1) {
+      result.captured = true;
+      await context.close();
+      results.push(result);
+      return;
+    }
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
+    await painted(page);
+    await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
+      await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
+    }
+    await page.evaluate(() => scrollTo(0, 0));
+    // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
+    if (width <= 768) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      result.coarsePointer = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+    }
+    Object.assign(result, await page.evaluate(measure));
+    if (DEEP_WIDTHS.has(width)) {
+      await page.addScriptTag({ path: AXE });
+      const axe = await page.evaluate(async () => {
+        const run = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
+        const brief = (v) => ({ id: v.id, impact: v.impact, count: v.nodes.length, sample: v.nodes[0].target.join(" "), why: v.nodes[0].failureSummary.slice(0, 240) });
+        const unsure = run.incomplete.filter((v) => v.id === "color-contrast").flatMap((v) => v.nodes)
+          .map((n) => ({ target: n.target.join(" "), reason: n.any[0]?.data?.messageKey ?? null }));
+        return { violations: run.violations.map(brief), unsure };
+      });
+      result.axe = axe.violations;
+      result.axeContrastUnsure = axe.unsure;
+      result.scrolledTargets = await page.evaluate(scrolledTargets);
+      Object.assign(result, await focusStops(page));
+      await focusPictures(page, name, width);
+    }
+    result.captured = true;
+  } catch (error) {
+    result.error = String(error.message || error).split("\n")[0];
+    result.failure = { message: String(error.message || error).slice(0, 1200), stack: String(error.stack || "").split("\n").filter((l) => l.includes("ux-audit.mjs")).slice(0, 6), ...trail() };
+    console.log(`FAILURE ${name} ${width}\n${JSON.stringify(result.failure, null, 1)}`);
+  }
+  await context.close();
+  results.push(result);
+}
+await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await capture(queue.shift()); }));
+await browser.close();
+
+results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
+const failed = results.filter((r) => !r.captured);
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
+for (const r of results) {
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | | | |`); continue; }
+  const phone = r.width <= 768; // the 44px target is required on touch layouts
+  const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
+  if (REPEAT > 1) continue; // nothing was measured
+  if (r.overflow || (phone && r.smallTargets.length) || r.textBelow12px.length || r.wordmarks > 1 || r.axe?.length || r.lowContrast.length || r.focusWithoutIndicator?.length || r.focusCovered?.length || r.scrolledTargets?.defects.length || r.pageErrors.length || r.cspViolations.length)
+    lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.focusCovered?.length ?? ""} | ${r.scrolledTargets?.defects.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
+}
+writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
+console.log(lines.join("\n"));
+process.exit(failed.length ? 1 : 0);

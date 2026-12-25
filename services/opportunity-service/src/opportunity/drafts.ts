@@ -251,6 +251,13 @@ export function submissionProblems(row: OpportunityRow): Problem[] {
   if (qmin.gt(qcap)) problems.push({ field: "minimumQuantity", code: "ABOVE_QUANTITY_CAP" });
   // §2.3: an indivisible offer must cover the whole quantity, so the cap itself must be a valid quantity.
   if (!row.divisible && !onQuantityGrid(qcap)) problems.push({ field: "quantityCap", code: "CAP_OFF_QUANTITY_GRID" });
+  // §3.3, §12.3: the organizer's allocation conditions exist only for a divisible opportunity.
+  if (!row.divisible) {
+    if (row.min_allocation_quantity !== null) problems.push({ field: "minAllocationQuantity", code: "DIVISIBLE_ONLY" });
+    if (row.min_total_allocation !== null) problems.push({ field: "minTotalAllocation", code: "DIVISIBLE_ONLY" });
+    if (row.max_winner_count !== null) problems.push({ field: "maxWinnerCount", code: "DIVISIBLE_ONLY" });
+    if (row.full_completion_required) problems.push({ field: "fullCompletionRequired", code: "DIVISIBLE_ONLY" });
+  }
   const maxStep = fromNumeric(row.max_price_step);
   if (maxStep) {
     if (row.competition_mode !== "auction") problems.push({ field: "maxPriceStep", code: "AUCTION_ONLY" });
