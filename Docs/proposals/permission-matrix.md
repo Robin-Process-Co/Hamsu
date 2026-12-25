@@ -2,7 +2,7 @@
 
 **Status: for owner review.** This document registers nothing, grants nothing and approves nothing. Runtime authority comes only from the code catalog, never from this text.
 
-Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-187 in PR #65.
+Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-190 in PR #65.
 
 | Part | Content | Permissions |
 |---|---|---|
@@ -12,9 +12,9 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 ## How to read it
 
-- **Every role in the column "Proposed role" is a proposal.** No role exists in the platform today; permissions are granted one by one.
+- **Every role in the column "Proposed role" is a proposal.** No role exists in the platform today; permissions are granted one by one. The model for roles is approved (D-190, `rbac.md` §12.1); which roles exist and who holds them is set by the Super Admin in the Panel.
 - **Backend check** names where a request is refused without the permission. "Admin and X" means that the Admin backend checks the operator's present right and service X checks the permission again, together with the identity of the operator.
-- **Super Admin:** "default today" are the 14 rights of `rbac.md` §15. "D-186; not in code yet" means that D-186 lets the Super Admin use the right once it is approved and registered, and that the code does not do so yet.
+- **Super Admin:** "default today" are the 14 rights of `rbac.md` §15. "D-189; not in code yet" means that the Super Admin has the right without a grant once it is approved and registered, and that the code does not do so yet. For everyone else a right still needs a role or a grant.
 - No permission follows from another one, from a role title or from a wildcard.
 - The Super Admin never trades. A person never approves their own work, whatever rights they hold.
 
@@ -45,19 +45,19 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
 |---|---|---|---|---|---|---|---|---|---|
 | `opportunity:cancel` | Cancel an opportunity, with a reason | any organizer's opportunity | D-075 | Admin and opportunity | yes | default today | Marketplace officer | reason required | on `main`, tested; no grant interface |
-| `catalog:view` | Read the catalog and its history | reference data | D-149 | Admin and opportunity | yes | D-186; not in code yet | Catalog editor, Catalog publisher | read only | on `main`, tested |
-| `catalog:manage` | Edit categories, products and template drafts | reference data | D-149 | Admin and opportunity | yes | D-186; not in code yet | Catalog editor | none beyond D-150 | on `main`, tested |
-| `catalog:publish` | Publish a template version | one template version | D-149, D-150 | Admin and opportunity | yes | D-186; not in code yet | Catalog publisher | nobody publishes a draft they created or edited | on `main`, tested |
-| `opportunity_document:review` | Read and approve or reject organizer documents | organizer documents of one opportunity | D-149 | Admin and opportunity | yes | D-186; not in code yet | Marketplace officer | participant evidence is not included, see part D | on `main`, tested |
+| `catalog:view` | Read the catalog and its history | reference data | D-149 | Admin and opportunity | yes | D-189; not in code yet | Catalog editor, Catalog publisher | read only | on `main`, tested |
+| `catalog:manage` | Edit categories, products and template drafts | reference data | D-149 | Admin and opportunity | yes | D-189; not in code yet | Catalog editor | none beyond D-150 | on `main`, tested |
+| `catalog:publish` | Publish a template version | one template version | D-149, D-150 | Admin and opportunity | yes | D-189; not in code yet | Catalog publisher | nobody publishes a draft they created or edited | on `main`, tested |
+| `opportunity_document:review` | Read and approve or reject organizer documents | organizer documents of one opportunity | D-149 | Admin and opportunity | yes | D-189; not in code yet | Marketplace officer | participant evidence is not included, see part D | on `main`, tested |
 
 ### Operational configuration
 
 | Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
 |---|---|---|---|---|---|---|---|---|---|
-| `config:view` | Read settings, drafts, versions and history | all settings | D-154 | Admin and config | yes | D-186; not in code yet | Configuration author, approver, publisher | read only | on `main`, tested |
-| `config:manage` | Write, submit and withdraw drafts | all settings | D-154 | Admin; config validates | yes | D-186; not in code yet | Configuration author | cannot approve own draft (D-153) | on `main`, tested |
-| `config:approve` | Approve or reject a draft | one draft | D-154 | Admin | yes | D-186; not in code yet | Configuration approver | never one's own draft; no exception for the first publication | on `main`, tested |
-| `config:publish` | Publish approved drafts as a version | one version | D-154 | Admin and config | yes | D-186; not in code yet | Configuration publisher | needs a valid approval; whether the publisher must be a third person is open | on `main`, tested |
+| `config:view` | Read settings, drafts, versions and history | all settings | D-154 | Admin and config | yes | D-189; not in code yet | Configuration author, approver, publisher | read only | on `main`, tested |
+| `config:manage` | Write, submit and withdraw drafts | all settings | D-154 | Admin; config validates | yes | D-189; not in code yet | Configuration author | cannot approve own draft (D-153) | on `main`, tested |
+| `config:approve` | Approve or reject a draft | one draft | D-154 | Admin | yes | D-189; not in code yet | Configuration approver | never one's own draft; no exception for the first publication | on `main`, tested |
+| `config:publish` | Publish approved drafts as a version | one version | D-154 | Admin and config | yes | D-189; not in code yet | Configuration publisher | needs a valid approval; whether the publisher must be a third person is open | on `main`, tested |
 
 ### Finance and audit
 
@@ -74,26 +74,26 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 | Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
 |---|---|---|---|---|---|---|---|---|---|
-| `communications:view` | Read incidents, recipients, routes, templates, providers | all; contacts masked | D-173 | Admin and notification | yes | D-186; not in code yet | Communications manager | read only | draft PRs, tested |
-| `communications:recipients_manage` | Manage contacts and groups | organizational contacts; full value never returned | D-173 | Admin and notification | yes | D-186; not in code yet | Communications manager | single-use confirmation of the operator | draft PRs, tested |
-| `communications:templates_manage` | Write template drafts | templates | D-173 | Admin and notification | yes | D-186; not in code yet | Template author | none | draft PRs, tested |
-| `communications:templates_publish` | Publish a template | one revision | D-173 | Admin and notification | yes | D-186; not in code yet | Template publisher | never a revision one has written | draft PRs, tested |
-| `communications:channels_manage` | Routes, provider selection, sender, balance | platform routes | D-173 | Admin and notification | yes | D-186; not in code yet | Technical administrator | does not include provider credentials | draft PRs, tested |
-| `communications:delivery_view` | Read delivery records | masked recipients | D-173 | Admin and notification | yes | D-186; not in code yet | Communications manager, Support lead | read only | draft PRs, tested |
-| `communications:delivery_retry` | Send again by hand | none today | D-173 | always refused | yes | D-186; not in code yet | none until a retry policy exists | should not be grantable before that | registered, no effect |
-| `support:view` | Read assigned tickets | tickets assigned to the operator | D-173 | Admin and notification | yes | D-186; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
-| `support:handle` | Answer and change status | assigned tickets | D-173 | Admin and notification | yes | D-186; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
-| `support:assign` | Assign tickets | unassigned tickets: reference, status and targets only | D-173 | Admin and notification | yes | D-186; not in code yet | Support lead | none | draft PRs, tested |
-| `support:manage` | Priority, category and support policy | tickets; policy versions | D-173 | Admin and notification | yes | D-186; not in code yet | Support lead | author of a policy does not publish it | draft PRs, tested |
-| `support:reports_view` | Read totals | numbers only | D-173 | Admin and notification | yes | D-186; not in code yet | Support lead | no ticket content | draft PRs, tested |
+| `communications:view` | Read incidents, recipients, routes, templates, providers | all; contacts masked | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager | read only | draft PRs, tested |
+| `communications:recipients_manage` | Manage contacts and groups | organizational contacts; full value never returned | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager | single-use confirmation of the operator | draft PRs, tested |
+| `communications:templates_manage` | Write template drafts | templates | D-173 | Admin and notification | yes | D-189; not in code yet | Template author | none | draft PRs, tested |
+| `communications:templates_publish` | Publish a template | one revision | D-173 | Admin and notification | yes | D-189; not in code yet | Template publisher | never a revision one has written | draft PRs, tested |
+| `communications:channels_manage` | Routes, provider selection, sender, balance | platform routes | D-173 | Admin and notification | yes | D-189; not in code yet | Technical administrator | does not include provider credentials | draft PRs, tested |
+| `communications:delivery_view` | Read delivery records | masked recipients | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager, Support lead | read only | draft PRs, tested |
+| `communications:delivery_retry` | Send again by hand | none today | D-173 | always refused | yes | D-189; not in code yet | none until a retry policy exists | should not be grantable before that | registered, no effect |
+| `support:view` | Read assigned tickets | tickets assigned to the operator | D-173 | Admin and notification | yes | D-189; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
+| `support:handle` | Answer and change status | assigned tickets | D-173 | Admin and notification | yes | D-189; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
+| `support:assign` | Assign tickets | unassigned tickets: reference, status and targets only | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | none | draft PRs, tested |
+| `support:manage` | Priority, category and support policy | tickets; policy versions | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | author of a policy does not publish it | draft PRs, tested |
+| `support:reports_view` | Read totals | numbers only | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | no ticket content | draft PRs, tested |
 
 ### Finance: name approved, registration to follow without grants (D-185)
 
 | Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
 |---|---|---|---|---|---|---|---|---|---|
-| `invoice:view` | Read fee invoices | all invoices; confidential fields of D-179 excluded | D-179, D-185 | planned: contract | no | D-186; not in code yet | Finance officer, Auditor | read only | not registered, not built |
-| `payment_correction:view` | Read corrections with reason and operator | all corrections | D-179, D-185 | planned: contract | no | D-186; not in code yet | Finance officer, Auditor | does not follow from `payment:confirm` | not registered, not built |
-| `competition_hold:view` | Read held competitions | held competitions | D-179, D-185 | planned: competition | no | D-186; not in code yet | Marketplace officer | no release or override | not registered, not built |
+| `invoice:view` | Read fee invoices | all invoices; confidential fields of D-179 excluded | D-179, D-185 | planned: contract | no | D-189; not in code yet | Finance officer, Auditor | read only | not registered, not built |
+| `payment_correction:view` | Read corrections with reason and operator | all corrections | D-179, D-185 | planned: contract | no | D-189; not in code yet | Finance officer, Auditor | does not follow from `payment:confirm` | not registered, not built |
+| `competition_hold:view` | Read held competitions | held competitions | D-179, D-185 | planned: competition | no | D-189; not in code yet | Marketplace officer | no release or override | not registered, not built |
 
 ## C. Proposed, not approved
 
@@ -115,18 +115,24 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `identity:policy:prepare` | Prepare an identity policy | one policy | none | none | no | none | to be decided | a second person approves | named in PR #45 documents only |
 | `identity:policy:approve` | Approve an identity policy | one policy | none | none | no | none | to be decided | never one's own draft | named in PR #45 documents only |
 
-## D. Open questions for the owner
+## D. Questions for the owner
 
-1. **Roles.** Are the proposed roles right, and who holds them?
-2. **Who manages roles:** only the Super Admin, or also others under a right of its own?
-3. **Who approves the Super Admin's own changes of access** while there is one administrator?
-4. **Does assignment through a role count as the explicit grant** that D-149 and D-154 require? The recommendation is yes: it is audited, visible and revocable.
-5. **May rights without a grant interface today** (for example `kyc:decide`, `payment:confirm`) be part of a role?
-6. **Participant evidence.** D-149 leaves open whether it belongs to `opportunity_document:review`. The recommendation is a separate right, because the documents are confidential between competitors.
-7. **Publisher of a configuration:** must this be a person other than author and approver?
-8. **Part C:** which of these rights are approved, and under which name?
-9. **Support operations on identities** (D-124) still have no permission names.
-10. **Backup and recovery** (D-187) needs four rights, described in `backup-restore-design.md` §8.
+### Answered (D-189, D-190)
+
+| Question | Answer |
+|---|---|
+| Who manages roles | Only the Super Admin, for now |
+| Does assignment through a role count as a grant | Yes, for everyone except the Super Admin, who needs none |
+| May a role contain rights that have no grant interface today | Yes, every approved permission; exclusive Super Admin operations are not permissions and stay out |
+| Which roles exist and who holds them | Set in the Panel, not in the code. The column "Proposed role" is a suggestion |
+
+### Open
+
+1. **Part C:** which of these rights are approved, and under which name?
+2. **Participant evidence.** D-149 leaves open whether it belongs to `opportunity_document:review`. The recommendation is a separate right, because the documents are confidential between competitors.
+3. **Publisher of a configuration** (OD-011): must this be a person other than author and approver?
+4. **Support operations on identities** (D-124) still have no permission names.
+5. **Backup and recovery** (D-187) needs four rights, described in `backup-restore-design.md` §8.
 
 ## E. Authority that is deliberately not a permission
 
@@ -138,6 +144,8 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | Reading one's own invoices, notifications and tickets | Session of the customer in the Main application |
 
 ## F. Rules for roles
+
+The model is `rbac.md` §12.1.
 
 - A role starts empty. The introduction of roles converts no existing grant.
 - The effective rights of a person show their source: default, direct grant or role.

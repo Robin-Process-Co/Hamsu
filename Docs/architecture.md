@@ -154,7 +154,7 @@ When one service needs another service's data:
 
 The baseline uses email lookup as an example: the notification service may query the identity API or maintain an event-derived local copy. It also mentions replication of infrequently changing role data, while reserving synchronous checks for real-time authorization needs.
 
-Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement.
+Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement. For Admin operators, Decision D-190 settles this: rights are resolved from the Admin database on every request, no session or token carries them, and a failed resolution refuses the request (`rbac.md` §12.1; roles are not implemented yet).
 
 ## 3. Communication and event contracts
 

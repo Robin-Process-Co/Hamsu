@@ -110,7 +110,7 @@ These names appear as support-role or component labels in the sources. They do n
 
 ### `custom_role_creation`
 
-Provide the custom-role management component operated by `super_admin`, using granular permissions and default deny.
+Provide the custom-role management component operated by `super_admin`, using granular permissions and default deny. **Decisions D-189, D-190:** only the Super Admin manages roles; roles are configured without a code change, an operator can hold several, and the effect is shown before it is saved. The model is `rbac.md` §12.1. It is not implemented yet.
 
 Under Decision D-005, this component must be able to grant or revoke the final payment-evidence confirmation permission on custom roles. Built-in holders of that permission are `super_admin` and `finance`. Screen access alone does not grant confirmation without the permission.
 
