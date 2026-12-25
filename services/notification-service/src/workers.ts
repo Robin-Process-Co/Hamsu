@@ -4,7 +4,7 @@ import { parseSyncAlert } from "./alerts/contract";
 import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
-import { magfaSms } from "./delivery/magfa";
+import { reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
 import { beat } from "./ops/status";
@@ -33,7 +33,6 @@ export function startWorkers(): () => Promise<void> {
     (err) => logInfo("notification-service", "alert_consumer_unavailable", { error: String(err.message).slice(0, 200) }),
   );
 
-  const providers = { sms: magfaSms, email: smtpEmail };
   let cleanedAt = 0;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -49,7 +48,8 @@ export function startWorkers(): () => Promise<void> {
   const tick = async () => {
     // Delivery first. The heartbeat says that delivery ran, so it is not written when it failed.
     await step("delivery", async () => {
-      await dispatchDue(providers);
+      // Read on every pass: a change in the Admin Panel applies without a restart.
+      await dispatchDue({ sms: await selectedSms(), email: smtpEmail });
       await beat("delivery");
     });
     await step("reminders", sendDueReminders);
@@ -65,11 +65,23 @@ export function startWorkers(): () => Promise<void> {
     timer.unref();
   };
   running = tick();
+  // Delivery reports are read on their own timer: a slow provider never delays a send.
+  let reportTimer: NodeJS.Timeout | undefined;
+  let reading: Promise<void> = Promise.resolve();
+  const reports = async () => {
+    await step("delivery_reports", () => reconcileSms());
+    if (stopped) return;
+    reportTimer = setTimeout(() => { reading = reports(); }, DISPATCH_EVERY_MS);
+    reportTimer.unref();
+  };
+  reading = reports();
   return async () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(reportTimer);
     await stopConsumer();
     // A send in progress finishes, so that its outcome is recorded.
     await running;
+    await reading;
   };
 }

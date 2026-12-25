@@ -264,11 +264,13 @@ KYC, KYB and authentication belong to identity-service; D-139 and D-140, with th
 
 ### 3A.3 Magfa adapter (built against a local fake; off by default; never called live)
 
+With credentials delivered, the balance inquiry and delivery-report reads reach the provider even while sending is off; neither sends a message.
+
 `delivery/magfa.ts`, behind `ChannelProvider` of notification-service, plain HTTPS with the runtime's `fetch`: no new dependency. The OTP path of identity-service is not touched.
 
 | Topic | Rule |
 |---|---|
-| configuration | `MAGFA_SMS_ENABLED=true` and `MAGFA_SETTINGS_FILE`: JSON `domain`, `username`, `password` (service password), `sender`, delivered from Vault (path and delivery not provisioned); anything missing → `unavailable` |
+| configuration | credentials (`domain`, `username`, service `password`) in the file `MAGFA_SETTINGS_FILE`, delivered from Vault (not provisioned yet); sender line, enable and default held by the Admin Panel (`sms_provider`); `MAGFA_SMS_ENABLED=true` is the deployment switch, which the Panel cannot override. Anything missing → `unavailable` |
 | caller id | numeric `uid` derived from the message key (first 52 bits of SHA-256): the same after a restart, nothing to store |
 | accepted | request and message `status` 0 with an `id`; keep the id. Acceptance is not delivery |
 | refused | a well-formed non-zero `status`, or no connection made (name not resolved, refused). Like every refusal, retried within the 5 attempts of D-077 |
@@ -277,7 +279,7 @@ KYC, KYB and authentication belong to identity-service; D-139 and D-140, with th
 | delivery reports | poll `statuses` within 24 hours of sending: 1 → delivered; 2, 16 → not delivered; 8 → in transit; 0 → no change; -1 → no more polling, stays unreported |
 | logs | provider code and our ids only; never number, text, credentials or `Authorization` |
 
-The adapter `report` maps lookup and delivery status; nothing calls it yet: the poller and its migration are not built. Failover between providers stays off until a policy is approved.
+The worker asks `report` for accepted and unknown records, at most every 5 minutes within 24 hours of sending, and keeps the answer in `delivery_state`; after that an unconfirmed accepted record is `unreported`. It never sends. `GET /balance` is an audited operator inquiry. There is no failover and no fallback to another provider.
 
 ### 3A.4 Acceptance and testing
 
@@ -298,7 +300,7 @@ From `proposals/external-verification-and-messaging.md` on branch `docs/external
 | Topic | Proposal |
 |---|---|
 | two lanes | authentication codes (identity-service: fixed template, no retry after a timeout, its own limits, code and text never stored) stay apart from operational messages (notification-service); notifications must not exhaust the code budget. Magfa for authentication codes needs an owner decision |
-| primary provider | owner-chosen configuration, not code. A switch only after `refused` or `unavailable`, never after `unknown`, and never the same code twice. Automatic provider failover is not decided |
+| primary provider | **Magfa is the default** (owner decision 2026-12-25; D-171 amendment). Enable and default are set in the Admin Panel. No automatic failover |
 | credentials | one Vault path per provider, check-and-set writes, write-only Admin fields, version history without values, separate managing and reading roles, audit of every change. Managing them needs permission keys that do not exist |
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path (§3) |
@@ -324,7 +326,7 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 | 1 | proposed subjects and English texts of §2A | approve or edit | nothing proposed is publishable |
 | 2 | a text for a critical outage with unknown restriction | approve the proposed one | no 900 s message; warning, reminder, recovery go |
 | 3 | the two group names and routing rules of §2A (members are chosen later in the Panel) | approve | proposals only |
-| 4 | SMS provider priority and failover (documents reviewed, §3A) | no automatic failover | SMS unavailable |
+| 4 | SMS failover (Magfa is the default, decided 2026-12-25; documents reviewed, §3A) | no automatic failover | SMS unavailable |
 | 5 | closing rule for resolved tickets; who grants organization ticket access | — | routes closed |
 
 Closed or moved: permission holders and recipients (assigned in the Panel), monitoring (Agent1), rotation baseline (approved) and custody (infrastructure and security), backup retention (Agent1), categories, hours and SLA (configured in the Panel).

@@ -206,6 +206,16 @@ for (const width of WIDTHS) {
         await must(page.getByText("کاربر دیگری باید منتشر کند"));
         if (!(await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).isDisabled())) throw new Error("own draft publishable");
       }
+      if (section === "delivery") {
+        // The filter follows the state shown: a reported failure is found, a delivered SMS is not under "accepted".
+        const list = page.locator('[aria-label="ارسال‌ها"]');
+        await page.getByLabel("وضعیت", { exact: true }).selectOption("undelivered");
+        await must(list.getByText("تحویل نشد", { exact: true }));
+        if ((await list.locator("tbody tr").count()) !== 1) throw new Error("reported failure filter wrong");
+        await page.getByLabel("وضعیت", { exact: true }).selectOption("accepted");
+        if (await list.getByText("تحویل‌شده", { exact: true }).count()) throw new Error("a delivered message listed as accepted");
+        await page.getByLabel("وضعیت", { exact: true }).selectOption("");
+      }
       if (section === "templates") {
         await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
         await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
@@ -243,6 +253,48 @@ for (const width of WIDTHS) {
         await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گروه" }));
         await page.getByRole("button", { name: "غیرفعال‌سازی گروه", exact: true }).click();
         await must(page.getByRole("button", { name: "فعال‌سازی «گروه نمونه»" }));
+      }
+    });
+  }
+
+  // SMS provider page: the states the independent review asked for, one picture each.
+  for (const [slug, state] of [
+    ["not-configured", "تنظیم نشده"], ["configured-off", "تنظیم شده، ارسال خاموش"],
+    ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["saved", "تنظیم شده، ارسال خاموش"], ["confirm", "کلید سرور روشن"], ["no-permission", ""],
+  ]) {
+    await step(`admin-sms-providers-${slug}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await must(page.getByText("ارسال پیامک اعلان‌ها خاموش است.", { exact: false }));
+      // The review switches are at the foot, which the review badge may cover: used from script.
+      if (slug === "no-permission") {
+        await page.locator("[data-review-keys] label").filter({ hasText: "communications:channels_manage" }).locator("input").evaluate((e) => e.click());
+        await must(page.getByText("برای تغییر، مجوز", { exact: false }));
+        if (await page.getByRole("button", { name: "ثبت تنظیمات" }).count()) throw new Error("save shown without the key");
+        return;
+      }
+      await page.locator("[data-review-states] label").filter({ hasText: state }).locator("input").evaluate((e) => e.click());
+      await must(page.getByText(slug === "not-configured" ? "تنظیم نشده" : "تنظیم شده", { exact: true }).first());
+      const line = await page.getByLabel("خط فرستندهٔ مگفا").inputValue();
+      if (line !== (slug === "not-configured" ? "" : "3000000000")) throw new Error("sender field does not follow the data");
+      if (slug === "refused" || slug === "unknown") {
+        await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
+        await must(page.getByText(slug === "refused" ? "ثبت نشد." : "نتیجهٔ ثبت مشخص نیست.", { exact: false }));
+        const save = page.getByRole("button", { name: "ثبت تنظیمات" });
+        if (!(await save.isDisabled())) throw new Error("save open before the state was read again");
+        await page.getByRole("button", { name: "خواندن وضعیت فعلی" }).click();
+        await must(page.getByText("وضعیت فعلی:", { exact: false }));
+        if (await save.isDisabled()) throw new Error("save still closed after the read");
+      }
+      if (slug === "confirm") {
+        await page.getByLabel("فعال در پنل").evaluate((e) => e.click());
+        await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
+        await must(page.getByRole("alertdialog", { name: "فعال‌سازی ارسال" }));
+        if (!(await page.getByLabel("فعال در پنل").isDisabled())) throw new Error("form open under the confirmation");
+      }
+      if (slug === "saved") {
+        await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
+        await must(page.getByRole("status").filter({ hasText: "ثبت شد." }));
       }
     });
   }
