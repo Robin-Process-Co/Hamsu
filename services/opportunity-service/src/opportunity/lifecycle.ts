@@ -122,12 +122,22 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
  * version then in force is bound to the opportunity (Decision D-069); later configuration
  * versions do not change it.
  */
+export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
+
 export async function runActivation(job: Job, workerId: string): Promise<void> {
   await withTransaction(async (db) => {
     const row = await loadOpportunity(db, job.aggregateId!, true);
     if (!row || row.state !== "Published") return finishJob(db, job, workerId);
     const now = await dbNow(db);
     if (now.getTime() < row.start_time!.getTime()) throw new Error("Activation job ran before the scheduled start");
+    // Decision D-155 binds the fee conditions at publication. A record published before that
+    // binding existed has none. It is not activated and no fee conditions are invented for it:
+    // it stays `Published`, the refusal is recorded once, and the job ends (nothing here can
+    // change on a retry). It stays restricted until an authorized resolution.
+    if (!row.fee_conditions) {
+      await recordHistory(db, row.opportunity_id, row.state, row.state, SYSTEM, ACTIVATION_REFUSED_NO_FEE_CONDITIONS);
+      return finishJob(db, job, workerId);
+    }
     // Decision D-157: no activation on configuration that was not confirmed recently. The job
     // stays pending and runs again after synchronization recovers.
     await requireSynchronizedConfig(db);
