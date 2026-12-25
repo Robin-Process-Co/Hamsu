@@ -10,7 +10,7 @@
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { confidential } from "./ux-evidence-check.mjs";
+import { confidential, confidentialIn } from "./ux-evidence-check.mjs";
 
 const require = createRequire(path.resolve("frontend/package.json"));
 const { chromium } = require("playwright");
@@ -1061,7 +1061,11 @@ async function scrolledTargets() {
 }
 
 mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch();
+// No name but the loopback resolves, also for a redirect or a socket that a route handler does not see.
+const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"] });
+const elsewhere = (url) => /^(https?|wss?):$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname);
+/** The log and the summary of a run are public, like its files: a text that looks like real data is withheld. */
+const publicText = (text) => { const kinds = confidential(text); return kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : text; };
 const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
 const total = queue.length;
 if (!total) throw new Error(`no scenario named ${ONLY}`);
@@ -1114,28 +1118,32 @@ async function within(ms, work, what) {
 }
 
 async function capture({ name, go, width }) {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
-  await context.addInitScript(`window.textContrast = ${textContrast}`);
+  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [], pictures: [] };
   // Nothing outside this machine answers a page, so no real record can reach a picture.
   const outside = new Set();
-  await context.route((url) => /^https?:$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname), (route) => {
-    outside.add(new URL(route.request().url()).hostname);
-    return route.abort();
-  });
-  const page = await context.newPage();
-  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [], pictures: [] };
-  const trail = follow(page);
-  page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
-  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
-  if (SURFACE === "admin-review") {
+  let context;
+  let page;
+  let trail = () => ({});
+  const open = async () => {
+    context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
+    await context.addInitScript(`window.textContrast = ${textContrast}`);
+    context.on("request", (r) => { const url = new URL(r.url()); if (elsewhere(url)) outside.add(url.hostname); });
+    await context.route(elsewhere, (route) => route.abort());
+    page = await context.newPage();
+    trail = follow(page);
+    page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
+    page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
+    if (SURFACE !== "admin-review") return;
     await page.route("**/*", async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
+      if (route.request().resourceType() !== "document" || elsewhere(new URL(route.request().url()))) return route.fallback();
       const response = await route.fetch({ maxRedirects: 0 });
       return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": ADMIN_CSP, "x-frame-options": "DENY" } });
     });
-  }
-  let step = "the scenario";
+  };
+  let step = "opening the page";
   const run = async () => {
+    await open();
+    step = "the scenario";
     await go(page);
     if (REPEAT > 1) return;
     step = "the pictures";
@@ -1182,25 +1190,27 @@ async function capture({ name, go, width }) {
   } catch (error) {
     result.error = String(error.message || error).split("\n")[0];
     result.failure = { message: String(error.message || error).slice(0, 1200), stack: String(error.stack || "").split("\n").filter((l) => l.includes("ux-audit.mjs")).slice(0, 6), ...trail() };
-    console.log(`FAILURE ${name} ${width}\n${JSON.stringify(result.failure, null, 1)}`);
+    const kinds = confidentialIn(result.failure);
+    console.log(`FAILURE ${name} ${width}\n${kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : JSON.stringify(result.failure, null, 1)}`);
+    if (step === "opening the page") queue.length = 0; // the browser itself does not answer, so every other page would wait as long
   }
   try {
-    await within(STUCK_MS, context.close(), () => "closing the page");
+    if (context) await within(STUCK_MS, context.close(), () => "closing the page");
   } catch (error) {
     result.captured = false;
     result.error ??= String(error.message);
-    console.log(`FAILURE ${name} ${width}: ${error.message}`);
+    console.log(`FAILURE ${name} ${width}: ${publicText(String(error.message))}`);
   }
   results.push(result);
 }
 await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await capture(queue.shift()); }));
-await within(STUCK_MS, browser.close(), () => "closing the browser").catch((error) => { console.log(`FAILURE ${error.message}`); process.exitCode = 1; });
+await within(STUCK_MS, browser.close(), () => "closing the browser").catch((error) => { console.log(`FAILURE ${publicText(String(error.message))}`); process.exitCode = 1; });
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
-const failed = results.filter((r) => !r.captured);
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
+const captured = results.filter((r) => r.captured).length; // a page that was never opened has no result and is missing here
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${captured}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
-  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | | | |`); continue; }
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${publicText(r.error)} | | | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
   if (REPEAT > 1) continue; // nothing was measured
@@ -1208,6 +1218,7 @@ for (const r of results) {
     lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.focusCovered?.length ?? ""} | ${r.scrolledTargets?.defects.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
-console.log(lines.join("\n"));
-process.exit(failed.length || process.exitCode ? 1 : 0);
+const summary = lines.map((line, i) => (i < 6 ? line : publicText(line))).join("\n");
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+console.log(summary);
+process.exit(captured < total || process.exitCode ? 1 : 0);
