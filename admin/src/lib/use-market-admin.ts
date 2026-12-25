@@ -92,7 +92,8 @@ export function useMarketLoad<T>(path: string | null): {
       latest.current += 1;
     };
   }, [path, tick]);
-  // Data already on the page is dropped only on a definite answer; dropping it would unmount the forms.
+  // A held page keeps its data, and so its forms, unless the resource is refused or gone. Any failed
+  // read proves nothing about the command, so the page stays held.
   useHoldRefresh(async () => {
     if (path === null) return true;
     const read = ++latest.current;
@@ -104,13 +105,10 @@ export function useMarketLoad<T>(path: string | null): {
       setError(null);
       return true;
     }
-    if (result.status !== 403 && result.status !== 404) {
-      if (data === null && result.status !== 401) setError(result.message);
-      return false;
-    }
-    setData(null);
-    setError(result.message);
-    return true;
+    const gone = result.status === 403 || result.status === 404;
+    if (gone) setData(null);
+    if (gone || (data === null && result.status !== 401)) setError(result.message);
+    return false;
   });
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { data, loading, error, reload };

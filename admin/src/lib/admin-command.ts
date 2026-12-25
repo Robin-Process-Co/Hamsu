@@ -4,11 +4,15 @@ import { commandOutcome } from "./command-outcome";
 /**
  * Admin commands from the browser, and the hold that follows a lost session or an unknown outcome.
  *
- * While a hold is active no command is sent, from any form of the page. The page stays mounted, so
+ * Covered: the marketplace, KYC and configuration commands, which are sent with `sendAdminCommand`.
+ * Permission grants and the SMTP and Finnotech settings have their own requests; a hold does not stop them.
+ *
+ * While a hold is active `sendAdminCommand` sends nothing. The page stays mounted, so
  * typed text lives in component memory only and is never written to storage, cookies or a URL.
  * Nothing is replayed: the hold ends when the operator has read the refreshed state and says so.
  * After an unknown outcome this holds on every page of the panel until the page that sent the
  * command has read its state again: leaving the page proves nothing about the command.
+ * Known limit: the hold is memory of one browser tab. A reload, or another tab, does not have it.
  *
  * - `signed_out`: the Admin session ended; a command was refused, or a read found it.
  * - `unknown`: the command may have been executed.
@@ -25,7 +29,10 @@ export type Hold = { phase: HoldPhase; busy: boolean; failed: boolean; asked: nu
 const NONE: Hold = { phase: "none", busy: false, failed: false, asked: 0, unknownAt: null };
 let hold: Hold = NONE;
 const listeners = new Set<() => void>();
-/** Re-reads one resource of the page. False when no authoritative answer was received. */
+/**
+ * Re-reads one resource of the page. True only when its state was received: a refused or missing
+ * resource (403, 404) does not show what became of a command.
+ */
 type Refresher = () => Promise<boolean>;
 const refreshers = new Set<Refresher>();
 
@@ -135,7 +142,7 @@ export function readUnauthenticated(): void {
 
 async function sessionState(): Promise<"active" | "ended" | "unavailable"> {
   try {
-    const res = await fetch("/api/auth/me", { cache: "no-store" });
+    const res = await fetch("/api/auth/me", { cache: "no-store", signal: AbortSignal.timeout(SESSION_CHECK_TIMEOUT_MS) });
     return res.ok ? "active" : res.status === 401 ? "ended" : "unavailable";
   } catch {
     return "unavailable";
@@ -156,6 +163,12 @@ export type CommandReply =
   | { kind: "held"; message: string; cause: "earlier" | "signed_out" | "unknown"; code: string | null };
 
 let sending = false;
+/**
+ * Longest wait for the answer to a command, above the time limits of the panel's own calls. The
+ * command may still be carried out after it, so its outcome is then unknown.
+ */
+const COMMAND_TIMEOUT_MS = 60_000;
+const SESSION_CHECK_TIMEOUT_MS = 15_000;
 
 /** Sends one command, once, and only one at a time. It is never repeated here. */
 export async function sendAdminCommand(url: string, body?: unknown): Promise<CommandReply> {
@@ -182,11 +195,12 @@ async function sendOnce(url: string, body: unknown): Promise<CommandReply> {
       redirect: "manual", // a redirect proves nothing about the command and is not followed
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
     });
     status = res.status;
     answer = ((await res.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   } catch {
-    // No answer: the command may have arrived.
+    // No answer, or none in time: the command may have arrived.
   }
   const code = typeof answer.code === "string" ? answer.code : null;
   const outcome = commandOutcome(status, code);

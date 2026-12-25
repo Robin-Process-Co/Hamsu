@@ -2573,6 +2573,7 @@ This section records explicit product-owner decisions that amend documentation a
   7. No command is ever repeated automatically. An unknown outcome is reconciled with the authoritative state before the user may repeat the command.
   8. Where a full navigation destroys the memory, the input is lost. That is a known limit, not a reason for persistent storage or another sign-in flow.
 - **Implementation notes (not part of the decision):** a form opts in with `useKeepsTypedText`; the pages are held by `admin/src/lib/admin-command.ts` and `frontend/src/lib/auth/sessionHold.ts`. Signing in happens in a new tab, because a navigation in the same tab would destroy the memory. In Main only the opportunity form, the offer form and the automatic-bidding form opt in. Identity verification, registration, sign-in and recovery do not, on purpose (item 3).
+- **Known limits of the implementation (not part of the decision):** the hold after an unknown outcome is memory of one browser tab. A reload, or another tab of the same operator, does not have it. In the Admin Panel it covers the marketplace, KYC and configuration commands; permission grants and the SMTP and Finnotech settings are sent outside it.
 - **Explicitly unresolved (not settled here):** any draft that outlives the page. This decision approves none.
 - **Affected documents:** `design-system.md` §14; `admin-design-system.md` §2.4; this Decision Log.
 - **Effect:** An expired session no longer costs the user what was typed in an eligible form. Changes no session lifetime, permission or command rule.

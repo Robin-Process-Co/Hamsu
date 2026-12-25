@@ -108,7 +108,7 @@ export default function KycCasePage() {
 
   /** Only the latest read counts: an older one may show the case from before a decision. */
   const latest = useRef(0);
-  /** True when the server gave a definite answer. */
+  /** True only when the case itself was received; a refusal does not show what became of a decision. */
   const load = useCallback(async (): Promise<boolean> => {
     if (!caseId) return true;
     const read = ++latest.current;
@@ -129,17 +129,19 @@ export default function KycCasePage() {
         setDenied(true);
         setDetail(null);
         setReason("");
-        return true;
+        return false;
       }
       if (res.status === 404 || res.status === 400) {
         setNotFound(true);
-        return true;
+        return false;
       }
       if (!res.ok) {
         hideUnknownCase();
         setLoadError(`خواندن پرونده ممکن نشد (${res.status}).`);
         return false;
       }
+      setDenied(false);
+      setNotFound(false);
       setDetail(body.case);
       setCaps(body.capabilities);
       if (!body.capabilities?.finalDecision && !body.capabilities?.preliminaryReview) setReason("");

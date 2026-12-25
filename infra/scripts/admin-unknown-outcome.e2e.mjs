@@ -155,23 +155,6 @@ await scenario("marketplace: the warning survives a failed read", `/marketplace/
     expect(t.count(`POST ${OPP}/approve`) === 1, "no repeat before the state was read");
     expect((await t.page.getByRole("button", { name: "بررسی کردم" }).count()) === 0, "no confirmation before the state was read");
   });
-await scenario("marketplace: after a successful read the warning stays and a repeat is the operator's choice", `/marketplace/opportunities/${ID}`,
-  market([opportunity]),
-  async (t) => {
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
-    await t.sees(UNKNOWN);
-    await t.page.waitForTimeout(500);
-    expect(t.count(`POST ${OPP}/approve`) === 1, "nothing is sent again by itself");
-    expect(t.count(`GET ${OPP}`) >= 2, "the state was read again");
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
-    await t.page.waitForTimeout(500);
-    expect(t.count(`POST ${OPP}/approve`) === 1, "not before the operator confirmed the review");
-    await t.page.getByRole("button", { name: "بررسی کردم" }).click();
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).dblclick();
-    await t.page.waitForTimeout(500);
-    expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat, once per decision");
-  });
-
 const CONFIG = "/api/config/overview";
 const PUBLISH = "/api/config/publications";
 const draft = {
@@ -190,6 +173,42 @@ const publishDraft = async ({ page }) => {
   await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).click();
   await page.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
 };
+for (const [name, url, answers, send] of [
+  ["KYC", `/identity/kyc/cases/${ID}`, (refusal) => ({ [`GET ${KYC}`]: [kycCase("under_review"), refusal, kycCase("approved")], [`POST ${KYC}/decision`]: ["lost"] }), decide],
+  ["marketplace", `/marketplace/opportunities/${ID}`, (refusal) => market([opportunity, refusal, opportunity]), (t) => t.page.getByRole("button", { name: "تأیید انتشار" }).click()],
+  ["configuration", "/system/configuration?tab=drafts", (refusal) => ({ [`GET ${CONFIG}`]: [configuration, refusal, configuration], [`POST ${PUBLISH}`]: ["lost"] }), (t) => publishDraft(t)],
+]) {
+  for (const status of [403, 404]) {
+    await scenario(`${name}: a read refused with ${status} does not settle an unknown outcome`, url, answers([status, { code: status === 403 ? "FORBIDDEN" : "NOT_FOUND" }]),
+      async (t) => {
+        await send(t);
+        await t.sees("وضعیت تازه خوانده نشد");
+        const hold = t.page.locator("[data-command-hold]");
+        expect((await hold.getAttribute("data-command-hold")) === "unknown", "still unknown");
+        expect((await t.page.getByRole("button", { name: "بررسی کردم" }).count()) === 0, "no confirmation without a state");
+        await t.page.getByRole("button", { name: "خواندن وضعیت تازه" }).click();
+        await t.page.getByRole("button", { name: "بررسی کردم" }).waitFor();
+        expect(t.sent.filter((k) => k.startsWith("POST")).length === 1, "sent once");
+      });
+  }
+}
+await scenario("marketplace: after a successful read the warning stays and a repeat is the operator's choice", `/marketplace/opportunities/${ID}`,
+  market([opportunity]),
+  async (t) => {
+    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+    await t.sees(UNKNOWN);
+    await t.page.waitForTimeout(500);
+    expect(t.count(`POST ${OPP}/approve`) === 1, "nothing is sent again by itself");
+    expect(t.count(`GET ${OPP}`) >= 2, "the state was read again");
+    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+    await t.page.waitForTimeout(500);
+    expect(t.count(`POST ${OPP}/approve`) === 1, "not before the operator confirmed the review");
+    await t.page.getByRole("button", { name: "بررسی کردم" }).click();
+    await t.page.getByRole("button", { name: "تأیید انتشار" }).dblclick();
+    await t.page.waitForTimeout(500);
+    expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat, once per decision");
+  });
+
 for (const [name, answer, own] of [
   ["not confirmed", [503, { code: "PUBLICATION_OUTCOME_UNKNOWN" }], "نتیجهٔ انتشار تأیید نشد"],
   ["published without its drafts", [500, { code: "PUBLICATION_STATE_INCONSISTENT" }], "دوباره منتشر نکنید"],

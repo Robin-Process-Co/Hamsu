@@ -118,6 +118,22 @@ const answer = (status, body) => ({ ok: status < 400, status, json: async () => 
   await answerReads(true, true);
   command.clearHold();
 
+  // A command that is never answered ends by its time limit: unknown, and the panel is not left busy.
+  const realTimeout = AbortSignal.timeout;
+  let limit = 0;
+  AbortSignal.timeout = (ms) => { limit = ms; return AbortSignal.abort(new DOMException("time limit", "TimeoutError")); };
+  global.fetch = (_url, init) => new Promise((_, reject) => { if (init?.signal?.aborted) reject(init.signal.reason); });
+  const unanswered = await post();
+  AbortSignal.timeout = realTimeout;
+  assert.ok(limit >= 40_000 && limit <= 120_000, "above the limits of the panel's own calls, and bounded");
+  assert.equal(unanswered.ok, false);
+  assert.doesNotMatch(unanswered.message, NOTHING_CHANGED);
+  assert.equal(phase(), "unknown");
+  await answerReads(true, true);
+  command.clearHold();
+  global.fetch = async () => answer(200, {});
+  assert.equal((await post()).ok, true, "the next command can be sent");
+
   // Ordinary expiry keeps the page; an operator the identity provider refused loses it.
   global.fetch = async (url) => (url === "/api/auth/me" ? answer(session, {}) : next);
   session = 401;

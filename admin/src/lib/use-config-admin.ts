@@ -70,7 +70,7 @@ export function useConfigLoad<T>(path: string | null): { data: T | null; loading
       latest.current += 1;
     };
   }, [path, tick]);
-  // A held page keeps its data, and so its forms, unless the right to see it is gone. Any failed read
+  // A held page keeps its data, and so its forms, unless it is refused or gone. Any failed read
   // proves nothing about the command, so the page stays held.
   useHoldRefresh(async () => {
     if (path === null) return true;
@@ -83,8 +83,9 @@ export function useConfigLoad<T>(path: string | null): { data: T | null; loading
       setError(null);
       return true;
     }
-    if (result.status === 403) setData(null);
-    if (result.status === 403 || data === null) setError({ status: result.status, code: result.code });
+    const gone = result.status === 403 || result.status === 404;
+    if (gone) setData(null);
+    if (gone || data === null) setError({ status: result.status, code: result.code });
     return false;
   });
   const reload = useCallback(() => setTick((n) => n + 1), []);
