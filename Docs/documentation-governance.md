@@ -2830,3 +2830,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-010 (MasterAgent, as delegated):** one approval-workflow component in the Admin backend, extending the existing draft and approval mechanism of configuration (D-153). Workflow policies are versioned there and changed only by the Super Admin. Each owning service verifies at publication the stated author, approvals, policy version and the Super Admin ground, and refuses otherwise. TD-007 applies to every module: until configured, ordinary administrators keep today's independent approval.
 - **Affected documents:** `rbac.md`; `admin-panel.md`; configuration, catalog, communications, support and undertaking specifications; `proposals/permission-matrix.md`; API documentation; this Decision Log.
 - **Effect:** Approves policy. Today's module restrictions apply until the change is implemented and released.
+
+### D-200 — Configurable opportunity publication approval
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; the initial approver count is open
+- **Approver:** Product owner (explicit instruction "OD-011, Part 2: Configurable Opportunity Publication Approval Workflow")
+- **Decision:**
+  1. The number of approvers, eligible roles, stages and publication permission for opportunity publication are configured by the Super Admin in the Admin Panel, with versions, validation, effective dates and audit; no code change or redeployment; no hardcoded count. This uses the shared approval architecture of D-199.
+  2. The backend enforces the effective policy: current authority of each approver, required count and stages, one person counted once, approval bound to the exact opportunity revision, material change invalidating it, no bypass by direct request.
+  3. Commercial approval of an opportunity is distinct from administrative self-approval (D-199): conflict of interest, D-018, D-056 and D-165 are unchanged. D-010 and D-021 are unchanged.
+  4. The owner specified no default count here; the MasterAgent recommendation is not an approval. Published opportunities and running competitions are not altered. No publication or trading is activated.
+- **Technical determination TD-011 (MasterAgent, as delegated):** each approval request records the policy version effective at submission and finishes under it; a material revision restarts it; an approval counts only while its author still holds the authority at publication; a configuration change never approves, rejects or publishes by itself; with no effective policy, publication cannot be approved.
+- **Open:** the initial count. `admin-panel.md` §2 states a default of one approver and `rbac.md` states that this default is not adopted; no decision record settles it.
+- **Affected documents:** `admin-panel.md`; `rbac.md`; `opportunity-publishing.md`; configuration inventory (`proposals/CFG-first-publication.md`); API documentation; this Decision Log.
+- **Effect:** Approves configurability (completes D-193's open approver item except the initial value). Implementation and release are separate.

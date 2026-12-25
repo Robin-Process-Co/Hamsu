@@ -74,7 +74,7 @@ Provide an assigned publication-review workspace for approval or rejection under
 
 The panel baseline also mentions assigned verification queues. The exact authority to decide identity-verification cases must follow the eligibility workflow and explicit permissions; publication approval alone does not establish KYC approval authority.
 
-The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity.
+The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity. The count, roles and stages are Super Admin configuration (D-200); this initial value awaits the owner's confirmation.
 
 Organizers cannot approve their own opportunities (Decision D-018). Holding an additional approver or admin role on the same account does not create a self-approval exception. Approval routing and any automatic approval follow the publication workflow owner.
 
