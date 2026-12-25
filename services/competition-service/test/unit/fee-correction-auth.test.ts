@@ -70,7 +70,7 @@ test("financial switches: payment events and the invoice detail read are off unl
   }
   // The route refuses before it resolves a session, and the workers take their bindings from the switch.
   const controller = read("http/public.controller.ts");
-  assert.match(controller, /async one\(@Headers\(\) headers: HeaderBag, @Param\("invoiceId"\) invoiceId: string\) \{\n    requireInvoiceDetailRead\(\);\n    const \{ actor \} = await requireParty\(headers\);/);
+  assert.match(controller, /async one\(@Headers\(\) headers: HeaderBag, @Param\("invoiceId"\) invoiceId: string\) \{\n    requireInvoiceDetailRead\(\);\n    const \{ viewer \} = await requireViewer\(headers\);/);
   const workers = read("workers.ts");
   assert.ok(/const handlers = eventHandlers\(\);/.test(workers) && /bindings: \[\.\.\.Object\.keys\(handlers\), CONFIG_PUBLISHED\]/.test(workers));
   assert.equal(/payment\.confirm/.test(workers), false);
