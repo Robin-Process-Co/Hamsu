@@ -6,6 +6,7 @@ import {
   APPLICABILITY_LABELS, DATA_TYPE_LABELS, PARTY_LABELS, VISIBILITY_LABELS, labelOf, marketNumber,
 } from "../../lib/market-admin-labels";
 import type { Catalog, CatalogAttribute, CatalogRequirement, CatalogTemplate } from "../../lib/market-catalog-types";
+import { useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch } from "../../lib/use-market-admin";
 import { CheckField, CodeChecks, SelectField, StatusTag } from "./CatalogControls";
 import { RowToggleCell, useRowDetails } from "./RowDetails";
@@ -258,6 +259,7 @@ export function TemplateEditor(props: {
   );
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  useKeepsTypedText(dirty);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 

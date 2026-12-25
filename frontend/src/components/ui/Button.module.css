@@ -27,6 +27,15 @@
   color: var(--color-text-inverse);
 }
 
+/* A link drawn as a button: the global link colours would hide its label under the pointer. */
+a.button {
+  text-decoration: none;
+}
+
+a.primary:hover {
+  color: var(--color-text-inverse);
+}
+
 .primary:hover:not(:disabled) {
   background: var(--color-action-primary-hover);
 }

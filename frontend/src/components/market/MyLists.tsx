@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi } from "@/lib/market/api";
 import { needsAnswer, OFFER_GROUPS, offerGroup, type OfferGroup } from "@/lib/market/offers";
@@ -35,7 +36,7 @@ function usePaged<T>(fetchPage: (cursor: string | null) => Promise<Page<T>>, key
     } catch (err) {
       if (id !== run.current) return;
       if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        void router.replace("/auth/login?expired=1");
+        void router.replace(signInPath());
         return;
       }
       setError(err);
