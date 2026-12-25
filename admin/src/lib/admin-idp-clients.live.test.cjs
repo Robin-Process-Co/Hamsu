@@ -67,6 +67,8 @@ async function fetchSecrets() {
 const credentials = async () => (await root("GET", `/users/${ROOT_ID}/credentials`)).body.map((c) => c.type);
 const signIn = (value) => idp.passwordGrant({ username: "hamsuadmin", password: value });
 
+const provision = (...args) => execFileSync("bash", [path.join(__dirname, "../../../infra/scripts/admin-idp-clients-provision.sh"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
 const checks = [];
 const check = (name, fn) => checks.push([name, fn]);
 let operator, current, superRole;
@@ -149,6 +151,17 @@ function totpCode(secret) {
   const mac = createHmac("sha1", key).update(counter).digest();
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
 }
+check("after setup the setup client is closed: no token, no change to the Super Admin, sign-in unaffected", async () => {
+  const issued = await as("setup");
+  await idp.putOtpCredential(ROOT_ID, "JBSWY3DPEHPK3PXP");
+  assert.match(provision(), /setup_open=false/);
+  assert.equal(await as("setup"), undefined);
+  assert.ok([401, 403].includes(await status(issued, "DELETE", `/users/${ROOT_ID}`)), "an earlier token is refused too");
+  await assert.rejects(idp.resetUserPassword(ROOT_ID, password()), /sign-in failed/);
+  assert.equal((await idp.findUserById(ROOT_ID)).enabled, true);
+  assert.equal((await idp.passwordGrant({ username: "hamsuadmin", password: current, totp: totpCode("JBSWY3DPEHPK3PXP") })).ok, true);
+  // The recovery that follows opens it again, or its setup could not finish.
+});
 check("recovery and setup: random temporary password, new password, TOTP, and the first command of the same session", async () => {
   await ensureAdminSchema();
   await query(`INSERT INTO admin_super_admin_singleton (singleton_key, keycloak_user_id, username, password_changed_at, totp_verified_at, created_at, updated_at)
@@ -309,11 +322,10 @@ check("a second Super Admin is seen, recorded as an admin event, and stops provi
   assert.equal(events.status, 200);
   assert.ok(events.body.some((e) => e.operationType === "CREATE" && String(e.resourcePath).includes(operator)));
   assert.ok(events.body.every((e) => e.representation === undefined), "events carry no request bodies");
-  const run = (...args) => execFileSync("bash", [path.join(__dirname, "../../../infra/scripts/admin-idp-clients-provision.sh"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  assert.throws(() => run(), (e) => /exactly one super_admin holder/.test(e.stderr));
+  assert.throws(() => provision(), (e) => /exactly one super_admin holder/.test(e.stderr));
   await root("DELETE", `/users/${operator}/role-mappings/realm`, [superRole]);
   const old = fs.readFileSync(FILES.setup, "utf8");
-  run("--rotate-secrets");
+  provision("--rotate-secrets");
   await assert.rejects(idp.resetUserPassword(ROOT_ID, password()), /sign-in failed/, "the replaced secret no longer works");
   await fetchSecrets();
   assert.notEqual(fs.readFileSync(FILES.setup, "utf8"), old);

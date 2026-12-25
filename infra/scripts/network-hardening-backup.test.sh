@@ -234,5 +234,20 @@ else
   pass "cleanup after interrupted restoration"
 fi
 
+# The step deploy-vps runs before a release: creates its own passphrase, backs up, verifies, restores.
+predeploy() {
+  env -u HAMSU_BACKUP_PASSPHRASE_FILE -u HAMSU_BACKUP_DIR -u HAMSU_BACKUP_CONFIRM -u HAMSU_RESTORE_CONFIRM \
+    HAMSU_ROOT="$WORK/root" "$@" bash "$ROOT/infra/scripts/predeploy-backup.sh"
+}
+mkdir -p "$WORK/root"
+out="$(predeploy 2>&1)" || true
+key="$WORK/root/infra/secrets/backup_passphrase"
+if grep -q '^predeploy_backup: PASS .*restore=verified' <<<"$out" && [[ "$(stat -c %a "$key")" == 600 ]] && ! grep -qF "$(cat "$key")" <<<"$out"; then
+  pass "pre-deployment backup restores and does not show its passphrase"
+else
+  fail "pre-deployment backup"; grep -vF "$(cat "$key" 2>/dev/null || echo none)" <<<"$out" | tail -5
+fi
+expect_fail "pre-deployment backup without a database server" predeploy HAMSU_PG_ADMIN_CONTAINER=hamsu-drill-absent
+
 printf 'results pass=%s fail=%s\n' "$PASS_COUNT" "$FAIL_COUNT"
 [[ "$FAIL_COUNT" -eq 0 ]]

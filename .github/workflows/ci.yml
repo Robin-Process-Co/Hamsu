@@ -190,6 +190,14 @@ jobs:
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
+  edge-hostnames:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - run: bash infra/scripts/edge-hostname.integration.sh
+
   network-backup-drill:
     runs-on: ubuntu-latest
     steps:
@@ -201,6 +209,8 @@ jobs:
           bash -n infra/scripts/network-hardening-backup.sh
           bash -n infra/scripts/network-hardening-restore-verify.sh
           bash -n infra/scripts/network-hardening-backup.test.sh
+          bash -n infra/scripts/predeploy-backup.sh
+          bash -n infra/scripts/postdeploy-verify.sh
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh

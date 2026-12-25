@@ -92,7 +92,7 @@ services:
     command: ["node", "/app/publisher.mjs"]
     volumes:
       - ./infra/admin-signing-keys/publisher.mjs:/app/publisher.mjs:ro
-      - ./var/vault/approle/admin-signing-keys-publish:/vault/approle:ro
+      - ./var/vault/approle-signing-keys/admin-signing-keys-publish:/vault/approle:ro
     networks:
       - admin-idp-net
       - backend-net
@@ -117,7 +117,7 @@ services:
         exec vault agent -config=/vault/agent/agent-signing-keys.hcl
     volumes:
       - ./infra/vault/agent:/vault/agent:ro
-      - ./var/vault/approle/admin-signing-keys-read:/vault/approle:ro
+      - ./var/vault/approle-signing-keys/admin-signing-keys-read:/vault/approle:ro
       - hamsu-admin-signing-keys:/run/admin-signing-keys
     networks:
       - backend-net
