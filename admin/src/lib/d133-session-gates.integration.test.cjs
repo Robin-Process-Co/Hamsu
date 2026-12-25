@@ -28,6 +28,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { loadSession, logoutSession, sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const reportHandler = require("../pages/api/communications/registration-email-delivery.ts").default;
@@ -121,10 +122,10 @@ async function seedSuperAdmin(state = "active") {
 
 async function run() {
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
   await seedIdentity();
 
   // Missing session
@@ -160,8 +161,8 @@ async function run() {
     const res = mockRes();
     await reportHandler(mockReq(sa.sessionId), res);
     assert.equal(res.statusCode, 401);
-    await query(`DELETE FROM admin_auth_session`);
-    await query(`DELETE FROM admin_super_admin_singleton`);
+    await ownerQuery(`DELETE FROM admin_auth_session`);
+    await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
   }
 
   // Revoked
@@ -174,8 +175,8 @@ async function run() {
     const res = mockRes();
     await reportHandler(mockReq(sa.sessionId), res);
     assert.equal(res.statusCode, 401);
-    await query(`DELETE FROM admin_auth_session`);
-    await query(`DELETE FROM admin_super_admin_singleton`);
+    await ownerQuery(`DELETE FROM admin_auth_session`);
+    await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
   }
 
   // Setup incomplete (password) — must not run report list (IDENTITY unset → would 503)
@@ -200,8 +201,8 @@ async function run() {
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "SETUP_INCOMPLETE");
     process.env.IDENTITY_DATABASE_READ_URL = saved;
-    await query(`DELETE FROM admin_auth_session`);
-    await query(`DELETE FROM admin_super_admin_singleton`);
+    await ownerQuery(`DELETE FROM admin_auth_session`);
+    await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
   }
 
   // Setup incomplete (TOTP) — same gate, no report list
@@ -215,8 +216,8 @@ async function run() {
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, "SETUP_INCOMPLETE");
     process.env.IDENTITY_DATABASE_READ_URL = saved;
-    await query(`DELETE FROM admin_auth_session`);
-    await query(`DELETE FROM admin_super_admin_singleton`);
+    await ownerQuery(`DELETE FROM admin_auth_session`);
+    await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
     for (const rel of [
       "./identity-read-db.ts",
       "./registration-email-delivery.ts",
@@ -273,7 +274,7 @@ async function run() {
     const again = await loadSession(nextSession);
     assert.ok(again);
     assert.equal(again.state, "active");
-    await query(`DELETE FROM admin_auth_session WHERE session_id = $1`, [nextSession]);
+    await ownerQuery(`DELETE FROM admin_auth_session WHERE session_id = $1`, [nextSession]);
   }
 
   // Operator without grants → 403 (fixture session; not interactive login)

@@ -37,6 +37,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
 const { grantPermission, revokePermission } = require("./admin-rbac.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
@@ -132,10 +133,10 @@ async function seedSuperAdmin() {
 }
 
 async function resetDb() {
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
 }
 
 async function call(handler, sessionId, method, extra) {
@@ -417,9 +418,9 @@ async function call(handler, sessionId, method, extra) {
 
   await resetDb();
   const sa3 = await seedSuperAdmin();
-  await getAdminPool().query(`ALTER TABLE admin_permission_grant RENAME TO admin_permission_grant_iso`);
-  await getAdminPool().query(
-    `CREATE VIEW admin_permission_grant AS SELECT * FROM admin_permission_grant_iso WHERE (1 / 0) = 1`,
+  await ownerQuery(`ALTER TABLE admin_permission_grant RENAME TO admin_permission_grant_iso`);
+  await ownerQuery(
+    `CREATE VIEW admin_permission_grant AS SELECT * FROM admin_permission_grant_iso WHERE (1 / 0) = 1; GRANT SELECT ON admin_permission_grant TO PUBLIC`,
   );
   try {
     const res = await call(finnotechHandler, sa3.sessionId, "GET");
@@ -429,8 +430,8 @@ async function call(handler, sessionId, method, extra) {
     assert.equal(me.statusCode, 503);
     assert.equal(me.body.code, "PERMISSION_LOOKUP_FAILED");
   } finally {
-    await getAdminPool().query(`DROP VIEW IF EXISTS admin_permission_grant`);
-    await getAdminPool().query(
+    await ownerQuery(`DROP VIEW IF EXISTS admin_permission_grant`);
+    await ownerQuery(
       `ALTER TABLE admin_permission_grant_iso RENAME TO admin_permission_grant`,
     );
   }

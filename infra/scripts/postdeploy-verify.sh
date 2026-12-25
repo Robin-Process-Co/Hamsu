@@ -46,6 +46,17 @@ const url=require("fs").readFileSync(e.IDENTITY_DATABASE_READ_URL_FILE,"utf8").t
 process.exit(new URL(url).username==="hamsu_identity_read"?0:1)'
 admin_uses_identity_reader() { $COMPOSE exec -T admin-panel node -e "$ADMIN_LOGIN"; }
 
+# The panel works in its own database with a login that cannot change an audit record, and holds no other (D-190).
+admin_audit_append_only() {
+  [[ "$($COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -v ON_ERROR_STOP=1 -v runtime_role=hamsu_admin_runtime -At -f - <"$ROOT/infra/postgres/admin-runtime-role-check.sql")" == t ]]
+}
+ADMIN_DATABASE='const e=process.env;if(e.ADMIN_DB_URL)process.exit(1);
+const url=require("fs").readFileSync(e.ADMIN_DB_URL_FILE,"utf8").trim();
+if(new URL(url).username!=="hamsu_admin_runtime")process.exit(1);
+const c=new(require("pg").Client)({connectionString:url,connectionTimeoutMillis:5000});
+c.connect().then(()=>c.query("SELECT count(*) FROM admin_panel_audit")).then(()=>process.exit(0),()=>process.exit(1))'
+admin_uses_runtime_login() { $COMPOSE exec -T admin-panel node -e "$ADMIN_DATABASE"; }
+
 # Every read of the market services asks identity who the account acts for (D-172). With its own token and an
 # account that cannot exist the only right answer is ACCOUNT_NOT_FOUND; a wrong scope, audience or address differs.
 PARTY_READ='const e=process.env,c=require("crypto");
@@ -75,6 +86,8 @@ for database in opportunity competition config; do check "$database events leave
 for service in opportunity-service competition-service; do check "$service reads the participation context" reads_participation "$service"; done
 check "Admin identity login reads only" identity_reader_reads_only
 check "admin-panel uses that login and no other" admin_uses_identity_reader
+check "Admin audit records cannot be changed" admin_audit_append_only
+check "admin-panel works with the restricted database login" admin_uses_runtime_login
 if [[ -n "$ADMIN_URL" ]]; then check "Admin sign-in page" http_200 "$ADMIN_URL/login"; fi
 
 # Which identity checks are switched on in Admin. Names only, no call to the provider, never a failure.

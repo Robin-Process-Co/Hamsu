@@ -3,7 +3,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { Pool, type PoolClient } from "pg";
 import { writeAdminAudit } from "./admin-audit";
 import { logoutSession, type AdminSession } from "./admin-auth-service";
-import { ensureAdminSchema, query, withAdminTransaction } from "./admin-db";
+import { adminDbUrl, ensureAdminSchema, query, withAdminTransaction } from "./admin-db";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import {
   actionDenial, actionPermission, approvalIsValid, CONFIG_PERMISSION_KEYS, CONFIG_PUBLISH, OPEN_DRAFT_STATUSES,
@@ -382,7 +382,7 @@ let publicationPool: Pool | null = null;
 async function withPublicationLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy" | "unavailable"> {
   await ensureAdminSchema();
   publicationPool ??= new Pool({
-    connectionString: process.env.ADMIN_DB_URL,
+    connectionString: adminDbUrl(),
     max: PUBLICATION_CONNECTIONS,
     connectionTimeoutMillis: PUBLICATION_WAIT_MS,
     allowExitOnIdle: true,

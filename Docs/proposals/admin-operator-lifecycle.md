@@ -102,7 +102,8 @@ One person may hold both the Admin Super Admin account and a Main account in the
 | **D-060** | §6.7: the operator is authenticated by an exchanged Admin IdP token. This is the "acting operator's Admin IdP access token" that D-060 names, replacing the client-asserted header. |
 | **D-141** | KYC final decision: the operator comes from the token instead of the request body. |
 | **D-153** item 2 (PR #40) | "States the operator" becomes "proves the operator" by the same token (§8.3). |
-| **D-149 / D-154** | Unchanged: explicit-grant only. |
+| **D-149 / D-154** | Explicit-grant only for operators. D-189 ends the exclusion of the Super Admin. |
+| **D-190** | An operator receives rights through roles or direct grants (`rbac.md` §12.1). A new operator still holds none. |
 | `architecture.md` §8.5 | Add F1's remedy and the operator token rule. |
 | `admin-menu.md` §3.8.2 | Point to this decision and §7. |
 | `audit-log.md` | Add the events of §6.8. |
