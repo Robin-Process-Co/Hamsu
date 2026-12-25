@@ -2959,3 +2959,18 @@ This section records explicit product-owner decisions that amend documentation a
   5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
 - **Affected documents:** `proposals/document-lifecycle.md`; `competition-rules.md`; `kyc-eligibility.md`; `audit-log.md`; API documentation; this Decision Log.
 - **Effect:** Resolves the preservation and disclosure questions left open by D-148, except final periods and deletion rules.
+
+### D-208 — RabbitMQ queue lifecycle and resource governance
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-018: RabbitMQ Queue Lifecycle and Resource Governance")
+- **Decision:**
+  1. Routine queue capacity, retention, resource and non-critical lifecycle settings are delegated to MasterAgent and Agent1 and are not reopened with the owner.
+  2. No queue or message is deleted, purged, expired, destructively migrated or replayed without investigation and separate authorization; zero consumers alone does not make a queue obsolete.
+  3. Financial, contractual and other critical messages do not expire or drop silently; outbox, idempotency, retry, dead-letter, reconciliation and ordering guarantees stay; a short deduplication TTL is not permanent financial idempotency.
+  4. Each queue has a classification and retention policy; a new queue documents purpose, producer, consumer, event contract, criticality, retention, retry, recovery and monitoring.
+  5. Queues are monitored under D-206 with abnormal-accumulation alerts; no paid platform. No financial or commercial processing is activated.
+- **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
+- **Affected documents:** `operations-runbooks.md`; `architecture.md`; TASK 17 event contracts; this Decision Log.
+- **Effect:** Resolves the policy question on queues without consumers. Runtime inventory and changes are separate work.

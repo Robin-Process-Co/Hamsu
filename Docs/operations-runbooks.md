@@ -756,3 +756,16 @@ The following remain configuration or later Decision Log items and are **not** i
 - WAL/PITR product selection beyond daily `pg_dump`.
 
 Escalate executable gaps via the Decision Log (D-091 / D-092).
+
+## Queue lifecycle policy (D-208, TD-017)
+
+Initial settings; revised after the runtime inventory. Nothing here authorizes deletion, purge or replay.
+
+| Class | Expiry and length limit | Alert |
+|---|---|---|
+| Service inbox queues carrying financial, competition, contract, identity or configuration events | none; no overflow drop | critical: no consumer for 5 minutes, or oldest ready message over 15 minutes |
+| Dead-letter queues | none | critical for financial, contract or competition messages, ordinary otherwise: any message |
+| Declared queues without a consumer (copies or future use) | unchanged until classified | ordinary: growth; critical: broker memory or disk alarm |
+| Non-critical technical queues | set per queue when one exists, with recorded reason | ordinary: more than 1000 ready messages |
+
+A new queue records purpose, producer, consumer, event contract, class, retention, retry, recovery and alerts before it is declared.
