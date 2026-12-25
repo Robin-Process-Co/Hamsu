@@ -180,6 +180,8 @@ jobs:
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
+            # Read-only: database roles, owners and grants as they are before this release.
+            bash infra/scripts/access-inventory.sh </dev/null
 
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
