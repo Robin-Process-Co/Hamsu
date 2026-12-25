@@ -74,6 +74,8 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 
 Deployed: `76a0db2` (deploy-vps run of 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
 
+**Release A (2026-12-25):** #58, #64, #70, #49 merged (main 6252e51), main CI and dependency scan green, deployed by run 51815695400 and runtime-checked; feature switches off, no migration. Signed-in live acceptance not yet complete.
+
 ### Releases A and B (approved, D-196; snapshot 2026-12-25)
 
 | PR | Release | State |
@@ -82,7 +84,7 @@ Deployed: `76a0db2` (deploy-vps run of 2026-12-25). Public home and verification
 | #64 | A | latest main brought in, checks running |
 | #49 | A | last commits in independent review |
 | #70 | A | last commits in independent review |
-| #66, #67, #63 | B | waiting for release A |
+| #66, #67, #63 | B | release A is deployed; in preparation |
 | #73 | B | in review |
 | #62 | B | change after #66 |
 
