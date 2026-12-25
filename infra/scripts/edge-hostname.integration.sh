@@ -48,7 +48,7 @@ cat > "$WORK/apps.conf" <<'EOF'
 server { listen 3000; default_type text/plain; location / { return 200 "MAIN-APP"; } }
 server { listen 3100; default_type text/plain; location / { return 200 "ADMIN-APP"; } }
 server { listen 3001; default_type text/plain; location / { return 200 "IDENTITY"; } }
-server { listen 8080; default_type text/plain; location / { return 200 "IDP"; } }
+server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location / { return 200 "IDP"; } }
 EOF
 
 docker build -q -t "$P-image" "$ROOT_DIR/infra/docker/nginx-edge" >/dev/null
@@ -151,6 +151,16 @@ echo "== framing"
 for path in /login / /health /robots.txt; do
   check "Admin $path: frame-ancestors none" 1 "$(header content-security-policy reqs "https://$ADMIN$path" | grep -c "frame-ancestors 'none'")"
   check "Admin $path: X-Frame-Options" DENY "$(header x-frame-options reqs "https://$ADMIN$path")"
+done
+for path in / /en /auth/register /dashboard /health /robots.txt /api/v1/auth/session /realms-other; do
+  check "Main $path: frame-ancestors none" "frame-ancestors 'none'" "$(header content-security-policy reqs "https://$MAIN$path")"
+  check "Main $path: X-Frame-Options" DENY "$(header x-frame-options reqs "https://$MAIN$path")"
+done
+check "a refused Main request is not framed either" DENY "$(header x-frame-options reqs -H 'Origin: https://example.com' "$API")"
+# One header each, from the identity provider: two different rules would let the stricter one win.
+for path in /realms/hamsu-main/x /resources/x; do
+  check "identity provider $path keeps its own policy" "frame-ancestors 'self'" "$(header content-security-policy reqs "https://$MAIN$path")"
+  check "identity provider $path keeps its own X-Frame-Options" SAMEORIGIN "$(header x-frame-options reqs "https://$MAIN$path")"
 done
 
 echo "== published ports"
