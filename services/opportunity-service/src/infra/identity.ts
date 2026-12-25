@@ -170,6 +170,18 @@ export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; 
   return { actor: { ...viewer, partyId: viewer.partyId }, context };
 }
 
+/**
+ * Commands that end or undo something of one's own. A party that is restricted for reasons of its own
+ * may still leave; while participation is not activated for anyone (D-138) these are closed too.
+ */
+export async function requireLeaving(headers: HeaderBag): Promise<Actor> {
+  const { actor, context } = await requireParty(headers);
+  if ([...context.organizer.reasons, ...context.participant.reasons].includes("PARTICIPATION_NOT_ACTIVATED")) {
+    throw forbidden("PARTICIPATION_NOT_ALLOWED", "The marketplace is not open for actions yet");
+  }
+  return actor;
+}
+
 
 /** Organizer command gate (kyc-eligibility.md; Decision D-049 Under Review). Fails closed. */
 export async function requireOrganizer(headers: HeaderBag): Promise<Actor> {

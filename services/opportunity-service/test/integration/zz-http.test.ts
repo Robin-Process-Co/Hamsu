@@ -347,6 +347,30 @@ test("http: an account without a trading party looks at the market and can do no
   assert.equal(await count("participant_compliance"), 0);
 });
 
+test("http: while participation is closed an organizer cannot cancel or delete; its own restriction does not stop it (D-195)", async () => {
+  await fresh();
+  account("org");
+  const id = (await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() })).body.opportunityId;
+  const cancel = () => call(`/api/v1/opportunities/${id}/cancel`, { method: "POST", session: "org", body: { reason: "x" } });
+  const remove = () => call(`/api/v1/opportunities/documents/${randomUUID()}`, { method: "DELETE", session: "org" });
+  const refuse = (reason: string) => {
+    const { context } = accounts.get("org")!;
+    context.organizer = { allowed: false, reasons: [reason] };
+    context.participant = { allowed: false, reasons: [reason] };
+  };
+  refuse("PARTICIPATION_NOT_ACTIVATED");
+  const create = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  assert.deepEqual([create.status, create.body.code], [403, "ORGANIZER_NOT_ALLOWED"]);
+  for (const answer of [await cancel(), await remove()]) {
+    assert.deepEqual([answer.status, answer.body.code], [403, "PARTICIPATION_NOT_ALLOWED"]);
+  }
+  // Reading one's own documents stays open: past the gate, this one does not exist.
+  assert.equal((await call(`/api/v1/opportunities/documents/${randomUUID()}/download`, { method: "POST", session: "org" })).status, 404);
+  refuse("under_review");
+  assert.equal((await remove()).status, 404);
+  assert.equal((await cancel()).status, 200);
+});
+
 test("http: shutdown", async () => {
   await app?.close();
 });

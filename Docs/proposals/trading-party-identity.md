@@ -111,7 +111,7 @@ No national identifier, document number, nationality, name or contact is returne
 | `TRADING_PARTY_NOT_ESTABLISHED` | No party exists for the record |
 | `TRADING_PARTY_SUPERSEDED` | The party was joined to another one; access to that one is a separate decision |
 | `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction, fee debt and Under Review have no source in identity yet |
-| `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated |
+| `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
 
 Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUNT_NOT_FOUND`, 503 `PARTICIPATION_CALLER_UNCONFIGURED` or `SERVICE_KEYS_UNAVAILABLE`.
 

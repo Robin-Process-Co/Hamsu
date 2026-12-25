@@ -3,7 +3,7 @@ import { ApiBody, ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags }
 import type { Response } from "express";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireOrganizer, requireParty, requireViewer } from "../infra/identity";
+import { requireOrganizer, requireLeaving, requireViewer } from "../infra/identity";
 import { createDraft, parseIfMatch, submitDraft, updateDraft } from "../opportunity/drafts";
 import { cancelByOrganizer } from "../opportunity/lifecycle";
 import { getOpportunity, listMarketplace, listMine } from "../opportunity/queries";
@@ -121,8 +121,8 @@ export class OpportunitiesController {
     description: "Draft: free. Published / Active: reason required, penalty recorded, participants notified.",
   })
   async cancel(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: CancelDto) {
-    // Cancelling one's own opportunity stays possible when new organizing is blocked.
-    const { actor } = await requireParty(headers);
+    // Cancelling one's own opportunity stays possible when new organizing is blocked for this account.
+    const actor = await requireLeaving(headers);
     return cancelByOrganizer(actor, requireUuid(id, "id"), body?.reason);
   }
 }

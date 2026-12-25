@@ -13,7 +13,7 @@ import {
 import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireParticipant, requireParty, requireViewer } from "../infra/identity";
+import { requireLeaving, requireParticipant, requireViewer } from "../infra/identity";
 import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -83,7 +83,7 @@ export class OffersController {
   @ApiHeader({ name: "Idempotency-Key", required: true })
   @ApiResponse({ status: 409, type: ErrorDto })
   async withdraw(@Headers() headers: HeaderBag, @Body() body: OpportunityRefDto, @Res({ passthrough: true }) res: Response) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     const outcome = await runIdempotent(
       redisIdempotencyStore,
       {
@@ -113,7 +113,7 @@ export class OffersController {
   @Delete("automatic-bidding/:opportunityId")
   @ApiOperation({ summary: "Stop automatic bidding; the current offer is kept" })
   async stop(@Headers() headers: HeaderBag, @Param("opportunityId") opportunityId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return stopAutoBid(actor, requireUuid(opportunityId, "opportunityId"));
   }
 }
@@ -215,7 +215,7 @@ export class CompetitionsController {
   @HttpCode(200)
   @ApiOperation({ summary: "Decline a provisional selection; the quantity goes to the next reserve (D-039)" })
   async decline(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return declineAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
   }
 }

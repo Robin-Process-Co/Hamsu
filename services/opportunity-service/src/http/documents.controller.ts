@@ -8,7 +8,7 @@ import {
   type Content, type DocumentKind,
 } from "../documents/documents";
 import { badRequest, requireUuid } from "../infra/errors";
-import { requireOrganizer, requireParticipant, requireParty, requireViewer } from "../infra/identity";
+import { requireLeaving, requireOrganizer, requireParticipant, requireParty, requireViewer } from "../infra/identity";
 import { ErrorDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -104,7 +104,7 @@ export class OpportunityDocumentsController {
   @Delete("documents/:documentId")
   @ApiOperation({ summary: "Detach a document the caller uploaded (draft, or offer evidence while offers are open)" })
   async remove(@Headers() headers: HeaderBag, @Param("documentId") documentId: string) {
-    const { actor } = await requireParty(headers);
+    const actor = await requireLeaving(headers);
     return removeDocument(actor, requireUuid(documentId, "documentId"));
   }
 
