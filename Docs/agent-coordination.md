@@ -8,9 +8,9 @@ Coordination record under Decision D-182. Only MasterAgent writes it. It is a da
 |---|---|---|---|
 | MasterAgent | Coordination and delegated technical decisions | main checkout (no branch switching) | Coordination |
 | Agent1 | Architecture, infrastructure, security, identity, database, CI/CD, controlled deployment | main checkout, commits through a private index | Releases; D-189 to D-193; PR #71, #72, #77; branch cleanup |
-| Agent2 | Marketplace, competitions, contracts, finance | `-market` worktree | PR #44, #62, #63, #67, #73 |
+| Agent2 | Marketplace, competitions, contracts, finance | `-market` worktree | PR #44, #78 |
 | Agent3 | Communications, notifications, SMS, support, SLA | `-communications` worktree | PR #46, #68, #69; close-out of #43 |
-| Agent4 | Frontend, design system, UX, accessibility, independent QA and acceptance | main checkout | PR #49, #64; acceptance of releases |
+| Agent4 | Frontend, design system, UX, accessibility, independent QA and acceptance | main checkout | PR #74, #76; documentation reviews; acceptance of releases |
 
 ## 2. Protocol
 
@@ -20,6 +20,7 @@ Coordination record under Decision D-182. Only MasterAgent writes it. It is a da
 - Status: `OPEN` -> `IN_PROGRESS` -> `ANSWERED` -> `CLOSED`; `ESCALATED` when the owner or an external party is needed. Sending a message closes nothing.
 - Evidence labels: REAL, SIMULATED, MOCK, BLOCKED, NOT TESTED.
 - Concurrency: one writer per file or checkout. No branch switching in another agent's checkout, no `git add -A`, no new clones or worktrees.
+- The `-market` and `-communications` worktrees existed before this record; no further one is created.
 - Limit: coordination advances only while sessions are running and receive messages. Permission prompts and owner approvals are given by the owner in the session that needs them.
 
 ## 3. Delivery governance (owner directive, 2026-12-25)
@@ -38,7 +39,7 @@ Progress is measured by what is integrated, tested, deployed and usable, not by 
 | #60 | MasterAgent | independent review, merge (documentation) |
 | #59 | Agent1 | merge |
 | #74, #76 | Agent4 | reviewed (#74), green (#76); owner word in the executing session |
-| #77, #78 | Agent1 and others | checks and independent review |
+| #77 (Agent1), #78 (Agent2) | Agent1, Agent2 | checks and independent review |
 | #72 | Agent1 | review, owner word; recovery drill |
 | #44 | Agent2 | bring up to date; approved by D-213, financial switches off |
 | #46, then #68, then #69 | Agent3 | review; sending stays off |
@@ -52,6 +53,8 @@ Progress is measured by what is integrated, tested, deployed and usable, not by 
 | B | #66, #67, #63, #73, #62 | DEPLOYED (`c35c5b2`); signed-out part accepted |
 | C | #45, #75 | DEPLOYED (`020158d`, deploy run 51831650793); signed-out part accepted |
 | next | #74, #76, #72; then #44; then #46 stack | not started |
+
+Documentation: #65 is merged.
 
 Signed-in behaviour is NOT TESTED in every release. No transaction, payment, sending or other restricted capability is switched on.
 

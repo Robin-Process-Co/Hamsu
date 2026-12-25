@@ -2645,7 +2645,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. Merge, deployment, independent-review and security gates are unchanged.
   4. `Docs/agent-coordination.md` is the coordination record. It does not replace this Decision Log or any domain document.
 - **Affected documents:** `agent.md` §12; `agent-coordination.md`; this Decision Log.
-- **Effect:** coordination only. No product behavior, permission, capability or deployed system changes. D-181 is recorded on the TASK 16 branch and is not reused.
+- **Effect:** coordination only. No product behavior, permission, capability or deployed system changes. D-181 is not reused.
 
 - **Owner confirmation (2026-12-25, "OD-009: SLA Ownership and Support Policy Management"):** the product owner confirms TD-001: `notification-service` executes support policies and SLA rules. All support policies (first-response and resolution targets, business hours, working days, holidays and exceptional calendars, breach warnings, escalation rules and recipients, automatic closure and reopening periods) are managed in the existing Admin Panel on the existing support configuration, under role-based access, validation, version history, independent approval and publication, effective dates and audit. Approved first-response defaults: Critical 30 minutes; High 2, Normal 8, Low 24 business hours. Automatic closure 72 hours after resolution without a requester response; reopening up to 7 days after closure. No resolution target, staffing commitment, escalation threshold or other default is invented. Live notification delivery restrictions are unchanged.
 
@@ -2661,8 +2661,9 @@ This section records explicit product-owner decisions that amend documentation a
   4. After that release: consumers attached, dead-letter queues empty, configuration synchronized, every financial switch off. Rollback removes the value.
   5. Stop grace period of 30 s. Before participation opens: in-flight handlers are drained on stop, and dead-letter replay with alerting exists. A release is refused while a competition or reservation is open, so deadlines are not shortened by a release.
   6. No financial capability is enabled by this decision.
+  7. Replaces TD-003 only as to the value and its declaration. It does not settle the owner questions TD-003 names (starting consumption of accumulated events, stopping services inside open windows); they stay with the owner unless a release the owner approved covers them.
 - **TD-005 (2026-12-25), redelivery pause:** a refused event waits `EVENT_REDELIVERY_DELAY_MS`, default 3000 ms, before redelivery. It helps only when the cause is outside the queue: on a quorum queue the refused event returns to the head, so it does not help an event that waits for a later one in the same queue (measured with a real broker in CI).
-- **TD-006 (2026-12-25), consumers before stored early cancellation:** the two marketplace consumers may be started before an early cancellation is stored (V12), relying on the runbook rule that `opportunity.published` is never replayed from a dead-letter queue without first checking for cancellation, only while participation is closed for every account and every financial switch is off. Dead-letter queues are read after that release. V12 is mandatory before participation opens; so is keeping one outbox poller per service or resolving ordering across instances.
+- **TD-006 (2026-12-25), consumers before stored early cancellation:** the two marketplace consumers may be started before early cancellations are stored, only while participation is closed for every account and every financial switch is off; storing them, and settling ordering across service instances, is mandatory before participation opens.
 
 ### D-183 — Repository stays public during development and becomes private before launch
 
