@@ -711,6 +711,8 @@ RabbitMQ queue definitions are kept in the repository and recreated at startup. 
 
 The source does not define equivalent backup and restore procedures for every Redis, RabbitMQ, object-storage, Keycloak, certificate, and secret dependency. Their inclusion in persistent volumes is not a recovery specification.
 
+**Decision D-187:** backups cover all databases, identity data, uploaded files, configuration, Vault data and audit records. They are managed in the Admin Panel and carried out by a scheduled job on the host; the Panel has no access to the host. Sets are encrypted to a recovery key whose private part is never on the primary server, and are copied over SFTP or FTPS to a server whose identity is verified. Design and state of implementation: `proposals/backup-restore-design.md`.
+
 The targets are not evidence that a four-hour recovery has been demonstrated. No fifteen-minute RPO, quarterly DR schedule, or numerical availability SLO is established by the corrected canonical baseline.
 
 ## 13. Frontend and real-time presentation

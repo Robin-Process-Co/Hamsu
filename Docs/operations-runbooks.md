@@ -537,6 +537,16 @@ The drill now restores database-level grants, compares effective privileges (`ac
 
 Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
 
+### 2.2b Rules for backup and restore work (Decision D-187)
+
+These rules hold now. Schedule, remote copy and the Admin screens are not built yet (`proposals/backup-restore-design.md` §10).
+
+- The active environment is not restored without the owner's authorization for that restore. A restore test uses isolated, disposable containers.
+- No backup is deleted while there is no approved retention rule. When space runs short, report it.
+- Recovery keys are kept by the owner, away from the primary server, in two separate places. They never appear in chat, code, logs, tickets or documents. Report only that custody is complete, with its date.
+- Before services start after a restore, follow the steps of `proposals/backup-restore-design.md` §5: sending stays off, unfinished messages count as unknown, broker messages and Redis entries are looked at before anything is removed.
+- Plain FTP is not used.
+
 ### 2.3 Restore procedure (meet RTO)
 
 1. Declare incident; estimate data-loss window against RPO.
