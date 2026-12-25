@@ -491,7 +491,7 @@ async function run() {
     auth.operatorStanding = async () => "unknown";
     assert.deepEqual(await send({ body }), [503, "IDENTITY_UNAVAILABLE"]);
     auth.operatorStanding = standing;
-    assert.equal((await last()).detail.reason, "OPERATOR_NOT_CONFIRMED");
+    assert.equal((await last()).detail.reason, "operator_not_confirmed");
     assert.equal((await active(target)).length, 0);
 
     // The list hides nothing: a grant that is not shown cannot be revoked.

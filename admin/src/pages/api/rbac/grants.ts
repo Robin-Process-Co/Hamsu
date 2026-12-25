@@ -69,7 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (write && (await refuseUnconfirmedOperator(session, res))) {
-    await record("OPERATOR_NOT_CONFIRMED");
+    await record("operator_not_confirmed");
     return;
   }
 
