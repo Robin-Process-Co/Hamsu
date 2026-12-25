@@ -66,13 +66,25 @@ No open pull request conflicts with `main`. `main` requires an up-to-date branch
 | Release | Content | Also needed |
 |---|---|---|
 | A | #58, #64, #49, #70 | backup taken by the release, independent acceptance |
-| B | #45, then the view-only marketplace pages switch (D-195) | owner word in the executing session |
-| C | #66, #73, #62, #67, #63 | event delivery verified on the server |
+| B | #66, #73, #62, #67, #63 | event delivery verified on the server |
+| C | #45, then the view-only marketplace pages switch (D-195) | owner word still needed |
 | D | #72 | recovery drill |
 | E | #44 | financial switches off |
 | F | #46, #68, #69 | sending off |
 
 Deployed: `76a0db2` (deploy-vps run of 2026-12-25). Public home and verification pages answer 200; marketplace pages answer 404 while their build switch is off. Signed-in behaviour is NOT TESTED.
+
+### Releases A and B (approved, D-196; snapshot 2026-12-25)
+
+| PR | Release | State |
+|---|---|---|
+| #58 | A | MERGED (d9873f1), not yet deployed |
+| #64 | A | latest main brought in, checks running |
+| #49 | A | last commits in independent review |
+| #70 | A | last commits in independent review |
+| #66, #67, #63 | B | waiting for release A |
+| #73 | B | in review |
+| #62 | B | change after #66 |
 
 ## 7. Capability readiness
 
