@@ -206,6 +206,13 @@ test("lifecycle: no winner closes with a recorded reason; end job alone moves Ac
   await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "minimum_total_not_met" }));
   const row = await query<{ state: string; closure_reason: string }>("SELECT state, closure_reason FROM opportunity WHERE opportunity_id = $1", [id]);
   assert.deepEqual([row[0].state, row[0].closure_reason], ["Closed, no winner", "minimum_total_not_met"]);
+  // Delivered again, as after the "apply once" marker has expired, and with another reason: nothing changes.
+  const before = await query("SELECT state, closure_reason, updated_at FROM opportunity WHERE opportunity_id = $1", [id]);
+  const transitions = await count("opportunity_state_history WHERE opportunity_id = $1", [id]);
+  await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "minimum_total_not_met" }));
+  await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "another_reason" }));
+  assert.deepEqual(await query("SELECT state, closure_reason, updated_at FROM opportunity WHERE opportunity_id = $1", [id]), before);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1", [id]), transitions);
 });
 
 test("cancellation D-024: draft is free; after publication reason, penalty and self-cancel count are recorded", async () => {
