@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, outboxSender, redeliveryDelayMs, startConsumer } from "../../src/infra/amqp";
-import { getPool } from "../../src/infra/db";
+import { getPool, withTransaction } from "../../src/infra/db";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
@@ -687,18 +687,13 @@ test("database outage: idle connections ended by the server do not end the proce
     handlers: {
       [eventType]: async () => {
         attempts++;
-        const client = await pool.connect();
-        let lost: Error | undefined;
-        try {
-          working = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-          if (attempts === 1) await client.query("SELECT pg_sleep(20)");
+        // As a real handler works: inside a transaction. When its connection is ended, the helper still
+        // holds the client and asks it to roll back; that must not end the process.
+        await withTransaction(async (db) => {
+          working = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+          if (attempts === 1) await db.query("SELECT pg_sleep(20)");
           applied++;
-        } catch (err) {
-          lost = err as Error;
-          throw err;
-        } finally {
-          client.release(lost);
-        }
+        });
       },
     },
     onFailure: (failure) => failures.push(failure),
@@ -715,6 +710,25 @@ test("database outage: idle connections ended by the server do not end the proce
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.deepEqual(failures.map((f) => f.retriedInPlace), [true], JSON.stringify(failures));
     assert.deepEqual([attempts, applied, (await admin.checkQueue(`${inbox}.dlq`)).messageCount, (await admin.checkQueue(inbox)).messageCount], [2, 1, 0, 0]);
+
+    // 3. The outbox pass holds its client while it waits for the broker's confirmation.
+    await pool.query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    const heldType = `test.dboutage.sender.${run}`;
+    await enqueueEvent(pool, { aggregateId: randomUUID(), eventType: heldType, payload: {} });
+    let senderPid: number | null = null;
+    let confirm = () => undefined as void;
+    const pass = publishPending(async () => {
+      senderPid = (await outside.query("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction'")).rows[0]?.pid ?? null;
+      await new Promise<void>((resolve) => { confirm = resolve; });
+    });
+    for (let i = 0; i < 100 && senderPid === null; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(senderPid, "the pass holds its transaction open while it waits");
+    await outside.query("SELECT pg_terminate_backend($1)", [senderPid]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    confirm();
+    // The pass fails on its lost connection; the process lives and the event is still pending.
+    await assert.rejects(pass);
+    assert.equal((await pool.query("SELECT status FROM outbox_message WHERE event_type = $1", [heldType])).rows[0].status, "pending");
   } finally {
     await stop().catch(() => undefined);
     await publisher.close();
