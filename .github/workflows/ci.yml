@@ -186,6 +186,8 @@ jobs:
             | python3 infra/security/check-keycloak-tracing.py infra/security/keycloak-trivy-exception.json
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/security/check-postgres-pins.py docker-compose.dev.yml .github/workflows/deploy-vps.yml
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-financial-switches.py --source .
           python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
@@ -483,6 +485,12 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - name: Deployment migration script with real PostgreSQL
         run: bash infra/scripts/marketplace-flyway.integration.sh
+      - name: Access inventory with real PostgreSQL
+        run: bash infra/scripts/access-inventory.test.sh
+      - name: Release readiness with real PostgreSQL and RabbitMQ
+        run: bash infra/scripts/release-readiness.test.sh
+      - name: Storage credentials with the pinned object storage
+        run: bash infra/scripts/storage-access.test.sh
 
   # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
   # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
@@ -589,6 +597,8 @@ jobs:
             -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO identity_read"
       - run: npm ci
         working-directory: admin
+      - name: Identity read role with real PostgreSQL
+        run: bash infra/scripts/identity-read-role.test.sh
       - name: Admin KYC and support commands
         working-directory: admin
         run: node src/lib/kyc-review.integration.test.cjs
