@@ -24,6 +24,8 @@ import { publicAppUrl, redirectUri } from "./oidc/origins";
 import { KycController } from "./kyc/kyc.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
 import { KycService } from "./kyc/kyc.service";
+import { ParticipationContextController } from "./participation/participation-context.controller";
+import { ParticipationContextService } from "./participation/participation-context.service";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -36,6 +38,7 @@ import { KycService } from "./kyc/kyc.service";
     SupportController,
     KycController,
     KycCommandController,
+    ParticipationContextController,
   ],
   providers: [
     AuthService,
@@ -51,6 +54,7 @@ import { KycService } from "./kyc/kyc.service";
     LoginTransactionService,
     RegistrationEmailDeliveryCleanupService,
     KycService,
+    ParticipationContextService,
   ],
 })
 export class AppModule implements OnModuleInit {

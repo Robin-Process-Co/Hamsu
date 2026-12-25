@@ -7,8 +7,8 @@ const { randomUUID } = require("crypto");
 const path = require("path");
 const fs = require("fs");
 
-if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL) {
-  console.error("d133-secrets-surfaces: ADMIN_DB_URL and IDENTITY_DATABASE_URL required");
+if (!process.env.ADMIN_DB_URL || !process.env.IDENTITY_DATABASE_URL || !process.env.IDENTITY_DATABASE_READ_URL) {
+  console.error("d133-secrets-surfaces: ADMIN_DB_URL, IDENTITY_DATABASE_URL and IDENTITY_DATABASE_READ_URL required");
   process.exit(1);
 }
 

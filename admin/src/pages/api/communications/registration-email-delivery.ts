@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   } catch (err) {
     const code = err instanceof Error ? err.message : "LIST_FAILED";
-    if (code === "IDENTITY_DATABASE_URL_UNCONFIGURED") {
+    if (code === "IDENTITY_DATABASE_READ_URL_UNCONFIGURED" || code === "IDENTITY_DATABASE_READ_ROLE_NOT_READONLY") {
       res.status(503).json({
         code,
         message: "Identity database read path is not configured for this report",

@@ -308,6 +308,8 @@ No default numeric values for `Qmin` or `quantity_step` are invented here. Where
 
 Where the opportunity structure is indivisible and requires offering the entire `Qcap`, `Qcap` must itself be a valid grid point under this rule or the opportunity configuration is invalid for submission.
 
+The Section 3.3 allocation conditions (minimum quantity for one allocation, minimum total, winner limit, full completion) belong to a divisible opportunity. A draft of an indivisible opportunity that carries any of them is refused at submission (`DIVISIBLE_ONLY`).
+
 ### 5.6 Revision Time and Ranking Time
 
 Revision history must retain each accepted version's system-recorded submission time, at millisecond precision, and its system-assigned unique sequential registration number.
@@ -723,6 +725,8 @@ Selected allocations on the parent opportunity remain independent of the remaind
 The remainder is not offered to a lower-ranked participant through a separate ad hoc notification outside the rank-order and reserve rules, and no administrator or operator manually reduces an existing participant's allocated quantity for this purpose. Multi-combination reordering remains prohibited under Decision D-008.
 
 
+**Decision D-203 (2026-12-25):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions of the parent; all other valid and applicable conditions are preserved, including the bound undertaking versions (D-202). It is published after reserve processing, automatically and once per chain.
+
 ### 13.6 Allocation Value
 
 Each winner transacts at its own submitted unit price.
@@ -774,6 +778,8 @@ If reserves are rejected, invalid, or expired, independent eligible allocations 
 Otherwise, the affected free quantity closes without a winner according to the announced allocation rules.
 
 This does not authorize cancellation of unrelated eligible allocations without evaluating their applicable conditions.
+
+**Decisions D-198 and D-203 (2026-12-25):** where the first allocation met its conditions and later withdrawal or expiry leaves the minimum total or full completion unmet after some contracts were concluded, those contracts stand; after reserves are exhausted the remainder follows Section 13.5 (published once if Automatic Extension is enabled, otherwise closed without a winner), the outcome and reason are recorded, and no manual hold applies for this reason alone. This controls the paragraph above for that case.
 
 ### 14.5 Separate Financial and Contractual Outcomes
 

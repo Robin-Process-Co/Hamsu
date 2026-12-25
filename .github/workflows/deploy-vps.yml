@@ -176,10 +176,17 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            # Every financial capability is off in what runs and in what this release would start; a
+            # service with one on is stopped and the release refused. The file sync deletes nothing, so
+            # for an older revision these scripts are the ones of the last release.
+            if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
+            bash infra/scripts/broker-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
+            # Read-only. Details stay in a root-only file on the server; this public log gets counts.
+            if [ -f infra/scripts/access-inventory.sh ]; then bash infra/scripts/access-inventory.sh </dev/null; fi
 
       - name: Bring up identity stack, verify probes, then edge frontends
         uses: appleboy/ssh-action@v1.2.0
@@ -228,7 +235,19 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            # hold:begin
+            # From the first change until the last check no financial service runs an older revision, and
+            # none runs at all after a run that ends early. Step 5 starts them again. The hold leaves a mark
+            # on the host that only the last check removes: if this shell is killed without a chance to run
+            # the trap, the next release knows that this one did not finish. A command that still runs when
+            # the shell is ended is ended first, so that it cannot start a service after the hold.
+            finished=0
+            trap '[[ "$finished" == 1 ]] || { pkill -P $$ || true; bash infra/scripts/release-readiness.sh --hold </dev/null || echo "HOLD NOT CONFIRMED: see runbook 1.15"; }' EXIT
+            bash infra/scripts/release-readiness.sh --hold </dev/null
+            # hold:end
             $COMPOSE up -d postgres redis postgres-admin
+            # Before any service is recreated, because they take the broker password from .env.
+            bash infra/scripts/broker-provision.sh </dev/null
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
@@ -248,9 +267,11 @@ jobs:
             #     comes after Keycloak and identity-service were replaced, and before the market services.
             bash infra/scripts/marketplace-flyway-dev.sh
             # 3b) Every remaining application service is built from this SHA and recreated, so no
-            #     service keeps an image from an earlier revision (labels checked at the end).
-            $COMPOSE up -d --build --force-recreate --no-deps opportunity-service competition-service \
-              contract-service notification-service audit-service config-service
+            #     service keeps an image from an earlier revision (labels checked at the end). The
+            #     financial services are only built here; step 5 starts them.
+            $COMPOSE build competition-service contract-service
+            $COMPOSE up -d --build --force-recreate --no-deps opportunity-service notification-service \
+              audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
             $COMPOSE up -d --build frontend admin-panel kong
             # Kong reads its declarative file only at start, and Compose does not see a changed file.
@@ -291,6 +312,11 @@ jobs:
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy
             # Identity was recreated above: wait for it again, or the final probes read a starting service.
             bash infra/scripts/wait-identity-probes.sh
+            # 5) Provisioning is over. The financial services start only if all others run this SHA with
+            #    everything financial off, and what they really run with is read at once.
+            bash infra/scripts/release-readiness.sh --before "${{ needs.authorize.outputs.sha }}" </dev/null
+            $COMPOSE up -d --force-recreate --no-deps competition-service contract-service
+            bash infra/scripts/release-readiness.sh --started "${{ needs.authorize.outputs.sha }}" </dev/null
             # Explicit final probes (no || true). Print status fields only.
             echo "FINAL_PROBE_HEALTH=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/health').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
             echo "FINAL_PROBE_READY=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/ready').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
@@ -322,6 +348,8 @@ jobs:
             done
             if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
             bash infra/scripts/postdeploy-verify.sh
+            bash infra/scripts/release-readiness.sh --after "${{ needs.authorize.outputs.sha }}" </dev/null
+            finished=1
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"

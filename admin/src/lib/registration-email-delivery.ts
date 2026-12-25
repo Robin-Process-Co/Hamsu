@@ -1,17 +1,5 @@
-import { Pool, type QueryResultRow } from "pg";
-
-let identityPool: Pool | null = null;
-
-function getIdentityPool(): Pool {
-  if (!identityPool) {
-    const url = process.env.IDENTITY_DATABASE_URL;
-    if (!url) {
-      throw new Error("IDENTITY_DATABASE_URL_UNCONFIGURED");
-    }
-    identityPool = new Pool({ connectionString: url });
-  }
-  return identityPool;
-}
+import type { QueryResultRow } from "pg";
+import { identityReadQuery } from "./identity-read-db";
 
 export type RegistrationEmailDeliveryAttempt = {
   attemptId: string;
@@ -22,21 +10,23 @@ export type RegistrationEmailDeliveryAttempt = {
   errorDetail: string | null;
 };
 
-/** Bounded list for Admin report (technical page size — not advanced product filters). */
+/**
+ * Bounded list for Admin report (technical page size — not advanced product filters).
+ * Reads through the read-only identity role: the Admin plane holds no other identity login.
+ */
 export async function listRegistrationEmailDeliveryAttempts(input: {
   limit: number;
   offset: number;
 }): Promise<{ items: RegistrationEmailDeliveryAttempt[]; total: number }> {
   const limit = Math.max(1, Math.min(input.limit, 100));
   const offset = Math.max(0, input.offset);
-  const pool = getIdentityPool();
 
-  const count = await pool.query<{ count: string }>(
+  const count = await identityReadQuery<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM registration_email_delivery_attempt`,
   );
   const total = Number(count.rows[0]?.count || 0);
 
-  const { rows } = await pool.query<{
+  const { rows } = await identityReadQuery<{
     attempt_id: string;
     recipient_email: string;
     attempted_at: Date;

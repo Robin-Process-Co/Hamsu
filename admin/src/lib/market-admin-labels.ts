@@ -1,3 +1,5 @@
+import { refusalMessage } from "./command-outcome";
+
 /** Persian labels for the marketplace supervision screens. Unknown values are shown as received. */
 
 export const OPPORTUNITY_STATES = [
@@ -44,12 +46,13 @@ export const LIABLE_SIDE_LABELS: Record<string, string> = {
   winning_participant: "شرکت‌کننده‌ی برنده",
 };
 
+/** Canonical terms (Decision D-179). A withdrawn payment confirmation is an event, not a status. */
 export const INVOICE_STATUS_LABELS: Record<string, string> = {
   issued: "صادرشده",
-  debt_posted: "ثبت‌شده به‌عنوان بدهی",
-  partially_paid: "پرداخت جزئی",
+  debt_posted: "بدهی ثبت‌شده",
+  partially_paid: "پرداخت جزئی", // only names a historical row; partial payment is not offered anywhere
   settled: "تسویه‌شده",
-  voided: "باطل‌شده",
+  voided: "ابطال‌شده",
 };
 
 const ERROR_LABELS: Record<string, string> = {
@@ -73,8 +76,8 @@ const ERROR_LABELS: Record<string, string> = {
   NOT_PENDING_APPROVAL: "این فرصت در انتظار تأیید نیست.",
   SELF_APPROVAL_FORBIDDEN: "ثبت‌کننده‌ی فرصت نمی‌تواند آن را تأیید کند.",
   ALREADY_DECIDED: "شما پیش‌تر درباره‌ی این درخواست تصمیم ثبت کرده‌اید.",
-  LEAD_TIME_TOO_SHORT: "فاصله‌ی زمانی لازم تا شروع رقابت رعایت نشده است.",
-  DAILY_LIMIT_REACHED: "سقف انتشار روزانه‌ی این برگزارکننده پر شده است.",
+  START_TIME_NO_LONGER_VALID: "زمان شروع گذشته یا فاصله‌ی لازم تا آن رعایت نشده است. پیش از تأیید، برگزارکننده باید زمان شروع را اصلاح کند.",
+  DAILY_PUBLICATION_LIMIT_REACHED: "سقف انتشار روزانه‌ی این برگزارکننده پر شده است.",
   CONFIG_UNAVAILABLE: "پیکربندی لازم در دسترس نیست. تغییری انجام نشد.",
   VALIDATION_FAILED: "اطلاعات واردشده معتبر نیست. موارد فرم را بازبینی کنید.",
   VERSION_CONFLICT: "این مورد هم‌زمان توسط کاربر دیگری تغییر کرده است. صفحه را دوباره بارگذاری کنید.",
@@ -92,12 +95,7 @@ const ERROR_LABELS: Record<string, string> = {
 export function marketErrorLabel(code: unknown, status: number): string {
   if (typeof code === "string" && ERROR_LABELS[code]) return ERROR_LABELS[code];
   if (status === 0 || status >= 500) return ERROR_LABELS.COMMAND_OUTCOME_UNKNOWN;
-  return `درخواست پذیرفته نشد (${status}).`;
-}
-
-/** Whether a failed command may have been executed. A refusal with a known code was not. */
-export function isOutcomeUnknown(code: string | null, status: number): boolean {
-  return code === "COMMAND_OUTCOME_UNKNOWN" || ((status === 0 || status >= 500) && !(code && ERROR_LABELS[code]));
+  return refusalMessage(status) ?? `درخواست پذیرفته نشد (${status}).`;
 }
 
 /** Message for a failed read. It never says anything about a change: a read makes none. */
@@ -138,6 +136,8 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   tiered_tariff_inputs_unavailable: "ورودی‌های تعرفه‌ی پلکانی در دسترس نیست",
   fee_fx_rate_unavailable: "نرخ تبدیل کارمزد در دسترس نیست",
   deadline_configuration_unavailable: "پیکربندی مهلت‌ها در دسترس نیست",
+  fee_conditions_not_bound: "شرایط کارمزد هنگام انتشار ثبت نشده است",
+  "activation_refused:fee_conditions_not_bound": "رقابت آغاز نشد، چون شرایط کارمزد هنگام انتشار ثبت نشده است",
 };
 
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
