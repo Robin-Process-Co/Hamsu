@@ -2945,3 +2945,17 @@ This section records explicit product-owner decisions that amend documentation a
 - **Known limitations:** the external observer is best-effort scheduled (delays, not guaranteed), notifies only GitHub accounts and cannot use panel recipients without a separate approved synchronization; SMS is not available; whether existing email survives a server outage is unverified.
 - **Affected documents:** `admin-panel.md`; `architecture.md`; `notifications.md`; `operations-runbooks.md`; API documentation; this Decision Log.
 - **Effect:** Approves monitoring and alert routing. Implementation is separate and does not delay approved releases.
+
+### D-207 — Document preservation and confidentiality for the MVP
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; final legal retention and deletion policy is a later owner approval
+- **Approver:** Product owner (explicit instruction "OD-017: Document Retention, Confidentiality and Lifecycle Governance")
+- **Decision:**
+  1. Winners' documents are preserved with the competition records; unsuccessful participants' documents are preserved confidentially.
+  2. Organizer access stays within approved disclosure; no access for other participants; administrative access only by approved permissions; winning or retention discloses nothing (D-148 unchanged).
+  3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
+  4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
+  5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+- **Affected documents:** `proposals/document-lifecycle.md`; `competition-rules.md`; `kyc-eligibility.md`; `audit-log.md`; API documentation; this Decision Log.
+- **Effect:** Resolves the preservation and disclosure questions left open by D-148, except final periods and deletion rules.
