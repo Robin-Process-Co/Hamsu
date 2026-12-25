@@ -197,7 +197,9 @@ for (const width of WIDTHS) {
         await critical.getByLabel("رفع").fill("abc");
         await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
         await must(page.getByText("ذخیره نشد"));
-        if (!(await critical.getByLabel("رفع").evaluate((e) => e === document.activeElement))) throw new Error("invalid field not focused");
+        // The page moves focus after it has drawn the errors, so wait for it.
+        await page.waitForFunction((e) => e === document.activeElement, await critical.getByLabel("رفع").elementHandle(), { timeout: 5000 })
+          .catch(() => { throw new Error("invalid field not focused"); });
         await critical.getByLabel("رفع").fill("");
         await critical.getByLabel("اولین پاسخ").fill("۲۰");
         await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
