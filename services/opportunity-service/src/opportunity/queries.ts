@@ -41,7 +41,7 @@ export type MarketQuery = {
  * M02 Marketplace: published and active opportunities for a registered user.
  * Drafts, pending items and the organizer's identity are never part of this list.
  */
-export async function listMarketplace(viewerPartyId: string, opts: MarketQuery) {
+export async function listMarketplace(viewerPartyId: string | null, opts: MarketQuery) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const sortKey = opts.sort === undefined || opts.sort === "" ? "newest" : String(opts.sort);
@@ -106,7 +106,7 @@ async function history(opportunityId: string) {
  * Opportunity detail. Other users see it only from `Published` onward; the organizer also
  * sees its own drafts, the latest rejection reason (Decision D-019) and the status history.
  */
-export async function getOpportunity(id: string, viewerPartyId: string) {
+export async function getOpportunity(id: string, viewerPartyId: string | null) {
   const row = await loadOpportunity(getPool(), id);
   if (!row) throw notFound("Opportunity not found");
   const owner = row.organizer_party_id === viewerPartyId;
@@ -124,7 +124,7 @@ export async function getOpportunity(id: string, viewerPartyId: string) {
 }
 
 /** M03 My Opportunities: everything the organizer created, in every state. */
-export async function listMine(partyId: string, opts: { limit?: unknown; cursor?: unknown; state?: unknown }) {
+export async function listMine(partyId: string | null, opts: { limit?: unknown; cursor?: unknown; state?: unknown }) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const state = opts.state === undefined || opts.state === "" ? null : String(opts.state);

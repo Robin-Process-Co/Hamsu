@@ -427,7 +427,7 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
       - run: npm install
       - run: npm run build:shared
-      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service
       - name: Service identities with real Keycloak and Vault
         run: bash infra/scripts/service-identity.integration.sh
 

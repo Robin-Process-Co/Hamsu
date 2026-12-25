@@ -75,6 +75,7 @@ ensure_scope() {
   echo "$scope"
 }
 config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
+participation_read=$(ensure_scope hamsu-participation-read hamsu-participation-read) || fail "scope hamsu-participation-read is not complete"
 
 # ---- 3 to 5. Clients, secrets, AppRoles --------------------------------------------------------
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 </dev/null || true
@@ -94,7 +95,9 @@ for service in "${SERVICES[@]}"; do
   fi
   [[ -n "$id" ]] || fail "client $client not found after create"
   kcadm update "clients/$id" -r "$REALM" "${shape[@]}" >/dev/null
-  kcadm update "clients/$id/optional-client-scopes/$config_read" -r "$REALM" -n -b '{}' >/dev/null
+  for scope in "$config_read" "$participation_read"; do
+    kcadm update "clients/$id/optional-client-scopes/$scope" -r "$REALM" -n -b '{}' >/dev/null
+  done
 
   if ! vault_cli kv get -field=client_secret "$path" >/dev/null 2>&1 </dev/null; then fresh=1; fi
   if [[ "$fresh" == 1 ]]; then
