@@ -198,6 +198,10 @@ Merging does not deploy. Each step below needs its own authorization and is Agen
 
 **Existing competitions (open point for the owner).** A competition published before this change has no stored fee conditions. Its allocation is held, and the stored conditions of a published competition cannot be changed afterwards, so the hold has no exit in the code. Before deployment the gate counts such competitions on the host; if there is any, the owner decides how they finish (for example: finish them on the old code before the release, or an approved one-time rule for them). Nothing is assumed here.
 
+**Automatic bidding without a published minimum (intended).** An automatic-bid instruction with an explicit interval is refused with 503 `CONFIGURATION_UNAVAILABLE` while `autobid.min_interval_seconds` is not published (D-158: the minimum is a published value and no default is assumed). This differs from the behaviour before this change and ends with the first publication.
+
+**One publication at a time.** The Admin backend lets one request publish a given set of drafts at a time; a second one is answered `PUBLICATION_IN_PROGRESS`. A version whose drafts could not all be marked as published is reported as `PUBLICATION_STATE_INCONSISTENT`, never as a success.
+
 **Tiered is locked at publication.** `config-service` refuses any snapshot that selects `fees.tariff_model = tiered` (`TIERED_NOT_AVAILABLE`) until its prerequisites (the settled-volume ledger and its acceptance) are recorded by a reviewed change. The schedule and the window can be published beforehand. `fees.fixed_percent` stops at 100, as tier percentages do, and the two allocation deadlines must be greater than zero, as their consumer requires.
 
 **Unknown publication outcome.** A publication whose answer was lost keeps its id. The next attempt first asks `config-service` what that id did (`GET /internal/config/publications/{publicationId}`): a version found finishes the drafts; "no version" lets the same id be sent again; no answer leaves everything as it is. The drafts are released only on a refusal of an id under which no version can exist.

@@ -69,6 +69,8 @@ export type ConfigDispatch = {
   session: AdminSession;
   /** True for a sensitive command (publication): a new operator token that is used once. */
   sensitive: boolean;
+  /** False for a request that changes nothing in config-service (a read, a validation): its failure is never an unknown outcome. */
+  changes: boolean;
   /** The `config:*` key the Admin backend just verified for this operator. */
   permission: string;
   body?: unknown;
@@ -107,10 +109,10 @@ export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ st
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    if (input.method !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("The configuration service did not answer the command");
+    if (input.changes && !neverSent(err)) throw new CommandOutcomeUnknown("The configuration service did not answer the command");
     throw new ConfigCommandUnavailable("Configuration command endpoint is unreachable");
   }
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (input.method !== "GET" && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("The configuration service gave no usable answer to the command");
+  if (input.changes && !answerIsProof(response.status, body)) throw new CommandOutcomeUnknown("The configuration service gave no usable answer to the command");
   return { status: response.status, body: body && typeof body === "object" ? body : {} };
 }

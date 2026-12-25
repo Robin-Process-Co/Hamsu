@@ -93,7 +93,7 @@ export async function heldConfigPermissions(session: AdminSession): Promise<Conf
 async function service(access: ConfigAccess, method: "GET" | "POST", path: string, body?: unknown, requestId?: string): Promise<ConfigOutcome> {
   try {
     // Publication is the sensitive command of this API: its operator token is new and used once (Decision D-161).
-    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", permission: access.permission });
+    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", changes: method === "POST" && path !== "/validate", permission: access.permission });
   } catch (err) {
     if (err instanceof OperatorTokenRefused) {
       // The identity provider no longer lets this operator act (suspended, signed out elsewhere, session revoked).
@@ -358,8 +358,19 @@ export async function actOnDraft(
  *    that no version carries it.
  */
 export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
-  const actor = access.session.keycloakUserId;
   if (access.permission !== CONFIG_PUBLISH) return fail(403, "FORBIDDEN", "Publication needs config:publish");
+  // One publication of a set of drafts at a time. Two requests for the same drafts would share
+  // one publication id, and one could release the mark while the other publishes. The lock is
+  // held on its own connection until this request has finished, whatever its outcome.
+  return withAdminTransaction(async (lockDb) => {
+    const lock = await lockDb.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok", [`config-publish:${[...draftIds].sort().join(",")}`]);
+    if (!lock.rows[0]?.ok) return fail(409, "PUBLICATION_IN_PROGRESS", "These drafts are being published by another request. Read the page again before repeating.");
+    return publishLocked(req, access, draftIds);
+  });
+}
+
+async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds: string[]): Promise<ConfigOutcome> {
+  const actor = access.session.keycloakUserId;
 
   const claim = await withAdminTransaction(async (db): Promise<ConfigOutcome | { publicationId: string; retried: boolean; changes: Array<Record<string, unknown>> }> => {
     const rows = (await db.query<DraftRow>(`SELECT ${DRAFT_COLUMNS} FROM admin_config_draft WHERE draft_id = ANY($1::uuid[]) ORDER BY draft_id FOR UPDATE`, [draftIds])).rows;
@@ -411,19 +422,30 @@ export async function publishDrafts(req: NextApiRequest, access: ConfigAccess, d
 
   const release = () => query("UPDATE admin_config_draft SET publication_id = NULL WHERE publication_id = $1 AND status = 'approved'", [claim.publicationId]);
   const finish = async (version: Record<string, unknown>, replayed: boolean): Promise<ConfigOutcome> => {
-    await withAdminTransaction(async (db) => {
+    const NOT_MARKED = new Error("DRAFTS_NOT_MARKED");
+    const marked = await withAdminTransaction(async (db) => {
       const done = await db.query<{ draft_id: string; revision: number; draft_payload: { value: unknown } }>(
         `UPDATE admin_config_draft SET status = 'published', published_config_version_id = $2, updated_at = NOW()
           WHERE publication_id = $1 AND status <> 'published' RETURNING draft_id, revision, draft_payload`,
         [claim.publicationId, version.configVersionId],
       );
+      // Every claimed draft must become published. Fewer means the claim was disturbed: the transaction is rolled back and nothing is marked.
+      if (done.rowCount !== draftIds.length) throw NOT_MARKED;
       for (const d of done.rows) {
         await recordDraftEvent(db, {
           draftId: d.draft_id, revision: d.revision, action: "publish", actor, value: d.draft_payload.value,
           note: `version ${String(version.versionNo)}`,
         });
       }
+      return true;
+    }).catch((err: unknown) => {
+      if (err === NOT_MARKED) return false;
+      throw err;
     });
+    if (!marked) {
+      await configAudit(req, actor, "publish", "failure", String(version.configVersionId), { reason: "drafts_not_marked", draftIds, publicationId: claim.publicationId, versionNo: version.versionNo });
+      return fail(500, "PUBLICATION_STATE_INCONSISTENT", "A version was published, but its drafts could not be marked as published. Do not publish them again; report this.");
+    }
     await configAudit(req, actor, "publish", "success", String(version.configVersionId), {
       draftIds, publicationId: claim.publicationId, versionNo: version.versionNo, replayed,
       changes: claim.changes.map((c) => ({

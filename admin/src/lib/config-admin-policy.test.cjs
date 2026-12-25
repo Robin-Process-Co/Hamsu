@@ -209,7 +209,11 @@ console.log("config-admin-policy.test.cjs: ok");
 // only when no version can exist under it.
 const delivery = require("./command-delivery.ts");
 assert.ok(/redirect: "manual"/.test(client) && /neverSent\(err\)/.test(client) && /answerIsProof\(response\.status, body\)/.test(client), "the command client uses the shared delivery rules");
-assert.ok(/input\.method !== "GET" && !neverSent\(err\)\) throw new CommandOutcomeUnknown/.test(client), "a read is never an unknown outcome");
+assert.ok(/input\.changes && !neverSent\(err\)\) throw new CommandOutcomeUnknown/.test(client) && /changes: method === "POST" && path !== "\/validate"/.test(workflow), "a read or a validation is never an unknown outcome");
+// One publication of a set of drafts at a time, and a version whose drafts could not all be marked is reported, not called a success.
+assert.ok(/pg_try_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)[\s\S]{0,200}config-publish:[\s\S]{0,300}fail\(409, "PUBLICATION_IN_PROGRESS"[\s\S]{0,200}return publishLocked\(/.test(workflow));
+assert.ok(/if \(done\.rowCount !== draftIds\.length\) throw NOT_MARKED;/.test(workflow) && /if \(!marked\) \{[\s\S]{0,400}fail\(500, "PUBLICATION_STATE_INCONSISTENT"/.test(workflow));
+assert.ok(i18n.CONFIG_TEXT.fa.err_PUBLICATION_STATE_INCONSISTENT && i18n.CONFIG_TEXT.en.err_PUBLICATION_STATE_INCONSISTENT);
 assert.ok(/err instanceof CommandOutcomeUnknown\) return fail\(504, OUTCOME_UNKNOWN_BODY\.code/.test(workflow));
 assert.ok(!/Nothing was (changed|recorded|published)/.test(delivery.OUTCOME_UNKNOWN_BODY.message));
 const publish = workflow.slice(workflow.indexOf("export async function publishDrafts"), workflow.indexOf("export type AuditEntry"));
