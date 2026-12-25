@@ -63,7 +63,7 @@ Four facts stay separate fields: **nationality**, **country of residence**, **ju
 | Uploaded document | A claim. It becomes evidence only through a reviewer's decision | No upload route, no storage |
 | Several documents or nationalities | Each verified document is one row of the same party | Built |
 | Renewal, replacement | A new review of the same account; the reviewer confirms continuity and names the replaced document. The party stays | The storage is built. **An approved applicant cannot submit a new passport yet**: the case is closed for the applicant |
-| Expiry | The party stays. Whether participation pauses is open | Date is stored |
+| Expiry | The party stays. Whether participation pauses is open | The evidence table has a column for it; the application does not ask for the date |
 | Further evidence | `correction_required` with a reason, then resubmission | Built for Iranian cases |
 | No automated provider | Manual review with an explicit decision, reason and history (D-209) | Not built |
 | Mobile number | An Iranian number, verified by SMS, as for everyone (D-210). International numbers and SMS come after the MVP | Registration offers no mobile field to a non-Iranian person, so the number cannot be verified yet |
@@ -144,7 +144,7 @@ For foreign cases D-209 uses the existing view and decide keys. The keys propose
 |---|---|---|---|
 | See foreign cases | `kyc:queue:view` | Its approved scope is Iranian and corporate cases | Extend its scope, or `kyc:foreign:view` |
 | Return a foreign case for correction | `kyc:preliminary:review` | Same | Extend its scope |
-| Decide a foreign identity case | `kyc:decide` | `rbac.md` calls it compatible; the procedure is open | None |
+| Decide a foreign identity case | `kyc:decide` | `rbac.md` calls it compatible; D-209 uses it for foreign cases | None |
 | Decide a foreign mobile number | None (D-124) | Not needed in the MVP: numbers are Iranian (D-210) | – |
 | Open a document image | None | No route shows documents | `kyc:document:view`, each view audited |
 | Propose a resolution | None | – | `identity:resolution:propose` |
@@ -198,7 +198,7 @@ Settled on 2026-12-25 by D-209, D-210 and the technical determination recorded w
 | 5 | Tax number and LEI | Optional support; never mandatory | Refused |
 | 6 | Reviewer permissions (§7) | The existing KYC view and decide keys cover foreign cases | Foreign cases cannot be decided |
 | 7 | Who proves that a renewed document belongs to the person | The reviewer, against the earlier document | No renewal |
-| 8 | Effect of an expired document | **Open** | Date stored, no effect |
+| 8 | Effect of an expired document | **Open** | The date is not collected, so it has no effect |
 | 9 | Resolution procedure, correction of a wrong join, and access afterwards | Not supported in the MVP; nothing is joined automatically | No joins |
 | 10 | Branches | Not supported in the MVP | Not accepted |
 | 11 | Mergers, succession, dissolution | Not supported in the MVP | Not supported |

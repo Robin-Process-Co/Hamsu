@@ -60,7 +60,7 @@ for (const service of ["opportunity", "competition"]) {
 for (const service of ["opportunity", "competition"]) {
   test(`${service}-service: identity recognizes it, and an account without a party stays without one`, async () => {
     let seen;
-    const nobody = { allowed: false, reasons: [] };
+    const nobody = { allowed: false, reasons: ["PARTICIPATION_NOT_ACTIVATED"] };
     const server = http.createServer(async (req, res) => {
       seen = await requireParticipationCaller(req.headers.authorization).catch((err) => err.getStatus());
       res.setHeader("content-type", "application/json");
