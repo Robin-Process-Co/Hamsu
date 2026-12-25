@@ -244,7 +244,8 @@ jobs:
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
             # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
-            #     baseline. Drift or a failed history stops the deployment before any service changes.
+            #     baseline. The backup step already ran the same check before any change; a failure here
+            #     comes after Keycloak and identity-service were replaced, and before the market services.
             bash infra/scripts/marketplace-flyway-dev.sh
             # 3b) Every remaining application service is built from this SHA and recreated, so no
             #     service keeps an image from an earlier revision (labels checked at the end).
