@@ -25,6 +25,8 @@ export type DeliveryReport = { state: "submitted" | "delivered" | "failed" | "un
 
 export type ChannelProvider = {
   name: string;
+  /** False while the channel is switched off: its queued records are then not claimed. */
+  enabled?(): boolean;
   send(message: OutboundMessage): Promise<SendResult>;
   /**
    * Reconciliation, only where a provider document offers a status query. `messageKey` finds a

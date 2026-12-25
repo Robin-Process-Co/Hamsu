@@ -120,6 +120,20 @@ test("email is off unless switched on: its records are not claimed and use no at
   assert.equal(email.sent.length, 1);
 });
 
+test("SMS switched off: its records are not claimed and use no attempt; email still goes", async () => {
+  await reset();
+  await routedContact();
+  await apply(syncEnvelope("config.sync_stale"));
+  const sms = fake(accepted);
+  const email = fake(accepted);
+  await dispatchDue({ sms: { ...sms.provider, enabled: () => false }, email: email.provider });
+  assert.deepEqual([sms.sent.length, email.sent.length], [0, 1]);
+  assert.deepEqual(
+    await query("SELECT status, attempt_count FROM notification_record WHERE channel = 'sms'"),
+    [{ status: "pending", attempt_count: 0 }],
+  );
+});
+
 test("acceptance is recorded as accepted, not delivered, and is sent once", async () => {
   await reset();
   await routedContact();

@@ -7,7 +7,7 @@ import { test } from "../harness";
 import { ContractViolation, parseSyncAlert } from "../../src/alerts/contract";
 import { contactIndex, ContactKeysUnavailable, openContact, sealContact } from "../../src/contacts/crypto";
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "../../src/contacts/normalize";
-import { classifySmtpError } from "../../src/delivery/email";
+import { classifySmtpError, smtpTransportOptions } from "../../src/delivery/email";
 import { substitute } from "../../src/delivery/templates";
 import { createMagfaSms } from "../../src/delivery/magfa";
 import { syncEnvelope } from "../fixtures";
@@ -89,4 +89,14 @@ test("SMTP failures: before the data it is a refusal, afterwards unknown", () =>
   assert.equal(classifySmtpError({ responseCode: 550, command: "DATA" }).outcome, "refused");
   assert.equal(classifySmtpError({ code: "ETIMEDOUT", command: "DATA" }).outcome, "unknown");
   assert.equal(classifySmtpError(new Error("socket hang up")).outcome, "unknown");
+});
+
+test("smtp: credentials go only over TLS", () => {
+  const base = { host: "smtp.example.test", from: "a@example.test", password: "synthetic" };
+  const submission = smtpTransportOptions({ ...base, port: 587, user: "u" });
+  assert.deepEqual([submission.secure, submission.requireTLS], [false, true]);
+  const implicit = smtpTransportOptions({ ...base, port: 465, user: "u" });
+  assert.deepEqual([implicit.secure, implicit.requireTLS], [true, false]);
+  const open = smtpTransportOptions({ ...base, port: 25, user: undefined });
+  assert.deepEqual([open.requireTLS, open.auth], [false, undefined]);
 });

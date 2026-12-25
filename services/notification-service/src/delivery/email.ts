@@ -47,19 +47,26 @@ export function classifySmtpError(err: unknown): SendResult {
     : { outcome: "unknown", errorCode };
 }
 
+/** Credentials are sent only over TLS: implicit on port 465, otherwise STARTTLS is required. */
+export function smtpTransportOptions(settings: ReturnType<typeof smtpSettings>) {
+  const secure = settings.port === 465;
+  return {
+    host: settings.host,
+    port: settings.port,
+    secure,
+    requireTLS: !secure && Boolean(settings.user),
+    auth: settings.user ? { user: settings.user, pass: settings.password } : undefined,
+    connectionTimeout: 15_000,
+    socketTimeout: 30_000,
+  };
+}
+
 export const smtpEmail: ChannelProvider = {
   name: "smtp",
   async send(message) {
     const settings = smtpSettings();
     if (!settings.host) return { outcome: "unavailable", errorCode: "SMTP_NOT_CONFIGURED" };
-    const transport = nodemailer.createTransport({
-      host: settings.host,
-      port: settings.port,
-      secure: false,
-      auth: settings.user ? { user: settings.user, pass: settings.password } : undefined,
-      connectionTimeout: 15_000,
-      socketTimeout: 30_000,
-    });
+    const transport = nodemailer.createTransport(smtpTransportOptions(settings));
     try {
       const info = await transport.sendMail({
         from: settings.from,

@@ -30,6 +30,8 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 
 ## 3. Admin (`/internal/v1/admin`, not in Kong)
 
+**Single use:** the operator token is accepted once on the writes of recipients, groups, addresses, verification and routes, on template publication and on support-policy publication (D-161; the decision lists no command of this service, so these are engineering classifications).
+
 **Authentication:** service token of `NOTIFICATION_COMMAND_CLIENT_ID` for audience `NOTIFICATION_COMMAND_AUDIENCE`, operator token in `x-admin-operator-token`, and the verified key in `x-admin-permission` (D-161). The browser reaches them only through the Admin Panel at `/api/communications/service/<path>`: active session, same origin for writes, the key granted now. Extra errors: `ADMIN_COMMAND_UNCONFIGURED`, `COMMAND_AUTH_REQUIRED`, `COMMAND_CLIENT_REJECTED`, `OPERATOR_TOKEN_INVALID`, `OPERATOR_TOKEN_REPLAYED`, `OPERATOR_MISMATCH`, `PERMISSION_KEY_NOT_APPROVED`; from the Panel `COMMAND_OUTCOME_UNKNOWN` (504) and `COMMUNICATIONS_COMMAND_UNAVAILABLE` (503, nothing sent). **State of every row: not usable until the command client, keys and grants exist.** The preview screens do not call these routes.
 
 | Method and path (after the prefix) | Key | Request → response | Errors | Idempotency and side effects |
@@ -77,7 +79,7 @@ Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 M
 
 | Item | Value |
 |---|---|
-| Consumer | `notification-service`; it publishes no event |
+| Consumer | `notification-service`; it publishes no event. It runs whenever the service has its database and broker: with every switch off it **records, sends nothing** |
 | Producers | `opportunity-service`, `competition-service` |
 | Exchange, routing keys | `hamsu.domain` (topic): `config.sync_stale`, `config.sync_blocked`, `config.sync_recovered` |
 | Payload | version 2, CFG §14; unknown fields ignored |

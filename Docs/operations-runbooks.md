@@ -353,7 +353,7 @@ The other application services (`contract`, `notification`, `audit`, `config`) a
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
-Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. `CONTACT_VERIFICATION_ENABLED` and `RETENTION_CLEANUP_ENABLED` are also off by default. The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
+Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 

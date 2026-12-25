@@ -403,6 +403,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
+| `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
 | `COMMUNICATION_GRANTS_ENABLED` (Admin Panel) | lists the 12 keys on the permissions page | they cannot be granted |
 | `ADMIN_SIGNING_KEYS_FILE`, `ADMIN_OIDC_ISSUER`, `ADMIN_PANEL_CLIENT_ID`, `NOTIFICATION_COMMAND_AUDIENCE`, `NOTIFICATION_COMMAND_CLIENT_ID` | operator command verification (D-161) | every Admin operation is refused |
 | `NOTIFICATION_COMMAND_BASE_URL`, `NOTIFICATION_COMMAND_CLIENT_SECRET_FILE`, optional `NOTIFICATION_COMMAND_TOKEN_URL` (Admin Panel) | relay to the service | the Panel answers unavailable |

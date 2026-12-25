@@ -54,11 +54,14 @@ export async function settleAbandoned(): Promise<void> {
  * A channel that is off is not claimed: its records stay pending, use no attempt and expire
  * at their TTL. Records still within the TTL are claimed once the switch is turned on, and `revalidate` still applies.
  */
-function openChannels(): Claimed["channel"][] {
-  return process.env.NOTIFICATION_EMAIL_ENABLED === "true" ? ["sms", "email"] : ["sms"];
+function openChannels(providers: Providers): Claimed["channel"][] {
+  const open: Claimed["channel"][] = [];
+  if (providers.sms.enabled?.() !== false) open.push("sms");
+  if (process.env.NOTIFICATION_EMAIL_ENABLED === "true") open.push("email");
+  return open;
 }
 
-async function claimOne(): Promise<Claimed | undefined> {
+async function claimOne(providers: Providers): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
             attempt_count = attempt_count + 1, updated_at = clock_timestamp()
@@ -70,7 +73,7 @@ async function claimOne(): Promise<Claimed | undefined> {
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
         event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version`,
-    [openChannels()], db,
+    [openChannels(providers)], db,
   ))[0]);
 }
 
@@ -173,7 +176,7 @@ export async function dispatchDue(providers: Providers, limit = 20): Promise<num
   );
   let handled = 0;
   while (handled < limit) {
-    const item = await claimOne();
+    const item = await claimOne(providers);
     if (!item) break;
     await record(item, await send(item, providers));
     handled++;

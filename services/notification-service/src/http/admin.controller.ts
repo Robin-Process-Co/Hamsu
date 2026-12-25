@@ -49,27 +49,27 @@ export class AdminController {
 
   @Post("contacts")
   async addContact(@Req() req: Request, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     return { id: await createContact(id, { label: body?.label, phone: body?.phone, email: body?.email }) };
   }
 
   @Post("contacts/:id/active")
   async activate(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     await setContactActive(id, contactId, body?.active === true, Number(body?.version));
   }
 
   @Post("contacts/:id/address")
   @ApiOperation({ summary: "Change a phone or email; the verification of the changed channel is lost" })
   async address(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     await updateContactAddress(id, contactId, { phone: body?.phone, email: body?.email }, Number(body?.version));
   }
 
   @Post("contacts/:id/verification")
   @ApiOperation({ summary: "Send a one-time code (off until CONTACT_VERIFICATION_ENABLED)" })
   async verification(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     return requestVerification(id, contactId, body?.channel, { sms: magfaSms, email: smtpEmail });
   }
 
@@ -77,25 +77,25 @@ export class AdminController {
   async confirm(
     @Req() req: Request, @Param("id") contactId: string, @Param("verificationId") verificationId: string, @Body() body: Fields,
   ) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     await confirmVerification(id, contactId, verificationId, String(body?.code ?? ""));
   }
 
   @Post("groups")
   async addGroup(@Req() req: Request, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     return { id: await createGroup(id, body?.name) };
   }
 
   @Post("groups/:id/members")
   async member(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     await setMembership(id, groupId, body?.contactId, body?.member === true);
   }
 
   @Post("groups/:id/active")
   async groupActive(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
-    const id = await operator(req, "communications:recipients_manage");
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
     await setGroupActive(id, groupId, body?.active === true);
   }
 
@@ -107,7 +107,7 @@ export class AdminController {
 
   @Post("routes")
   async route(@Req() req: Request, @Body() body: Fields) {
-    const id = await operator(req, "communications:channels_manage");
+    const id = await operator(req, "communications:channels_manage", { sensitive: true });
     await setRoute(id, { eventType: body?.eventType, groupId: body?.groupId, channel: body?.channel === "sms" ? "sms" : "email", enabled: body?.enabled === true });
   }
 

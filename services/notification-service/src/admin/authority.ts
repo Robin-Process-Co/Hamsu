@@ -27,7 +27,7 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 
 export type AdminAuthority = {
-  /** `sensitive`: the operator token is accepted once (publications). */
+  /** `sensitive`: the operator token is accepted once (publications, and writes of recipients, addresses and routes). */
   authorize(req: Request, permission: Permission, options?: { sensitive?: boolean }): Promise<{ operatorId: string }>;
 };
 

@@ -62,6 +62,7 @@ export function createMagfaSms(fetchImpl: typeof fetch = fetch): ChannelProvider
 
   return {
     name: "magfa",
+    enabled: () => process.env.MAGFA_SMS_ENABLED === "true",
 
     async send({ to, text, messageKey }): Promise<SendResult> {
       const s = settings();
