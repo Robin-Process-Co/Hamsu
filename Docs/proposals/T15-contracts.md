@@ -12,7 +12,7 @@
 
 ## 2. Main (signed-in user), routed by nothing until activation
 
-Session cookie; a write also needs `X-Hamsu-CSRF`. Kong has no route.
+Session cookie; a write also needs `X-Hamsu-CSRF`. Kong routes `/api/v1/notifications` to the service, which answers 404 while the switch is off; `/api/v1/support-tickets` has no route.
 
 | Method and path | Request | Response | Errors beyond §1 | Idempotency | State |
 |---|---|---|---|---|---|
@@ -48,7 +48,7 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 | POST `contacts/:id/verification` | same | `{channel}` → `{verificationId,outcome}` | `VERIFICATION_DISABLED`, `VERIFICATION_TEXT_NOT_APPROVED`, `VERIFICATION_RATE_LIMITED`, `CHANNEL_DISABLED` | sends a message; `outcome` may be `unknown`; disabled `CONTACT_VERIFICATION_ENABLED` |
 | POST `contacts/:id/verification/:verificationId` | same | `{code}` | `VALIDATION_FAILED`, `NOT_FOUND` | single use; requester only |
 | POST `groups`, `groups/:id/members`, `groups/:id/active` | same | `{name}` / `{contactId,member}` / `{active}` | `DUPLICATE`, `NOT_FOUND` | membership repeats are harmless; audited; grants no permission |
-| GET, POST `routes` | `…view`, `…channels_manage` | `{eventType,groupId,channel,enabled}`; event types are the three `config.sync_*` | `VALIDATION_FAILED` | repeat harmless; audited |
+| GET, POST `routes` | `…view`, `…channels_manage` | `{eventType,groupId,channel,enabled}`; event types are `config.sync_stale` and `config.sync_blocked`; a recovery has no route | `VALIDATION_FAILED` | repeat harmless; audited |
 | GET `templates` | `…view` | → key, channel, locale, version, status, subject, body | — | read |
 | POST `templates/:key/:channel/draft` | `…templates_manage` | `{subject?,body,expectedVersion}` → `{version}` | `VERSION_CONFLICT`, `TEMPLATE_VARIABLE_NOT_ALLOWED` | new revision |
 | POST `templates/:key/:channel/publish` | `…templates_publish` | `{version}` | `SELF_PUBLICATION`, `PUBLICATION_DISABLED`, `VERSION_CONFLICT` | operator token used once; disabled `TEMPLATE_PUBLICATION_ENABLED` |

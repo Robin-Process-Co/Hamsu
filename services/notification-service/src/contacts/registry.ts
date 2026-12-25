@@ -150,7 +150,8 @@ export async function setRoute(
   operatorId: string,
   route: { eventType: string; groupId: string; channel: "sms" | "email"; enabled: boolean },
 ): Promise<void> {
-  if (!(SYNC_EVENTS as readonly string[]).includes(route.eventType)) {
+  // A recovery goes to those the earlier alerts addressed: it has no route of its own.
+  if (!(SYNC_EVENTS as readonly string[]).includes(route.eventType) || route.eventType === "config.sync_recovered") {
     throw badRequest("VALIDATION_FAILED", "eventType has no approved delivery");
   }
   await command(async (db) => {

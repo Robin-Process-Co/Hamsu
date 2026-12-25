@@ -97,7 +97,7 @@ export async function providerBalance(
  * Asks the provider what became of accepted and unknown SMS records. It only reads at the
  * provider and never sends: a message that is not found stays `unknown`.
  */
-export async function reconcileSms(adapter: ChannelProvider = magfaSms, limit = 50): Promise<number> {
+export async function reconcileSms(adapter: ChannelProvider = magfaSms, limit = 50, budgetMs = 30_000): Promise<number> {
   if (!adapter.report) return 0;
   const attempt = `JOIN LATERAL (SELECT provider, provider_message_id, attempted_at FROM delivery_attempt d
       WHERE d.notification_id = n.notification_id ORDER BY attempt_no DESC LIMIT 1) a ON TRUE`;
@@ -120,7 +120,10 @@ export async function reconcileSms(adapter: ChannelProvider = magfaSms, limit = 
       ORDER BY n.delivery_checked_at NULLS FIRST LIMIT $4`,
     [adapter.name, REPORT_WINDOW_SECONDS, CHECK_EVERY_SECONDS, limit],
   );
+  // What the budget does not reach is read on a later pass.
+  const until = Date.now() + budgetMs;
   for (const record of due) {
+    if (Date.now() >= until) break;
     const { state } = await adapter.report({ providerMessageId: record.providerMessageId, messageKey: record.id });
     const found = state !== "unknown";
     await query(
