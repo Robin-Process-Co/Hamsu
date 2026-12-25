@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { createPublisher, startConsumer } from "./infra/amqp";
+import { keepConsumer } from "@hamsu/shared";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
@@ -43,6 +44,8 @@ function loop(name: string, pauseMs: number, tick: () => Promise<unknown>): () =
   };
 }
 
+const INBOX = "opportunity-service.inbox";
+
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event
  * consumer (D-065). Several instances may run; leases and row locks keep each job and
@@ -75,21 +78,19 @@ export async function startWorkers(): Promise<() => Promise<void>> {
     await publisher?.close().catch(() => undefined);
   });
 
-  let closeConsumer: (() => Promise<void>) | null = null;
-  const connectConsumer = async () => {
-    closeConsumer ??= await startConsumer({
-      queue: "opportunity-service.inbox",
+  // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
+  stops.push(keepConsumer(
+    (onClosed) => startConsumer({
+      queue: INBOX,
+      connectionName: `${INBOX} consumer`,
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
+      onClosed,
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
-    });
-  };
-  stops.push(loop("consumer", 5000, connectConsumer));
-  stops.push(async () => {
-    await closeConsumer?.();
-  });
-  await connectConsumer().catch((err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }));
+    }),
+    (err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }),
+  ));
 
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.

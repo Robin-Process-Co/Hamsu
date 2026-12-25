@@ -6,22 +6,37 @@ const EXCHANGE = "hamsu.domain";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Channel = any;
 
-async function openChannel(): Promise<{ channel: Channel; close: () => Promise<void> }> {
+async function openChannel(connectionName?: string): Promise<{ channel: Channel; close: () => Promise<void>; onGone: (fn: () => void) => void }> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  const connection = await amqp.connect(url);
-  const channel = await connection.createConfirmChannel();
-  await channel.assertExchange(EXCHANGE, "topic", { durable: true });
-  return {
-    channel,
-    close: async () => {
-      await channel.close().catch(() => undefined);
-      await connection.close().catch(() => undefined);
-    },
+  const connection = await amqp.connect(url, connectionName ? { clientProperties: { connection_name: connectionName } } : undefined);
+  // Without a listener an "error" event of the connection or the channel ends the process.
+  connection.on("error", () => undefined);
+  const close = async () => {
+    await connection.close().catch(() => undefined);
   };
+  try {
+    const channel = await connection.createConfirmChannel();
+    channel.on("error", () => undefined);
+    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+    return {
+      channel,
+      close: async () => {
+        await channel.close().catch(() => undefined);
+        await close();
+      },
+      onGone: (fn) => {
+        channel.on("close", fn);
+        connection.on("close", fn);
+      },
+    };
+  } catch (err) {
+    await close();
+    throw err;
+  }
 }
 
 /** Publisher for the outbox poller: persistent messages, broker-confirmed. */
@@ -73,35 +88,64 @@ export async function startConsumer(opts: {
   maxDeliveries: number;
   /** Told about every failed delivery: event type and id and the error, never the payload. */
   onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
+  onClosed?: () => void;
+  /** Shown by the broker for this connection. */
+  connectionName?: string;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
-  const { channel, close } = await openChannel();
-  const dlq = `${opts.queue}.dlq`;
-  await channel.assertQueue(dlq, { durable: true });
-  await channel.assertQueue(opts.queue, {
-    durable: true,
-    arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
+  const { channel, close, onGone } = await openChannel(opts.connectionName);
+  let gone = false;
+  onGone(() => {
+    if (gone) return;
+    gone = true;
+    opts.onClosed?.();
   });
-  for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
-  await channel.prefetch(1);
-  await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
-    if (!message) return;
-    let envelope: Envelope | null = null;
+  // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
+  // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
+  const settle = (answer: () => void) => {
     try {
-      envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
-      const handler = opts.handlers[envelope.event_type];
-      if (handler) await handleOnce(opts.queue, envelope, handler);
-      channel.ack(message);
-    } catch (err) {
-      opts.onFailure?.({
-        eventType: envelope?.event_type ?? null,
-        eventId: envelope?.event_id ?? null,
-        error: String((err as Error)?.message ?? err).slice(0, 300),
-      });
-      channel.nack(message, false, true);
+      answer();
+    } catch {
+      /* channel closed: the message is redelivered */
     }
-  });
+  };
+  // A failed declaration or binding closes its connection: a retry must not leave one open each time.
+  try {
+    const dlq = `${opts.queue}.dlq`;
+    await channel.assertQueue(dlq, { durable: true });
+    await channel.assertQueue(opts.queue, {
+      durable: true,
+      arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
+    });
+    for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
+    await channel.prefetch(1);
+    await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
+      if (!message) {
+        // The broker cancelled the consumer (its queue was removed, for example): the channel is closed so that the caller reconnects.
+        await close();
+        return;
+      }
+      let envelope: Envelope | null = null;
+      try {
+        envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
+        const handler = opts.handlers[envelope.event_type];
+        if (handler) await handleOnce(opts.queue, envelope, handler);
+        settle(() => channel.ack(message));
+      } catch (err) {
+        opts.onFailure?.({
+          eventType: envelope?.event_type ?? null,
+          eventId: envelope?.event_id ?? null,
+          error: String((err as Error)?.message ?? err).slice(0, 300),
+        });
+        settle(() => channel.nack(message, false, true));
+      }
+    });
+  } catch (err) {
+    await close();
+    throw err;
+  }
   return close;
 }
