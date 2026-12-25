@@ -54,8 +54,8 @@ id_of() {
 # (runtime-secrets.py), .env is ahead of it, and this check must not keep the next release from repairing that.
 sign_in() {
   local name
-  $KC_EXEC sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
-    --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}" --password "${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}"' >/dev/null 2>&1 </dev/null && return 0
+  $KC_EXEC sh -c 'KC_CLI_PASSWORD="${KC_BOOTSTRAP_ADMIN_PASSWORD:-$KEYCLOAK_ADMIN_PASSWORD}" /opt/keycloak/bin/kcadm.sh config credentials \
+    --server http://localhost:8080 --realm master --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-$KEYCLOAK_ADMIN}"' >/dev/null 2>&1 </dev/null && return 0
   [[ -r "$ROOT/.env" ]] || return 1
   for name in KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD_NEXT; do
     { sed -n "s/^$name=//p" "$ROOT/.env" | tail -1; echo; } | $KC_EXEC sh -c 'read -r KC_CLI_PASSWORD; [ -n "$KC_CLI_PASSWORD" ] || exit 1; export KC_CLI_PASSWORD

@@ -180,6 +180,8 @@ jobs:
             # service with one on is stopped and the release refused. The file sync deletes nothing, so
             # for an older revision these scripts are the ones of the last release.
             if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
+            # Does nothing unless an ended release left a Keycloak server without its database.
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --repair </dev/null; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
@@ -238,7 +240,7 @@ jobs:
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
             for service in identity-service opportunity-service notification-service audit-service config-service \
-              competition-service contract-service frontend admin-panel; do
+              competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
               $COMPOSE build "$service" </dev/null
             done
             # hold:begin

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Secrets that the services share with the databases, Redis and Keycloak. Authorized Linux host only.
 
+  runtime-secrets.py --repair    before the checks of a release: a Keycloak server that an ended release
+                                 left with an older database password gets the present one
   runtime-secrets.py --prepare   before services are recreated: .env, PostgreSQL, Redis, the Keycloak
                                  administrators, the edge header
   runtime-secrets.py --clients   both Keycloak servers run again: the client of identity-service
   runtime-secrets.py --finish    every other service is recreated: the Admin Panel gets its secrets and
                                  is started with them; Redis forgets the password before
-  runtime-secrets.py --verify    read-only: every secret meets the rule, stands in every running service
+  runtime-secrets.py --verify    changes no setting: every secret meets the rule, stands in every running service
                                  and works; the defaults of the Compose and realm files open nothing
 
 A secret meets the rule if it has at least 20 characters, is no value published with this repository,
@@ -14,8 +16,8 @@ is not revoked (infra/security/revoked-secret-fingerprints.txt) and is used for 
 that does not is replaced by a random one. Each step can be repeated: a run that was cut is completed
 by the next one.
 
-Output is public (deployment log): it names no secret and no state of one. Names and what was done go
-to a file only root can read; a value goes nowhere but to .env and to the server that checks it.
+Output is public (deployment log): PASS or FAIL. What was done, what failed and every result of --verify
+go to var/backups/runtime-secrets.txt, which only root can read; a value goes nowhere but to .env and to the server that checks it.
 Before the first change the present settings are kept, encrypted with the backup passphrase.
 Overridable for tests: HAMSU_ROOT, COMPOSE.
 """
@@ -27,6 +29,7 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -61,6 +64,9 @@ ENVIRONMENT = {
 PANEL = ("ADMIN_OIDC_CLIENT_SECRET", "ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET", "ADMIN_SESSION_SECRET")
 # Empty means switched off, and the services refuse what depends on it. That stays as it is.
 MAY_BE_EMPTY = {"LOGIN_TRANSACTION_SECRET", "EDGE_CHANNEL_SECRET", "AUTH_TOKEN_ENCRYPTION_KEY"}
+BROKER_USER = "hamsu"
+# What Keycloak creates in every realm.
+BUILT_IN_CLIENTS = r"account|account-console|admin-cli|broker|realm-management|security-admin-console|admin-permissions|.*-realm"
 KEYCLOAKS = {"KEYCLOAK_ADMIN_PASSWORD": "keycloak", "KEYCLOAK_ADMIN_ADMIN_PASSWORD": "keycloak-admin"}
 DATABASES = {
     "POSTGRES_PASSWORD": ("postgres", "hamsu", "postgres_password"),
@@ -74,7 +80,7 @@ CLIENTS = {
 
 
 class Failed(Exception):
-    """The message is public: it names a step, never a secret or its state."""
+    """The message goes to the report. It names a step, never a value."""
 
 
 def run(args, data=None, ok=True, limit=120):
@@ -96,16 +102,23 @@ def running(service):
     return bool(run([*COMPOSE, "ps", "-q", "--status", "running", service])[1].strip())
 
 
+def containers(service):
+    """The settings of its containers, stopped ones too, but none of "compose run"."""
+    ids = run([*COMPOSE, "ps", "-aq", service])[1].split()
+    found = [json.loads(l) for l in run(["docker", "inspect", "-f", "{{json .Config}}", *ids])[1].splitlines() if l] if ids else []
+    return [c for c in found if c["Labels"].get("com.docker.compose.oneoff", "False") == "False"]
+
+
 def exists(service):
-    return bool(run([*COMPOSE, "ps", "-aq", service])[1].strip())
+    return bool(containers(service))
 
 
 def settings_of(service):
     """Environment and command that the container was started with. Compared here, never printed."""
-    ids = run([*COMPOSE, "ps", "-aq", service])[1].split()
-    if not ids:
+    found = containers(service)
+    if not found:
         raise Failed("a service has no container")
-    config = json.loads(run(["docker", "inspect", "-f", "{{json .Config}}", ids[0]])[1])
+    config = found[0]
     return dict(e.split("=", 1) for e in config["Env"] or [] if "=" in e), config["Cmd"] or []
 
 
@@ -199,8 +212,10 @@ def database_accepts(service, role, password):
 
 def set_database_password(service, role, password):
     quoted = password.replace("'", "''")
+    # Otherwise a refused statement would stand in the log of the server, password included.
+    quiet = "SET log_statement = 'none'; SET log_min_duration_statement = -1; SET log_min_error_statement = 'panic';"
     run([*COMPOSE, "exec", "-T", service, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", role, "-d", "postgres", "-f", "-"],
-        f"ALTER ROLE {role} PASSWORD '{quoted}';\n")
+        f"{quiet}\nALTER ROLE {role} PASSWORD '{quoted}';\n")
 
 
 def redis_accepts(password):
@@ -285,6 +300,9 @@ def change_keycloak_administrator(name, old):
                  json.dumps({"type": "password", "temporary": False, "value": new}))
         if not keycloak_accepts(service, new):
             raise Failed("an identity provider did not take a new administrator password")
+    # Sessions that the old password opened end with it.
+    keycloak(service, new, 'id=$(k get users -r master -q username="$KEYCLOAK_ADMIN" -q exact=true --fields id --format csv --noquotes); '
+             '[ -n "$id" ]; k create "users/$id/logout" -r master -b "{}" >/dev/null 2>&1')
     return new
 
 
@@ -312,6 +330,21 @@ def redis_follows(value):
 
 def sql(service, role, database, text):
     run([*COMPOSE, "exec", "-T", service, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", role, "-d", database, "-f", "-"], text)
+
+
+def repair():
+    """An ended release can leave a Keycloak server with a database password that is no longer valid. It
+    works until it needs a new connection, and then no administrator can sign in: the checks of the next
+    release would refuse it before anything is mended. The ended release has made the backup."""
+    values = effective()
+    for name, database in (("KEYCLOAK_ADMIN_PASSWORD", "POSTGRES_PASSWORD"), ("KEYCLOAK_ADMIN_ADMIN_PASSWORD", "POSTGRES_ADMIN_PASSWORD")):
+        service, (server, role, _) = KEYCLOAKS[name], DATABASES[database]
+        if (not exists(service) or settings_of(service)[0].get("KC_DB_PASSWORD") == values[database]
+                or not running(server) or not database_accepts(server, role, values[database])):
+            continue
+        run([*COMPOSE, "up", "-d", "--no-deps", service], limit=180)
+        wait_for("an identity provider did not start with its database",
+                 lambda: any(v and keycloak_accepts(service, v) for v in (values[name], stored(name + NEXT))))
 
 
 def prepare():
@@ -380,7 +413,9 @@ def clients():
         wait_for("an identity provider did not start with its administrator", lambda: keycloak_accepts(service, values[name]))
     client_follows(values, "KEYCLOAK_IDENTITY_CLIENT_SECRET")
     # Tokens that another key sealed cannot be opened any more: their owners sign in again.
-    if running("identity-service") and settings_of("identity-service")[0].get("AUTH_TOKEN_ENCRYPTION_KEY", "") != values["AUTH_TOKEN_ENCRYPTION_KEY"]:
+    # The service stops first, or it would seal another one with the old key; the release starts it next.
+    if exists("identity-service") and settings_of("identity-service")[0].get("AUTH_TOKEN_ENCRYPTION_KEY", "") != values["AUTH_TOKEN_ENCRYPTION_KEY"]:
+        run([*COMPOSE, "stop", "identity-service"])
         sql("postgres", "hamsu", "identity", "UPDATE auth_session SET revoked_at = now(), revoke_reason = 'key_replaced' WHERE revoked_at IS NULL;\n")
     # Nothing uses this client: recovery signs in as the administrator (D-131).
     password = administrator(values, "keycloak-admin")
@@ -397,32 +432,91 @@ def finish():
     names = [n for n in unfit(values) if n in PANEL]
     there = exists("admin-panel")
     present = settings_of("admin-panel")[0] if there else {}
-    if names or any(present.get(n) != values[n] for n in PANEL):
-        if names:
-            keep_present_settings()
+    started = True
+    try:
+        if names or any(present.get(n) != values[n] for n in PANEL):
+            if names:
+                keep_present_settings()
+            if there:
+                run([*COMPOSE, "stop", "admin-panel"])
+            # Before the new secrets are written: a run that is cut here does it again.
+            sql("postgres-admin", "hamsu_admin", "admin", "DO $$ BEGIN IF to_regclass('admin_auth_session') IS NOT NULL THEN "
+                "UPDATE admin_auth_session SET revoked_at = now() WHERE revoked_at IS NULL; "
+                "UPDATE admin_login_challenge SET consumed_at = now() WHERE consumed_at IS NULL; END IF; END $$;\n")
+            if names:
+                new = {n: secrets.token_hex(24) for n in names}
+                store(new)
+                values.update(new)
+            report(values, names)
+        for name in CLIENTS:
+            client_follows(values, name)
+    finally:
+        # Also when a step failed: the panel must not stay closed.
         if there:
-            run([*COMPOSE, "stop", "admin-panel"])
-        new = {n: secrets.token_hex(24) for n in names}
-        if new:
-            store(new)
-            values.update(new)
-        sql("postgres-admin", "hamsu_admin", "admin", "DO $$ BEGIN IF to_regclass('admin_auth_session') IS NOT NULL THEN "
-            "UPDATE admin_auth_session SET revoked_at = now() WHERE revoked_at IS NULL; "
-            "UPDATE admin_login_challenge SET consumed_at = now() WHERE consumed_at IS NULL; END IF; END $$;\n")
-        report(values, names)
-    for name in CLIENTS:
-        client_follows(values, name)
-    if there:
-        run([*COMPOSE, "up", "-d", "--no-deps", "admin-panel"], limit=180)
+            started = run([*COMPOSE, "up", "-d", "--no-deps", "admin-panel"], ok=False, limit=180)[0] == 0
+    if not started:
+        raise Failed("the Admin Panel did not start")
     # Every service has the new password now, so the container that knows the old one can go.
     run([*COMPOSE, "up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", "redis"], limit=180)
 
 
+def broker_accepts(password):
+    # Without -q: with any further argument rabbitmqctl would not read its input.
+    return container("rabbitmq", 'rabbitmqctl authenticate_user "$1"', password + "\n", ok=False, args=[BROKER_USER])[0] == 0
+
+
+def first_password_of_super_admin(values):
+    """Whether the first password of D-130 still opens the account: "refused", "accepted" or "unknown"."""
+    service, realm, client_id = CLIENTS["ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET"]
+    first = re.search(r"ADMIN_BOOTSTRAP_PASSWORD:-([^}]+)\}", read(f"{ROOT}/infra/scripts/admin-idp-bootstrap.sh"))
+    holders = keycloak(service, administrator(values, service), 'k get roles/super_admin/users -r "$1" --fields username --format csv --noquotes',
+                       args=[realm]).split()
+    if not first or len(holders) != 1:
+        return "unknown"
+    code, out = container(service, 'read -r KC_CLI_CLIENT_SECRET; read -r KC_CLI_PASSWORD; export KC_CLI_CLIENT_SECRET KC_CLI_PASSWORD; '
+                          f'C=$(mktemp); {KCADM} config credentials --config "$C" --server http://localhost:8080 --realm "$1" --client "$2" '
+                          '--user "$3" </dev/null 2>&1; code=$?; rm -f "$C"; exit $code',
+                          f"{values['ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET']}\n{first[1]}\n", ok=False, args=[realm, client_id, holders[0]])
+    if code == 0 or "not fully set up" in out:
+        return "accepted"
+    return "refused" if "Invalid user credentials" in out else "unknown"
+
+
+def strangers(values, service, realm):
+    """How many accounts and clients with a say over an identity provider come from nowhere in the repository."""
+    password, known = administrator(values, service), published()
+    ask = lambda script, *args: json.loads(keycloak(service, password, script, args=args) or "[]")
+    accounts = [u["username"] for u in ask('k get users -r master -q max=1000 --fields username')]
+    counts = {f"{service} other administrators": len(accounts) - 1}
+    clients = {}
+    for name in ("master", realm):
+        clients[name] = ask('k get clients -r "$1" -q max=1000 --fields id,clientId', name)
+        counts[f"{service} {name} other clients"] = sum(
+            not re.fullmatch(BUILT_IN_CLIENTS, c["clientId"]) and f'"{c["clientId"]}"' not in known for c in clients[name])
+    manager = next(c["id"] for c in clients[realm] if c["clientId"] == "realm-management")
+    holders = set()
+    for role in ("realm-admin", "manage-realm", "manage-users", "manage-clients", "impersonation"):
+        holders |= {u["username"] for u in ask('k get "clients/$2/roles/$3/users" -r "$1" --fields username', realm, manager, role)}
+    own = {"service-account-" + c["clientId"].lower() for c in clients[realm] if f'"{c["clientId"]}"' in known}
+    counts[f"{service} {realm} other managers"] = len(holders - own)
+    return counts
+
+
 def verify():
+    """Everything is asked, and the whole result goes to the report. The log gets one word."""
     resolved = json.loads(run([*COMPOSE, "config", "--format", "json"])[1])["services"]
     values = effective()
-    if unfit(values) or any(stored(n + NEXT) for n in KEYCLOAKS):
-        raise Failed("the settings")
+    bad, public, results = unfit(values), refused_values(), {}
+
+    def check(name, test):
+        try:
+            results[name] = bool(test())
+        except Failed:
+            results[name] = False
+
+    for name in values:
+        results[f"{name} meets the rule"] = name not in bad
+    results["no replacement is unfinished"] = not any(stored(n + NEXT) for n in KEYCLOAKS)
     # What runs was started with these settings: the environment of each container, compared here.
     held = [v for v in values.values() if v]
     for service, definition in resolved.items():
@@ -430,47 +524,71 @@ def verify():
         wanted = {k: v for k, v in wanted.items() if any(h in v for h in held)}
         if wanted and running(service):
             present = settings_of(service)[0]
-            if any(present.get(k) != v for k, v in wanted.items()):
-                raise Failed("a service runs with other settings")
-    header = edge_header(values["EDGE_CHANNEL_SECRET"])
-    if header and header != read(EDGE_HEADER):
-        raise Failed("the edge header")
-    public = refused_values()
+            results[f"{service} runs with these settings"] = all(present.get(k) == v for k, v in wanted.items())
+    check("the edge sends the value", lambda: (edge_header(values["EDGE_CHANNEL_SECRET"]) or read(EDGE_HEADER)) == read(EDGE_HEADER)
+          if os.path.exists(EDGE_HEADER) else True)
+
+    def login(name, accepts, others=public):
+        check(f"{name} works", lambda: accepts(values[name]))
+        check(f"{name} published values refused", lambda: not any(accepts(v) for v in others))
+
     for name, (service, role, _) in DATABASES.items():
-        if not database_accepts(service, role, values[name]) or any(database_accepts(service, role, v) for v in public):
-            raise Failed("a database login")
-    if not redis_accepts(values["REDIS_PASSWORD"]) or any(redis_accepts(v) for v in public):
-        raise Failed("the Redis login")
+        login(name, lambda v: database_accepts(service, role, v))
+    login("REDIS_PASSWORD", redis_accepts)
+    login("RABBITMQ_PASSWORD", broker_accepts, [v for v in public if "rabbit" in v])
     for name, service in KEYCLOAKS.items():
-        if not keycloak_accepts(service, values[name]) or any(keycloak_accepts(service, v) for v in public if "keycloak" in v):
-            raise Failed("the administrator of an identity provider")
+        login(name, lambda v: keycloak_accepts(service, v), [v for v in public if "keycloak" in v])
     for name, (service, realm, client_id) in CLIENTS.items():
-        if (client(service, administrator(values, service), realm, client_id) or {}).get("secret") != values[name]:
-            raise Failed("a client secret of an identity provider")
-    unused = client("keycloak-admin", administrator(values, "keycloak-admin"), "hamsu-admin", "admin-bootstrap")
-    if unused and unused.get("enabled"):
-        raise Failed("an unused client of an identity provider")
+        check(f"{name} works", lambda: (client(service, administrator(values, service), realm, client_id) or {}).get("secret") == values[name])
+    check("the unused client is off", lambda: not (client("keycloak-admin", administrator(values, "keycloak-admin"),
+                                                          "hamsu-admin", "admin-bootstrap") or {}).get("enabled"))
+
+    lines = [f"{n}={'yes' if r else 'NO'}" for n, r in results.items()]
+    # For the owner to judge: nothing here is changed or refused by a program.
+    try:
+        lines.append(f"first password of the Super Admin={first_password_of_super_admin(values)}")
+        for service, realm in (("keycloak", "hamsu-main"), ("keycloak-admin", "hamsu-admin")):
+            lines += [f"{n}={c}" for n, c in strangers(values, service, realm).items()]
+    except Failed:
+        lines.append("accounts of the identity providers=unknown")
+    note("verify", lines)
+    if not all(results.values()):
+        raise Failed("see the list above")
+
+
+def note(title, lines):
+    earlier = read(REPORT) if os.path.exists(REPORT) else ""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    replace_file(REPORT, earlier + "\n".join([f"{stamp} {title}", *(f"  {l}" for l in lines)]) + "\n")
+    os.chmod(REPORT, 0o600)
 
 
 def report(values, replaced):
-    states = {n: "replaced" if n in replaced else "kept" if v else "empty" for n, v in values.items()}
-    earlier = read(REPORT) if os.path.exists(REPORT) else ""
-    lines = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), *(f"  {n}={s}" for n, s in sorted(states.items()))]
-    replace_file(REPORT, earlier + "\n".join(lines) + "\n")
-    os.chmod(REPORT, 0o600)
+    note("settings", [f"{n}={'replaced' if n in replaced else 'kept' if v else 'empty'}" for n, v in sorted(values.items())])
+
+
+def failed(step, reason):
+    """The log is public, so it learns only that the step failed. The reason stands in the report."""
+    try:
+        note(f"{step} FAIL", [reason])
+    except OSError:
+        pass
+    sys.exit("runtime_secrets: FAIL - see the report on the server")
 
 
 def main():
     os.umask(0o077)
-    step = {"--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
+    # A release that is ended early sends this: what must not stay half done is still finished.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    step = {"--repair": repair, "--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
     if not step:
-        sys.exit("usage: runtime-secrets.py --prepare|--clients|--finish|--verify")
+        sys.exit("usage: runtime-secrets.py --repair|--prepare|--clients|--finish|--verify")
     try:
         step()
     except Failed as problem:
-        sys.exit(f"runtime_secrets: FAIL - {problem}")
+        failed(sys.argv[1], str(problem))
     except Exception as problem:  # Its text could hold a value.
-        sys.exit(f"runtime_secrets: FAIL - {type(problem).__name__}")
+        failed(sys.argv[1], type(problem).__name__)
     print(f"runtime_secrets: {sys.argv[1][2:]}=PASS")
 
 

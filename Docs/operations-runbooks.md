@@ -117,16 +117,16 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 
 This delivers secrets only. It does not activate email delivery by `notification-service`.
 
-**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done stands in a file only root can read; the public log names no secret. After a replacement everybody may have to sign in again, and a release that replaces a database password interrupts the services for the minutes until each is started again.
+**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--repair`, `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done, why a step failed and every result of `--verify` stand in `var/backups/runtime-secrets.txt`, which only root can read; the public log has PASS or FAIL. The last lines of that file need a person: whether the first password of the Super Admin (D-130) is still accepted, and how many administrators and clients the identity providers have that this repository does not name. After a replacement everybody may have to sign in again, and a release that replaces a database or broker password interrupts the services for the minutes until each is started again.
 
 If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
 
-1. `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
+1. `bash infra/scripts/predeploy-backup.sh`, because a replacement needs a backup of the last three hours; then `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
 2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
 3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
 4. `runtime-secrets.py --finish`, then `--verify`
 
-The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand. After a rollback to an older revision, run `--finish` once more, because older releases reset one client secret.
+The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand.
 
 ### 1.3 Service ordering and health
 
@@ -515,6 +515,7 @@ A return to a revision before the fixed host name starts the broker as a node of
 **Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
 - **Preferred:** a forward fix through a pull request.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **After every return to an older revision:** run `runtime-secrets.py --finish` and then `--verify` (§1.2; the file of the newer release stays on the server), because older releases reset one client secret. The return is not complete before `verify=PASS`. Never take a value back from an encrypted copy of the settings (`var/backups/settings-*.json.enc`); it exists to reach a server that kept an older value.
 - **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
