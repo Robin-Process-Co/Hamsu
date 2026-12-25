@@ -90,6 +90,8 @@ export async function startWorkers(): Promise<() => Promise<void>> {
       handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
       held,
       onUnhandled: (message) => log("event_without_handler", message),
+      // A channel that is gone is opened again by the loop below.
+      onClosed: () => { closeConsumer = null; },
       onFailure: (failure) => log("event_delivery_failed", failure),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     });

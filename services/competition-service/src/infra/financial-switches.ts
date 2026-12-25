@@ -23,8 +23,11 @@ const on = (name: string): boolean => process.env[name] === "true";
  *
  * What this does not cover: an event published before this service ever declared the parking
  * queue on that broker is routed nowhere and is lost by the broker. contract-service has no
- * publisher of these events and no resend today; building one is an activation condition, and
- * so is starting this service on the broker first.
+ * publisher of these events and no resend today; building one is an activation condition. So
+ * is this, before any publisher starts: the parking queue with both bindings is confirmed on
+ * the broker. Starting the service is not enough for that: without `EVENT_DEDUP_TTL_SECONDS`
+ * the consumer does not connect, and with `RUN_WORKERS=false` it does not start, and in both
+ * cases the parking queue is never declared.
  */
 export const paymentEventsEnabled = (): boolean => on("FINANCIAL_PAYMENT_EVENTS_ENABLED");
 

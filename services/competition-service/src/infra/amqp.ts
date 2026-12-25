@@ -83,11 +83,15 @@ export async function startConsumer(opts: {
   held?: { keys: string[]; queue: string; apply: boolean };
   /** Told about a message of a type that has no handler and is not held. */
   onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => void;
+  /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
+  onClosed?: () => void;
 }): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
   const { channel, close } = await openChannel();
+  channel.on("error", () => undefined);
+  channel.on("close", () => opts.onClosed?.());
   const dlq = `${opts.queue}.dlq`;
   await channel.assertQueue(dlq, { durable: true });
   await channel.assertQueue(opts.queue, {
@@ -97,7 +101,12 @@ export async function startConsumer(opts: {
   const held = opts.held;
   if (held) {
     // The parking queue is declared in both positions, so that it exists before any publisher does.
-    await channel.assertQueue(held.queue, { durable: true, arguments: { "x-queue-type": "quorum" } });
+    // Same limit and dead-letter queue as the inbox: a held message that keeps failing once it is applied
+    // is dead-lettered instead of blocking the others. A queue's arguments cannot change after it is declared.
+    await channel.assertQueue(held.queue, {
+      durable: true,
+      arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
+    });
     // The new binding is made before the old one is removed: a message in between reaches both
     // queues and is applied once (`handleOnce`), never neither.
     if (held.apply) {
@@ -120,7 +129,11 @@ export async function startConsumer(opts: {
     });
   await channel.prefetch(1);
   const deliver = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
-    if (!message) return;
+    if (!message) {
+      // The broker cancelled the consumer (its queue was removed, for example): the channel is closed so that the caller reconnects.
+      await close();
+      return;
+    }
     let envelope: Envelope | null = null;
     try {
       envelope = JSON.parse(message.content.toString("utf8")) as Envelope;

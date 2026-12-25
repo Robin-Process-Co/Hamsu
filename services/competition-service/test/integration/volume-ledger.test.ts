@@ -1584,3 +1584,62 @@ test("payment events switch, real broker: an event queued before a restart with 
   }
 });
 
+test("payment events parking queue, real broker: a held message that keeps failing after switch-on is dead-lettered at the delivery limit and does not block the others", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const inbox = `competition-service.inbox.test-${randomUUID()}`;
+  const held = (apply: boolean) => ({ ...heldPaymentEvents(inbox), apply });
+  const parking = held(false).queue;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const depth = async (queue: string) => (await admin.checkQueue(queue)).messageCount as number;
+  const until = async (what: string, check: () => Promise<boolean>) => {
+    for (let i = 0; i < 300; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const publisher = await createPublisher();
+  const poison = paymentEvent({ invoice_id: randomUUID() });
+  const good = paymentEvent({ invoice_id: randomUUID() });
+  const attempts = new Map<string, number>();
+  const failures: Array<{ eventId: string | null }> = [];
+  try {
+    // Switch off: both events are routed to the parking queue, the failing one first.
+    await (await startConsumer({ queue: inbox, bindings: [], handlers: {}, held: held(false), maxDeliveries: 3 }))();
+    await publisher.publish(poison as never);
+    await publisher.publish(good as never);
+    await until("both events are parked", async () => (await depth(parking)) === 2);
+
+    // Switch on, with a handler that always fails for the first event.
+    const stop = await startConsumer({
+      queue: inbox, bindings: [], held: held(true), maxDeliveries: 3,
+      handlers: {
+        "payment.confirmed": async (envelope) => {
+          attempts.set(envelope.event_id, (attempts.get(envelope.event_id) ?? 0) + 1);
+          if (envelope.event_id === poison.event_id) throw new Error("cannot be applied");
+        },
+      },
+      onFailure: (failure) => failures.push(failure),
+    });
+    await until("the failing event is dead-lettered", async () => (await depth(`${inbox}.dlq`)) === 1);
+    await until("the other event is applied and the parking queue is empty", async () => attempts.get(good.event_id) === 1 && (await depth(parking)) === 0);
+    await stop();
+    const tries = attempts.get(poison.event_id) ?? 0;
+    assert.ok(tries >= 3 && tries <= 4, `the failing event was tried ${tries} times, bounded by the limit`);
+    assert.ok(failures.length === tries && failures.every((f) => f.eventId === poison.event_id));
+    assert.equal(attempts.get(good.event_id), 1);
+    // The dead-lettered message is the failing event, intact.
+    const dead = await admin.get(`${inbox}.dlq`, { noAck: true });
+    assert.equal(JSON.parse(dead.content.toString("utf8")).event_id, poison.event_id);
+  } finally {
+    await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
