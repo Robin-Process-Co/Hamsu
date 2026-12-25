@@ -658,6 +658,26 @@ Not part of the plan: partial payments, refunds, Tiered activation, non-IRR oper
 
 ---
 
+
+### G.9 Acceptance status on 2026-12-25 (owner directive, real financial integration)
+
+The evidence so far does not show an operational end-to-end financial integration. Debt restrictions are **not** operationally enforced: debt posting and the identity eligibility integration are incomplete.
+
+| Subject | Status | What exists |
+|---|---|---|
+| `contract-service` publishing `payment.confirmed` and `payment.confirmation_withdrawn` | BLOCKED | No route, command or outbox publisher in `contract-service`; needs I-4 |
+| RabbitMQ delivery and redelivery of those events | NOT TESTED | The consumer functions are called directly in CI; no broker in the test |
+| Consumer restart, publisher restart | NOT TESTED | Depends on the two rows above |
+| Duplicate and out-of-order events | SIMULATED | REAL PostgreSQL, events passed to the consumer functions by the test |
+| Transactional outbox recovery (`competition-service`, `fee.invoice_issued`) | REAL for the write in the issuing transaction; NOT TESTED for a broker outage in this round | Existing outbox tests of the service |
+| Canonical trading-party identity | REAL in the service code path; MOCK for identity-service (test double of the identity port) | Invoice ownership from the participation context |
+| Operator authorization of the two commands | BLOCKED | Commands closed (503); audiences and Super Admin check not provisioned |
+| Payment confirmation and withdrawal | SIMULATED | Ledger and status recomputation on REAL PostgreSQL from simulated events |
+| Reconciliation of the ledger | REAL as a function on PostgreSQL; its route is closed | `reconcileLedger` tests |
+| Restricted database role | SIMULATED role (CI fixture), REAL PostgreSQL and service code | H.3, H.7; the platform's roles do not exist yet |
+| Invoice numbering, V10 gate, integrated migration sequence, image calendar | REAL in CI | H.7 |
+| Payer invoice reads | REAL database in CI; identity MOCK; not deployed | E.3 |
+
 ## H. Internal invoice number (D-180) — design APPROVED 2026-12-25; implemented on PR #44; not merged, not deployed, applied to no live database
 
 ### H.1 Requirement (owner decision D-180)
