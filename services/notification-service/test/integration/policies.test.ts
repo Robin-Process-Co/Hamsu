@@ -21,6 +21,7 @@ import {
   issueDownload, readDownload, rescanDue, setAttachmentPorts, storeAttachment, type ScanResult,
 } from "../../src/attachments/support-attachments";
 import { MAX_FILE_BYTES } from "../../src/attachments/file-policy";
+import { holdRestoredSends } from "../../src/ops/after-restore";
 import { cleanClosedTickets, cleanDeliveryRecords, placeHold, releaseHold } from "../../src/retention/retention";
 
 const operator = randomUUID();
@@ -802,4 +803,29 @@ test("queued delivery: superseded text, inactive contact and expiry each stop th
   await apply(syncEnvelope("config.sync_stale"));
   await dispatchDue(providers);
   assert.equal(sms.sent.length + email.sent.length, 2);
+});
+
+test("after a restore: waiting records become unknown and nothing is sent or reminded", async () => {
+  await reset();
+  await recipient();
+  await apply(syncEnvelope("config.sync_stale"));
+  // One record was in flight when the backup was taken.
+  await query("UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp() WHERE channel = 'sms'");
+  const waiting = async () => (await query<{ n: number }>(
+    "SELECT COUNT(*)::int AS n FROM notification_record WHERE channel <> 'in_app' AND status IN ('pending', 'sending')"))[0].n;
+  assert.equal(await waiting(), 2);
+
+  assert.deepEqual(await holdRestoredSends(false), { records: 2, codes: 0, reminders: 1 });
+  assert.equal(await waiting(), 2, "a count changes nothing");
+  assert.deepEqual(await holdRestoredSends(true), { records: 2, codes: 0, reminders: 1 });
+
+  const providers = both();
+  await query("UPDATE incident SET stale_at = clock_timestamp() - interval '2 hours'");
+  await sendDueReminders();
+  await dispatchDue(providers);
+  assert.equal(providers.sent().length, 0);
+  const rows = await query<{ status: string; failure_code: string }>(
+    "SELECT status, failure_code FROM notification_record WHERE channel <> 'in_app'");
+  assert.deepEqual(rows, [{ status: "unknown", failure_code: "RESTORED" }, { status: "unknown", failure_code: "RESTORED" }]);
+  assert.deepEqual(await holdRestoredSends(true), { records: 0, codes: 0, reminders: 0 });
 });
