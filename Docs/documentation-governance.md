@@ -2209,6 +2209,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. An operator who created or modified a draft version cannot publish that version. This holds when the operator has both keys, and for every editor of the version, not only its first author. The catalog audit history is the record of authorship.
   3. A refused publication changes nothing: the draft stays a draft and the published version stays in force.
   4. D-146 is otherwise unchanged: published versions are immutable, earlier versions stay readable, and opportunities stay bound to the version they were submitted with.
+- **Amendment (2026-12-25, owner decision "OD-011, Part 1"):** completed by D-199: one Super Admin approval and publication authority for every approved administrative configuration and content module.
 - **Explicitly unresolved (not settled here):** whether other catalog changes (categories, products, reference lists) need a second approver.
 - **Affected documents:** `data-models.md` §3.8; `admin-panel.md`; `rbac.md` §15; this Decision Log.
 - **Effect:** One operator alone can no longer change the specification template that new opportunities are bound to.
@@ -2738,6 +2739,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Not removed: controls on financial transactions, payment confirmations and corrections, KYC/KYB decisions, trading participation, conflict of interest (D-056, D-165), an organizer's own opportunity (D-018), confidential information, competition integrity, security-sensitive operations and the activation gates.
 - **Technical determination TD-007 (MasterAgent, as delegated by this instruction):** until the Super Admin configures otherwise, ordinary administrators keep independent approval. A pending draft is judged by the policy in force when it is published; an approval that no longer satisfies it is insufficient; completed publications are not changed; every policy change is versioned and audited.
 - **Open:** whether item 1 also covers catalog template publication (D-150) and message template and support policy approval; the number of approvers for opportunity publication (`admin-panel.md` and `rbac.md` disagree).
+- **Amendment (2026-12-25, owner decision "OD-011, Part 1"):** completed by D-199: one Super Admin approval and publication authority for every approved administrative configuration and content module.
 - **Affected documents:** `rbac.md`; `admin-panel.md`; configuration specifications (`proposals/CFG-operational-configuration.md`, `proposals/CFG-first-publication.md`); `proposals/permission-matrix.md`; API and security documentation; this Decision Log.
 - **Effect:** Approves policy. Behaviour changes only when implemented, reviewed and released.
 
@@ -2813,3 +2815,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** transition policy for running opportunities when a version changes; who may accept for an organization; final wording.
 - **Affected documents:** `competition-rules.md` (§13.4, §14.4); `state-machines.md` (§6.6); Admin Panel, identity, marketplace, SMS one-time code, configuration governance and API documentation; this Decision Log.
 - **Effect:** Approves policy; resolves the gap of `state-machines.md` §6.6. Nothing changes until implemented and released.
+
+### D-199 — Unified Super Admin approval and publication authority
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed; opportunity publication approval (Part 2) is open
+- **Approver:** Product owner (explicit instruction "OD-011, Part 1: Unified Super Admin Approval and Publication Authority")
+- **Decision:**
+  1. In every approved administrative configuration and content module (platform configuration, catalog templates and catalog configuration, SMS, email and in-app templates, support policies, SLA, undertaking definitions and others approved) the Super Admin may create, edit, approve and publish alone, permanently. No module keeps a different rule for the Super Admin.
+  2. For other administrators the Super Admin defines workflows through one shared approval architecture: whether approval is needed, one or several stages, eligible roles and approvers, operations, maker/approver separation and publication permission. Holding several roles bypasses no requirement.
+  3. Every action is audited (actor, operation, module, previous and new version, workflow, times, effective authority, outcome); self-approval is marked as such and never shown as independent; published versions are immutable.
+  4. Nothing here changes authentication, MFA, backend authorization, KYC/KYB, confidentiality, conflict of interest, the trading ban, financial transaction and payment confirmation controls, competition participation rules, activation gates or other separately approved safeguards. A genuine conflict goes to the owner before the control changes.
+  5. Opportunity publication approval is not decided here.
+- **Technical determination TD-010 (MasterAgent, as delegated):** one approval-workflow component in the Admin backend, extending the existing draft and approval mechanism of configuration (D-153). Workflow policies are versioned there and changed only by the Super Admin. Each owning service verifies at publication the stated author, approvals, policy version and the Super Admin ground, and refuses otherwise. TD-007 applies to every module: until configured, ordinary administrators keep today's independent approval.
+- **Affected documents:** `rbac.md`; `admin-panel.md`; configuration, catalog, communications, support and undertaking specifications; `proposals/permission-matrix.md`; API documentation; this Decision Log.
+- **Effect:** Approves policy. Today's module restrictions apply until the change is implemented and released.
