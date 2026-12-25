@@ -1,20 +1,22 @@
-# Permission matrix for owner review (D-185)
+# Permission matrix (D-185, D-189 to D-191)
 
-**Status: for owner review.** This document registers nothing, grants nothing and approves nothing. Runtime authority comes only from the code catalog, never from this text.
+**Status: reference for the registry, draft.** This document registers nothing, grants nothing and activates nothing. Runtime authority comes only from the code catalog, never from this text.
 
-Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-190 in PR #65.
+Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communication and support (PRs #46, #68, #69) and trading party identity (PR #45). The enforcement columns were read in the code; tests were not run again for this document. D-173 and D-179 are recorded in the documents of PRs #46 and #44, D-185 to D-191 in PR #65.
 
 | Part | Content | Permissions |
 |---|---|---|
 | A | Approved and registered on `main` | 23 |
-| B | Approved, not on `main` yet | 15 |
-| C | Proposed, **not approved** | 15 |
+| B | Approved operation, not registered on `main` yet | 31 |
+| C | **Not approved** | 10 |
 
 ## How to read it
 
-- **Every role in the column "Proposed role" is a proposal.** No role exists in the platform today; permissions are granted one by one. The model for roles is approved (D-190, `rbac.md` §12.1); which roles exist and who holds them is set by the Super Admin in the Panel.
+- **Needs also** is the right without which the operation cannot be used in practice. It is shown in the preview of a role and never given automatically.
+- **Who may hold it.** The Super Admin has every approved right without a grant (D-189); the code does so today only where the column says "yes". "Delegable" means that the Super Admin may put the right into a role. Suggested roles are suggestions; roles are made in the Panel (D-190, `rbac.md` §12.1).
 - **Backend check** names where a request is refused without the permission. "Admin and X" means that the Admin backend checks the operator's present right and service X checks the permission again, together with the identity of the operator.
-- **Super Admin:** "default today" are the 14 rights of `rbac.md` §15. "D-189; not in code yet" means that the Super Admin has the right without a grant once it is approved and registered, and that the code does not do so yet. For everyone else a right still needs a role or a grant.
+- **Deployed** refers to `main` 76a0db2. "Refused" means that the function is there and refuses everyone.
+- **Origin:** "earlier decision" was approved under this name; "derived" names an operation that was already approved (D-191 item 2); "new authority" needs the owner.
 - No permission follows from another one, from a role title or from a wildcard.
 - The Super Admin never trades. A person never approves their own work, whatever rights they hold.
 
@@ -22,117 +24,247 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 ### Settings of external services
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `smtp:manage` | Connection settings of e-mail; replace the password, write-only; test message | one platform setting; password never shown | D-128, D-129 | Admin | yes | default today | Technical administrator | independent of the delivery report | on `main`, tested |
-| `finnotech:manage` | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | D-139 | Admin | yes | default today | Technical administrator | none recorded | on `main`, tested |
-| `registration_email_delivery:view` | Read the delivery report of registration e-mails | all attempts of 180 days, with recipient address | D-133 | Admin | yes | default today | Support lead | never shows codes | on `main`, tested |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `smtp:manage` | مدیریت تنظیمات ایمیل | Manage e-mail settings | Connection settings of e-mail; replace the password, write-only; test message | one platform setting; password never shown | secret, write-only |
+| `finnotech:manage` | مدیریت تنظیمات فین‌تک | Manage Finnotech settings | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | secret, write-only |
+| `registration_email_delivery:view` | مشاهدهٔ گزارش ارسال ایمیل | View e-mail delivery report | Read the delivery report of registration e-mails | all attempts of 180 days, with recipient address | personal |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `smtp:manage` | none | delegable; suggested: Technical administrator | yes | independent of the delivery report | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-128, D-129 |
+| `finnotech:manage` | none | delegable; suggested: Technical administrator | yes | none recorded | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-139 |
+| `registration_email_delivery:view` | none | delegable; suggested: Support lead | yes | never shows codes | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-133 |
 
 ### Identity and verification
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `identity:users:view` | Read the directory of users | all users; masked identifiers | D-142 | Admin | yes | default today | KYC reviewer, Support lead | read only | on `main`, tested |
-| `identity:organizations:view` | Read the directory of organizations | all organizations | D-142 | Admin | yes | default today | KYC reviewer | read only | on `main`, tested |
-| `kyc:queue:view` | Read verification queues and cases | all cases | D-144 amendment | Admin | yes | default today | KYC reviewer | decides nothing | on `main`, tested |
-| `kyc:preliminary:review` | Request missing information | one case | D-144 amendment | Admin and identity | yes | default today | KYC reviewer | does not include the final decision | on `main`, tested |
-| `kyc:decide` | Final decision on a case | one case | D-076, D-141 | Admin and identity | yes | default today | KYC decision maker | D-056: no decision on one's own trading party | on `main`, tested; no grant interface |
-| `organizer:clear_under_review` | End the "under review" state of an organizer | one organizer | D-079 | none | no | default today | to be decided | justification required; neither right includes the other | registered, no function uses it |
-| `organizer:reset_self_cancel_count` | Reset the count of self-cancellations | one organizer | D-081 | none | no | default today | to be decided | justification required; neither right includes the other | registered, no function uses it |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `identity:users:view` | مشاهدهٔ کاربران | View users | Read the directory of users | all users; masked identifiers | personal, masked |
+| `identity:organizations:view` | مشاهدهٔ شرکت‌ها | View organizations | Read the directory of organizations | all organizations | personal, masked |
+| `kyc:queue:view` | مشاهدهٔ پرونده‌های احراز هویت | View verification cases | Read verification queues and cases | all cases | personal |
+| `kyc:preliminary:review` | بررسی اولیهٔ پرونده‌ها | Preliminary case review | Request missing information | one case | personal |
+| `kyc:decide` | تصمیم نهایی احراز هویت | Final verification decision | Final decision on a case | one case | personal |
+| `organizer:clear_under_review` | خروج برگزارکننده از حالت بررسی | Clear organizer review state | End the "under review" state of an organizer | one organizer | internal |
+| `organizer:reset_self_cancel_count` | بازنشانی شمار لغو برگزارکننده | Reset self-cancel count | Reset the count of self-cancellations | one organizer | internal |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `identity:users:view` | none | delegable; suggested: KYC reviewer, Support lead | yes | read only | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-142 |
+| `identity:organizations:view` | none | delegable; suggested: KYC reviewer | yes | read only | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-142 |
+| `kyc:queue:view` | none | delegable; suggested: KYC reviewer | yes | decides nothing | no | Admin | yes | yes | yes | yes | yes | earlier decision; D-144 amendment |
+| `kyc:preliminary:review` | `kyc:queue:view` | delegable; suggested: KYC reviewer | yes | does not include the final decision | no | Admin and identity | yes | yes | yes | yes | yes | earlier decision; D-144 amendment |
+| `kyc:decide` | `kyc:queue:view` | delegable; suggested: KYC decision maker | yes | D-056: no decision on one's own trading party | no | Admin and identity | yes | yes | yes | yes | yes | earlier decision; D-076, D-141 |
+| `organizer:clear_under_review` | none | delegable | yes | justification required; neither right includes the other | no | none | no | yes | no | no | no | earlier decision; D-079 |
+| `organizer:reset_self_cancel_count` | none | delegable | yes | justification required; neither right includes the other | no | none | no | yes | no | no | no | earlier decision; D-081 |
 
 ### Marketplace
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `opportunity:cancel` | Cancel an opportunity, with a reason | any organizer's opportunity | D-075 | Admin and opportunity | yes | default today | Marketplace officer | reason required | on `main`, tested; no grant interface |
-| `catalog:view` | Read the catalog and its history | reference data | D-149 | Admin and opportunity | yes | D-189; not in code yet | Catalog editor, Catalog publisher | read only | on `main`, tested |
-| `catalog:manage` | Edit categories, products and template drafts | reference data | D-149 | Admin and opportunity | yes | D-189; not in code yet | Catalog editor | none beyond D-150 | on `main`, tested |
-| `catalog:publish` | Publish a template version | one template version | D-149, D-150 | Admin and opportunity | yes | D-189; not in code yet | Catalog publisher | nobody publishes a draft they created or edited | on `main`, tested |
-| `opportunity_document:review` | Read and approve or reject organizer documents | organizer documents of one opportunity | D-149 | Admin and opportunity | yes | D-189; not in code yet | Marketplace officer | participant evidence is not included, see part D | on `main`, tested |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `opportunity:cancel` | لغو فرصت | Cancel an opportunity | Cancel an opportunity, with a reason | any organizer's opportunity | internal |
+| `catalog:view` | مشاهدهٔ کاتالوگ محصول | View catalog | Read the catalog and its history | reference data | internal |
+| `catalog:manage` | مدیریت کاتالوگ محصول | Edit catalog | Edit categories, products and template drafts | reference data | internal |
+| `catalog:publish` | انتشار قالب مشخصات فنی | Publish template | Publish a template version | one template version | internal |
+| `opportunity_document:review` | بررسی اسناد فرصت | Review organizer documents | Read and approve or reject organizer documents | organizer documents of one opportunity | confidential |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `opportunity:cancel` | none | delegable; suggested: Marketplace officer | yes | reason required | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-075 |
+| `catalog:view` | none | delegable; suggested: Catalog editor, Catalog publisher | no | read only | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
+| `catalog:manage` | `catalog:view` | delegable; suggested: Catalog editor | no | none beyond D-150 | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
+| `catalog:publish` | `catalog:view` | delegable; suggested: Catalog publisher | no | nobody publishes a draft they created or edited | yes, not the author | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149, D-150 |
+| `opportunity_document:review` | none | delegable; suggested: Marketplace officer | no | participant evidence is not included, see part D | no | Admin and opportunity | yes | yes | yes | yes | yes | earlier decision; D-149 |
 
 ### Operational configuration
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `config:view` | Read settings, drafts, versions and history | all settings | D-154 | Admin and config | yes | D-189; not in code yet | Configuration author, approver, publisher | read only | on `main`, tested |
-| `config:manage` | Write, submit and withdraw drafts | all settings | D-154 | Admin; config validates | yes | D-189; not in code yet | Configuration author | cannot approve own draft (D-153) | on `main`, tested |
-| `config:approve` | Approve or reject a draft | one draft | D-154 | Admin | yes | D-189; not in code yet | Configuration approver | never one's own draft; no exception for the first publication | on `main`, tested |
-| `config:publish` | Publish approved drafts as a version | one version | D-154 | Admin and config | yes | D-189; not in code yet | Configuration publisher | needs a valid approval; whether the publisher must be a third person is open | on `main`, tested |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `config:view` | مشاهدهٔ پیکربندی عملیاتی | View configuration | Read settings, drafts, versions and history | all settings | internal |
+| `config:manage` | تهیهٔ پیش‌نویس پیکربندی | Draft configuration | Write, submit and withdraw drafts | all settings | financial effect |
+| `config:approve` | تأیید پیش‌نویس پیکربندی | Approve configuration | Approve or reject a draft | one draft | financial effect |
+| `config:publish` | انتشار پیکربندی | Publish configuration | Publish approved drafts as a version | one version | financial effect |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `config:view` | none | delegable; suggested: Configuration author, approver, publisher | no | read only | no | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:manage` | `config:view` | delegable; suggested: Configuration author | no | cannot approve own draft (D-153) | no | Admin; config validates | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:approve` | `config:view` | delegable; suggested: Configuration approver | no | never one's own draft; no exception for the first publication | yes, not the author | Admin | yes | yes | yes | yes | yes | earlier decision; D-154 |
+| `config:publish` | `config:view` | delegable; suggested: Configuration publisher | no | needs a valid approval; whether the publisher must be a third person is open | open (OD-011) | Admin and config | yes | yes | yes | yes | yes | earlier decision; D-154 |
 
 ### Finance and audit
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `payment:confirm` | Confirm a received fee payment | one invoice | D-005 | none yet | no | not a default in code | Finance officer | withdrawal has no key: singleton Super Admin only | registered; no function uses it on `main` |
-| `fx:resolve_hold` | Resolve a currency hold | one held valuation | D-078 | none | no | default today; nobody else, never granted | none | singleton Super Admin only | registered, no function uses it |
-| `audit:view` | Read audit data | selected histories today; no audit browser | D-071 | Admin, in part | in part | default today | Auditor | read only | partly used; no grant interface |
-| `audit:export` | Export audit data | to be defined with the function | D-071 | none | no | default today | Auditor | independent of reading | registered, no function uses it |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `payment:confirm` | تأیید پرداخت | Confirm a payment | Confirm a received fee payment | one invoice | financial |
+| `fx:resolve_hold` | رفع توقف ارزی | Resolve a currency hold | Resolve a currency hold | one held valuation | financial |
+| `audit:view` | مشاهدهٔ سوابق ممیزی | View audit records | Read audit data | selected histories today; no audit browser | personal |
+| `audit:export` | خروجی سوابق ممیزی | Export audit records | Export audit data | to be defined with the function | personal |
 
-## B. Approved, not on `main` yet
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `payment:confirm` | none | delegable; suggested: Finance officer | no | withdrawal has no key: singleton Super Admin only | no; never one's own payment | none yet | no | yes | no | no | no | earlier decision; D-005 |
+| `fx:resolve_hold` | none | Super Admin only | yes | singleton Super Admin only | no | none | no | yes | no | no | no | earlier decision; D-078 |
+| `audit:view` | none | delegable; suggested: Auditor | yes | read only | no | Admin, in part | in part | yes | in part | in part | in part | earlier decision; D-071 |
+| `audit:export` | `audit:view` | delegable; suggested: Auditor | yes | independent of reading | no | none | no | yes | no | no | no | earlier decision; D-071 |
 
-### Communication and support (D-173, D-161)
+## B. Approved operation, not registered on `main` yet
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `communications:view` | Read incidents, recipients, routes, templates, providers | all; contacts masked | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager | read only | draft PRs, tested |
-| `communications:recipients_manage` | Manage contacts and groups | organizational contacts; full value never returned | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager | single-use confirmation of the operator | draft PRs, tested |
-| `communications:templates_manage` | Write template drafts | templates | D-173 | Admin and notification | yes | D-189; not in code yet | Template author | none | draft PRs, tested |
-| `communications:templates_publish` | Publish a template | one revision | D-173 | Admin and notification | yes | D-189; not in code yet | Template publisher | never a revision one has written | draft PRs, tested |
-| `communications:channels_manage` | Routes, provider selection, sender, balance | platform routes | D-173 | Admin and notification | yes | D-189; not in code yet | Technical administrator | does not include provider credentials | draft PRs, tested |
-| `communications:delivery_view` | Read delivery records | masked recipients | D-173 | Admin and notification | yes | D-189; not in code yet | Communications manager, Support lead | read only | draft PRs, tested |
-| `communications:delivery_retry` | Send again by hand | none today | D-173 | always refused | yes | D-189; not in code yet | none until a retry policy exists | should not be grantable before that | registered, no effect |
-| `support:view` | Read assigned tickets | tickets assigned to the operator | D-173 | Admin and notification | yes | D-189; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
-| `support:handle` | Answer and change status | assigned tickets | D-173 | Admin and notification | yes | D-189; not in code yet | Support agent | assigned tickets only | draft PRs, tested |
-| `support:assign` | Assign tickets | unassigned tickets: reference, status and targets only | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | none | draft PRs, tested |
-| `support:manage` | Priority, category and support policy | tickets; policy versions | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | author of a policy does not publish it | draft PRs, tested |
-| `support:reports_view` | Read totals | numbers only | D-173 | Admin and notification | yes | D-189; not in code yet | Support lead | no ticket content | draft PRs, tested |
+### Communication and support
 
-### Finance: name approved, registration to follow without grants (D-185)
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `communications:view` | دیدن ارتباطات | View communications | Read incidents, recipients, routes, templates, providers | all; contacts masked | personal, masked |
+| `communications:recipients_manage` | مدیریت گیرندگان | Manage recipients | Manage contacts and groups | organizational contacts; full value never returned | personal |
+| `communications:templates_manage` | نگارش قالب‌ها | Write templates | Write template drafts | templates | internal |
+| `communications:templates_publish` | انتشار قالب‌ها | Publish templates | Publish a template | one revision | internal |
+| `communications:channels_manage` | مدیریت مسیر کانال‌ها | Manage channels | Routes, provider selection, sender, balance | platform routes | internal |
+| `communications:delivery_view` | دیدن پایش تحویل | View delivery | Read delivery records | masked recipients | personal, masked |
+| `communications:delivery_retry` | ارسال دوباره | Send again | Send again by hand | none today | personal |
+| `support:view` | دیدن تیکت‌ها | View tickets | Read assigned tickets | tickets assigned to the operator | personal |
+| `support:handle` | رسیدگی به تیکت‌ها | Handle tickets | Answer and change status | assigned tickets | personal |
+| `support:assign` | ارجاع تیکت‌ها | Assign tickets | Assign tickets | unassigned tickets: reference, status and targets only | internal |
+| `support:classify` | تعیین اولویت و دستهٔ تیکت | Classify tickets | Set priority and category of a ticket | tickets | internal |
+| `support_policy:view` | دیدن سیاست پشتیبانی | View support policy | Read the active policy and drafts | policy versions | internal |
+| `support_policy:manage` | نگارش سیاست پشتیبانی | Draft support policy | Write policy drafts | policy versions | internal |
+| `support_policy:publish` | انتشار سیاست پشتیبانی | Publish support policy | Publish a policy draft | one policy version | internal |
+| `support:reports_view` | دیدن گزارش پشتیبانی | View support totals | Read totals | numbers only | internal |
+| `sms_provider:manage` | مدیریت اتصال سرویس پیامک | Manage SMS provider account | Replace provider credentials, write-only; connection and account settings | one provider; secrets never readable | secret, write-only |
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `invoice:view` | Read fee invoices | all invoices; confidential fields of D-179 excluded | D-179, D-185 | planned: contract | no | D-189; not in code yet | Finance officer, Auditor | read only | not registered, not built |
-| `payment_correction:view` | Read corrections with reason and operator | all corrections | D-179, D-185 | planned: contract | no | D-189; not in code yet | Finance officer, Auditor | does not follow from `payment:confirm` | not registered, not built |
-| `competition_hold:view` | Read held competitions | held competitions | D-179, D-185 | planned: competition | no | D-189; not in code yet | Marketplace officer | no release or override | not registered, not built |
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `communications:view` | none | delegable; suggested: Communications manager | no | read only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:recipients_manage` | `communications:view` | delegable; suggested: Communications manager | no | single-use confirmation of the operator | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:templates_manage` | `communications:view` | delegable; suggested: Template author | no | none | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:templates_publish` | `communications:view` | delegable; suggested: Template publisher | no | never a revision one has written | yes, not the author | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:channels_manage` | `communications:view` | delegable; suggested: Technical administrator | no | does not include provider credentials | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:delivery_view` | none | delegable; suggested: Communications manager, Support lead | no | read only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `communications:delivery_retry` | `communications:delivery_view` | nobody | no | should not be grantable before that | no | always refused | yes | draft PR | no | no | refusal | earlier decision; D-173 |
+| `support:view` | none | delegable; suggested: Support agent | no | assigned tickets only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `support:handle` | `support:view` | delegable; suggested: Support agent | no | assigned tickets only | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `support:assign` | none | delegable; suggested: Support lead | no | none | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `support:classify` | none | delegable; suggested: Support lead | no | none | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
+| `support_policy:view` | none | delegable; suggested: Support lead | no | read only | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
+| `support_policy:manage` | `support_policy:view` | delegable; suggested: Support lead | no | does not publish | no | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
+| `support_policy:publish` | `support_policy:view` | delegable; suggested: second Support lead | no | never a draft one has written | yes, not the author | Admin and notification (today under `support:manage`) | yes | no | to split | no | to split | derived from an approved operation; D-191, from D-173 |
+| `support:reports_view` | none | delegable; suggested: Support lead | no | no ticket content | no | Admin and notification | yes | draft PR | yes | no | yes | earlier decision; D-173 |
+| `sms_provider:manage` | none | delegable; suggested: Technical administrator | no | separate from routes, default provider, sender and balance | no | none | no | no | no | no | no | derived from an approved operation; D-191 |
 
-## C. Proposed, not approved
+### Finance and competition
 
-| Key | Purpose and operation | Data scope | Deciding record | Backend check | Screen | Super Admin | Proposed role | Condition or separation | State |
-|---|---|---|---|---|---|---|---|---|---|
-| `opportunity:review` | Supervise opportunities | all opportunities | none; OD-010 | refused for everyone | yes | none | Marketplace officer | none | refusal tested |
-| `opportunity:approve` | Approve publication | one opportunity | none; OD-010 | refused for everyone | yes | none | Marketplace officer | D-018: never one's own; needs the operator's link to a person | rules tested, permitted path not |
-| `opportunity:reject` | Reject with a reason | one opportunity | none; OD-010 | refused for everyone | yes | none | Marketplace officer | as approval | rules tested, permitted path not |
-| `competition:monitor` | Watch competitions | all competitions and offers with identities | none; OD-010 | refused for everyone | yes | none | Marketplace supervisor | D-056; replaces the working name `competition:view` | refusal tested |
-| `offer:invalidate` | Invalidate an offer in an exceptional case | one offer; changes the ranking | none; OD-010 | refused for everyone | yes | none | none: proposed to stay closed | reason; second approver open | refusal tested |
-| `invoice:export` | Export invoices | as `invoice:view`, with limits | none; D-185 | none | no | none | Finance officer | independent of reading | not built |
-| `payment_correction:export` | Export corrections | as `payment_correction:view` | none; D-185 | none | no | none | Finance officer | independent of reading | not built |
-| `sms_provider:manage` | Replace provider credentials, write-only | one credential; never shown | none; OD-010 | none | no | none | Technical administrator | separate from choosing routes | not built |
-| `kyc:foreign:view` | Read cases of foreign persons | to be defined | none | none | no | none | KYC reviewer | foreign verification is not active | named in PR #45 documents only |
-| `kyc:foreign_mobile:decide` | Decide on a foreign mobile number | to be defined | none | none | no | none | KYC decision maker | as above | named in PR #45 documents only |
-| `kyc:document:view` | Open identity documents | to be defined | none | none | no | none | KYC reviewer | every opening audited | named in PR #45 documents only |
-| `identity:resolution:propose` | Propose how a duplicate identity is resolved | one case | none | none | no | none | KYC reviewer | a second person decides | named in PR #45 documents only |
-| `identity:resolution:decide` | Decide on such a proposal | one case | none | none | no | none | KYC decision maker | never one's own proposal | named in PR #45 documents only |
-| `identity:policy:prepare` | Prepare an identity policy | one policy | none | none | no | none | to be decided | a second person approves | named in PR #45 documents only |
-| `identity:policy:approve` | Approve an identity policy | one policy | none | none | no | none | to be decided | never one's own draft | named in PR #45 documents only |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `invoice:view` | مشاهدهٔ فاکتورها | View invoices | Read fee invoices | all invoices; confidential fields of D-179 excluded | financial |
+| `payment_correction:view` | مشاهدهٔ اصلاح پرداخت‌ها | View payment corrections | Read corrections with reason and operator | all corrections | financial |
+| `competition_hold:view` | مشاهدهٔ رقابت‌های متوقف | View held competitions | Read held competitions | held competitions | confidential |
 
-## D. Questions for the owner
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `invoice:view` | none | delegable; suggested: Finance officer, Auditor | no | read only | no | planned: contract | no | no | no | no | no | earlier decision; D-179, D-185 |
+| `payment_correction:view` | none | delegable; suggested: Finance officer, Auditor | no | does not follow from `payment:confirm` | no | planned: contract | no | no | no | no | no | earlier decision; D-179, D-185 |
+| `competition_hold:view` | none | delegable; suggested: Marketplace officer | no | no release or override | no | planned: competition | no | no | no | no | no | earlier decision; D-179, D-185 |
 
-### Answered (D-189, D-190)
+### Publication of opportunities
 
-| Question | Answer |
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `opportunity:review` | بررسی فرصت‌ها | Review opportunities | Supervise opportunities | all opportunities | internal |
+| `opportunity:approve` | تأیید انتشار فرصت | Approve publication | Approve publication | one opportunity | internal |
+| `opportunity:reject` | رد فرصت | Reject publication | Reject with a reason | one opportunity | internal |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `opportunity:review` | none | delegable; suggested: Marketplace officer | no | none | no | refused for everyone | yes | no | yes | yes, refused | refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+| `opportunity:approve` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | D-018: never one's own; needs the operator's link to a person | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+| `opportunity:reject` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | as approval | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+
+### Identity support and operators
+
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `identity:account_email:replace` | تغییر ایمیل حساب | Replace account e-mail | Replace the e-mail of an account | one account | personal, security |
+| `identity:registration:deactivate` | غیرفعال‌سازی ثبت‌نام ناتمام | Deactivate incomplete registration | Deactivate an incomplete registration | one registration | personal |
+| `kyc:foreign_mobile:decide` | تصمیم دربارهٔ موبایل خارجی | Decide on foreign mobile | Decide on a foreign mobile number | one number | personal |
+| `operator_coi:clear` | تأیید نبود تعارض منافع | Clear conflict of interest | Clear an operator after an independent check for conflicts of interest | one operator | personal |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `identity:account_email:replace` | `identity:users:view` | delegable; suggested: KYC decision maker | no | after new verification of the identity, a security review and proof of the new address | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
+| `identity:registration:deactivate` | `identity:users:view` | delegable; suggested: Support lead | no | only when every condition of `user-registration-authentication.md` §10 is met | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
+| `kyc:foreign_mobile:decide` | `kyc:queue:view` | delegable; suggested: KYC decision maker | no | independent of the identity decision; foreign verification is not active | no | none | no | no | no | no | no | derived from an approved operation; D-124, D-191 |
+| `operator_coi:clear` | none | delegable; suggested: an independent person | no | never for oneself; ends no ban of D-056 | yes, never oneself | none | no | no | no | no | no | derived from an approved operation; D-056, D-165, D-191 |
+
+### Backup and recovery
+
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `backup:view` | دیدن وضعیت پشتیبان | View backups | Read state and history of backups | all sets; no content, no key | security |
+| `backup:run` | اجرای پشتیبان‌گیری | Run a backup | Request a backup now | one job | security |
+| `backup:plan_manage` | مدیریت برنامهٔ پشتیبان | Manage backup plan | Change the schedule | one plan | security |
+| `backup:destination_manage` | تغییر مقصد پشتیبان | Change backup destination | Change where copies are sent | one destination | security |
+| `backup:restore` | بازیابی از پشتیبان | Restore a backup | Request a restore | one set | security |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `backup:view` | none | delegable; suggested: Technical administrator | no | read only | no | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
+| `backup:run` | `backup:view` | delegable; suggested: Technical administrator | no | the host carries it out; no command or path comes from the Panel | no | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
+| `backup:plan_manage` | `backup:view` | delegable; suggested: Technical administrator | no | deletes nothing | no | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
+| `backup:destination_manage` | `backup:view` | Super Admin only | no | audited and reported at once; credentials write-only | no | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
+| `backup:restore` | `backup:view` | Super Admin only | no | into isolation only; an active restore cannot be turned on in the Panel | active restore: yes | none | no | no | no | no | no | derived from an approved operation; D-187, D-191 |
+
+## C. Not approved
+
+### Closed until the owner decides (D-191)
+
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `competition:monitor` | نظارت بر رقابت‌ها | Monitor competitions | Watch competitions | all competitions and offers with identities | confidential |
+| `offer:invalidate` | ابطال پیشنهاد | Invalidate an offer | Invalidate an offer in an exceptional case | one offer; changes the ranking | confidential, financial effect |
+| `invoice:export` | خروجی فاکتورها | Export invoices | Export invoices | as `invoice:view`, with limits | financial |
+| `payment_correction:export` | خروجی اصلاح پرداخت‌ها | Export payment corrections | Export corrections | as `payment_correction:view` | financial |
+| `participant_evidence:view` | مشاهدهٔ مدارک شرکت‌کنندگان | View participant evidence | Open documents that participants handed in | documents of one competition | confidential |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `competition:monitor` | none | nobody | no | D-056; replaces the working name `competition:view` | no | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; none; OD-010 |
+| `offer:invalidate` | `competition:monitor` | nobody | no | reason; second approver open | open | refused for everyone | yes | no | yes | yes, refused | refusal | new authority; none; OD-010 |
+| `invoice:export` | `invoice:view` | nobody | no | independent of reading | no | none | no | no | no | no | no | new authority; none; D-185 |
+| `payment_correction:export` | `payment_correction:view` | nobody | no | independent of reading | no | none | no | no | no | no | no | new authority; none; D-185 |
+| `participant_evidence:view` | none | nobody | no | confidential between competitors | no | refused | no | no | no | no | no | new authority; D-149 (open), D-191 |
+
+### Named only in the documents of PR #45, not decided
+
+| Key | Persian name | English name | Operation | Resource scope | Sensitivity |
+|---|---|---|---|---|---|
+| `kyc:document:view` | مشاهدهٔ مدارک هویتی | Open identity documents | Open identity documents | to be defined | personal |
+| `identity:resolution:propose` | پیشنهاد رفع هویت تکراری | Propose duplicate resolution | Propose how a duplicate identity is resolved | one case | personal |
+| `identity:resolution:decide` | تصمیم دربارهٔ هویت تکراری | Decide duplicate resolution | Decide on such a proposal | one case | personal |
+| `identity:policy:prepare` | تهیهٔ سیاست هویت | Prepare identity policy | Prepare an identity policy | one policy | internal |
+| `identity:policy:approve` | تأیید سیاست هویت | Approve identity policy | Approve an identity policy | one policy | internal |
+
+| Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `kyc:document:view` | `kyc:queue:view` | nobody | no | every opening audited | no | none | no | no | no | no | no | new authority; none |
+| `identity:resolution:propose` | `identity:organizations:view` | nobody | no | a second person decides | no | none | no | no | no | no | no | new authority; none |
+| `identity:resolution:decide` | `identity:organizations:view` | nobody | no | never one's own proposal | yes, never one's own | none | no | no | no | no | no | new authority; none |
+| `identity:policy:prepare` | none | nobody | no | a second person approves | no | none | no | no | no | no | no | new authority; none |
+| `identity:policy:approve` | none | nobody | no | never one's own draft | yes, never one's own | none | no | no | no | no | no | new authority; none |
+
+## D. Names that end, and open questions
+
+| Name | State |
 |---|---|
-| Who manages roles | Only the Super Admin, for now |
-| Does assignment through a role count as a grant | Yes, for everyone except the Super Admin, who needs none |
-| May a role contain rights that have no grant interface today | Yes, every approved permission; exclusive Super Admin operations are not permissions and stay out |
-| Which roles exist and who holds them | Set in the Panel, not in the code. The column "Proposed role" is a suggestion |
+| `support:manage` | Retired before any release. Replaced by `support:classify`, `support_policy:view`, `support_policy:manage` and `support_policy:publish`. Nobody holds it |
+| `competition:view` | Working name in the code, replaced by `competition:monitor` |
+| `kyc:foreign:view` | Not registered: cases of foreign persons are read under `kyc:queue:view`. A separate right would be new |
+| Final decision on a foreign identity | No key of its own: `kyc:decide` (D-124) |
 
-### Open
+Open for the owner:
 
-1. **Part C:** which of these rights are approved, and under which name?
-2. **Participant evidence.** D-149 leaves open whether it belongs to `opportunity_document:review`. The recommendation is a separate right, because the documents are confidential between competitors.
-3. **Publisher of a configuration** (OD-011): must this be a person other than author and approver?
-4. **Support operations on identities** (D-124) still have no permission names.
-5. **Backup and recovery** (D-187) needs four rights, described in `backup-restore-design.md` §8.
+1. The five rights of part C that are closed: monitoring of competitions, invalidation of offers, the two financial exports, and whether an administrator may see participant evidence at all.
+2. The five rights named only in PR #45, among them opening identity documents.
+3. Must the publisher of a configuration be a person other than author and approver (OD-011)?
+4. Who gives the independent clearance `operator_coi:clear` while there is one administrator?
 
 ## E. Authority that is deliberately not a permission
 
@@ -152,3 +284,11 @@ The model is `rbac.md` §12.1.
 - Adding a right to a role that has members is a grant to each member. The screen shows whom it affects before it is saved.
 - A new right joins no role and no default by itself.
 - Deactivating a role or removing a member takes effect with the next request.
+
+## G. How the API documentation states authorization (TASK 17)
+
+- Every Admin operation names exactly one permission key of this matrix, or states "Super Admin only" or "own session".
+- It states the resource check beside the key, for example "assigned tickets only", and the rule on a second person.
+- It lists the refusals: 401 without a session, 403 without the permission, and the code of each business rule. A closed operation is documented as closed.
+- The key in the description comes from the code catalog. A difference between code, description and this matrix is a fault to be reported, not to be settled by editing the description.
+- Admin and internal descriptions are not published.

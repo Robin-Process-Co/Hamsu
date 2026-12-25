@@ -86,9 +86,9 @@ The Panel cannot change the recovery key, turn on an active restore, choose path
 - A request has an identifier and is carried out once. If the job ends without a result, the request is "unknown", never "failed" and never repeated automatically.
 - The interfaces belong to the internal Admin documentation of TASK 17. They are not part of any public document, contain only synthetic examples and offer no "try it" function.
 
-## 8. Permissions (proposed, not registered)
+## 8. Permissions (named under D-191, not registered)
 
-Four independent rights are needed: see the state, request a backup or an isolated restore, change plan and destination, take part in the authorization of an active restore. Names and holders go to the owner in the permission matrix. The Super Admin may manage backups under D-187 once the rights are approved and registered.
+`backup:view`, `backup:run` and `backup:plan_manage` can be delegated. `backup:destination_manage` and `backup:restore` belong to the Super Admin only. A restore requested in the Panel goes into isolation; an active restore needs the separate authorization of this design. Details: `permission-matrix.md`, part B.
 
 ## 9. Tests
 

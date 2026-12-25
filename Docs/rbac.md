@@ -1019,13 +1019,13 @@ Every identifier falls into exactly one category:
 - **Exact catalog key:** **`kyc:preliminary:review`**.
 - **Audit:** One identity `verification_decision_audit` row and one Admin audit row per action; denials audited.
 
-### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
+### Support scopes required by registration/authentication (Decisions D-124, D-191)
 
 `user-registration-authentication.md` §12 requires **explicit** authorization boundaries distinct from mere queue access or a generic support role.
 
 **Decision D-124:** For **account email change** and **incomplete-registration deactivation**, retain **only** the capability boundaries already listed below. Exact Permission Catalog **keys** remain **OPEN** pending a separate Decision Log entry. Do **not** invent permission-key names and do **not** infer Phase 3 / implementation authorization from this subsection. Decisions D-118–D-123 are unchanged. This decision does not clear the documentation gate or authorize Phase 3 coding (D-092).
 
-Until exact keys are recorded, the following **capability boundaries** apply; draft technical names are **not** approved identifiers:
+**Decision D-191** settles the names, which are not registered yet: `kyc:decide` for non-Iranian identity, `kyc:foreign_mobile:decide`, `identity:account_email:replace` and `identity:registration:deactivate`. Their **capability boundaries**:
 
 - Review/approve **non-Iranian identity** (scoped; final decide remains compatible with `kyc:decide` unless a later decision splits scopes).
 - Review/approve **non-Iranian mobile** (independent of identity approval).
@@ -1103,6 +1103,6 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 
 Still OPEN: whether Admin access to participant evidence is a capability separate from organizer-document review; the keys for opportunity review, approval and rejection, competition monitoring and offer invalidation, which stay refused for everyone. No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are recorded here.
 
-### Backup and recovery management (Decision D-187; keys OPEN)
+### Backup and recovery management (Decisions D-187, D-191; not registered)
 
-D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. Four independent rights are proposed: see the state; request a backup or a restore into isolation; change plan and destination; take part in the authorization of an active restore. No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
+D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. The names are `backup:view`, `backup:run`, `backup:plan_manage`, `backup:destination_manage` and `backup:restore`; the last two belong to the Super Admin only. No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
