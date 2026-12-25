@@ -11,7 +11,7 @@ function log(event: string, extra: Record<string, unknown> = {}): void {
  * means the connection can no longer be trusted: `onBroken` is told, and the caller opens a new one.
  * An event without a bound queue is reported by type and id, never with its payload.
  */
-export async function publishOnce(publish: Publisher, onBroken: () => void, report = log): Promise<number> {
+export async function publishOnce(publish: Publisher, onBroken: () => void, report = log, onFailed?: () => void): Promise<number> {
   return publishPending(async (envelope) => {
     try {
       await publish(envelope);
@@ -19,6 +19,7 @@ export async function publishOnce(publish: Publisher, onBroken: () => void, repo
       const message = String((err as Error)?.message ?? err);
       if (message.startsWith("EVENT_UNROUTABLE")) report("payment_event_unroutable", { eventType: envelope.event_type, eventId: envelope.event_id });
       else onBroken();
+      onFailed?.();
       throw err;
     }
   });
@@ -34,6 +35,12 @@ export function startWorkers(): () => Promise<void> {
     return async () => undefined;
   }
   const pollMs = Number(process.env.WORKER_POLL_MS || 500);
+  // After a pass in which nothing could be published, the next one waits longer: a missing binding or a
+  // broker that does not confirm is not asked again twice a second.
+  const retryMs = Number(process.env.OUTBOX_RETRY_MS || 15_000);
+  // An event without a bound queue is reported once per process, not at every attempt.
+  const reported = new Set<string>();
+  let wait = pollMs;
   let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
@@ -42,10 +49,22 @@ export function startWorkers(): () => Promise<void> {
     try {
       publisher ??= await createPublisher();
       let broken = false;
-      await publishOnce(publisher.publish, () => { broken = true; });
+      let failed = false;
+      const sent = await publishOnce(
+        publisher.publish,
+        () => { broken = true; },
+        (event, extra = {}) => {
+          const id = String(extra.eventId ?? "");
+          if (!reported.has(id)) log(event, extra);
+          reported.add(id);
+        },
+        () => { failed = true; },
+      );
+      wait = failed && sent === 0 ? retryMs : pollMs;
       if (broken) throw new Error("the broker connection failed during a publish");
     } catch (err) {
       log("worker_error", { worker: "outbox", error: String((err as Error)?.message ?? err).slice(0, 300) });
+      wait = retryMs;
       const old = publisher;
       publisher = null;
       await old?.close();
@@ -53,7 +72,7 @@ export function startWorkers(): () => Promise<void> {
   };
   const schedule = () => {
     if (stopped) return;
-    timer = setTimeout(() => { pass = run().then(schedule); }, pollMs);
+    timer = setTimeout(() => { pass = run().then(schedule); }, wait);
   };
   schedule();
   log("payment_publisher_started");

@@ -51,9 +51,11 @@ export interface BrokerLimits {
   setupMs: number;
   /** The orderly close; after it the socket is destroyed. */
   closeMs: number;
+  /** The broker's confirmation of one published message. */
+  publishMs: number;
 }
 
-export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 5_000 };
+export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 5_000, publishMs: 15_000 };
 
 export interface BrokerAccess {
   /** amqplib's `connect`, loaded by the service (lazily, so unit tests need no broker). */
@@ -129,44 +131,113 @@ export interface PublishableEvent {
 }
 
 /**
- * Publisher for an outbox poller: persistent messages, each confirmed by the broker.
+ * Publisher for an outbox poller: persistent messages, each confirmed by the broker within
+ * `publishMs`. A broker that stays connected but does not confirm (a resource alarm) fails the
+ * publish instead of holding the caller, its transaction and its row locks.
+ *
+ * The publisher keeps itself connected: after a failed or unconfirmed publish, or when the broker
+ * closes the channel, the connection is dropped and the next publish opens a new one. A caller
+ * needs no logic of its own for that.
  *
  * For an event type that `mustBeRouted` names, the message is published as mandatory: when no
  * queue is bound to its key the broker returns it, and the publish is rejected with
- * `EVENT_UNROUTABLE` instead of being confirmed into nothing. The outbox row then stays
- * unpublished and is tried again.
+ * `EVENT_UNROUTABLE` instead of being confirmed into nothing. That shows that some queue is bound,
+ * not which one. `requiredQueues` names queues that must exist whenever a connection is opened;
+ * a missing one fails with `EVENT_QUEUE_MISSING`. Neither replaces a reconciliation with the consumer.
  */
 export async function createEventPublisher<E extends PublishableEvent>(
   access: BrokerAccess,
-  opts: { mustBeRouted?: (eventType: string) => boolean; connectionName?: string; limits?: Partial<BrokerLimits> } = {},
+  opts: {
+    mustBeRouted?: (eventType: string) => boolean;
+    requiredQueues?: string[];
+    connectionName?: string;
+    limits?: Partial<BrokerLimits>;
+  } = {},
 ): Promise<{ publish: (envelope: E) => Promise<void>; close: () => Promise<void> }> {
-  const { channel, close } = await openBrokerChannel(access, { connectionName: opts.connectionName, limits: opts.limits });
-  // The broker sends the return before the confirmation of the same message.
-  const returned = new Set<string>();
-  channel.on("return", (message: { properties?: { messageId?: string } }) => {
-    const id = message.properties?.messageId;
-    if (id) returned.add(id);
-  });
-  const publish = (envelope: E) =>
-    new Promise<void>((resolve, reject) => {
-      const mandatory = opts.mustBeRouted?.(envelope.event_type) === true;
+  const limits = { ...DEFAULT_BROKER_LIMITS, ...opts.limits };
+  type Live = { channel: Amqp; close: () => Promise<void>; returned: Set<string> };
+  let live: Promise<Live> | null = null;
+  let closed = false;
+  const connect = (): Promise<Live> => {
+    const mine: Promise<Live> = (async () => {
+      const { channel, close, onGone } = await openBrokerChannel(access, { connectionName: opts.connectionName, limits });
       try {
-        channel.publish(
-          access.exchange,
-          envelope.event_type,
-          Buffer.from(JSON.stringify(envelope)),
-          { persistent: true, contentType: "application/json", messageId: envelope.event_id, mandatory },
-          (err: Error | null) => {
-            if (err) reject(err);
-            else if (returned.delete(envelope.event_id)) reject(new Error(`EVENT_UNROUTABLE: no queue is bound for ${envelope.event_type}`));
-            else resolve();
-          },
-        );
+        for (const queue of opts.requiredQueues ?? []) {
+          // A lookup of a queue that does not exist is answered with a channel close.
+          await withDeadline(channel.checkQueue(queue), limits.setupMs, `looking up the queue ${queue}`).catch(() => {
+            throw new Error(`EVENT_QUEUE_MISSING: the queue ${queue} does not exist or could not be looked up`);
+          });
+        }
       } catch (err) {
-        reject(err as Error);
+        await close();
+        throw err;
       }
+      // The broker sends the return before the confirmation of the same message.
+      const returned = new Set<string>();
+      channel.on("return", (message: { properties?: { messageId?: string } }) => {
+        const id = message.properties?.messageId;
+        if (id) returned.add(id);
+      });
+      onGone(() => {
+        if (live === mine) live = null;
+        void close();
+      });
+      return { channel, close, returned };
+    })();
+    live = mine;
+    mine.catch(() => {
+      if (live === mine) live = null;
     });
-  return { publish, close };
+    return mine;
+  };
+  const publish = async (envelope: E): Promise<void> => {
+    if (closed) throw new Error("the publisher is closed");
+    const opening = live ?? connect();
+    const connection = await opening;
+    try {
+      await withDeadline(
+        new Promise<void>((resolve, reject) => {
+          const mandatory = opts.mustBeRouted?.(envelope.event_type) === true;
+          try {
+            connection.channel.publish(
+              access.exchange,
+              envelope.event_type,
+              Buffer.from(JSON.stringify(envelope)),
+              { persistent: true, contentType: "application/json", messageId: envelope.event_id, mandatory },
+              (err: Error | null) => {
+                if (err) reject(err);
+                else if (connection.returned.delete(envelope.event_id)) reject(new Error(`EVENT_UNROUTABLE: no queue is bound for ${envelope.event_type}`));
+                else resolve();
+              },
+            );
+          } catch (err) {
+            reject(err as Error);
+          }
+        }),
+        limits.publishMs,
+        "the broker's confirmation of a publish",
+      );
+    } catch (err) {
+      // An unroutable event says nothing against the connection. Anything else does: the caller cannot
+      // know whether the broker has the message, so the event stays unpublished and a new connection is used.
+      if (!String((err as Error)?.message ?? err).startsWith("EVENT_UNROUTABLE")) {
+        if (live === opening) live = null;
+        await connection.close();
+      }
+      throw err;
+    }
+  };
+  // Opened at once, so that a caller learns at start that the broker or a required queue is missing.
+  await connect();
+  return {
+    publish,
+    close: async () => {
+      closed = true;
+      const last = live;
+      live = null;
+      if (last) await last.then((connection) => connection.close(), () => undefined);
+    },
+  };
 }
 
 export type EventHandlerOf<E> = (envelope: E) => Promise<void>;

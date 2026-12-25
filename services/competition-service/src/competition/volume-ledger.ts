@@ -240,6 +240,17 @@ async function refuse<O extends string>(
   db: PoolClient, input: { invoiceId: string; paymentConfirmationId: string; eventId: string | null }, eventType: string, reason: string, outcome: O,
   detail: Record<string, unknown> = {},
 ): Promise<{ outcome: O }> {
+  // A refusal is reported once. The same event delivered again finds its report in the outbox, whose rows
+  // are never removed, and adds nothing: payment events are applied without the Redis marker.
+  const reported = await query(
+    `SELECT 1 FROM outbox_message
+      WHERE aggregate_id = $1 AND event_type = $2 AND payload->>'payment_confirmation_id' = $3 AND payload->>'reason' = $4
+        AND payload->>'source_event_id' IS NOT DISTINCT FROM $5
+      LIMIT 1`,
+    [input.invoiceId, eventType, input.paymentConfirmationId, reason, input.eventId],
+    db,
+  );
+  if (reported.length > 0) return { outcome };
   await enqueueEvent(db, {
     eventType,
     aggregateId: input.invoiceId,

@@ -78,9 +78,11 @@ export type CommandOutcome =
   | { kind: "withdrawal"; withdrawalId: string; paymentConfirmationId: string; invoiceId: string; recordedAt: string };
 
 /**
- * What a command with this request id did. `null` means that nothing is recorded under it: the
- * command changed nothing in this service. This is the authoritative answer after an unknown
- * outcome (a timeout, a 504); the command itself is never sent again to find out.
+ * What a command with this request id did. `null` means that nothing is recorded under it at the
+ * time of the read. That is final only once the command can no longer be running: a command still
+ * in progress may commit after this read, so a caller asks again after the command's own time
+ * limit before it treats `null` as "nothing happened". This is the authoritative read after an
+ * unknown outcome (a timeout, a 504); the command itself is never sent again to find out.
  */
 export async function commandOutcome(requestId: string): Promise<CommandOutcome | null> {
   const id = requireUuid(requestId, "requestId");

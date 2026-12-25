@@ -59,6 +59,11 @@ export type Publisher = (envelope: Envelope) => Promise<void>;
  * Publishes pending rows in creation order. A row is marked published only after the
  * broker accepted it; a crash in between republishes it, so consumers must be idempotent
  * (at-least-once, architecture.md §3.2).
+ *
+ * Order is kept per aggregate (one invoice): an event the broker cannot route (`EVENT_UNROUTABLE`)
+ * holds back the later rows of its own invoice only, and rows of other invoices are still
+ * published. Any other failure says that the connection cannot be trusted: the pass ends, so
+ * its transaction and row locks are not kept open for one time limit per row.
  */
 export async function publishPending(publish: Publisher, batchSize = 50): Promise<number> {
   const client = await getPool().connect();
@@ -84,7 +89,9 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
       [batchSize],
       client,
     );
+    const waiting = new Set<string>();
     for (const row of rows) {
+      if (waiting.has(row.aggregate_id)) continue;
       try {
         await publish({
           event_id: row.event_id,
@@ -109,8 +116,9 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
           `UPDATE outbox_message SET attempt_count = attempt_count + 1, last_error = $2 WHERE outbox_id = $1`,
           [row.outbox_id, String((err as Error).message || err).slice(0, 500)],
         );
-        // Keep per-aggregate order: stop at the first failure and retry on the next poll.
-        break;
+        // Keep per-aggregate order: the later rows of this aggregate wait for the next poll.
+        if (!String((err as Error)?.message ?? err).startsWith("EVENT_UNROUTABLE")) break;
+        waiting.add(row.aggregate_id);
       }
     }
     await client.query("COMMIT");

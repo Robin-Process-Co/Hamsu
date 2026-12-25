@@ -1869,10 +1869,28 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
   };
   const reports: Array<Record<string, unknown>> = [];
   let broken = 0;
-  const producer = await contractAmqp.createPublisher();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let producer: any = null;
   const pass = (publish = producer.publish) => publishOnce(publish, () => { broken++; }, (event, extra) => reports.push({ event, ...extra }));
   let stopConsumer: (() => Promise<void>) | null = null;
+  const savedQueues = process.env.FINANCIAL_PAYMENT_REQUIRED_QUEUES;
   try {
+    // 0. The publisher does not start without the list of queues that must exist, nor while one of them is missing.
+    delete process.env.FINANCIAL_PAYMENT_REQUIRED_QUEUES;
+    await assert.rejects(contractAmqp.createPublisher(), /FINANCIAL_PAYMENT_REQUIRED_QUEUES is not configured/);
+    process.env.FINANCIAL_PAYMENT_REQUIRED_QUEUES = `${inbox}, ${parking}`;
+    await assert.rejects(contractAmqp.createPublisher(), /EVENT_QUEUE_MISSING/);
+    {
+      // The consumer of competition-service as workers.ts starts it, switch on: durable queues and bindings exist before anything is published.
+      const handlers = eventHandlers();
+      stopConsumer = await startConsumer({
+        queue: inbox, bindings: Object.keys(handlers), handlers, held: heldPaymentEvents(inbox), appliedByOwnRecord: PAYMENT_EVENT_KEYS, maxDeliveries: 5,
+        onFailure: (failure) => failures.push(failure),
+      });
+      for (const queue of [inbox, parking, `${inbox}.dlq`]) await admin.checkQueue(queue);
+    }
+    producer = await contractAmqp.createPublisher();
+
     // 1. An event for which no queue is bound is returned by the broker: the publish fails, nothing is confirmed away.
     const orphan = { event_id: randomUUID(), event_type: `test.unroutable.${randomUUID()}`, timestamp: iso(Date.now()), aggregate_id: randomUUID(), actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {} };
     await assert.rejects(producer.publish(orphan), /EVENT_UNROUTABLE/);
@@ -1883,34 +1901,34 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     assert.equal((await admin.checkQueue(probe)).messageCount, 1);
     await admin.deleteQueue(probe);
 
-    // 2. The consumer of competition-service as workers.ts starts it, switch on: durable queues and bindings exist before anything is published.
-    const handlers = eventHandlers();
-    stopConsumer = await startConsumer({
-      queue: inbox, bindings: Object.keys(handlers), handlers, held: heldPaymentEvents(inbox), appliedByOwnRecord: PAYMENT_EVENT_KEYS, maxDeliveries: 5,
-      onFailure: (failure) => failures.push(failure),
-    });
-    for (const queue of [inbox, parking, `${inbox}.dlq`]) await admin.checkQueue(queue);
-
     // 3. The real command of contract-service; its event leaves through the outbox and is applied.
     const firstRequest = randomUUID();
     const first = await confirmPayment({ requestId: firstRequest, invoiceId: participantInvoice.invoice_id, paidAt: iso(when), actorId: "operator-test" } as never);
     assert.deepEqual((await outbox()).map((o) => [o.event_type, o.status]), [["payment.confirmed", "pending"]]);
     assert.equal(await count("invoice_settlement"), 0, "nothing reaches the consumer before the outbox is published");
-    assert.equal(await pass(), 1);
-    await until("the confirmation is applied", async () => (await count("invoice_settlement")) === 1);
-    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["settled", first.confirmedAt]);
-    assert.deepEqual((await outbox()).map((o) => o.status), ["published"]);
+    // An event that cannot be routed holds back its own invoice only: the other invoice's event is published in the same pass.
+    const second = await confirmPayment({ requestId: randomUUID(), invoiceId: organizerInvoice.invoice_id, paidAt: iso(when), actorId: "operator-test" } as never);
+    assert.equal(await pass(async (envelope) => {
+      if (envelope.aggregate_id === participantInvoice.invoice_id) throw new Error("EVENT_UNROUTABLE: no queue is bound (test)");
+      await producer.publish(envelope);
+    }), 1);
+    await until("the other invoice's confirmation is applied", async () => (await count("invoice_settlement")) === 1);
+    assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["settled", second.confirmedAt]);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["issued", null]);
+    const held = await outbox();
+    assert.deepEqual(held.map((o) => o.status), ["pending", "published"]);
+    assert.match(String(held[0].last_error), /^EVENT_UNROUTABLE/);
+    assert.deepEqual([reports.length, reports[0]?.event, reports[0]?.eventId, broken], [1, "payment_event_unroutable", held[0].event_id, 0]);
 
     // 4. The publisher dies after the broker confirmed and before the row was marked: the row stays pending and
     //    is published again with the same event id; the consumer applies it once.
-    const second = await confirmPayment({ requestId: randomUUID(), invoiceId: organizerInvoice.invoice_id, paidAt: iso(when), actorId: "operator-test" } as never);
     assert.equal(await pass(async (envelope) => { await producer.publish(envelope); throw new Error("the process ended before the row was marked"); }), 0);
-    assert.deepEqual((await outbox()).map((o) => o.status), ["published", "pending"]);
+    assert.deepEqual((await outbox()).map((o) => o.status), ["pending", "published"]);
     await until("the first copy is applied", async () => (await count("invoice_settlement")) === 2);
     assert.equal(await pass(), 1);
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.deepEqual([await count("invoice_settlement"), (await entries()).length], [2, 2]);
-    assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["settled", second.confirmedAt]);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["settled", first.confirmedAt]);
     assert.equal((await reconcilePaymentRecords(getPool(), period)).consistent, true);
 
     // 5. A withdrawal whose event is lost after it was marked published. Nothing arrives; the reconciliation
@@ -1957,15 +1975,27 @@ test("payment delivery, real producer to real consumer (PostgreSQL and RabbitMQ)
     setPaymentRecordSource(null);
     await assert.rejects(reconcilePaymentRecords(getPool(), period), (err: unknown) => err instanceof DomainError && err.code === "CONFIRMATION_SOURCE_UNAVAILABLE");
     // The one broken connection is the publisher of step 4, which ended after the broker's confirmation.
-    assert.deepEqual([failures, broken, reports], [[], 1, []]);
+    assert.deepEqual([failures, broken, reports.length], [[], 1, 1]);
+
+    // 9. A refused payment event is reported once, however often it is delivered: the same event with an amount
+    //    that disagrees with the invoice, three times.
+    const disagreeing = paymentEvent({
+      payment_confirmation_id: randomUUID(), invoice_id: organizerInvoice.invoice_id, allocation_id: organizerInvoice.allocation_id,
+      trading_party_id: organizerInvoice.liable_party_id, amount: "1", currency: "IRR",
+      paid_at: iso(when), confirmed_at: iso(Date.now() - 5000), fully_settled: true, causation_id: randomUUID(),
+    });
+    const conflictsBefore = (await events("fee.settlement_conflict", organizerInvoice.invoice_id)).length;
+    for (let i = 0; i < 3; i++) await onPaymentConfirmed(disagreeing as never);
+    assert.equal((await events("fee.settlement_conflict", organizerInvoice.invoice_id)).length, conflictsBefore + 1);
   } finally {
     setPaymentRecordSource(null);
     setInvoiceReadPort(null);
     await stopConsumer?.().catch(() => undefined);
-    await producer.close();
+    await producer?.close();
     for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     await contractDb.closePool();
+    if (savedQueues === undefined) delete process.env.FINANCIAL_PAYMENT_REQUIRED_QUEUES; else process.env.FINANCIAL_PAYMENT_REQUIRED_QUEUES = savedQueues;
     for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.sw], ["EVENT_DEDUP_TTL_SECONDS", saved.ttl]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
