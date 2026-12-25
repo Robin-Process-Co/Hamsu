@@ -71,7 +71,7 @@ export function readPolicyForm(form: PolicyForm): { policy: SupportPolicy; error
       return ok;
     });
     if (valid) week[day] = intervals as [string, string][];
-    else errors[`week.${day}`] = "بازه را مانند 09:00-17:00 و به‌ترتیب وارد کنید.";
+    else errors[`week.${day}`] = "بازه را مانند \u206609:00-17:00\u2069 و به‌ترتیب وارد کنید.";
   }
   if (!Object.keys(week).length && !Object.keys(errors).some((k) => k.startsWith("week."))) {
     errors.week = "دست‌کم یک روز کاری لازم است.";
@@ -79,7 +79,7 @@ export function readPolicyForm(form: PolicyForm): { policy: SupportPolicy; error
 
   const holidays = toLatinDigits(form.holidays).split(/\s+/).filter(Boolean);
   const wrong = holidays.find((d) => !realDate(d));
-  if (wrong) errors.holidays = `تاریخ نادرست: ${wrong}`;
+  if (wrong) errors.holidays = `تاریخ نادرست: \u2066${wrong}\u2069`;
   else if (holidays.length > 400) errors.holidays = "حداکثر ۴۰۰ تاریخ.";
 
   const targets = {} as SupportPolicy["targets"];

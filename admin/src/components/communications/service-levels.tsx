@@ -85,7 +85,7 @@ export function ServiceLevels({ can, active, draft, initial, groups, onSave, onP
           </div>
           {errors.week ? <p className={styles.muted} role="alert">{errors.week}</p> : null}
           <TextInput label="منطقهٔ زمانی" ltr value={form.timezone} error={errors.timezone} onChange={(e) => change({ timezone: e.target.value })} />
-          <TextArea label="تعطیلات (هر خط یک تاریخ میلادی)" hint="قالب سال-ماه-روز، مانند 2027-03-21" dir="ltr" rows={4} value={form.holidays} error={errors.holidays} onChange={(e) => change({ holidays: e.target.value })} />
+          <TextArea label="تعطیلات (هر خط یک تاریخ میلادی)" hint={"قالب سال-ماه-روز، مانند \u20662027-03-21\u2069"} dir="ltr" rows={4} value={form.holidays} error={errors.holidays} onChange={(e) => change({ holidays: e.target.value })} />
         </Panel>
         <Panel title="زمان پاسخ و رفع (دقیقه)">
           <p className={styles.muted}>«ساعت کاری» بیرون از تقویم متوقف می‌شود؛ مورد بحرانی هم تا گشایش بعدی منتظر می‌ماند. «شبانه‌روزی» فقط با انتخاب صریح است و تعهد حضور دائمی می‌سازد.</p>
