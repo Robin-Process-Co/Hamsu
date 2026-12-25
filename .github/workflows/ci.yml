@@ -186,6 +186,8 @@ jobs:
             | python3 infra/security/check-keycloak-tracing.py infra/security/keycloak-trivy-exception.json
           docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
             | python3 infra/security/check-postgres-pins.py docker-compose.dev.yml .github/workflows/deploy-vps.yml
+          docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml config --format json \
+            | python3 infra/security/check-financial-switches.py .
           python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
@@ -390,6 +392,8 @@ jobs:
         run: bash infra/scripts/marketplace-flyway.integration.sh
       - name: Access inventory with real PostgreSQL
         run: bash infra/scripts/access-inventory.test.sh
+      - name: Release readiness with real PostgreSQL and RabbitMQ
+        run: bash infra/scripts/release-readiness.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
 

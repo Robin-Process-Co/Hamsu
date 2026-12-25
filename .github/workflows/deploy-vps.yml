@@ -176,12 +176,14 @@ jobs:
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            # Every financial capability stays off, in what runs and in what this release would start.
+            # A revision from before this script has none; that must not stop a rollback to it.
+            if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
             # Read-only. Details stay in a root-only file on the server; this public log gets counts.
-            # A revision from before this script has none; that must not stop a rollback to it.
             if [ -f infra/scripts/access-inventory.sh ]; then bash infra/scripts/access-inventory.sh </dev/null; fi
 
       - name: Bring up identity stack, verify probes, then edge frontends
@@ -325,6 +327,7 @@ jobs:
             done
             if [[ "$stale" != 0 ]]; then echo "FAIL: an application container does not run an image of this SHA"; exit 1; fi
             bash infra/scripts/postdeploy-verify.sh
+            if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh --switches </dev/null; fi
             echo "DEPLOYED_COMMIT=${{ needs.authorize.outputs.sha }}"
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"
