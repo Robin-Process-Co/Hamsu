@@ -140,11 +140,6 @@ export function SupportInbox({ can, me, operators, tickets, categories = [], onA
                   ) : null}
                   {assign ? assignSelect(open) : null}
                   {open.resolution ? <p className={styles.muted}>مهلت رفع: {target(open.resolution)}</p> : null}
-                  {open.escalations?.length ? (
-                    <ul className={styles.muted} aria-label="تشدیدهای ثبت‌شده">
-                      {open.escalations.map((e, i) => <li key={`${e.recordedAt}-${i}`}>{when(e.recordedAt)} — {ESCALATION_TARGET[e.target]}، {ESCALATION_LEVEL[e.level]}: {ESCALATION_MESSAGE[e.notification]}</li>)}
-                    </ul>
-                  ) : null}
                   {can("support:manage") && open.status !== "closed" ? (
                     <div className={styles.row}>
                       <SelectInput label={`اولویت ${open.reference}`} value={open.priority ?? "normal"} disabled={sending}
@@ -157,6 +152,11 @@ export function SupportInbox({ can, me, operators, tickets, categories = [], onA
                         {categories.filter((c) => c.active || c.key === open.category).map((c) => <option key={c.key} value={c.key}>{c.nameFa}</option>)}
                       </SelectInput>
                     </div>
+                  ) : null}
+                  {open.escalations?.length ? (
+                    <ul className={styles.muted} aria-label="تشدیدهای ثبت‌شده">
+                      {open.escalations.map((e, i) => <li key={`${e.recordedAt}-${i}`}>{when(e.recordedAt)} — {ESCALATION_TARGET[e.target]}، {ESCALATION_LEVEL[e.level]}: {ESCALATION_MESSAGE[e.notification]}</li>)}
+                    </ul>
                   ) : null}
                   {open.assignments?.length ? (
                     <ul className={styles.muted} aria-label="تاریخچه ارجاع">

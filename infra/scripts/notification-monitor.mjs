@@ -97,6 +97,8 @@ async function main() {
   if (env.MONITOR_STATE_FILE) {
     try {
       open = JSON.parse(readFileSync(env.MONITOR_STATE_FILE, "utf8"));
+      // A file from before incident ids holds the failure names only.
+      if (Array.isArray(open)) open = correlate({}, open);
     } catch {
       // The first run has no state.
     }

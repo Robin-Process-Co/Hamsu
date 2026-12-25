@@ -207,10 +207,10 @@ for (const width of WIDTHS) {
         await page.getByLabel("کد تأیید").waitFor({ state: "detached" });
         await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
         await page.getByRole("button", { name: "ساخت گروه" }).click();
-        await page.getByRole("button", { name: "غیرفعال‌سازی گروه گروه نمونه" }).click();
+        await page.getByRole("button", { name: "غیرفعال‌سازی «گروه نمونه»" }).click();
         await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گروه" }));
         await page.getByRole("button", { name: "غیرفعال‌سازی گروه", exact: true }).click();
-        await must(page.getByRole("button", { name: "فعال‌سازی گروه گروه نمونه" }));
+        await must(page.getByRole("button", { name: "فعال‌سازی «گروه نمونه»" }));
       }
     });
   }

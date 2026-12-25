@@ -46,14 +46,14 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
             {manage ? (
               <div>
                 <Button variant="secondary" disabled={command.busy} onClick={() => (g.active === false ? void command.run(() => onGroupActive(g.groupId, true)) : setDisabling(g))}>
-                  {g.active === false ? `فعال‌سازی گروه ${g.name}` : `غیرفعال‌سازی گروه ${g.name}`}
+                  {g.active === false ? `فعال‌سازی «${g.name}»` : `غیرفعال‌سازی «${g.name}»`}
                 </Button>
               </div>
             ) : null}
           </fieldset>
         ))}
         {disabling ? (
-          <Confirm text={`گروه «${disabling.name}» تا فعال‌سازی دوباره پیامی دریافت نمی‌کند.`} action="غیرفعال‌سازی گروه" keep="گروه فعال بماند" busy={command.busy}
+          <Confirm text={`«${disabling.name}» تا فعال‌سازی دوباره پیامی دریافت نمی‌کند.`} action="غیرفعال‌سازی گروه" keep="گروه فعال بماند" busy={command.busy}
             onConfirm={() => { const id = disabling.groupId; setDisabling(null); void command.run(() => onGroupActive(id, false)); }} onCancel={() => setDisabling(null)} />
         ) : null}
         {manage ? (
