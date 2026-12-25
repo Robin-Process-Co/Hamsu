@@ -3009,3 +3009,15 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
 - **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
 - **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.
+
+### D-211 — MVP browser compatibility and accessibility testing scope
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-021 — MVP Browser Compatibility and Accessibility")
+- **Decision:**
+  1. MVP testing covers Chrome, Edge, Firefox and Safari; mobile, tablet and desktop; Persian (RTL) and English (LTR); readability, contrast and keyboard navigation.
+  2. Defects affecting user functionality are resolved. Specialized and costly accessibility testing is deferred until after the MVP.
+  3. The work is Agent4's under TASK 16, without a separate project or cost. Actual coverage is reported with unavailable and untested environments named; full accessibility compliance is not claimed without evidence.
+- **Affected documents:** TASK 16; `design-system.md`; this Decision Log.
+- **Effect:** Sets the MVP test scope. Accepts nothing by itself.
