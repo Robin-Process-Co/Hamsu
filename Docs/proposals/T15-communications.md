@@ -456,3 +456,7 @@ Staying behind the latest release needs the owner's approval under agent.md §9.
 - The one-hour reminder of D-021.
 
 Recipients follow the configured approver roles, never a fixed list. No event, text or route exists yet.
+
+## Automatic remainder publication (D-203, noted, not built)
+
+The catalogue entry that applies is "Opportunity Status Changes" (`notifications.md` §2 and §4), for the parties that section already names. No new recipient or channel is added. The notification service delivers no marketplace event today.
