@@ -25,10 +25,10 @@ trap '$COMPOSE --profile admin-bootstrap down -v >/dev/null 2>&1 || true; rm -rf
 FAIL=0
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
 run() { local out rc=pass; out=$(python3 "$DIR/infra/scripts/runtime-secrets.py" "$1" 2>&1) || rc=fail; echo "$rc" "$(paste -sd' ' <<<"$out")"; }
-# What the last run wrote to the report. With a pattern: NO if one of the matching results is no.
-last() { awk '/^[0-9]/ { n = NR } { l[NR] = $0 } END { for (i = n; i <= NR; i++) print l[i] }' "$DIR/var/backups/runtime-secrets.txt"; }
-reason() { if [[ $# == 0 ]]; then last | sed -n '2s/^  //p'; else last | grep -- "$1" | grep -o '=NO$' | tr -d '=' | sort -u; fi; }
-result() { last | sed -n "s/^  $1=//p"; }
+# The last entry of the report, or the last list of --verify. "NO" if a matching result of that list is no.
+entry() { python3 -c 'import re,sys; e=re.split(r"\n(?=\d)", open(sys.argv[1]).read().rstrip()); print([x for x in e if x.split("\n")[0].endswith(sys.argv[2])][-1])' "$DIR/var/backups/runtime-secrets.txt" "$1"; }
+reason() { if [[ $# == 0 ]]; then entry "" | sed -n '2s/^  //p'; else entry " verify" | grep -- "$1" | grep -o '=NO$' | tr -d '=' | sort -u; fi; }
+result() { entry " verify" | sed -n "s/^  $1=//p"; }
 value() { sed -n "s/^$1=//p" "$DIR/.env"; }
 sum() { sha256sum "$DIR/.env" | cut -d' ' -f1; }
 copies() { find "$DIR/var/backups" -name 'settings-*.json.enc' | wc -l; }
@@ -109,6 +109,7 @@ is "an unfinished replacement is found" "fail runtime_secrets: FAIL - see the re
 $COMPOSE stop postgres-admin >/dev/null 2>&1
 is "a last step that fails leaves the panel open" "fail up change-me" "$(run --finish | cut -d' ' -f1) $(up admin-panel) $(value ADMIN_SESSION_SECRET)"
 $COMPOSE start postgres-admin >/dev/null 2>&1; for _ in $(seq 1 30); do admin_sql -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+start_keycloak "$(value KEYCLOAK_ADMIN_PASSWORD)" "$(value KEYCLOAK_ADMIN_ADMIN_PASSWORD)" # It needs a while to find its database again.
 is "the last step" "pass runtime_secrets: finish=PASS up same" "$(run --finish) $(up admin-panel) $(has admin-panel ADMIN_SESSION_SECRET)"
 $COMPOSE up -d --no-deps identity-service >/dev/null 2>&1
 names="POSTGRES_PASSWORD POSTGRES_ADMIN_PASSWORD REDIS_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_IDENTITY_CLIENT_SECRET EDGE_CHANNEL_SECRET ADMIN_OIDC_CLIENT_SECRET ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ADMIN_SESSION_SECRET"
@@ -116,7 +117,7 @@ is "every one is random and different" 10 "$(for n in $names; do value "$n" | gr
 is "a good value, an empty one, other settings and the mode are kept" "$strong|||1 2|640" "$(value RABBITMQ_PASSWORD)|$(value LOGIN_TRANSACTION_SECRET)|$(value AUTH_TOKEN_ENCRYPTION_KEY)|$(value FIRST) $(value LAST)|$(stat -c %a "$DIR/.env")"
 is "the edge sends the new value" "proxy_set_header X-Hamsu-Edge-Auth \"$(value EDGE_CHANNEL_SECRET)\";" "$(tail -1 "$DIR/var/nginx/hamsu/edge-auth-header.conf")"
 first_copy=$(find "$DIR/var/backups" -name 'settings-*.json.enc' | sort | head -1)
-is "the first encrypted copy holds the old settings" "2 $old_settings" "$(copies) $(openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$DIR/infra/secrets/backup_passphrase" -in "$first_copy" \
+is "the first encrypted copy holds the old settings" "3 $old_settings" "$(copies) $(openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$DIR/infra/secrets/backup_passphrase" -in "$first_copy" \
   | python3 -c 'import base64,hashlib,json,sys; d=json.load(sys.stdin); print(hashlib.sha256(base64.b64decode(d[sys.argv[1]])).hexdigest())' "$DIR/.env")"
 is "the details are for root only and hold no value" "600 0" "$(stat -c %a "$DIR/var/backups/runtime-secrets.txt") $(for n in $names; do grep -c -- "$(value "$n")" "$DIR/var/backups/runtime-secrets.txt" || true; done | paste -sd+ | bc)"
 is "the databases take the new passwords only" "1 no 1 no" "$(database_login postgres hamsu "$(value POSTGRES_PASSWORD)") $(database_login postgres hamsu dev-postgres-change-me) $(database_login postgres-admin hamsu_admin "$(value POSTGRES_ADMIN_PASSWORD)") $(database_login postgres-admin hamsu_admin dev-admin-postgres-change-me)"
@@ -127,8 +128,8 @@ main=$(value KEYCLOAK_ADMIN_PASSWORD) admin=$(value KEYCLOAK_ADMIN_ADMIN_PASSWOR
 is "Main Keycloak takes its own administrator password only" "yes no no" "$(for p in "$main" "$admin" dev-keycloak-change-me; do keycloak_login keycloak "$p"; done | paste -sd' ')"
 is "Admin Keycloak takes its own administrator password only" "yes no no" "$(for p in "$admin" "$main" dev-keycloak-change-me; do keycloak_login keycloak-admin "$p"; done | paste -sd' ')"
 is "all is well, also after another bootstrap" "ok pass runtime_secrets: verify=PASS" "$(bootstrap) $(run --verify)"
-is "the report has every result" "0 yes yes refused" "$(last | grep -c '=NO$' || true) $(result 'RABBITMQ_PASSWORD works') $(result 'RABBITMQ_PASSWORD published values refused') $(result 'keycloak-admin other administrators' | sed 's/^0$/refused/')"
-is "nobody unknown has a say over the identity providers" "0 0 0 0 0 0 0 0" "$(last | sed -n 's/^  keycloak.* other .*=//p' | paste -sd' ')"
+is "the report has every result" "0 yes yes refused" "$(entry " verify" | grep -c '=NO$' || true) $(result 'RABBITMQ_PASSWORD works') $(result 'RABBITMQ_PASSWORD published values refused') $(result 'keycloak-admin other administrators' | sed 's/^0$/refused/')"
+is "nobody unknown has a say over the identity providers" "0 0 0 0 0 0 0 0" "$(entry " verify" | sed -n 's/^  keycloak.* other .*=//p' | paste -sd' ')"
 is "the first password of the Super Admin is told apart" accepted "$(result 'first password of the Super Admin')"
 printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_PASSWORD; export KC_CLI_PASSWORD; k=/opt/keycloak/bin/kcadm.sh
   $k config credentials --config /tmp/c --server http://localhost:8080 --realm master --user admin </dev/null
@@ -136,8 +137,12 @@ printf '%s\n' "$admin" | $COMPOSE exec -T keycloak-admin sh -c 'read -r KC_CLI_P
   $k create users --config /tmp/c -r master -s username=unknown -s enabled=true
   $k create clients --config /tmp/c -r hamsu-admin -s clientId=unknown-client -s serviceAccountsEnabled=true' >/dev/null 2>&1
 is "after another password, account and client the report says so" "pass runtime_secrets: verify=PASS refused 1 1" "$(run --verify) $(result 'first password of the Super Admin') $(result 'keycloak-admin other administrators') $(result 'keycloak-admin hamsu-admin other clients')"
+is "a refusal is not asked for again" "refused earlier" "$(run --verify >/dev/null; result 'first password of the Super Admin')"
+printf '%s\nACL SETUSER default >another-value\n' "$(value REDIS_PASSWORD)" | $COMPOSE exec -T redis sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli' >/dev/null
+is "a second Redis password is found" "fail runtime_secrets: FAIL - see the report on the server|NO" "$(run --verify)|$(reason 'redis has this password and no other')"
+printf '%s\nACL SETUSER default <%s\n' "$(value REDIS_PASSWORD)" another-value | $COMPOSE exec -T redis sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli' >/dev/null
 before=$(sum)
-is "another release changes nothing" "prepare=PASS clients=PASS finish=PASS same 2" "$(for s in prepare clients finish; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ') $([[ "$(sum)" == "$before" ]] && echo same) $(copies)"
+is "another release changes nothing" "prepare=PASS clients=PASS finish=PASS same 3" "$(for s in prepare clients finish; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ') $([[ "$(sum)" == "$before" ]] && echo same) $(copies)"
 
 # Runs that were cut. The containers still have the settings from before.
 change() { sed -i "s/^$1=.*/$1=$2/" "$DIR/.env"; }

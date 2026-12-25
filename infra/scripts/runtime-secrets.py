@@ -65,6 +65,7 @@ PANEL = ("ADMIN_OIDC_CLIENT_SECRET", "ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET", 
 # Empty means switched off, and the services refuse what depends on it. That stays as it is.
 MAY_BE_EMPTY = {"LOGIN_TRANSACTION_SECRET", "EDGE_CHANNEL_SECRET", "AUTH_TOKEN_ENCRYPTION_KEY"}
 BROKER_USER = "hamsu"
+FIRST_PASSWORD = "first password of the Super Admin"
 # What Keycloak creates in every realm.
 BUILT_IN_CLIENTS = r"account|account-console|admin-cli|broker|realm-management|security-admin-console|admin-permissions|.*-realm"
 KEYCLOAKS = {"KEYCLOAK_ADMIN_PASSWORD": "keycloak", "KEYCLOAK_ADMIN_ADMIN_PASSWORD": "keycloak-admin"}
@@ -316,13 +317,23 @@ def edge_header(value):
     return text
 
 
+def redis_started_with():
+    command = settings_of("redis")[1]
+    return command[command.index("--requirepass") + 1]
+
+
+def redis_passwords(value):
+    """How many passwords its only user has. Redis lists their hashes."""
+    out = container("redis", 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli --json ACL GETUSER default', value + "\n")[1]
+    return len(json.loads(out)["passwords"])
+
+
 def redis_follows(value):
     """Redis takes the new password beside the old one, which running services still use. The container
     made by --finish knows the new one only."""
     if redis_accepts(value):
         return
-    command = settings_of("redis")[1]
-    started = command[command.index("--requirepass") + 1]
+    started = redis_started_with()
     container("redis", 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli', f"{started}\nACL SETUSER default >{value}\n")
     if not redis_accepts(value):
         raise Failed("Redis does not accept its login")
@@ -466,7 +477,10 @@ def broker_accepts(password):
 
 
 def first_password_of_super_admin(values):
-    """Whether the first password of D-130 still opens the account: "refused", "accepted" or "unknown"."""
+    """Whether the first password of D-130 opens the account: "refused", "accepted" or "unknown"."""
+    # Every question is a failed sign-in at the account of a person: once refused, it is not asked again.
+    if os.path.exists(REPORT) and f"{FIRST_PASSWORD}=refused" in read(REPORT):
+        return "refused earlier"
     service, realm, client_id = CLIENTS["ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET"]
     first = re.search(r"ADMIN_BOOTSTRAP_PASSWORD:-([^}]+)\}", read(f"{ROOT}/infra/scripts/admin-idp-bootstrap.sh"))
     holders = keycloak(service, administrator(values, service), 'k get roles/super_admin/users -r "$1" --fields username --format csv --noquotes',
@@ -535,6 +549,9 @@ def verify():
     for name, (service, role, _) in DATABASES.items():
         login(name, lambda v: database_accepts(service, role, v))
     login("REDIS_PASSWORD", redis_accepts)
+    # The password of this container is an argument, not a setting, and a second one could have been added.
+    check("redis has this password and no other", lambda: redis_started_with() == values["REDIS_PASSWORD"]
+          and redis_passwords(values["REDIS_PASSWORD"]) == 1)
     login("RABBITMQ_PASSWORD", broker_accepts, [v for v in public if "rabbit" in v])
     for name, service in KEYCLOAKS.items():
         login(name, lambda v: keycloak_accepts(service, v), [v for v in public if "keycloak" in v])
@@ -546,14 +563,14 @@ def verify():
     lines = [f"{n}={'yes' if r else 'NO'}" for n, r in results.items()]
     # For the owner to judge: nothing here is changed or refused by a program.
     try:
-        lines.append(f"first password of the Super Admin={first_password_of_super_admin(values)}")
+        lines.append(f"{FIRST_PASSWORD}={first_password_of_super_admin(values)}")
         for service, realm in (("keycloak", "hamsu-main"), ("keycloak-admin", "hamsu-admin")):
             lines += [f"{n}={c}" for n, c in strangers(values, service, realm).items()]
-    except Failed:
+    except (Failed, KeyError, ValueError, StopIteration):
         lines.append("accounts of the identity providers=unknown")
     note("verify", lines)
     if not all(results.values()):
-        raise Failed("see the list above")
+        raise Failed("not every result of the last list is yes")
 
 
 def note(title, lines):
@@ -579,7 +596,8 @@ def failed(step, reason):
 def main():
     os.umask(0o077)
     # A release that is ended early sends this: what must not stay half done is still finished.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    for ended in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ended, lambda *_: sys.exit(1))
     step = {"--repair": repair, "--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
     if not step:
         sys.exit("usage: runtime-secrets.py --repair|--prepare|--clients|--finish|--verify")
