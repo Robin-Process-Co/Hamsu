@@ -46,6 +46,11 @@ has "$OUT" '^access: PASS read_only=yes$'
 if grep -qE 'root_ci|app_run|app_owner|superuser|bypassrls' "$OUT"; then echo "FAIL the log names a role or a flag"; FAIL=1; else echo "PASS the log names no role and no flag"; fi
 if grep -qE 'secret-ci|row-content-ci|SCRAM|md5' "$OUT" "$REPORT"; then echo "FAIL a secret or row content was written"; FAIL=1; else echo "PASS nothing secret written"; fi
 if [[ "$(state)" == "$before" ]]; then echo "PASS nothing was changed"; else echo "FAIL the server changed"; FAIL=1; fi
+# The panel's login is declared with three privileges; a fourth one shows up.
+admin_grants() { MAIN_ACCOUNT=root_ci MAIN_READER=app_run ADMIN_ACCOUNT=root_ci ADMIN_RUNTIME=app_run bash "$SCRIPT" | sed -nE 's/^access: admin .* grants=([0-9]+)$/\1/p'; }
+[[ "$(admin_grants)" == 0 ]] && echo "PASS the declared rights of the panel are no difference" || { echo "FAIL declared rights of the panel"; FAIL=1; }
+db -d app -c "SET ROLE app_owner; GRANT DELETE ON invoice TO app_run"
+[[ "$(admin_grants)" == 1 ]] && echo "PASS another right of the panel is a difference" || { echo "FAIL another right of the panel"; FAIL=1; }
 kept=$(sha256sum "$REPORT")
 refused() { # name, expected message; the environment of the call is given by the caller
   local out; if out=$(bash "$SCRIPT" 2>&1); then echo "FAIL $1: accepted"; FAIL=1

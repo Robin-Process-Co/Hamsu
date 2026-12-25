@@ -2790,6 +2790,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-007 (MasterAgent, as delegated by this instruction):** until the Super Admin configures otherwise, ordinary administrators keep independent approval. A pending draft is judged by the policy in force when it is published; an approval that no longer satisfies it is insufficient; completed publications are not changed; every policy change is versioned and audited.
 - **Open:** whether item 1 also covers catalog template publication (D-150) and message template and support policy approval; the number of approvers for opportunity publication (`admin-panel.md` and `rbac.md` disagree).
 - **Amendment (2026-12-25, owner decision "OD-011, Part 1"):** completed by D-199: one Super Admin approval and publication authority for every approved administrative configuration and content module.
+- **Amendment (2026-12-25):** the initial approver count for opportunity publication is set by D-218.
 - **Affected documents:** `rbac.md`; `admin-panel.md`; configuration specifications (`proposals/CFG-operational-configuration.md`, `proposals/CFG-first-publication.md`); `proposals/permission-matrix.md`; API and security documentation; this Decision Log.
 - **Effect:** Approves policy. Behaviour changes only when implemented, reviewed and released.
 
@@ -2895,6 +2896,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. The owner specified no default count here; the MasterAgent recommendation is not an approval. Published opportunities and running competitions are not altered. No publication or trading is activated.
 - **Technical determination TD-011 (MasterAgent, as delegated):** each approval request records the policy version effective at submission and finishes under it; a material revision restarts it; an approval counts only while its author still holds the authority at publication; a configuration change never approves, rejects or publishes by itself; with no effective policy, publication cannot be approved.
 - **Open:** the initial count. `admin-panel.md` §2 states a default of one approver and `rbac.md` states that this default is not adopted; no decision record settles it.
+- **Amendment (2026-12-25, owner approval of OD-011):** the initial count is one independent approver; see D-218.
 - **Affected documents:** `admin-panel.md`; `rbac.md`; `opportunity-publishing.md`; configuration inventory (`proposals/CFG-first-publication.md`); API documentation; this Decision Log.
 - **Effect:** Approves configurability (completes D-193's open approver item except the initial value). Implementation and release are separate.
 
@@ -3043,6 +3045,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Proposed, not approved until the owner confirms:** forged or withdrawn evidence revokes the approval with a recorded reason and stops participation (12); a returning closed account keeps its party after a new review (16).
 - **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
 - **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
 - **Affected documents:** `prd-mvp.md` §3; `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md` (PR #45); Admin Panel and API documentation; this Decision Log.
 - **Effect:** Adds manual foreign verification to the MVP. Delivery follows the existing release order; nothing is activated.
 
@@ -3058,6 +3061,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Manual document verification replaces automated international verification, not mandatory security or identity controls.
   5. Deferred until after the MVP: international mobile numbers, international SMS, automated international identity verification, automated document authenticity checks, corporate organizational hierarchies.
 - **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
 - **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
 - **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.
 
@@ -3136,3 +3140,31 @@ This section records explicit product-owner decisions that amend documentation a
 - **Effect:** Activates no transaction, payment or financial function and grants no permission.
 
 **Note on affected documents (2026-12-25):** a document that a decision from D-183 to D-216 lists as affected and that does not yet state it (for example `rbac.md` §15 and `admin-panel.md` on Super Admin approval, `state-machines.md` §4.12 on D-215, journey and menu texts on foreign users, provider names) is updated with the implementation. Until then the decision governs.
+
+### D-218 — Default approver count for opportunity publication
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "OD-011 — Default Opportunity Approver Count")
+- **Decision:**
+  1. The default for opportunity publication is one independent approver: someone other than the organizer, with D-056 and D-165 applying. An organizer cannot approve their own opportunity (D-018). It is the initial value to publish, not a fallback: without a published value approval is refused.
+  2. The Super Admin changes the count in the Admin Panel without code change or redeployment (D-200). A change does not retroactively affect published opportunities.
+  3. Configuration changes and approval actions are recorded in the Audit Log.
+  4. The Super Admin authority over administrative content (D-199) is unchanged; whether a Super Admin may approve an opportunity follows the already approved approval authority and is not changed here.
+- **Affected documents:** `admin-panel.md`; `rbac.md`; this Decision Log.
+- **Effect:** Closes the initial count left open by D-200. Implementation and release are separate.
+
+### D-220 — Optional foreign-national identification code and inquiry
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (partial approval of OD-019); legal screening requirements remain open
+- **Approver:** Product owner (explicit instruction "OD-019 — Foreign Identity Verification Enhancement")
+- **Decision:**
+  1. Foreign nationality alone prevents neither registration nor participation under the approved eligibility rules.
+  2. Foreign users have an optional foreign-national identification code field. When it is provided, automatic verification through the Finnotech foreign-national inquiry is supported.
+  3. Without the code, the approved manual passport and document verification path applies. Unavailability of the service does not block that path.
+  4. Verification results and reviewer decisions are recorded in the Admin Panel. Identity verification and final approval requirements are unchanged; an inquiry result alone approves nothing.
+  5. Automated international sanctions and restriction-screening services are deferred until after the MVP. Legal screening requirements are a separate, open matter.
+- **To be verified before use (Agent1):** provider contract, accepted identifier, service entitlement and runtime availability. No service is bought or enabled by this decision.
+- **Affected documents:** `kyc-eligibility.md`; `user-registration-authentication.md`; `data-models.md`; `proposals/international-identity.md`; API documentation; this Decision Log.
+- **Effect:** Narrow addition to D-209 item 5 for this inquiry only. Implementation, release and live use are separate.

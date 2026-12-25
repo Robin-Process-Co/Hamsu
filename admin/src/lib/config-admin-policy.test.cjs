@@ -177,8 +177,8 @@ for (const [k, v] of Object.entries(i18n.CONFIG_TEXT.fa)) {
 // sends every contributor, the approved revision and the history to config-service.
 assert.strictEqual((workflow.match(/await recordDraftEvent\(/g) || []).length, 4, "create, edit, decision/submit/withdraw and publish are recorded");
 assert.ok(/contributorIds: r\.author_ids/.test(workflow) && /draftRevision: r\.revision/.test(workflow) && /history: events\.get/.test(workflow));
-const schema = fs.readFileSync(path.join(__dirname, "admin-db.ts"), "utf8");
-assert.ok(/admin_config_draft_event_append_only_trg/.test(schema), "the draft history is append-only");
+const schema = fs.readFileSync(path.join(__dirname, "../../../infra/postgres/admin-schema.sql"), "utf8");
+assert.ok(/BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_config_draft_event\s+FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only\(\)/.test(schema), "the draft history is append-only");
 // An author or any later editor cannot decide on the draft.
 assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "b").code, "SELF_APPROVAL_REJECTED");
 assert.strictEqual(policy.actionDenial("approve", { status: "pending_approval", authorIds: ["a", "b"] }, "c"), null);

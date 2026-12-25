@@ -35,6 +35,7 @@ register({
 process.env.ADMIN_PANEL_ORIGIN = "https://admin.example.test";
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const {
@@ -97,10 +98,10 @@ function mockReq({ sessionId, method = "GET", query = {}, body = {}, origin = pr
 
 async function resetAdminFixtures() {
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
 }
 
 async function seedSuperAdmin() {
@@ -432,7 +433,7 @@ async function run() {
     account(disabled, false);
     account(sa.keycloakUserId);
     const body = { permissionKey: SMTP_MANAGE, granteeKeycloakUserId: target };
-    await query(`DELETE FROM admin_panel_audit`);
+    await ownerQuery(`DELETE FROM admin_panel_audit`);
 
     assert.deepEqual(await send({ body, origin: null }), [403, "ORIGIN_REJECTED"]);
     assert.deepEqual(await send({ body, origin: "https://other.example.test" }), [403, "ORIGIN_REJECTED"]);
