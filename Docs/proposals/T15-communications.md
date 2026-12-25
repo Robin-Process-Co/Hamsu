@@ -460,3 +460,34 @@ Recipients follow the configured approver roles, never a fixed list. No event, t
 ## Automatic remainder publication (D-203, noted, not built)
 
 The catalogue entry that applies is "Opportunity Status Changes" (`notifications.md` §2 and §4), for the parties that section already names. No new recipient or channel is added. The notification service delivers no marketplace event today.
+
+## Advance passport expiry notices (D-221) — proposal, nothing built
+
+D-221 asks for notices before a passport expires, sent through this notification
+system, with a schedule set in the Admin Panel. No default schedule is approved.
+
+**Blocker.** The expiry date is not collected (`international-identity.md` §10,
+item 8). `trading_party_identifier.expires_on` exists but the application never
+asks for it, so no notice can fire until identity-service records the date.
+
+**Proposed default schedule** (needs owner approval): 180, 90, 30 and 7 days
+before the expiry date and on the day itself, at 10:00 Asia/Tehran. If several
+points are already past when a date is first recorded, only the latest is sent.
+
+**Admin setting.** One to eight distinct offsets of 0–365 days, draft then
+publish with audit, approval as for support policy. Nothing is sent until a
+schedule is published.
+
+**Ownership.** identity-service records the date and publishes it (account id,
+document reference, date; also replaced or withdrawn). notification-service keeps
+only that, computes what is due daily and sends once per document and offset. A
+new passport cancels the old notices. Contact details are asked from identity at
+send time and not copied. The text carries no passport number or country.
+
+**Channels today.** Nothing from this system is live. In unmerged drafts: e-mail
+(SMTP, off), Magfa SMS (off, never run against the provider), Admin in-app for
+operational alerts only. Finnotech general SMS is unavailable and the Main PWA
+has no notification centre. The `account` recipient exists only in the schema.
+
+**Open.** Which channels; language for foreign parties (delivery is Persian,
+D-097); the effect of an expired passport on participation is not part of D-221.
