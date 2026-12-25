@@ -1104,6 +1104,15 @@ function follow(page) {
   return () => ({ at: where(page.url()), pending: [...pending.values()], events });
 }
 
+// page.evaluate and close() have no limit of their own: run 51825375096 waited in one until the job was cancelled, without a result.
+// A whole surface takes about two minutes, so a page that needs this long is stuck. It fails and names the step; nothing is retried.
+const STUCK_MS = 120_000;
+async function within(ms, work, what) {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`stuck for ${ms / 1000}s: ${what()}`)), ms); });
+  try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
+}
+
 async function capture({ name, go, width }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
   await context.addInitScript(`window.textContrast = ${textContrast}`);
@@ -1125,14 +1134,11 @@ async function capture({ name, go, width }) {
       return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": ADMIN_CSP, "x-frame-options": "DENY" } });
     });
   }
-  try {
+  let step = "the scenario";
+  const run = async () => {
     await go(page);
-    if (REPEAT > 1) {
-      result.captured = true;
-      await context.close();
-      results.push(result);
-      return;
-    }
+    if (REPEAT > 1) return;
+    step = "the pictures";
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
     await painted(page);
@@ -1140,6 +1146,7 @@ async function capture({ name, go, width }) {
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
       await picture(page, result, `${name}-${width}-scrolled.png`);
     }
+    step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
     if (width <= 768) {
@@ -1149,6 +1156,7 @@ async function capture({ name, go, width }) {
     }
     Object.assign(result, await page.evaluate(measure));
     if (DEEP_WIDTHS.has(width)) {
+      step = "axe";
       await page.addScriptTag({ path: AXE });
       const axe = await page.evaluate(async () => {
         const run = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
@@ -1159,10 +1167,16 @@ async function capture({ name, go, width }) {
       });
       result.axe = axe.violations;
       result.axeContrastUnsure = axe.unsure;
+      step = "the targets after scrolling";
       result.scrolledTargets = await page.evaluate(scrolledTargets);
+      step = "the keyboard order";
       Object.assign(result, await focusStops(page));
+      step = "the focus pictures";
       await focusPictures(page, result, name, width);
     }
+  };
+  try {
+    await within(STUCK_MS, run(), () => step);
     check(outside.size === 0, `no request to another machine, got ${[...outside].join(", ")}`);
     result.captured = true;
   } catch (error) {
@@ -1170,11 +1184,17 @@ async function capture({ name, go, width }) {
     result.failure = { message: String(error.message || error).slice(0, 1200), stack: String(error.stack || "").split("\n").filter((l) => l.includes("ux-audit.mjs")).slice(0, 6), ...trail() };
     console.log(`FAILURE ${name} ${width}\n${JSON.stringify(result.failure, null, 1)}`);
   }
-  await context.close();
+  try {
+    await within(STUCK_MS, context.close(), () => "closing the page");
+  } catch (error) {
+    result.captured = false;
+    result.error ??= String(error.message);
+    console.log(`FAILURE ${name} ${width}: ${error.message}`);
+  }
   results.push(result);
 }
 await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await capture(queue.shift()); }));
-await browser.close();
+await within(STUCK_MS, browser.close(), () => "closing the browser").catch((error) => { console.log(`FAILURE ${error.message}`); process.exitCode = 1; });
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
 const failed = results.filter((r) => !r.captured);
@@ -1190,4 +1210,4 @@ for (const r of results) {
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
 console.log(lines.join("\n"));
-process.exit(failed.length ? 1 : 0);
+process.exit(failed.length || process.exitCode ? 1 : 0);
