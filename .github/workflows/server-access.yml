@@ -27,6 +27,7 @@ jobs:
           LOGIN: ${{ secrets.IRAN_VPS_USER }}
           PASSWORD: ${{ secrets.IRAN_VPS_PASSWORD }}
           FINGERPRINT: ${{ secrets.IRAN_VPS_FINGERPRINT }}
+          KEY: ${{ secrets.IRAN_VPS_SSH_KEY }}
         run: |
           set -euo pipefail
           umask 077
@@ -41,6 +42,17 @@ jobs:
             -o UserKnownHostsFile="$work/known" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256 \
             -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
             "$HOST" 'bash -s' <infra/server-access/step.sh >"$work/report" 2>"$work/err" || rc=$?
+          common=(-p "$PORT" -l "$LOGIN" -o UserKnownHostsFile="$work/known" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes
+            -o HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256 -o ConnectTimeout=20)
+          printf '%s\n' "$KEY" >"$work/key"
+          bykey() { ssh "${common[@]}" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes "$HOST" "$@"; }
+          if [[ "$rc" == 0 ]]; then
+            sleep 45
+            for _ in $(seq 1 20); do bykey true 2>/dev/null && break; sleep 12; done
+            { echo "== after, signed in with the key"; bykey 'bash -s' <infra/server-access/after.sh || echo "key: NO"
+              echo "== after, with the password"
+              SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force ssh "${common[@]}" -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no "$HOST" 'echo "password: yes"' || echo "password: NO"; } >>"$work/report" 2>&1
+          fi
           { cat "$work/report"; echo "== ssh"; echo "rc=$rc"; tail -5 "$work/err"; } >"$work/all"
           openssl cms -encrypt -aes256 -binary -outform DER -in "$work/all" -out report.enc infra/server-access/report-cert.pem
           grep -q '^== end' "$work/report" && echo "step ran to its end: yes" || echo "step ran to its end: no"
