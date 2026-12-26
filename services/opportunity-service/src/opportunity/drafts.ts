@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { Frac, fromNumeric, parseDecimal } from "../domain/decimal";
+import { fullOfferAllocation } from "@hamsu/shared";
 import { CONFIG_KEYS, readConfig, requireConfig, requireNumber } from "../infra/config";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound, unprocessable } from "../infra/errors";
@@ -151,11 +152,32 @@ function inconsistent(err: { code?: string; constraint?: string }): never {
   throw err;
 }
 
+const QUANTITY_COLUMNS = ["qcap", "qmin", "quantity_step", "min_allocation_quantity", "min_total_allocation"] as const;
+
+/**
+ * Decision D-235 (owner requirement on creating and editing): a quantity that is not an exact
+ * multiple of the quantity step is refused when it is entered, not only at submission. `stored` is
+ * the draft before the edit, or null for a new one.
+ *
+ * A draft without a step yet stays saveable: there is nothing to compare with. An edit that supplies
+ * none of the quantities is not refused for a value stored earlier; that value is left as it is,
+ * never corrected for the organizer, and still blocks submission.
+ */
+function requireQuantitiesOnStep(stored: OpportunityRow | null, columns: Record<string, unknown>): void {
+  if (!QUANTITY_COLUMNS.some((name) => columns[name] !== undefined)) return;
+  const result = { ...(stored ?? {}), ...columns } as OpportunityRow;
+  const problems = quantityStepProblems(result, null);
+  if (problems.length > 0) {
+    throw unprocessable("QUANTITY_NOT_ON_STEP", "A quantity is not an exact multiple of the quantity step", { field: problems[0].field, problems });
+  }
+}
+
 /** Creates a Draft. Nothing is visible to other users and no quota is consumed. */
 export async function createDraft(actor: Actor, input: Record<string, unknown>) {
   const columns = toColumns(input);
   if (columns.transaction_currency === undefined) invalid("transactionCurrency", "Required");
   if (columns.qcap === undefined) invalid("quantityCap", "Required");
+  requireQuantitiesOnStep(null, columns);
   return withTransaction(async (db) => {
     await requireAllowedCurrency(db, columns.transaction_currency as string);
     await applyTermChanges(db, null, columns);
@@ -198,6 +220,7 @@ export async function updateDraft(actor: Actor, id: string, expectedVersion: str
     const row = await ownDraft(db, actor, id, expectedVersion);
     if (row.is_remainder) throw forbidden("NOT_EDITABLE", "A remainder opportunity is not edited");
     if (columns.transaction_currency !== undefined) await requireAllowedCurrency(db, columns.transaction_currency as string);
+    requireQuantitiesOnStep(row, columns);
     await applyTermChanges(db, row, columns);
     const names = Object.keys(columns);
     if (names.length === 0) return ownerView(row);
@@ -219,7 +242,35 @@ export type Problem = { field: string; code: string };
  * competition-rules.md §3, §5.5, §5.5A, §10.1). Returns every problem at once so the form
  * can show them together.
  */
-export function submissionProblems(row: OpportunityRow): Problem[] {
+/**
+ * Decisions D-235 and D-244: the total quantity, the minimum offer quantity, the minimum allocation
+ * per winner and the minimum total allocation are exact multiples of the quantity step. Nothing is
+ * rounded; a value that is not a multiple is refused with the field it belongs to.
+ *
+ * Decision D-245 (rule versions with full-offer allocation): the minimum allocation per winner is
+ * the minimum offer quantity. A separate value is accepted only when it equals it.
+ */
+export function quantityStepProblems(row: OpportunityRow, ruleVersion: string | null): Problem[] {
+  const problems: Problem[] = [];
+  const step = fromNumeric(row.quantity_step);
+  if (!step || !step.isPositive()) return problems;
+  const multiple = (field: string, value: string | null) => {
+    const quantity = fromNumeric(value);
+    if (quantity && !quantity.div(step).isInteger()) problems.push({ field, code: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" });
+  };
+  multiple("quantityCap", row.qcap);
+  multiple("minimumQuantity", row.qmin);
+  multiple("minAllocationQuantity", row.min_allocation_quantity);
+  multiple("minTotalAllocation", row.min_total_allocation);
+  const minAllocation = fromNumeric(row.min_allocation_quantity);
+  const qmin = fromNumeric(row.qmin);
+  if (fullOfferAllocation(ruleVersion) && minAllocation && qmin && !minAllocation.eq(qmin)) {
+    problems.push({ field: "minAllocationQuantity", code: "MUST_EQUAL_MINIMUM_QUANTITY" });
+  }
+  return problems;
+}
+
+export function submissionProblems(row: OpportunityRow, ruleVersion: string | null = null): Problem[] {
   const problems: Problem[] = [];
   const need = (field: string, value: unknown) => {
     if (value === null || value === undefined || value === "") problems.push({ field, code: "REQUIRED" });
@@ -271,6 +322,7 @@ export function submissionProblems(row: OpportunityRow): Problem[] {
   if (minAllocation && minAllocation.gt(qcap)) problems.push({ field: "minAllocationQuantity", code: "ABOVE_QUANTITY_CAP" });
   const minTotal = fromNumeric(row.min_total_allocation);
   if (minTotal && minTotal.gt(qcap)) problems.push({ field: "minTotalAllocation", code: "ABOVE_QUANTITY_CAP" });
+  problems.push(...quantityStepProblems(row, ruleVersion));
 
   const start = row.start_time!.getTime();
   const end = row.end_time!.getTime();
@@ -289,7 +341,10 @@ export function submissionProblems(row: OpportunityRow): Problem[] {
 export async function submitDraft(actor: Actor, id: string, expectedVersion: string) {
   return withTransaction(async (db) => {
     const row = await ownDraft(db, actor, id, expectedVersion);
-    const problems = submissionProblems(row);
+    // The rule version is bound at publication; the one published now tells the organizer early
+    // what publication would refuse. Without a published value only the general rules are checked.
+    const rules = await readConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
+    const problems = submissionProblems(row, typeof rules?.value === "string" ? rules.value : null);
     // The catalog is read as it is now: this is the moment the template version is bound (D-146).
     const binding = await bindSpecification(db, row);
     problems.push(...binding.problems);

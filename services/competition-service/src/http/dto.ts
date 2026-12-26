@@ -19,12 +19,20 @@ export class SubmitOfferDto {
   @Matches(DECIMAL_PATTERN)
   quantity!: string;
 
-  @ApiPropertyOptional({ description: "Accept only the full offered quantity (divisible opportunities)." })
+  @ApiPropertyOptional({
+    deprecated: true,
+    description: "Accept only the full offered quantity (divisible opportunities). Obsolete under rule versions with "
+      + "full-offer allocation (Decision D-245): every offer is whole there, and `false` is refused.",
+  })
   @IsOptional()
   @IsBoolean()
   allOrNothing?: boolean;
 
-  @ApiPropertyOptional({ nullable: true, description: "Smallest partial quantity the participant accepts." })
+  @ApiPropertyOptional({
+    nullable: true, deprecated: true,
+    description: "Smallest partial quantity the participant accepts. Obsolete under rule versions with full-offer "
+      + "allocation (Decision D-245): a value is refused there with PARTIAL_ACCEPTANCE_NOT_ALLOWED.",
+  })
   @IsOptional()
   @IsString()
   @Matches(DECIMAL_PATTERN)

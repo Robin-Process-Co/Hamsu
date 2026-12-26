@@ -1,3 +1,4 @@
+import { knownRuleVersion } from "@hamsu/shared";
 import { parseDecimal } from "../domain/decimal";
 import { paymentEventsEnabled } from "../infra/financial-switches";
 import { query, withTransaction } from "../infra/db";
@@ -46,6 +47,8 @@ function boundFeeConditions(value: unknown): [string | null, string | null] {
 export const onOpportunityPublished: EventHandler = async (envelope: Envelope) => {
   const p = envelope.payload;
   const opportunityId = text(p, "opportunity_id");
+  // Rules this service does not know cannot be enforced by it: the event is refused and stays with the broker.
+  if (!knownRuleVersion(text(p, "rule_version"))) throw new Error("The competition rule version is not known to this service");
   await withTransaction(async (db) => {
     await query(
       `INSERT INTO competition_lock (opportunity_id, lock_version, updated_at)
@@ -113,6 +116,8 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
 export const onOpportunityActivated: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   const ruleVersion = text(envelope.payload, "rule_version");
+  // Rules this service does not know cannot be applied by it: the event is refused and stays with the broker.
+  if (!knownRuleVersion(ruleVersion)) throw new Error("The competition rule version is not known to this service");
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     await query(

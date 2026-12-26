@@ -218,6 +218,13 @@ export function draftProblems(values: FormValues, catalog: Catalog | null = null
     if (!problems[field]) problems[field] = code;
   };
   const { quantityCap: cap, minimumQuantity: min, quantityStep: step, basePrice: base, priceStep, maxPriceStep, priceWeight, quantityWeight } = input;
+  // Decisions D-235, D-244: every quantity is an exact multiple of the step. Nothing is rounded for the organizer.
+  // First among the quantity checks: it is the one shown at once and the one that keeps a draft from being stored.
+  if (step && compareDecimal(step, "0") > 0) {
+    for (const [field, value] of [["quantityCap", cap], ["minimumQuantity", min], ["minAllocationQuantity", input.minAllocationQuantity], ["minTotalAllocation", input.minTotalAllocation]] as const) {
+      if (value && !isOnGrid(value, "0", step)) set(field, "NOT_A_MULTIPLE_OF_QUANTITY_STEP");
+    }
+  }
   if (priceWeight && quantityWeight && compareDecimal(addDecimal(priceWeight, quantityWeight), "100") !== 0) set("priceWeight", "WEIGHTS_MUST_TOTAL_100");
   if (cap && min && compareDecimal(min, cap) > 0) set("minimumQuantity", "ABOVE_QUANTITY_CAP");
   else if (!values.divisible && cap && min && step && !isOnGrid(cap, min, step)) set("quantityCap", "CAP_OFF_QUANTITY_GRID");
@@ -246,6 +253,18 @@ export function draftProblems(values: FormValues, catalog: Catalog | null = null
     }
   }
   return problems;
+}
+
+/**
+ * Problems the form shows as soon as the value is typed and never stores (Decision D-235): a quantity
+ * that is not an exact multiple of the quantity step. Other problems wait until their stage was tried,
+ * because an unfinished draft may be stored with them.
+ */
+export const IMMEDIATE_PROBLEMS: readonly string[] = ["NOT_A_MULTIPLE_OF_QUANTITY_STEP"];
+
+/** Fields whose problem keeps the draft from being stored, in form order. */
+export function blockingFields(problems: Problems): FieldName[] {
+  return STEPS.flatMap((step) => step.fields as readonly FieldName[]).filter((field) => IMMEDIATE_PROBLEMS.includes(problems[field] ?? ""));
 }
 
 export function stepOf(field: string): number {
