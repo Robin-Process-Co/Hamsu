@@ -1,6 +1,4 @@
 export LC_ALL=C
-systemctl stop hamsu-firewall-rollback.timer && echo "automatic switch-off: cancelled"
-echo "$(ufw status | head -1), rules: $(ufw status | grep -c ALLOW), at start: $(systemctl is-enabled ufw)"
-docker ps -aq | wc -l | sed 's/^/containers: /'; docker volume ls -q | wc -l | sed 's/^/volumes: /'
-systemctl list-units --all --no-legend 'hamsu-*' | wc -l | sed 's/^/helper units left: /'
+echo "listening on 80 or 443: $(ss -Hltn 'sport = :80 or sport = :443' | wc -l), probe files: $(ls -d /run/hamsu-probe.* 2>/dev/null | wc -l), probe unit: $(systemctl is-active hamsu-probe)"
+echo "$(ufw status | head -1), containers: $(docker ps -aq | wc -l)"
 echo "== end"
