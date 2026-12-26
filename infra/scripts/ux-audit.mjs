@@ -10,6 +10,7 @@
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { confidential, confidentialIn } from "./ux-evidence-check.mjs";
 
 const require = createRequire(path.resolve("frontend/package.json"));
 const { chromium } = require("playwright");
@@ -1121,7 +1122,11 @@ async function scrolledTargets() {
 }
 
 mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch();
+// No name but the loopback resolves, also for a redirect or a socket that a route handler does not see.
+const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"] });
+const elsewhere = (url) => /^(https?|wss?):$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname);
+/** The log and the summary of a run are public, like its files: a text that looks like real data is withheld. */
+const publicText = (text) => { const kinds = confidential(text); return kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : text; };
 const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
 const total = queue.length;
 if (!total) throw new Error(`no scenario named ${ONLY}`);
@@ -1130,12 +1135,22 @@ const results = [];
 /** Keyboard focus kept as a picture, for a person to judge: dark and light sections, and controls near a bottom bar. */
 const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=1', walkthrough: '[role="tab"][aria-selected="true"]', question: "summary >> nth=0", footer: "footer a >> nth=1" };
 const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
-async function focusPictures(page, name, width) {
+async function focusPictures(page, result, name, width) {
   for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
     await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
     await painted(page);
-    await page.screenshot({ path: `${OUT}/${name}-${width}-focus-${part}.png` });
+    await picture(page, result, `${name}-${width}-focus-${part}.png`);
   }
+}
+
+/** Takes a picture only when the text on the page is synthetic (Decision D-212); ux-evidence-check.mjs refuses any other file. */
+async function picture(page, result, file, options = {}) {
+  const text = await page.evaluate(() => [document.title, document.body.innerText,
+    ...[...document.querySelectorAll("input:not([type=password]), textarea")].flatMap((el) => [el.value, el.placeholder])].join("\n"));
+  const kinds = confidential(text);
+  if (kinds.length) throw new Error(`no picture, the page shows what looks like real data: ${kinds.join(", ")}`);
+  await page.screenshot({ path: `${OUT}/${file}`, ...options });
+  result.pictures.push(file);
 }
 
 /** What the page asked for and where it went, so that a failure in CI can be explained afterwards. */
@@ -1154,36 +1169,53 @@ function follow(page) {
   return () => ({ at: where(page.url()), pending: [...pending.values()], events });
 }
 
+// page.evaluate and close() have no limit of their own: run 51825375096 waited in one until the job was cancelled, without a result.
+// A whole surface takes about two minutes, so a page that needs this long is stuck. It fails and names the step; nothing is retried.
+const STUCK_MS = 120_000;
+async function within(ms, work, what) {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`stuck for ${ms / 1000}s: ${what()}`)), ms); });
+  try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
+}
+
 async function capture({ name, go, width }) {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
-  await context.addInitScript(`window.textContrast = ${textContrast}`);
-  const page = await context.newPage();
-  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [] };
-  const trail = follow(page);
-  page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
-  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
-  if (SURFACE === "admin-review") {
+  const result = { page: name, width, captured: false, pageErrors: [], cspViolations: [], pictures: [] };
+  // Nothing outside this machine answers a page, so no real record can reach a picture.
+  const outside = new Set();
+  let context;
+  let page;
+  let trail = () => ({});
+  const open = async () => {
+    context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", locale: "fa-IR" });
+    await context.addInitScript(`window.textContrast = ${textContrast}`);
+    context.on("request", (r) => { const url = new URL(r.url()); if (elsewhere(url)) outside.add(url.hostname); });
+    await context.route(elsewhere, (route) => route.abort());
+    page = await context.newPage();
+    trail = follow(page);
+    page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
+    page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
+    if (SURFACE !== "admin-review") return;
     await page.route("**/*", async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
+      if (route.request().resourceType() !== "document" || elsewhere(new URL(route.request().url()))) return route.fallback();
       const response = await route.fetch({ maxRedirects: 0 });
       return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": ADMIN_CSP, "x-frame-options": "DENY" } });
     });
-  }
-  try {
+  };
+  let step = "opening the page";
+  const run = async () => {
+    await open();
+    step = "the scenario";
     await go(page);
-    if (REPEAT > 1) {
-      result.captured = true;
-      await context.close();
-      results.push(result);
-      return;
-    }
+    if (REPEAT > 1) return;
+    step = "the pictures";
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { getSelection()?.removeAllRanges(); scrollTo(0, 0); }); // a sticky header would be painted over the middle of a full-page image
     await painted(page);
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    await picture(page, result, `${name}-${width}.png`, { fullPage: true });
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
-      await page.screenshot({ path: `${OUT}/${name}-${width}-scrolled.png` });
+      await picture(page, result, `${name}-${width}-scrolled.png`);
     }
+    step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
     if (width <= 768) {
@@ -1193,6 +1225,7 @@ async function capture({ name, go, width }) {
     }
     Object.assign(result, await page.evaluate(measure));
     if (DEEP_WIDTHS.has(width)) {
+      step = "axe";
       await page.addScriptTag({ path: AXE });
       const axe = await page.evaluate(async () => {
         const run = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
@@ -1203,27 +1236,42 @@ async function capture({ name, go, width }) {
       });
       result.axe = axe.violations;
       result.axeContrastUnsure = axe.unsure;
+      step = "the targets after scrolling";
       result.scrolledTargets = await page.evaluate(scrolledTargets);
+      step = "the keyboard order";
       Object.assign(result, await focusStops(page));
-      await focusPictures(page, name, width);
+      step = "the focus pictures";
+      await focusPictures(page, result, name, width);
     }
+  };
+  try {
+    await within(STUCK_MS, run(), () => step);
+    check(outside.size === 0, `no request to another machine, got ${[...outside].join(", ")}`);
     result.captured = true;
   } catch (error) {
     result.error = String(error.message || error).split("\n")[0];
     result.failure = { message: String(error.message || error).slice(0, 1200), stack: String(error.stack || "").split("\n").filter((l) => l.includes("ux-audit.mjs")).slice(0, 6), ...trail() };
-    console.log(`FAILURE ${name} ${width}\n${JSON.stringify(result.failure, null, 1)}`);
+    const kinds = confidentialIn(result.failure);
+    console.log(`FAILURE ${name} ${width}\n${kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : JSON.stringify(result.failure, null, 1)}`);
+    if (step === "opening the page") queue.length = 0; // the browser itself does not answer, so every other page would wait as long
   }
-  await context.close();
+  try {
+    if (context) await within(STUCK_MS, context.close(), () => "closing the page");
+  } catch (error) {
+    result.captured = false;
+    result.error ??= String(error.message);
+    console.log(`FAILURE ${name} ${width}: ${publicText(String(error.message))}`);
+  }
   results.push(result);
 }
 await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await capture(queue.shift()); }));
-await browser.close();
+await within(STUCK_MS, browser.close(), () => "closing the browser").catch((error) => { console.log(`FAILURE ${publicText(String(error.message))}`); process.exitCode = 1; });
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
-const failed = results.filter((r) => !r.captured);
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${total - failed.length}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
+const captured = results.filter((r) => r.captured).length; // a page that was never opened has no result and is missing here
+const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${captured}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
-  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${r.error} | | | | | | | | | |`); continue; }
+  if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${publicText(r.error)} | | | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts
   const axe = r.axe ? r.axe.map((v) => `${v.id} (${v.count})`).join(", ") || "none" : "";
   if (REPEAT > 1) continue; // nothing was measured
@@ -1231,6 +1279,7 @@ for (const r of results) {
     lines.push(`| ${r.page} | ${r.width} | ${r.overflow} | ${phone ? r.smallTargets.length : ""} | ${r.textBelow12px.length} | ${r.wordmarks} | ${axe} | ${r.lowContrast.map((c) => `${c.name} (${c.ratio})`).join(", ")} | ${r.focusWithoutIndicator?.length ?? ""} | ${r.focusCovered?.length ?? ""} | ${r.scrolledTargets?.defects.length ?? ""} | ${r.pageErrors.length + r.cspViolations.length || ""} |`);
 }
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ surface: SURFACE, commit: process.env.TESTED_SHA || null, classification: SURFACE === "main-public" ? "MOCK (production build, no backend)" : SURFACE === "main-forms" ? "SIMULATED (production code, simulated answers)" : "SIMULATED (synthetic review build)", results }, null, 2));
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
-console.log(lines.join("\n"));
-process.exit(failed.length ? 1 : 0);
+const summary = lines.map((line, i) => (i < 6 ? line : publicText(line))).join("\n");
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+console.log(summary);
+process.exit(captured < total || process.exitCode ? 1 : 0);

@@ -154,7 +154,7 @@ When one service needs another service's data:
 
 The baseline uses email lookup as an example: the notification service may query the identity API or maintain an event-derived local copy. It also mentions replication of infrequently changing role data, while reserving synchronous checks for real-time authorization needs.
 
-Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement.
+Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement. For Admin operators, Decision D-190 settles this: rights are resolved from the Admin database on every request, no session or token carries them, and a failed resolution refuses the request (`rbac.md` §12.1; roles are not implemented yet).
 
 ## 3. Communication and event contracts
 
@@ -710,6 +710,8 @@ Perform a **monthly restore drill** to validate backup integrity and the recover
 RabbitMQ queue definitions are kept in the repository and recreated at startup. Queue-definition recovery does not establish recovery of queued message contents.
 
 The source does not define equivalent backup and restore procedures for every Redis, RabbitMQ, object-storage, Keycloak, certificate, and secret dependency. Their inclusion in persistent volumes is not a recovery specification.
+
+**Decision D-187:** backups cover all databases, identity data, uploaded files, configuration, Vault data and audit records. They are managed in the Admin Panel and carried out by a scheduled job on the host; the Panel has no access to the host. Sets are encrypted to a recovery key whose private part is never on the primary server, and are copied over SFTP or FTPS to a server whose identity is verified. Design and state of implementation: `proposals/backup-restore-design.md`.
 
 The targets are not evidence that a four-hour recovery has been demonstrated. No fifteen-minute RPO, quarterly DR schedule, or numerical availability SLO is established by the corrected canonical baseline.
 

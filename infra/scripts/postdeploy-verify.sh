@@ -84,6 +84,7 @@ check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 for database in opportunity competition config; do check "$database events leave the outbox" events_leave "$database"; done
 for service in opportunity-service competition-service; do check "$service reads the participation context" reads_participation "$service"; done
+if HAMSU_ROOT="$ROOT" COMPOSE="$COMPOSE" python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify </dev/null; then echo "postdeploy: OK runtime settings"; else echo "postdeploy: FAIL runtime settings"; failed=1; fi
 check "Admin identity login reads only" identity_reader_reads_only
 check "admin-panel uses that login and no other" admin_uses_identity_reader
 check "Admin audit records cannot be changed" admin_audit_append_only

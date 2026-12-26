@@ -6,6 +6,8 @@
  * in time, and a connection is closed exactly once, however many paths ask for it.
  */
 
+import { dependencyUnavailable } from "./event-sender";
+
 /** Rejects when `work` has not finished within `ms`. `work` itself goes on; the caller ends it by closing what it works on. */
 export function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -247,8 +249,11 @@ export interface EventConsumerOptions<E extends PublishableEvent> {
   bindings: string[];
   handlers: Record<string, EventHandlerOf<E>>;
   maxDeliveries: number;
-  /** Told about every failed delivery: event type and id and the error, never the payload. */
-  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
+  /**
+   * Told about every failed delivery: event type and id and the error, never the payload.
+   * `retriedInPlace` says that the event was not handed back, because Redis or the database could not be reached.
+   */
+  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string; retriedInPlace: boolean }) => void;
   /**
    * Events that are held, not applied, while their handlers are switched off. They are never
    * acknowledged away: with `apply` false the parking queue is bound to their keys and this
@@ -306,8 +311,8 @@ export async function startEventConsumer<E extends PublishableEvent>(
   let gone = false;
   /** Pauses in progress. They end when the channel is gone, so that a stop never waits for one. */
   const pauses = new Set<() => void>();
-  const pause = (): Promise<void> =>
-    delayMs <= 0 || gone
+  const pause = (ms: number): Promise<void> =>
+    ms <= 0 || gone
       ? Promise.resolve()
       : new Promise<void>((resolve) => {
           const end = () => {
@@ -315,9 +320,11 @@ export async function startEventConsumer<E extends PublishableEvent>(
             pauses.delete(end);
             resolve();
           };
-          const timer = setTimeout(end, delayMs);
+          const timer = setTimeout(end, ms);
           pauses.add(end);
         });
+  // A retry in place always waits, also when the pause before a hand-back is switched off.
+  const outageDelayMs = Math.max(delayMs, 1000);
   onGone(() => {
     if (gone) return;
     gone = true;
@@ -354,8 +361,11 @@ export async function startEventConsumer<E extends PublishableEvent>(
       return;
     }
     let envelope: E | null = null;
+    // An event that failed because Redis or the database could not be reached is not handed back: it is
+    // tried again in place, as long as the outage lasts, so an outage uses no delivery and dead-letters nothing.
+    for (;;) {
     try {
-      envelope = JSON.parse(message.content.toString("utf8")) as E;
+      envelope ??= JSON.parse(message.content.toString("utf8")) as E;
       const handler = opts.handlers[envelope.event_type];
       if (handler) {
         // One marker per event for both queues, so a message that reached both is applied once.
@@ -370,16 +380,24 @@ export async function startEventConsumer<E extends PublishableEvent>(
         opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null });
       }
       settle(() => channel.ack(message));
+      return;
     } catch (err) {
+      const retriedInPlace = dependencyUnavailable(err);
       opts.onFailure?.({
         eventType: envelope?.event_type ?? null,
         eventId: envelope?.event_id ?? null,
         error: String((err as Error)?.message ?? err).slice(0, 300),
+        retriedInPlace,
       });
       // Prefetch is 1, so the pause also holds the next message back: order is kept.
-      await pause();
-      // On a channel that is gone the broker has the message again already.
-      if (!gone) settle(() => channel.nack(message, false, true));
+      await pause(retriedInPlace ? outageDelayMs : delayMs);
+      // On a channel that is gone the broker has the message again already, and the retry ends.
+      if (gone) return;
+      if (!retriedInPlace) {
+        settle(() => channel.nack(message, false, true));
+        return;
+      }
+    }
     }
   };
   const declare = async () => {

@@ -1,49 +1,80 @@
-import { type BrokerAccess, type BrokerLimits, createEventPublisher, type EventConsumerOptions, startEventConsumer } from "@hamsu/shared";
+import { type BrokerAccess, closeBrokerConnection, type EventConsumerOptions, eventPublisher, keepSender, startEventConsumer } from "@hamsu/shared";
 import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
+const CONNECT_TIMEOUT_MS = 10_000;
 
-/** Broker access of this service. amqplib is loaded lazily so unit tests never need a broker. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Channel = any;
+
+async function openChannel(connectionName?: string): Promise<{ channel: Channel; close: () => Promise<void>; onGone: (fn: () => void) => void }> {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL missing");
+  // Loaded lazily so unit tests never need a broker.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const amqp = require("amqplib");
+  // A connect that never answers would otherwise hang its caller, and a shutdown waiting for it.
+  const connection = await amqp.connect(url, {
+    timeout: CONNECT_TIMEOUT_MS,
+    ...(connectionName ? { clientProperties: { connection_name: connectionName } } : {}),
+  });
+  // Without a listener an "error" event of the connection or the channel ends the process.
+  connection.on("error", () => undefined);
+  // A close the broker does not answer (a blocked connection) ends the socket after a few seconds.
+  // Closed once, however often it is asked: a channel that closes asks again while a close is in progress.
+  let closing: Promise<void> | null = null;
+  const close = (channel: Channel | null = null) => (closing ??= closeBrokerConnection(connection, channel));
+  try {
+    const channel = await connection.createConfirmChannel();
+    channel.on("error", () => undefined);
+    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+    return {
+      channel,
+      close: () => close(channel),
+      onGone: (fn) => {
+        channel.on("close", fn);
+        connection.on("close", fn);
+      },
+    };
+  } catch (err) {
+    await close();
+    throw err;
+  }
+}
+
+/**
+ * Publisher for the outbox poller: persistent messages, confirmed by the broker and kept in a queue.
+ * An event no queue is bound for, or one not confirmed in time, is a failure (`eventPublisher`).
+ */
+export async function createPublisher(connectionName?: string, confirmTimeoutMs?: number): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+  const { channel, close } = await openChannel(connectionName);
+  return { publish: eventPublisher(channel, EXCHANGE, confirmTimeoutMs), close };
+}
+
+/**
+ * Sends the pending outbox rows over one kept connection. `publishPending` throws when an event could
+ * not be sent; the connection is then closed and a later pass opens a new one, after a wait that grows
+ * while the failures last (`keepSender`). Kept open after a failure, a connection the broker has
+ * closed would refuse every later event and nothing would be sent again until a restart.
+ */
+export function outboxSender(
+  connectionName?: string,
+  opts: { pollMs?: number; confirmTimeoutMs?: number } = {},
+): { tick: () => Promise<void>; close: () => Promise<void> } {
+  return keepSender(
+    () => createPublisher(connectionName, opts.confirmTimeoutMs),
+    (publisher) => publishPending(publisher.publish),
+    { pollMs: opts.pollMs ?? Number(process.env.WORKER_POLL_MS || 500) },
+  );
+}
+
+/** Broker access of the consumer. amqplib is loaded lazily so unit tests never need a broker. */
 function access(): BrokerAccess {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   return { url, exchange: EXCHANGE, connect: (to, socketOptions) => require("amqplib").connect(to, socketOptions) };
-}
-
-/** Publisher for the outbox poller: persistent messages, broker-confirmed (shared implementation). */
-export async function createPublisher(limits?: Partial<BrokerLimits>): Promise<{ publish: Publisher; close: () => Promise<void> }> {
-  return createEventPublisher<Envelope>(access(), { limits });
-}
-
-/**
- * Sends the pending outbox rows over one kept publisher. The publisher replaces its own connection
- * after a failed or unconfirmed publish (`createEventPublisher`); a pass that fails throws, so the
- * worker logs it, and the rows stay pending for the next pass.
- */
-export function outboxSender(connectionName?: string): { tick: () => Promise<void>; close: () => Promise<void> } {
-  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
-  let opening: Promise<{ publish: Publisher; close: () => Promise<void> }> | null = null;
-  return {
-    tick: async () => {
-      if (!publisher) {
-        opening = createEventPublisher<Envelope>(access(), { connectionName });
-        try {
-          publisher = await opening;
-        } finally {
-          opening = null;
-        }
-      }
-      await publishPending(publisher.publish);
-    },
-    close: async () => {
-      // A connection attempt in progress is waited for and closed, so that none is left behind.
-      const last = publisher ?? (await opening?.catch(() => null)) ?? null;
-      publisher = null;
-      await last?.close().catch(() => undefined);
-    },
-  };
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;

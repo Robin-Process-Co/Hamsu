@@ -27,6 +27,7 @@ upsert() {
   if grep -q "^${key}=" "$ENV_FILE"; then
     # portable-ish in-place replace without echoing secrets beyond non-secret keys
     python3 - "$ENV_FILE" "$key" "$val" <<'PY'
+import os
 import sys
 path, key, val = sys.argv[1], sys.argv[2], sys.argv[3]
 lines = open(path, encoding="utf-8").read().splitlines()
@@ -40,7 +41,13 @@ for line in lines:
         out.append(line)
 if not found:
     out.append(f"{key}={val}")
-open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+# In one step, with owner and mode kept: a cut run leaves the file whole.
+new, old = path + ".next", os.stat(path)
+with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+    f.write("\n".join(out) + "\n")
+os.chown(new, old.st_uid, old.st_gid)
+os.chmod(new, old.st_mode & 0o777)
+os.replace(new, path)
 PY
   else
     printf '%s=%s\n' "$key" "$val" >> "$ENV_FILE"

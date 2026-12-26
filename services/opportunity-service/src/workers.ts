@@ -49,8 +49,8 @@ const INBOX = "opportunity-service.inbox";
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event
  * consumer (D-065). Leases and row locks keep each job and each outbox row with one worker
- * at a time, but the order of events is kept for one sender only: two instances can send a
- * newer event before an older one, so the service runs as one instance (runbook 3.4).
+ * at a time, and one sender at a time sends the outbox, so events leave in their order. The
+ * consumer keeps order only alone on its queue, so the service runs as one instance (runbook 3.4).
  */
 export async function startWorkers(): Promise<() => Promise<void>> {
   const workerId = `opportunity-${randomUUID()}`;
@@ -61,8 +61,9 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   stops.push(loop("jobs", pollMs, () => runDueJobs(workerId, JOB_HANDLERS, leaseSeconds, retrySeconds)));
 
-  // A pass that could not send an event closes its connection; the next pass opens a new one.
-  const sender = outboxSender(`${INBOX} sender`);
+  // A pass that could not send an event closes its connection; a later pass opens a new one, after a
+  // wait that grows to 30 s while the failures last.
+  const sender = outboxSender(`${INBOX} sender`, { pollMs });
   stops.push(loop("outbox", pollMs, sender.tick));
   stops.push(sender.close);
 

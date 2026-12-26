@@ -142,6 +142,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven # Maven Central limits repeated downloads.
       - run: mvn -f infra/keycloak/hamsu-login-otp/pom.xml -B -DskipTests package
       # The deploy workflow ships exactly this jar, built from the deployed SHA, into
       # infra/keycloak/providers on the host; the repository tracks no binary provider.
@@ -523,6 +524,23 @@ jobs:
       - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service
       - name: Service identities with real Keycloak and Vault
         run: bash infra/scripts/service-identity.integration.sh
+
+  runtime-secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+      - name: Shared runtime secrets with real databases, Redis and Keycloak
+        run: bash infra/scripts/runtime-secrets.integration.sh
 
   admin-operator-contract:
     runs-on: ubuntu-latest

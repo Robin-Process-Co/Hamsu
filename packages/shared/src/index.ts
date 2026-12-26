@@ -9,3 +9,4 @@ export * from "./admin-signing-keys";
 export * from "./admin-command";
 export * from "./keep-consumer";
 export * from "./event-consumer";
+export * from "./event-sender";

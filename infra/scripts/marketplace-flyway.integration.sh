@@ -111,6 +111,11 @@ check "with trading parties the same draft does not stop it" pass "$(migrate --c
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
 
+# A password that changed in a release that was cut: .env is ahead of the file.
+echo not-the-password >"$WORK/older"; echo "POSTGRES_PASSWORD=$FLYWAY_PASSWORD" >"$WORK/env"
+check "with an older password file alone the release stops" stop "$(PASSWORD_FILE="$WORK/older" ENV_FILE="$WORK/none" migrate --check)"
+check "with the password of .env it goes on" pass "$(PASSWORD_FILE="$WORK/older" ENV_FILE="$WORK/env" migrate --check)"
+
 # From V8 on, a published record without fee conditions stops the release before any change.
 for entry in "opportunity|opportunity|$opportunity" "competition|competition_opportunity|$competition"; do
   IFS='|' read -r -d '' d table sql <<<"$entry" || true
