@@ -258,7 +258,14 @@ test("event consumer, real broker: one connection at a time; a connection closed
       await query("SELECT 1 FROM outbox_message WHERE event_id = $1 FOR UPDATE NOWAIT", [eventId]);
       assert.equal((await admin.checkQueue(inbox)).messageCount, 0);
       frozen = false;
-      assert.equal(await publishPending(slow.publish), 1);
+      // As the kept sender does after a failed pass: the connection is given up and the next pass uses a new one.
+      await slow.close();
+      const next = await createPublisher(undefined, 1500);
+      try {
+        assert.equal(await publishPending(next.publish), 1);
+      } finally {
+        await next.close();
+      }
       assert.deepEqual([(await row()).status, (await row()).attempt_count], ["published", 2]);
       await until("the event is on the queue", async () => (await admin.checkQueue(inbox)).messageCount >= 1);
       await new Promise((resolve) => setTimeout(resolve, 1000));
