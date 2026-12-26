@@ -3442,7 +3442,16 @@ This section records explicit product-owner decisions that amend documentation a
   8. Clear validation errors are shown for an invalid schedule.
   9. The same rules apply to auctions, tenders and automatic remainder competitions.
   10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
-- **Open:** the default operating hours (none is approved) and what applies while none is configured; what happens to an automatic remainder that does not fit; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
+- **Decision, competition calendar (OD-044 Part 2, 2026-12-26):**
+  11. Competition operating hours are set independently for each day of the week.
+  12. Competitions can be disabled on individual weekdays.
+  13. Official holidays and custom closure dates are configurable using the Persian calendar.
+  14. Exceptional operating hours are configurable for specific dates.
+  15. Only the Super Admin has authority to configure them.
+  16. Configuration changes need no code change or redeployment.
+  17. All configuration changes are recorded in the Audit Log.
+  18. Competition closures do not disable unrelated platform activities.
+- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens to an automatic remainder that does not fit; the effect of a change of hours, holidays or closures on published opportunities; how item 15 relates to the independent approval of governed configuration; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Effect:** Approves requirements. Implements and activates nothing.
 
