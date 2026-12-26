@@ -4226,3 +4226,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
 - **Affected documents:** `architecture.md`; `operations-runbooks.md`; this Decision Log.
 - **Effect:** Sets the role. No environment is built or deployed by this record; production rules are unchanged.
+
+### D-272 — Identity verification acceptance with real identities
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-056)
+- **Approver:** Product owner (explicit instruction "OD-056 — Authorized Identity Verification Testing")
+- **Decision:**
+  1. Real identity verification acceptance testing is authorized with the owner's own identity, consenting colleagues' identities, and the owner's company with its authorized representatives.
+  2. It takes place in the Iranian Test/Stage environment (D-271), in authorized acceptance sessions.
+  3. Each participant enters their own identity information, passwords and verification codes directly in the application.
+  4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
+  5. Automated tests use synthetic data.
+  6. Provider readiness, implementation gaps and acceptance results are tracked separately.
+- **Affected documents:** `kyc-eligibility.md`; this Decision Log.
+- **Effect:** Gives the live-test authorization of `kyc-eligibility.md` 14.4 for these participants on Test/Stage only. No check is bypassed and no result is recorded by this decision.

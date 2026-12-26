@@ -441,3 +441,13 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
   6. Iranian and foreign users are treated alike through the shared identity architecture.
 - **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+
+#### D-272 — Identity verification acceptance with real identities
+
+- **Decision:**
+  1. Real identity verification acceptance testing is authorized with the owner's own identity, consenting colleagues' identities, and the owner's company with its authorized representatives.
+  2. It takes place in the Iranian Test/Stage environment (D-271), in authorized acceptance sessions.
+  3. Each participant enters their own identity information, passwords and verification codes directly in the application.
+  4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
+  5. Automated tests use synthetic data.
+  6. Provider readiness, implementation gaps and acceptance results are tracked separately.
