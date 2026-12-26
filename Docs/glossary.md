@@ -178,7 +178,7 @@ Related document: [competition-rules.md](competition-rules.md).
 
 ### Divisible Opportunity
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners.
 
 An opportunity whose quantity may be distributed across multiple allocations, subject to the announced ranking, quantity, and winner-count constraints.
 
@@ -392,7 +392,7 @@ Related document: [competition-rules.md](competition-rules.md) Section 5.5A.
 
 ### Participant's Minimum Acceptable Allocation
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 The smallest partial quantity a participant is willing to accept, where that acceptance condition is supported by the approved opportunity model.
 
@@ -402,7 +402,7 @@ The supported input, requiredness, and allocation effect must be established in 
 
 ### All-or-Nothing Acceptance
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 An offer-level condition under which the participant accepts the full offered quantity rather than a smaller partial allocation.
 

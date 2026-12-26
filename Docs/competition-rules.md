@@ -79,7 +79,7 @@ The opportunity is not converted into a divisible opportunity merely because a p
 
 ### 2.4 Divisible Opportunity
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners, never a divided offer.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners, never a divided offer.
 
 A divisible opportunity may be allocated across multiple participants under the announced allocation constraints.
 
@@ -122,7 +122,7 @@ Selecting an approved FX policy for an opportunity is distinct from modifying th
 
 ### 3.3 Divisible-allocation condition locks (Decision D-069)
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The minimum allocation quantity is the minimum permitted offer quantity.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The minimum allocation quantity is the minimum permitted offer quantity.
 
 For a divisible opportunity, the following announced allocation conditions are mutable published opportunity parameters and **lock when the opportunity enters `Active`** (competition start), under Decision D-069:
 
@@ -296,7 +296,7 @@ Quantity grid validation is defined in Section 5.5A under Decision D-012 and is 
 
 ### 5.5A Quantity Step Validation — Absolute Grid from Minimum Offer Quantity
 
-**Decision D-235 (2026-12-26, approved, not yet implemented):** total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations, including partial and reserve allocations, must be exact multiples of `quantity_step`. Remaining quantities are calculated from actual allocations, nothing is rounded automatically, both frontend and backend validate (including automatic remainder publication), and existing contracts and historical allocations are not changed. Incompatible existing opportunities are reported for resolution.
+**Decision D-235 (2026-12-26, approved; implemented on main with PR #91, not deployed):** total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations, including partial and reserve allocations, must be exact multiples of `quantity_step`. Remaining quantities are calculated from actual allocations, nothing is rounded automatically, both frontend and backend validate (including automatic remainder publication), and existing contracts and historical allocations are not changed. Incompatible existing opportunities are reported for resolution.
 
 **Decision D-012 (2026-12-03):** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity.
 
@@ -310,7 +310,7 @@ A valid offered quantity `Q` must satisfy all of:
 - `Q ≥ Qmin`
 - `Q = Qmin + n × quantity_step` for an integer `n ≥ 0`
 
-**Amended by D-235 (approved, not yet implemented):** `Qmin` must itself be an exact multiple of `quantity_step`. Therefore `Qmin` itself is a valid grid point (`n = 0`), and larger valid quantities are exact positive multiples of `quantity_step` above `Qmin`, never exceeding `Qcap`.
+**Amended by D-235 (approved; implemented on main with PR #91, not deployed):** `Qmin` must itself be an exact multiple of `quantity_step`. Therefore `Qmin` itself is a valid grid point (`n = 0`), and larger valid quantities are exact positive multiples of `quantity_step` above `Qmin`, never exceeding `Qcap`.
 
 Quantities that are not on this grid, or that violate `0 < Q ≤ Qcap` or `Q ≥ Qmin`, are rejected before scoring. Automatic bidding must not change quantity; any quantity present on an automatically revised offer must remain the participant's unchanged valid quantity and therefore must already satisfy this grid.
 
@@ -653,7 +653,7 @@ Where the source uses “minimum offer or allocation quantity,” the configured
 
 ### 12.2 Participant Acceptance
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
 
 In a divisible opportunity, the participant specifies either its minimum acceptable allocated quantity or an all-or-nothing condition for its proposed quantity.
 
@@ -663,7 +663,7 @@ Participant all-or-nothing acceptance is distinct from an indivisible opportunit
 
 ### 12.3 Feasibility
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
 
 An allocation combination must respect the applicable:
 
@@ -700,9 +700,9 @@ Closing the competition does not automatically finalize every selected offer.
 
 ### 13.2 Ranked Allocation and Unallocated Remainder
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
 
-Decision D-235 (approved, not yet implemented): every allocation, including a reserve, must be an exact multiple of the quantity step (Section 5.5A).
+Decision D-235 (approved; implemented on main with PR #91, not deployed): every allocation, including a reserve, must be an exact multiple of the quantity step (Section 5.5A).
 
 **Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants. Under D-245 that share is the full offered quantity.
 
@@ -787,7 +787,7 @@ Default deadlines are set by D-038.
 
 ### 14.3 Reserve Replacement
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
 Reserve status does not guarantee allocation.
 
@@ -799,7 +799,7 @@ A reserve invitation is distinct from reserve acceptance and finalized allocatio
 
 ### 14.4 Exhausted Reserves
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
 If reserves are rejected, invalid, or expired, independent eligible allocations may continue only where the applicable minimum total remains satisfied.
 

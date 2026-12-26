@@ -651,7 +651,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 
 ### 3.1 `opportunity`
 
-Approved rule (D-235, not yet implemented): quantity total, minimum, and minimum total allocation are exact multiples of the quantity step (D-244); the participant minimum acceptable quantity is obsolete for new terms (D-245).
+Approved rule (D-235; implemented on main with PR #91, not deployed): quantity total, minimum, and minimum total allocation are exact multiples of the quantity step (D-244); the participant minimum acceptable quantity is obsolete for new terms (D-245).
 
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
@@ -971,7 +971,7 @@ Storage only, as in §3.4.
 
 **`offer_version` holds accepted versions only.** `accepted` stays and is always `TRUE`. A rejected submission is never an offer version: it takes no `version_no` and no `registration_number`, and cannot become the current version (`competition-rules.md` §5.6). Rejections are kept in `offer_submission_rejection` below.
 
-**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set. Obsolete for new terms under D-245 (approved, not yet implemented): every offer is all-or-nothing and no minimum acceptable quantity is collected; existing rows are preserved.
+**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set. Obsolete for new terms under D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every offer is all-or-nothing and no minimum acceptable quantity is collected; existing rows are preserved.
 
 **Added to `offer`:** `exit_reason` TEXT NULL, `exited_at` TIMESTAMPTZ NULL, `exited_by_actor_id` TEXT NULL — withdrawal or exceptional invalidation evidence (§15, §17).
 

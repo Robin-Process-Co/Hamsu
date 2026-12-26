@@ -3544,6 +3544,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
 - **Amendment (2026-12-26, OD-048 Part 2):** partial allocation of an offer is prohibited; final allocations equal offered quantities (D-245).
 - **Amendment (2026-12-26, OD-048 Part 3):** how incompatible existing opportunities proceed is decided by D-246.
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
 
 ### D-236 — Competition operating hours: confirmed requirements
@@ -3763,6 +3764,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** none; the partial allocation is decided by D-245 and existing opportunities by D-246.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 2):** the separate participant minimum acceptable quantity is obsolete for new terms; the rule for the minimum total allocation stands (D-245).
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Completes D-235 for these two quantities. Nothing is implemented or activated.
 
 ### D-245 — Mandatory full-offer allocation
@@ -3783,6 +3785,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-027 (MasterAgent):** the full-offer rule is selected by the rule version bound to a competition (`competition.rule_version`), not by date or by whether offers exist; competitions bound to an earlier version keep their behaviour. The new version is not published while an opportunity published under an earlier version has not started, or a competition of an earlier version can still produce an automatic remainder, because both would take the new version (D-069; D-246 item 3); the compatibility assessment lists them and the check is repeated immediately before publication. The registry accepts only known versions and the services refuse an unknown one; the new version is published only after the services that know it are deployed and the accepted rule text describes the whole-offer rule.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `glossary.md`; `prd-mvp.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 3):** the points listed as open here are decided by D-246 and TD-028, except those D-246 keeps open.
+- **Implementation status (2026-12-26):** approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force (merge 9a0baec).
 - **Effect:** Supersedes the partial-allocation parts of D-008, D-012, D-013, D-203, D-224, D-235 and D-244 as stated in their amendments. Nothing is implemented or activated.
 
 ### D-246 — Existing opportunity compatibility
@@ -3962,4 +3965,5 @@ This section records explicit product-owner decisions that amend documentation a
   4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
   5. Quantities are never rounded automatically.
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md`; this Decision Log.
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Extends D-235 and D-244 to the moment of entry. Implementation is tracked with REQ-20261225-246.
