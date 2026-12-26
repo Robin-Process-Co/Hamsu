@@ -10,7 +10,7 @@ import { instantToParts, partsToInstant } from "./calendar.ts";
 import {
   allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
 } from "./catalog.ts";
-import { canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
+import { blockingFields, canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
@@ -198,7 +198,7 @@ test("draft stages: problems use the server's codes, belong to one stage, and de
   // A field that does not apply to the chosen type is neither required nor sent.
   assert.deepEqual(draftProblems({ ...complete, mode: "tender", maxPriceStep: "75" }), {});
   assert.deepEqual(draftProblems({ ...complete, divisible: false, minimumQuantity: "30", quantityStep: "40" }), {
-    quantityCap: "CAP_OFF_QUANTITY_GRID", minimumQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP",
+    quantityCap: "NOT_A_MULTIPLE_OF_QUANTITY_STEP", minimumQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP",
   });
   // Decisions D-235, D-244: every quantity is an exact multiple of the step; the form says so before sending.
   assert.deepEqual(draftProblems({ ...complete, quantityCap: "102" }), { quantityCap: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" });
@@ -207,6 +207,14 @@ test("draft stages: problems use the server's codes, belong to one stage, and de
     minAllocationQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP", minTotalAllocation: "NOT_A_MULTIPLE_OF_QUANTITY_STEP",
   });
   assert.deepEqual(draftProblems({ ...complete, quantityCap: "10", minimumQuantity: "0.3", quantityStep: "0.1", minTotalAllocation: "0.7" }), {});
+  // Such a problem is shown at once and keeps the draft from being stored; other problems do not.
+  assert.deepEqual(blockingFields(draftProblems({ ...complete, quantityCap: "102", minTotalAllocation: "52" })), ["quantityCap", "minTotalAllocation"]);
+  // Changing the step alone makes the quantities that no longer fit blocking.
+  assert.deepEqual(blockingFields(draftProblems({ ...complete, quantityStep: "7" })), ["quantityCap", "minimumQuantity"]);
+  assert.deepEqual(blockingFields(draftProblems({ ...complete, quantityWeight: "40", categoryId: "" })), []);
+  assert.deepEqual(blockingFields(draftProblems(complete)), []);
+  // A draft with no step yet has nothing to compare with and stays storable.
+  assert.deepEqual(blockingFields(draftProblems({ ...empty, quantityCap: "102" })), []);
   assert.deepEqual(draftProblems({ ...complete, mode: "tender", basePrice: "50" }), { priceStep: "NO_VALID_PRICE_BELOW_BASE" });
 });
 

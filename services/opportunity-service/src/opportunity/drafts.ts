@@ -152,11 +152,32 @@ function inconsistent(err: { code?: string; constraint?: string }): never {
   throw err;
 }
 
+const QUANTITY_COLUMNS = ["qcap", "qmin", "quantity_step", "min_allocation_quantity", "min_total_allocation"] as const;
+
+/**
+ * Decision D-235 (owner requirement on creating and editing): a quantity that is not an exact
+ * multiple of the quantity step is refused when it is entered, not only at submission. `stored` is
+ * the draft before the edit, or null for a new one.
+ *
+ * A draft without a step yet stays saveable: there is nothing to compare with. An edit that supplies
+ * none of the quantities is not refused for a value stored earlier; that value is left as it is,
+ * never corrected for the organizer, and still blocks submission.
+ */
+function requireQuantitiesOnStep(stored: OpportunityRow | null, columns: Record<string, unknown>): void {
+  if (!QUANTITY_COLUMNS.some((name) => columns[name] !== undefined)) return;
+  const result = { ...(stored ?? {}), ...columns } as OpportunityRow;
+  const problems = quantityStepProblems(result, null);
+  if (problems.length > 0) {
+    throw unprocessable("QUANTITY_NOT_ON_STEP", "A quantity is not an exact multiple of the quantity step", { field: problems[0].field, problems });
+  }
+}
+
 /** Creates a Draft. Nothing is visible to other users and no quota is consumed. */
 export async function createDraft(actor: Actor, input: Record<string, unknown>) {
   const columns = toColumns(input);
   if (columns.transaction_currency === undefined) invalid("transactionCurrency", "Required");
   if (columns.qcap === undefined) invalid("quantityCap", "Required");
+  requireQuantitiesOnStep(null, columns);
   return withTransaction(async (db) => {
     await requireAllowedCurrency(db, columns.transaction_currency as string);
     await applyTermChanges(db, null, columns);
@@ -199,6 +220,7 @@ export async function updateDraft(actor: Actor, id: string, expectedVersion: str
     const row = await ownDraft(db, actor, id, expectedVersion);
     if (row.is_remainder) throw forbidden("NOT_EDITABLE", "A remainder opportunity is not edited");
     if (columns.transaction_currency !== undefined) await requireAllowedCurrency(db, columns.transaction_currency as string);
+    requireQuantitiesOnStep(row, columns);
     await applyTermChanges(db, row, columns);
     const names = Object.keys(columns);
     if (names.length === 0) return ownerView(row);

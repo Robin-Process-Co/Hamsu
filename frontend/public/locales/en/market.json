@@ -476,6 +476,7 @@
     "CONFIGURATION_UNAVAILABLE": "A required platform setting is not available, so this action is paused.",
     "CURRENCY_NOT_ALLOWED": "This currency is not on the allowed list.",
     "DRAFT_INCOMPLETE": "The draft is not complete. Fix the listed items and send it again.",
+    "QUANTITY_NOT_ON_STEP": "A quantity is not an exact multiple of the quantity step. The draft was not saved; correct the value. Quantities are not rounded.",
     "START_TOO_SOON": "The start time is too close. Choose a later start.",
     "DURATION_OUT_OF_RANGE": "The length of the competition is outside the allowed range.",
     "VERSION_CONFLICT": "This draft was changed elsewhere. Reload the page to see the latest version.",

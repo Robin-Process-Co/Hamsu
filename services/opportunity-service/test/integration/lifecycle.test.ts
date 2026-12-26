@@ -596,3 +596,42 @@ test("remainder D-235: a quantity off the parent's grid is not published and nev
     "SELECT qcap::text, qmin::text, quantity_step::text FROM opportunity WHERE parent_opportunity_id = $1", [on]);
   assert.deepEqual(child.map((c) => [c.qcap, c.qmin, c.quantity_step]), [["40", "10", "5"]]);
 });
+
+test("quantity step D-235: an off-step quantity is refused when a draft is created, edited and submitted; nothing is rounded or saved", async () => {
+  await fresh();
+  const organizer = actor();
+  const refused = async (p: Promise<unknown>) => {
+    const e = (await p.catch((err: DomainError) => err)) as DomainError;
+    return [e.code, e.getStatus?.(), (e.details?.problems as Array<{ field: string; code: string }> | undefined)?.map((x) => x.field)];
+  };
+  // Create: every supplied quantity is checked against the supplied step.
+  assert.deepEqual(await refused(createDraft(organizer, draftInput({ quantityCap: "102" }))), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  assert.deepEqual(
+    await refused(createDraft(organizer, draftInput({ minimumQuantity: "12", minAllocationQuantity: "12.5", minTotalAllocation: "52" }))),
+    ["QUANTITY_NOT_ON_STEP", 422, ["minimumQuantity", "minAllocationQuantity", "minTotalAllocation"]],
+  );
+  assert.equal(await count("opportunity"), 0);
+  // A partial draft without a step yet is saveable; the check starts when the step arrives.
+  const partial = await createDraft(organizer, { transactionCurrency: "IRR", quantityCap: "102" });
+  assert.deepEqual(await refused(updateDraft(organizer, partial.opportunityId, partial.rowVersion!, { quantityStep: "5" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  const stepped = await updateDraft(organizer, partial.opportunityId, partial.rowVersion!, { quantityStep: "5", quantityCap: "100" });
+  assert.deepEqual([stepped.quantityCap, stepped.quantityStep], ["100", "5"]);
+  // Edit: an off-step value, or a step that leaves a stored value off it, is refused and the draft is unchanged.
+  const draft = await createDraft(organizer, draftInput());
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { quantityCap: "103" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { quantityStep: "7" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap", "minimumQuantity"]]);
+  const unchanged = await getOpportunity(draft.opportunityId, organizer.partyId);
+  assert.deepEqual([unchanged.quantityCap, unchanged.quantityStep, unchanged.rowVersion], ["100", "5", draft.rowVersion]);
+  // A draft stored before the rule with an off-step value: other fields can still be edited, the value is
+  // never corrected for the organizer, a quantity edit must make it valid, and it cannot be submitted.
+  await query("UPDATE opportunity SET qcap = 102 WHERE opportunity_id = $1", [draft.opportunityId]);
+  const titled = await updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { title: "SN-650" });
+  assert.deepEqual([titled.title, titled.quantityCap], ["SN-650", "102"]);
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, titled.rowVersion!, { minimumQuantity: "15" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  const submission = (await submitDraft(organizer, draft.opportunityId, titled.rowVersion!).catch((e: DomainError) => e)) as DomainError;
+  assert.equal(submission.code, "DRAFT_INCOMPLETE");
+  assert.ok((submission.details!.problems as Array<{ field: string; code: string }>).some((x) => x.field === "quantityCap" && x.code === "NOT_A_MULTIPLE_OF_QUANTITY_STEP"));
+  assert.equal(await state(draft.opportunityId), "Draft");
+  const corrected = await updateDraft(organizer, draft.opportunityId, titled.rowVersion!, { quantityCap: "105" });
+  assert.equal(corrected.quantityCap, "105");
+});
