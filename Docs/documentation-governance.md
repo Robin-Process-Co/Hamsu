@@ -4211,3 +4211,17 @@ This section records explicit product-owner decisions that amend documentation a
   5. Exact remaining deadline durations, existing participant protections and audit history are preserved.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-271 — Role of the Iranian server
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-055)
+- **Approver:** Product owner (explicit instruction "OD-055 — Iranian VPS Role and Access Authorization")
+- **Decision:**
+  1. The Iranian server is a Test/Stage environment.
+  2. The existing development server is preserved; the Iranian server is neither production nor its replacement.
+  3. It is used for identity verification acceptance and Iranian provider integration testing.
+  4. Environment configuration, credentials and data are kept isolated.
+  5. The approved integrated release may be deployed to it after readiness verification.
+- **Affected documents:** `architecture.md`; `operations-runbooks.md`; this Decision Log.
+- **Effect:** Sets the role. No environment is built or deployed by this record; production rules are unchanged.
