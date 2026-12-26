@@ -93,6 +93,8 @@ The following values are configured in the admin panel. They are not hard-coded 
 
 ### Verification statuses
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 The system must support, at minimum, the following operational states:
 
 - `not_started`

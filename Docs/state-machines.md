@@ -713,6 +713,8 @@ Conversely, fee non-payment after signature does not automatically cancel the go
 
 ## 12. Eligibility and Verification Dependencies
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 Identity verification and representative authority are independent of opportunity state.
 
 The canonical eligibility baseline supplies these operational verification identifiers:
@@ -741,6 +743,8 @@ The eligibility baseline preserves the current representative until the replacem
 A representative-change request must not silently replace the actor attributed to earlier offers or signatures.
 
 ### 12.3 Later Verification or Restriction Changes
+
+Running activity under expiry or revocation is now decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
 The sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
 

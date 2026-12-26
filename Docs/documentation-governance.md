@@ -3642,5 +3642,6 @@ This section records explicit product-owner decisions that amend documentation a
   4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
   5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
 - **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
 - **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `admin-panel.md`; this Decision Log.
 - **Effect:** Names the states of the existing policies and adds erroneous verification as a stated ground of revocation. Nothing is implemented or activated.

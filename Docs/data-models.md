@@ -1,5 +1,7 @@
 # Data Models (Authoritative, MVP)
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 ## Source, scope, and ownership
 
 - **Authority:** This Markdown file under `Docs/`, authorized by Decisions D-102, D-115, and D-116, and listed under Decision D-002 official filenames (as amended by D-102).
