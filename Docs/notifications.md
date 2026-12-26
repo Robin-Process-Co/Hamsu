@@ -6,7 +6,7 @@ Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner s
 
 Decisions D-251, D-252 and D-254 (approved, not yet implemented): fee deadline pause and resume, review referrals and deadline closures are notified.
 
-Decisions D-258 to D-260 (approved, not yet implemented): release outcomes, organizer deadline referrals and confirmation deadline pauses are notified.
+Decisions D-258 to D-260 (approved, not yet implemented): release outcomes, organizer deadline referrals and confirmation deadline pauses are notified. Notices to a winner name neither the organizer nor the identity problem (TD-031).
 
 ## Source, scope, and ownership
 
@@ -135,7 +135,7 @@ Notification rules do not authorize exposing another participant's confidential 
 
 Notify a conditionally selected winner upon the applicable successful allocation event. Preserve anonymity until the disclosure prerequisites are satisfied.
 
-**Decision D-038:** Selection/invitation notification **starts** the initial response clock (default **24 hours**, Admin-configurable). After acceptance/confirmation, the signature-completion clock applies (default **24 hours**, Admin-configurable). Notify the selected party of these deadlines. On automatic reservation expiry for non-response or non-signature, notify affected actors as required by the commitment/reserve owners.
+**Decision D-038:** Selection/invitation notification **starts** the initial response clock (default **24 hours**, Admin-configurable). After acceptance/confirmation, the signature-completion clock applies (default **24 hours**, Admin-configurable). Notify the selected party of these deadlines. On automatic reservation expiry for non-response or non-signature, notify affected actors as required by the commitment/reserve owners. **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 Architecture defines reserve invitation and expiry events; a complete recipient-and-template mapping may still be refined operationally.
 

@@ -981,6 +981,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `commitment-contract-tracking.md` Section 7.1; `state-machines.md` Section 6.5; `competition-rules.md` reserve invitation; `admin-panel.md`; `rbac.md` Section 11.2; `notifications.md`; `fees-invoices-payment.md`; `implementation-readiness.md` IR-08; D-007 and D-038 log notes; this Decision Log.
 - **Effect:** Ensures continuous allocation progression after D-038 expiry. Does not authorize manual winner replacement or change ranking/feasibility ownership.
 
+- **Amendment (2026-12-26):** automatic reserve invitation is limited by D-248, D-259 and D-260.
+
 ### D-040 — Same Fixed fee parameters for organizer and participant
 
 - **Date:** 2026-12-04
@@ -3820,7 +3822,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** whether a reserve is invited after an approved release; a preserved allocation with no end date does not block planned Maintenance (D-261). No rule is to be assumed.
+- **Open:** whether a reserve is invited after an approved release; how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** the release permission is decided by D-258, the confirmation deadline by D-260.
 - **Effect:** Approves policy. Nothing is implemented or activated.
@@ -4036,5 +4038,13 @@ This section records explicit product-owner decisions that amend documentation a
   8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
   9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
   10. All relevant transitions are audited.
+- **Technical determination TD-031 (MasterAgent):**
+  - A paused deadline’s reservation is not a Maintenance conflict either (D-261 with D-236 item 40).
+  - Release requests are approved with the opportunity approval permission and rejected with its rejection counterpart; never automatically; no administrator decides a case in which their own organization is the organizer or the winner.
+  - A contract is valid and signed for D-258 item 6 once both parties have signed.
+  - Where winner and organizer both miss the same signature deadline, no reserve is invited until the review is resolved (D-259 item 4).
+  - Notices to a winner under D-259 and D-260 name neither the organizer nor the identity problem.
+  - A contract is new for D-259 item 6 when the winner confirms after the organizer deadline is activated.
+- **Open:** what happens to a winner who also missed the signature deadline; whether D-260 pauses an already invited reserve’s response deadline; whether a winner may confirm or decline during the pause; how a remainder waiting for a D-259 review relates to its schedule. No rule is to be assumed.
 - **Affected documents:** `architecture.md`; `competition-rules.md`; `operations-runbooks.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
