@@ -111,6 +111,25 @@ check "with trading parties the same draft does not stop it" pass "$(migrate --c
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
 
+# The versions a server of the release before runs: 8/8/3 and an empty contract database, with a
+# competition that has an allocation and no invoice. Nothing may stop, and the records stay.
+for entry in opportunity:8 competition:8 config:3; do
+  d=${entry%:*}
+  db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d"
+  docker run --rm --network "$P" -e FLYWAY_PASSWORD -v "$ROOT/services/$d-service/flyway/sql:/flyway/sql:ro" "$BASE" \
+    -url="jdbc:postgresql://postgres:5432/$d" -user=hamsu -locations=filesystem:/flyway/sql -target="${entry#*:}" migrate >/dev/null
+done
+db hamsu -c "DROP DATABASE IF EXISTS contract" -c "CREATE DATABASE contract"
+bound="${competition/rule_version, phase,/rule_version, fee_conditions, fee_config_version_id, phase,}"
+bound="${bound/\'rules-1\', \'open\',/\'rules-1\', \'{\}\'::jsonb, gen_random_uuid(), \'open\',}"
+db competition -c "$bound" -c "SET session_replication_role = replica; INSERT INTO allocation (allocation_id, opportunity_id, offer_id, participant_party_id, accepted_quantity, unit_price, status, created_at, updated_at)
+  SELECT gen_random_uuid(), opportunity_id, gen_random_uuid(), gen_random_uuid(), 10, 1000, 'provisional', now(), now() FROM competition_opportunity"
+kept() { db competition -c "SELECT (SELECT count(*) FROM competition_opportunity) || ' ' || (SELECT count(*) FROM allocation) || ' ' || (SELECT count(*) FROM invoice)"; }
+check "from the deployed versions: the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+check "from the deployed versions: the check migrates nothing" "8 8 3 0" "$(versions)"
+check "from the deployed versions: the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+check "from the deployed versions: the competition and its allocation are kept, no invoice appears" "1 1 0" "$(kept)"
+
 # A password that changed in a release that was cut: .env is ahead of the file.
 echo not-the-password >"$WORK/older"; echo "POSTGRES_PASSWORD=$FLYWAY_PASSWORD" >"$WORK/env"
 check "with an older password file alone the release stops" stop "$(PASSWORD_FILE="$WORK/older" ENV_FILE="$WORK/none" migrate --check)"
