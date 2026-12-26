@@ -38,6 +38,7 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 - `docker-compose.vault.yml` is the development form of Vault: one server with file storage, without TLS, running as root. A form for production is not built.
 - Two environments never share a host: all files use the project name `hamsu-dev`, so the second one would take over the containers and volumes of the first.
 - `infra/scripts/compose-files.sh` prints the Compose command of the host, and every script of a release and of certificate renewal asks it. The environment stands in `var/deploy-target` on the host: one word, `stage` or `production`. Without the file the host is a development host; an empty or unknown word stops every script. The operator writes it once, before the first start, and it never changes: another environment needs another host. A set `COMPOSE` wins, for tests.
+- `scripts/admin-super-admin-recover.sh` still names the development files itself. Do not run it on a stage or production host.
 - `deploy-vps` deploys development hosts only: it stops before it copies anything if the host names another environment. No workflow deploys stage or production.
 - Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin outside development (`admin-idp-bootstrap.sh` refuses it).
 

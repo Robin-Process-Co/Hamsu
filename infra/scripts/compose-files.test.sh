@@ -27,12 +27,13 @@ is "a shell script stops with it" stopped "$(stops env -u COMPOSE bash "$ROOT/in
 is "runtime-secrets.py stops with it" stopped "$(stops env -u COMPOSE python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify)"
 
 # The scripts of the release, those they call, and the renewal job of cron. Left out: the rollback of the
-# development mail setup, which names the base file alone on purpose, and server-report.sh, which is sent to
-# the host as text, has no file beside it and starts nothing.
+# development mail setup, which names the base file alone on purpose; server-report.sh, which is sent to the
+# host as text, has no file beside it and starts nothing; postgres-upgrade-gate.py, which gets the command as
+# its arguments and names files only in its usage text.
 cd "$ROOT"
 used=$({ grep -oE 'infra/scripts/[a-z-]+\.(sh|py)' .github/workflows/deploy-vps.yml
   ls infra/scripts/*-provision.sh infra/scripts/vault-smtp-dev-*.sh | grep -vE '\.test\.sh|-rollback\.sh'
-  echo infra/scripts/certbot-renewal.sh; } | sort -u)
+  echo infra/scripts/certbot-renewal.sh; } | grep -v '/postgres-upgrade-gate\.py$' | sort -u)
 is "no script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
 
 # deploy-vps knows development hosts only. Its check runs here as it stands in the workflow.
