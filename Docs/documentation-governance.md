@@ -3705,7 +3705,8 @@ This section records explicit product-owner decisions that amend documentation a
   7. Participants are not penalized for the organizer's identity restriction.
   8. Preserved deadlines cannot be modified at administrative discretion.
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
-- **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition.
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240). No rule is to be assumed.
+- **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
+- **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
+- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240); whether the organizer has a signature deadline of its own, how long and from when (none is defined today, D-038, while D-240 acts on its expiry); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Reconciles D-025, D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.

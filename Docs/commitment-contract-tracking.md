@@ -1,5 +1,7 @@
 # Commitment and Contract Tracking
 
+Decisions D-237, D-240 and D-242 (approved, not yet implemented) govern these deadlines under identity restrictions, including the pause and resume during a competition freeze.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the commitment, payment, disclosure, conditional-selection, and independent-record provisions on pages 6 and 12.
