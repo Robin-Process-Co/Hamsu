@@ -290,6 +290,8 @@ Under Decision D-006, an opportunity may still reach `Closed, allocated` when ev
 
 ### 4.11A Automatic Extension Remainder Publication
 
+Decision D-236 items 22 to 26 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
+
 **Event:** After rank-order allocation on a parent opportunity, remaining quantity is not taken by subsequent eligible participants or reserves, and Automatic Extension is enabled.
 
 **Initiator:** System.
