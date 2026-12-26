@@ -17,7 +17,7 @@ set -euo pipefail
 umask 077
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 ENV_FILE="$ROOT/.env"
 DEFINITIONS="${HAMSU_DEFINITIONS:-$ROOT/infra/rabbitmq/definitions.json}"
 NAME=hamsu

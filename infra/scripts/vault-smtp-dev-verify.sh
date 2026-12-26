@@ -4,7 +4,8 @@ set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
-COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
+compose_files="$(HAMSU_ROOT="$ROOT" bash "$ROOT/infra/scripts/compose-files.sh")"
+read -ra COMPOSE <<<"$compose_files"
 STATE_DIR="$ROOT/var/vault"
 KEYS_DIR="$STATE_DIR/keys"
 READINESS_DIR="$ROOT/var/smtp-readiness"

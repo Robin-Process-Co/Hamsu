@@ -20,7 +20,9 @@ renewal_init() {
   LOCK_FILE="$STATE_DIR/operation.lock"
   LOCK_WAIT="${HAMSU_CERT_LOCK_WAIT:-900}"
   EDGE_ADDR="${HAMSU_EDGE_ADDR:-127.0.0.1}"
-  COMPOSE=(docker compose -f "$ROOT/docker-compose.dev.yml" -f "$ROOT/docker-compose.vault.yml")
+  local compose_files
+  compose_files="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")" || return 2
+  read -ra COMPOSE <<<"$compose_files"
 }
 
 log() {

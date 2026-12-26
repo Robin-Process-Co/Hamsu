@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 ATTEMPTS="${ATTEMPTS:-45}"
 ADMIN_URL="${ADMIN_URL-$(grep -E '^ADMIN_PUBLIC_URL=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- || true)}"
 failed=0
