@@ -492,3 +492,11 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
 - **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
+
+#### D-274 — Scope of the operating hours
+
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
