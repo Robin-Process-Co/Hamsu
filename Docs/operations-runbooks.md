@@ -44,10 +44,12 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 
 `scripts/linux-bootstrap.sh` prepares an empty Linux host for its first release. It runs once, on the host, from the deployed files of the commit to be released, after `docker login ghcr.io` (the images of PostgreSQL and Keycloak are private).
 
-1. `runtime-secrets.py --new-host` writes random values to `.env`, to the password files of the databases and to the edge header before any server starts. No value of the repository is ever in use, and none is printed. It refuses a host that has a container or a volume of the project.
-2. The script starts both PostgreSQL servers, Redis, RabbitMQ and both Keycloak servers, gives the broker its login, and makes the Keycloak client of identity-service follow `.env`.
+1. `runtime-secrets.py --new-host` writes random values to `.env`, to the password files of the databases and to the edge header before any server starts, and prints none. PostgreSQL, Redis, the broker and the Keycloak administrators therefore never have a value of the repository. A host that has a container or a volume of the project is refused before anything is written.
+2. The script starts both PostgreSQL servers, Redis, RabbitMQ and both Keycloak servers, gives the broker its login, and runs `runtime-secrets.py --clients`.
 3. It starts no application service, no gateway and no edge. The release (§1.15) does that: its first steps check and back up the servers that now run.
 
+- **Do not open the edge before `runtime-secrets.py --verify` has passed.** Both Keycloak servers import realm files whose client secrets are published in this repository. `--clients` replaces that of identity-service and switches the unused bootstrap client off; `--finish`, in the release, replaces those of the Admin Panel. Until then the published ones are valid. If the script stops before `--clients`, they stay valid: keep the host closed.
+- The script uses the development and the Vault file on every host; leave `COMPOSE` unset. Files for stage or production come in with the first release, and they need the public addresses in `.env`: with an empty one Compose stops.
 - Public addresses in `.env`, certificates (§1.7) and mail settings are entered by the operator before the release.
 - In development the release creates the first Super Admin with the initial password of D-130, which has to be changed at the first sign-in. In production `admin-idp-bootstrap.sh` refuses, and no other way is decided.
 - If the script stops after a server has started, it refuses to run again, because the host then has data. The reason stands in its output or in `var/backups/runtime-secrets.txt`. Volumes are removed only after a look inside and with the owner's authorization.

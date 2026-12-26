@@ -6,12 +6,14 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR=$(mktemp -d); chmod 755 "$DIR"
 git -C "$ROOT" archive HEAD | tar -x -C "$DIR"
 P="hamsu-new-$$"
+export PROJECT="$P"
 export COMPOSE="docker compose -p $P --env-file $DIR/.env -f $DIR/docker-compose.dev.yml -f $DIR/docker-compose.vault.yml"
 trap '$COMPOSE --profile admin-bootstrap down -v >/dev/null 2>&1 || true; sudo -n rm -rf "$DIR" 2>/dev/null || rm -rf "$DIR" || true' EXIT
 FAIL=0
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
 value() { sed -n "s/^$1=//p" "$DIR/.env" | tail -1; }
 start() { bash "$DIR/scripts/linux-bootstrap.sh" >"$DIR/out" 2>&1 && echo pass || echo fail; }
+refusal() { start; tail -1 "$DIR/out"; }
 reason() { tail -1 "$DIR/var/backups/runtime-secrets.txt" | sed 's/^  //'; }
 
 is "the first start" pass "$(start)"
@@ -36,8 +38,13 @@ is "the secret steps of a release" "prepare=PASS clients=PASS finish=PASS verify
 [[ "$FAIL" == 0 ]] || grep -E '=NO$|FAIL' -A1 "$DIR/var/backups/runtime-secrets.txt" || true
 is "they changed no setting" "$before" "$(sha256sum "$DIR/.env")"
 
-is "a second start is refused" "fail this host has data of the project" "$(start) $(reason)"
+REFUSED="fail FAIL: this host has data of the project; nothing was changed"
+is "a second start is refused" "$REFUSED" "$(refusal | paste -sd' ')"
+is "the secrets step alone refuses it too" "runtime_secrets: FAIL - see the report on the server this host has data of the project" "$(step --new-host) $(reason)"
 $COMPOSE --profile admin-bootstrap down >/dev/null 2>&1
-is "also when only the data is left" "fail this host has data of the project" "$(start) $(reason)"
+is "also when only the data is left" "$REFUSED" "$(refusal | paste -sd' ')"
+mv "$DIR/.env" "$DIR/env-kept"; mv "$DIR/infra/secrets" "$DIR/secrets-kept"
+is "a refused start creates no file" "$REFUSED none none" "$(refusal | paste -sd' ') $([[ -e "$DIR/.env" ]] || echo none) $([[ -e "$DIR/infra/secrets" ]] || echo none)"
+mv "$DIR/env-kept" "$DIR/.env"; mv "$DIR/secrets-kept" "$DIR/infra/secrets"
 is "and changes no setting" "$before" "$(sha256sum "$DIR/.env")"
 exit "$FAIL"
