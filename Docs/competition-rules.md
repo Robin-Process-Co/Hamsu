@@ -449,7 +449,7 @@ No non-overtaking fallback is authorized. Section 6.7 does not reopen the approv
 
 ### 7.1 Duration
 
-Decision D-236 (approved, not yet implemented): the whole competition fits within the daily operating window of one `Asia/Tehran` calendar day by default; an authorized approver may approve an explicit exception; the window also limits the maximum duration and applies to auctions, tenders and automatic remainder competitions.
+Decision D-236 (approved, not yet implemented): the whole competition fits within the daily operating window of one `Asia/Tehran` calendar day by default; an authorized approver may approve an explicit exception; the window also limits the maximum duration and applies to auctions, tenders and automatic remainder competitions. Default hours and the minimum duration: D-262 and D-263.
 
 The organizer selects the opportunity duration within the approved ranges managed through the administrative configuration.
 
@@ -737,7 +737,7 @@ When creating the opportunity, the organizer may enable or disable the Automatic
 
 After rank-order allocation, if quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity:
 
-- **If Automatic Extension is enabled:** the system automatically publishes **one new opportunity** exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies as the parent opportunity, within approved product policy. Under Decision D-010, that remainder opportunity is created directly in `Published` (then `Active` under the ordinary scheduled-start rule); human publication approval is skipped because Automatic Extension was already approved on the parent publication. This automatic extension may occur **at most once** for that remainder chain: the newly published remainder opportunity must not itself trigger a further Automatic Extension publication for a later remainder.
+- **If Automatic Extension is enabled:** the system automatically publishes **one new opportunity** exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies as the parent opportunity, within approved product policy. Under Decision D-010, that remainder opportunity is created directly in `Published` (then `Active` under the ordinary scheduled-start rule); human publication approval is skipped because Automatic Extension was already approved on the parent publication. This automatic extension may occur **at most once** for that remainder chain: the newly published remainder opportunity must not itself trigger a further Automatic Extension publication for a later remainder. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 - **If Automatic Extension is not enabled:** the remaining quantity closes according to the standard no-further-allocation rules for that remainder, without inventing a lower-rank notification path or manual quantity reduction of an already allocated share.
 
 Selected allocations on the parent opportunity remain independent of the remainder opportunity. Parent success may still reach `Closed, allocated` under Decision D-006 when every selected parent allocation is finalized, even if a remainder opportunity was published.
@@ -1441,3 +1441,13 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   5. The organizer is not penalized solely for the non-publication.
   6. The organizer is notified and the reason is audited.
   7. An independent new opportunity for the remaining quantity is allowed.
+
+#### TD-032 (with D-262 to D-264)
+
+- **Technical determination TD-032 (MasterAgent):**
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it; a request held back for missing configuration is checked again before each retry.
+  - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
+  - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
+  - A raised minimum changes no published competition and no approved remainder schedule.
+  - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
+- **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.

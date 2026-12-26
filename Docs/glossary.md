@@ -438,7 +438,7 @@ Under Decision D-008, the system does not search alternative feasible combinatio
 
 An organizer-selected opportunity option, set when creating the opportunity.
 
-When enabled, and remaining quantity is not taken by subsequent eligible participants or reserves, the system automatically publishes one new opportunity exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain (Decision D-009). Under Decision D-010, the remainder opportunity is created directly in `Published` without human publication approval, then follows the ordinary start-time activation to `Active` when applicable.
+When enabled, and remaining quantity is not taken by subsequent eligible participants or reserves, the system automatically publishes one new opportunity exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain (Decision D-009). Under Decision D-010, the remainder opportunity is created directly in `Published` without human publication approval, then follows the ordinary start-time activation to `Active` when applicable. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 
 If the option is not enabled, the remaining quantity closes under the standard remainder rules. Executable detail belongs in [competition-rules.md](competition-rules.md) Section 13.5 and [opportunity-publishing.md](opportunity-publishing.md).
 

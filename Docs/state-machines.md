@@ -304,11 +304,11 @@ Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approv
 
 **Initiator:** System.
 
-**Result (Decisions D-009 and D-010):** The system creates one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This may occur at most once for that remainder chain.
+**Result (Decisions D-009 and D-010):** The system creates one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This may occur at most once for that remainder chain. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 
 **Initial state (Decision D-010):** The remainder opportunity is created directly in `Published`. Human publication approval (`Pending approval`) is skipped because the Automatic Extension option and parameters were already approved when the parent opportunity was published.
 
-**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. For an automatic remainder, D-236 items 27 and 28 keep the approved schedule; what applies when that schedule has passed is open, and no activation may be assumed.
+**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. A remainder whose approved schedule has passed is not published (D-264, TD-032).
 
 Thereafter the remainder opportunity is its own lifecycle record for later transitions (extension during competition, end, allocation, closure, cancellation), subject to Decision D-009’s prohibition on a further Automatic Extension publication from that remainder chain.
 
@@ -1096,3 +1096,15 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   5. The organizer is not penalized solely for the non-publication.
   6. The organizer is notified and the reason is audited.
   7. An independent new opportunity for the remaining quantity is allowed.
+
+Decisions D-262 and D-263 (approved, not yet implemented): default hours Saturday to Thursday 08:00 to 20:00, Friday closed (Asia/Tehran); a competition may end at the closing time and is never shorter than the configured minimum.
+
+#### TD-032 (with D-262 to D-264)
+
+- **Technical determination TD-032 (MasterAgent):**
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it; a request held back for missing configuration is checked again before each retry.
+  - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
+  - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
+  - A raised minimum changes no published competition and no approved remainder schedule.
+  - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
+- **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.

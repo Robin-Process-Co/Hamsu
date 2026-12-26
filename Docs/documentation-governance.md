@@ -2377,6 +2377,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-044):** the configured minimum also binds authorized scheduling exceptions and is never hardcoded (D-263).
 - **Effect:** Closes register items R1–R7. With D-159 no registry setting remains open.
 
+- **Amendment (2026-12-26, OD-044):** where a remainder schedule was approved, it decides the start (D-236 items 27 and 28, TD-032).
+
 ### D-159 — Tiered tariff is configurable through the Admin Panel
 
 - **Date:** 2026-12-24
@@ -3105,7 +3107,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
 - **Amendment (2026-12-26, OD-044 Part 3):** publication of the remainder stays automatic within the schedule and exception scope approved with the parent (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
-- **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); what happens to one that does not fit the approved scope is open.
+- **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); a remainder whose approved schedule is no longer feasible is not published (D-264).
 - **Amendment (2026-12-26, OD-048 Part 2):** reserve and remainder processing allocate whole offers only (D-245); the removed minimum-total and full-completion conditions of a remainder stand.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
@@ -4097,3 +4099,14 @@ This section records explicit product-owner decisions that amend documentation a
   7. An independent new opportunity for the remaining quantity is allowed.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `admin-panel.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+
+#### TD-032 (with D-262 to D-264)
+
+- **Technical determination TD-032 (MasterAgent):**
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it; a request held back for missing configuration is checked again before each retry.
+  - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
+  - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
+  - A raised minimum changes no published competition and no approved remainder schedule.
+  - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
+- **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.
+
