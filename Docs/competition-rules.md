@@ -954,4 +954,114 @@ Remaining dependencies include conditional conduct configuration. Competition-ti
 
 No missing value or unresolved rule is resolved through an undocumented default.
 
+## Approved requirements pending implementation (reconciled 2026-12-26)
 
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-201 — One representative with signing authority per company in the MVP
+
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+
+#### D-204 — Platform Maintenance Mode
+
+- **Decision:**
+  1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
+  2. Activation and deactivation are exclusive to the Super Admin, enforced in the backend, not delegable by role assignment; authentication, MFA and reauthentication stay.
+  3. While active, no new tender or auction competition commences, enforced in the backend including scheduled activation and against races. The announcement shows on every authenticated user's dashboard, without internal detail or completion promises; no mandatory SMS or email.
+  4. Existing competitions and reservations complete before downtime; nothing is terminated, invalidated, cancelled or extended (D-025), and no emergency commercial policy is added without owner approval; a genuine emergency conflict is escalated.
+  5. The state survives restarts and deployments; if it cannot be determined, no new competition commences.
+  6. The technical team chooses the window (preferably night) after checking affected competitions and reservations, under existing backup, migration, recovery, security and deployment governance, verifies health, data and event integrity, authentication, authorization and acceptance, and then the Super Admin deactivates. Deactivation enables no otherwise disabled function, changes no published condition and starts no expired competition.
+- **Technical determination TD-014 (MasterAgent, as delegated):** the only commencement path is the scheduled activation in `opportunity-service`; it keeps the authoritative state and its history and checks it in the same database transaction that activates (row lock), so activation and maintenance serialize. The Admin Panel changes it through an internal Super Admin call; announcement text is versioned through the configuration mechanism; dashboards read the state from the backend. A missing or unreadable state counts as active for commencement. Permission: `system:maintenance`, held only by the Super Admin (D-189), never assignable.
+- **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
+- **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236). Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** planned disruptive Maintenance has an expected start and end set by the Super Admin and is blocked while it conflicts with competitions, reservations or commercial deadlines (D-236 items 40 to 48). This replaces the earlier open choice of window in item 6 for such Maintenance.
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-207 — Document preservation and confidentiality for the MVP
+
+- **Decision:**
+  1. Winners' documents are preserved with the competition records; unsuccessful participants' documents are preserved confidentially.
+  2. Organizer access stays within approved disclosure; no access for other participants; administrative access only by approved permissions; winning or retention discloses nothing (D-148 unchanged).
+  3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
+  4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
+  5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+
+#### D-224 — Remainder that no valid offer can satisfy
+
+- **Decision:**
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  2. The one-time Automatic Extension of that opportunity chain counts as consumed.
+  3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
+  4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
+  5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
+
+#### D-225 — Fee conditions of an automatic remainder
+
+- **Decision:**
+  1. An automatic remainder inherits the original opportunity's fee conditions and financial rule versions; tariff changes in the Admin Panel do not affect an existing opportunity chain or its Automatic Extension.
+  2. New tariffs apply only to independent new opportunities according to their effective dates, including a remainder opportunity that the organizer creates, at its publication.
+  3. Tariff versions and financial calculation references stay auditable; no existing invoice, contract or obligation is changed retroactively.
+- **Technical determination TD-021 (MasterAgent, reading D-203 item 3):** the automatic remainder also inherits the parent's competition rule version. Under a tiered tariff the tariff and schedule version are inherited; the rate is computed as D-006 and D-155 state.
+
+#### D-226 — Remainder that would run past the delivery start
+
+- **Decision:**
+  1. Before automatic publication the remainder competition schedule is validated against the original delivery start date; it is not published if the competition cannot finish before delivery starts.
+  2. Delivery dates are never changed and the competition is never shortened to resolve the conflict.
+  3. The one-time Automatic Extension counts as consumed; the reason is recorded in the Audit Log and the organizer is notified; a new independent opportunity is allowed.
+  4. Existing contracts, allocations and delivery schedules are preserved; no penalty solely for this non-publication.
+- **Technical determination TD-022 (MasterAgent):** the offer window must end at or before 00:00 Asia/Tehran of the delivery start date. Response, signature and reserve deadlines are not counted; that they may pass the delivery start is a known limit. Without a delivery start date there is nothing to compare.
+- **Amendment (2026-12-26, OD-039):** the delivery start date stays optional; see D-231.
+
+#### D-227 — Maintenance and scheduled opportunities
+
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
+- **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
+
+#### D-231 — Optional delivery start date with conditional validation
+
+- **Decision:**
+  1. The delivery start date remains optional; its absence alone does not block publication.
+  2. When given, all applicable delivery schedule validations apply, including that the competition finishes before delivery starts; a conflicting schedule is rejected at submission and at publication.
+  3. The same conditional validation applies to automatic remainder opportunities; the other OD-033 rules (D-224 to D-226) are preserved.
+- **Technical determination:** the boundary of TD-022 applies; already published opportunities are not altered.
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed.

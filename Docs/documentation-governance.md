@@ -845,6 +845,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** The platform does not utilize competition-time extensions. Extension interaction conflicts with Automatic Extension therefore do not apply. Workflow is: standard completion at the scheduled end time → allocation processing → subsequent Automatic Extension remainder publication for remaining unallocated quantity when enabled, or other no-winner / remainder outcomes, as defined in Decisions D-008 through D-010. Decision D-023’s Admin Panel enablement path for competition-time extensions is superseded.
 - **Affected documents:** `competition-rules.md` Section 7 and remaining-dependencies; `opportunity-publishing.md` Active/Ended transitions and admin configuration list; `admin-panel.md` competition parameters; `state-machines.md` Sections 4.6–4.8; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 3):** an identity freeze does not extend the competition end; only affected commercial deadlines of unrestricted participants are paused (D-242).
+- **Amendment (2026-12-26, OD-047 Part 4):** a frozen competition is never extended; after its original end it is cancelled without winners (D-243).
 - **Effect:** Closes competition-time vs Automatic Extension interaction. Does not change Automatic Extension remainder rules in D-008–D-010.
 
 ### D-026 — Prepayment out of MVP
@@ -3631,11 +3632,12 @@ This section records explicit product-owner decisions that amend documentation a
   8. Participants are not penalized for disruption caused by the organizer's identity restriction.
   9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
 - **Scope:** identity verification revocation, not ordinary passport expiry.
-- **Open:** what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
 - **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
 - **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
 - **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
 
 ### D-239 — Identity verification states: Verified, Expired, Revoked
@@ -3709,4 +3711,23 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
 - **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240); whether the organizer has a signature deadline of its own, how long and from when (none is defined today, D-038, while D-240 acts on its expiry); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 - **Effect:** Reconciles D-025, D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
+
+### D-243 — Resumption and disposition of a frozen competition
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 4)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 4 and Documentation Reconciliation")
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `admin-panel.md`; `rbac.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Completes OD-047 as approved; reconciles D-025, D-238 and D-242. Approves policy. Nothing is implemented or activated.

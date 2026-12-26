@@ -1191,3 +1191,53 @@ Acceptance criteria in this document describe expected behavior and future verif
 
 Canonical paths: `identity-auth-openapi-draft.md` §5 and `architecture.md` §10.2. Passport remains verification-stage for non-Iranian individuals (§2.3). Do **not** treat this table as complete authentication acceptance.
 
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-201 — One representative with signing authority per company in the MVP
+
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+
+#### D-209 — Foreign individuals and companies are in the MVP
+
+- **Decision:**
+  1. Foreign individuals and companies are MVP users; Afghan customers are a primary target group. Nationality alone excludes no one.
+  2. They use the same account, identity, verification, eligibility, participation, undertaking, restriction and audit architecture; no separate platform or parallel workflow.
+  3. A passport is the individual's primary identity document (nationality, issuing country, number, legal name, birth date, validity, image). A company supplies registered name, country, registration number and authority, registration documents, verified representative and signing-authority evidence (D-201 applies); no Iranian identifiers are required.
+  4. Verification is manual and explicit in the Admin Panel, with approval, rejection, reasons, correction requests and history; no generic bypass; no new permission outside the registry.
+  5. Automated international verification providers are deferred; none is bought or activated without approval.
+  6. Canonical identity (D-172) is kept: identifiers are read with their jurisdiction; a renewed passport creates no new person; names alone merge nothing.
+  7. Documents follow D-207. Mobile verification and undertaking OTP stay mandatory. No new currency, international payment or cross-border settlement, and no new country restriction.
+- **Technical determination TD-018 (MasterAgent)** on `proposals/international-identity.md` §10, under the delegation in the same instruction ("Delegate routine technical decisions to MasterAgent"): documents of any country are reviewed manually with no country list, following the instruction not to add country restrictions (1, 3); passport only, following item 3 (2); registration certificate or extract plus signing-authority evidence (4); tax number and LEI optional (5); existing KYC view and decide keys cover foreign cases (6); the reviewer confirms a renewed document against the earlier one (7); joins, corrections of joins, branches, mergers and succession stay unsupported and nothing is merged automatically (9, 10, 11); beneficial owners stay uncollected pending legal advice (13); retention follows D-207 (15); existing records are counted read-only before any mapping (17).
+- **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26, owner approvals of OD-019):** passport expiry (8) is decided by D-221; items 12 and 16, proposed in TD-018, are decided by D-222 and D-223. Sanctions and country screening requirements remain open.
+
+#### D-220 — Optional foreign-national identification code and inquiry
+
+- **Decision:**
+  1. Foreign nationality alone prevents neither registration nor participation under the approved eligibility rules.
+  2. Foreign users have an optional foreign-national identification code field. When it is provided, automatic verification through the Finnotech foreign-national inquiry is supported.
+  3. Without the code, the approved manual passport and document verification path applies. Unavailability of the service does not block that path.
+  4. Verification results and reviewer decisions are recorded in the Admin Panel. Identity verification and final approval requirements are unchanged; an inquiry result alone approves nothing.
+  5. Automated international sanctions and restriction-screening services are deferred until after the MVP. Legal screening requirements are a separate, open matter.
+- **Clarifications:** an inquiry result neither approves nor rejects by itself (D-140 amendment); the code is supporting evidence under D-172 and neither creates nor joins a trading party.
+
+#### D-223 — Canonical identity and account reactivation
+
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.

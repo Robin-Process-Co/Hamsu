@@ -306,3 +306,235 @@ Evidence and coverage:
 - Canonical `kyc-eligibility.md`: relevant inspected passages only; full-file verification is not claimed for this reproduction.
 
 No notification rule is derived from `Downloads.zip`, loose numbered aliases, unreadable appendix equations, or an assumed continuation of excised truncated text (Decision D-091 / D-054). `Final v4.9.pdf` and `Appex1 v4.9.docx` were not inspected for this reproduction.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-221 — Passport expiration policy
+
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-224 — Remainder that no valid offer can satisfy
+
+- **Decision:**
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  2. The one-time Automatic Extension of that opportunity chain counts as consumed.
+  3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
+  4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
+  5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
+
+#### D-227 — Maintenance and scheduled opportunities
+
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
+- **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
+
+#### D-229 — Commercial activity during passport expiry or identity revocation
+
+- **Decision:**
+| Activity | Passport expiry | Identity revocation |
+|---|---|---|
+| Existing valid offer | Remains valid; no new or increased offers | Excluded from competition |
+| Automatic bidding | Stops | Stops |
+| Published opportunity | Continues | Held for administrator review |
+| Reserve position | No activation until verified renewal | No activation |
+| Pending allocation or signature | Blocked until verified renewal; the original deadline remains | Held for legal review |
+| Existing contracts | Remain valid | Not automatically invalidated; legal review where required |
+  Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
+- **Amendment (2026-12-26, OD-045 Part 1):** the signature deadline under expiry or revocation is decided by D-237.
+- **Amendment (2026-12-26, OD-045 Part 2):** a published opportunity and an active competition of an organizer whose identity verification is revoked are decided by D-238.
+- **Amendment (2026-12-26, OD-047 Part 1):** contract signing and the signature deadline of a restricted organizer are decided by D-240.
+- **Amendment (2026-12-26, OD-047 Part 3):** during an identity freeze, affected deadlines of unrestricted participants are paused (D-242).
+
+#### D-230 — Identity and opportunity notification policy
+
+- **Decision:**
+  1. Default passport expiry reminders: 180, 90, 30 and 7 days before expiry and on the expiry date.
+  2. In-app, email and SMS, subject to approved channel activation; no live external delivery before authorized service activation.
+  3. Persian or English by the user's selected language, not nationality.
+  4. The Super Admin configures schedules, channels and bilingual templates in the Admin Panel without code changes or deployment.
+  5. Duplicates are prevented; reminders for a previous passport stop after verified renewal; sending, delivery status and failures are recorded.
+  6. The central notification infrastructure also serves identity status changes, remainder non-publication and maintenance cancellations.
+
+#### D-232 — Unreadable maintenance state and publication quota
+
+- **Decision:**
+  1. If the maintenance state cannot be reliably determined at the scheduled start, the competition is not activated and the opportunity is cancelled as platform-caused, with no organizer penalty and no cancellation quota deduction. It is never started automatically after recovery.
+  2. The organizer, affected users and responsible administrators are notified; the reason is recorded in the Audit Log; the organizer may create a new independent opportunity.
+  3. The daily publication quota is restored for opportunities cancelled due to maintenance or verified platform failures, once per opportunity, with no carryover to later days.
+  4. Rules for organizer-caused cancellations are unchanged.
+- **Amendment (2026-12-26, OD-047 Part 2):** confirmed platform or administrative verification errors are added as a ground for restoring the publication quota; the once-only rule and no carryover stand (D-241).
+
+#### D-236 — Competition operating hours: confirmed requirements
+
+- **Decision:**
+  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
+  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
+  3. Planned Maintenance occurs outside the permitted competition operating hours.
+- **Decision, operating window (OD-044 Part 1, 2026-12-26):**
+  4. The entire competition, from start to end, fits within the permitted operating window of a single `Asia/Tehran` calendar day.
+  5. Competitions do not extend into the following day.
+  6. The maximum competition duration respects both the existing duration limits and the configured daily operating window.
+  7. Start and end times are validated when the opportunity is created.
+  8. Clear validation errors are shown for an invalid schedule.
+  9. The same rules apply to auctions, tenders and automatic remainder competitions.
+  10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
+- **Decision, competition calendar (OD-044 Part 2, 2026-12-26):**
+  11. Competition operating hours are set independently for each day of the week.
+  12. Competitions can be disabled on individual weekdays.
+  13. Official holidays and custom closure dates are configurable using the Persian calendar.
+  14. Exceptional operating hours are configurable for specific dates.
+  15. Only the Super Admin has authority to configure them.
+  16. Configuration changes need no code change or redeployment.
+  17. All configuration changes are recorded in the Audit Log.
+  18. Competition closures do not disable unrelated platform activities.
+- **Revision, operating hours exception (OD-044, 2026-12-26):**
+  19. The configured competition operating hours are the default scheduling rule, not an absolute prohibition. Items 4 to 10 are read with this item.
+  20. An authorized Admin opportunity approver or the Super Admin may explicitly approve, through the Admin Panel, a competition outside the configured operating hours.
+  21. Before that approval the Admin Panel clearly displays the requested competition schedule and its deviation from the configured operating window.
+- **Decision, remainder scheduling approval (OD-044 Part 3, 2026-12-26):**
+  22. Approval of an opportunity accounts for both the original competition and its potential automatic remainder competition.
+  23. When Automatic Extension is enabled, the Admin Panel displays the projected start and end of the remainder competition, including any deviation from the configured operating hours.
+  24. The authorized approver's initial approval covers both schedules and their applicable operating-hour exceptions.
+  25. A remainder competition within the initially approved schedule and exception scope needs no additional administrative approval.
+  26. An approved remainder schedule is not moved into standard operating hours merely because it falls outside them. Maintenance, delivery schedule and other approved business constraints are preserved.
+- **Final approval of Part 3 (OD-044, 2026-12-26):**
+  27. The initial administrative approval covers both competition schedules, including explicitly approved operating-hour exceptions, and both projected schedules and their deviations are displayed (confirms items 22 to 25).
+  28. The approved schedules are preserved: no automatic rescheduling and no additional approval for the remainder competition.
+  29. Existing Maintenance, delivery schedule and other business constraints remain enforceable.
+  30. The approval and the exception scope are recorded in the Audit Log.
+- **Decision, changes of the operating hours (OD-044 Part 4, 2026-12-26):**
+  31. New operating hours apply to drafts, pending approvals and new opportunities.
+  32. Approved but unpublished opportunities are revalidated when their schedules conflict with the new configuration.
+  33. Published opportunities, active competitions and previously approved automatic remainder schedules are preserved.
+  34. Affected opportunities are shown to the Super Admin before a configuration change is saved.
+  35. A change of operating hours never automatically cancels, stops or reschedules a published opportunity.
+  36. Authorized scheduling exceptions are preserved; a changed schedule of an unpublished opportunity requires renewed approval.
+  37. Configuration versions and opportunity-specific exception records are retained.
+  38. Previous and new settings, effective dates and operator identity are audited.
+  39. Maintenance is planned around all previously approved competition schedules, including exceptions.
+- **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  41. The Super Admin specifies the expected Maintenance start and end times.
+  42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
+  43. Planned disruptive Maintenance is blocked when conflicts exist.
+  44. The earliest conflict-free Maintenance window is suggested.
+  45. Conflicts are revalidated immediately before activation.
+  46. Commercial deadlines are never shortened or extended automatically.
+  47. All checks, conflicts and actions are recorded in the Audit Log.
+  48. Emergency Maintenance remains subject to a separate owner-approved policy.
+- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens when the approved remainder schedule can no longer be met because allocation closes too late (D-158) or an enforceable constraint forbids it; the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
+
+#### D-237 — Signature deadline under identity restrictions
+
+- **Decision:**
+  1. Passport expiry: contract signing is blocked until the renewed passport is verified; the original signature deadline is preserved without extension; if it expires, the allocation is released and the existing reserve replacement process starts; no penalty or negative behavioral count applies for passport expiry.
+  2. Identity verification revocation: contract signing is blocked and authorized review and re-verification are required; the original deadline is not automatically extended; the allocation is held until legal review determines its disposition; reserve replacement and any penalties apply only according to the authorized review outcome and existing approved policies.
+  3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
+- **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
+- **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
+
+#### D-238 — Organizer identity verification revocation
+
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
+- **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
+
+#### D-240 — Organizer identity invalidity during contract signing
+
+- **Decision:**
+  1. Contract signing by the organizer is blocked upon passport expiry or identity verification revocation.
+  2. Original signature deadlines are preserved without automatic extension.
+  3. When a deadline expires, the unsigned contract is referred to authorized administrative review for passport expiry, or to legal review for identity revocation.
+  4. Unsigned contracts are not cancelled automatically.
+  5. No organizer penalty applies solely for passport expiry. Consequences of revocation depend on the authorized review outcome.
+  6. Winning participants are not penalized for the organizer's identity restriction.
+  7. Existing valid contracts are preserved without automatic invalidation.
+  8. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending; whether the ordinary missed-deadline rule applies to a winner who also has not signed; what applies when the restriction is lifted too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
+
+#### D-242 — Deadline preservation during a competition freeze
+
+- **Decision:**
+  1. The original competition end time is preserved without extension.
+  2. New offers, offer amendments and automatic bidding are blocked during the freeze.
+  3. Affected allocation acceptance, reserve response and contract signature deadlines of unrestricted participants are paused.
+  4. The exact remaining time is recorded when each affected deadline is paused.
+  5. After authorized clearance, eligible deadlines resume with their preserved remaining time.
+  6. Unrelated activities and deadlines are not paused.
+  7. Participants are not penalized for the organizer's identity restriction.
+  8. Preserved deadlines cannot be modified at administrative discretion.
+  9. Affected users are notified; freeze, clearance and deadline calculations are audited.
+- **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
+- **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
+- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240); whether the organizer has a signature deadline of its own, how long and from when (none is defined today, D-038, while D-240 acts on its expiry); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed.
