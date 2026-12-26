@@ -4239,5 +4239,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
   5. Automated tests use synthetic data.
   6. Provider readiness, implementation gaps and acceptance results are tracked separately.
+- **Open:** what happens to participants' real data after acceptance (D-197 item 3, D-207 item 3), and who decides the owner's own case.
+- **Reference:** item 3 applies the owner-data rule of `kyc-eligibility.md` 14.4 to every participant.
 - **Affected documents:** `kyc-eligibility.md`; this Decision Log.
 - **Effect:** Gives the live-test authorization of `kyc-eligibility.md` 14.4 for these participants on Test/Stage only. No check is bypassed and no result is recorded by this decision.
