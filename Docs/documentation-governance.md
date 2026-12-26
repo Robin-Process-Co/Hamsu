@@ -3345,7 +3345,8 @@ This section records explicit product-owner decisions that amend documentation a
 | Existing contracts | Remain valid | Not automatically invalidated; legal review where required |
 
   Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
-- **Open:** whether the ordinary consequence of a missed deadline applies while a pending signature is blocked; what happens to a held opportunity when its start time arrives or its competition is already running. No rule is to be assumed.
+- **Amendment (2026-12-26, OD-045 Part 1):** the signature deadline under expiry or revocation is decided by D-237.
+- **Open:** what happens to a held opportunity when its start time arrives or its competition is already running. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
@@ -3434,3 +3435,16 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** whether the whole competition or only its start must fall inside the hours; the hours themselves (no value is approved and none is to be assumed); the automatic remainder; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Effect:** Approves requirements. Implements and activates nothing.
+
+### D-237 — Signature deadline under identity restrictions
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-045, Part 1); Part 2 stays open
+- **Approver:** Product owner (explicit instruction "OD-045 — Part 1: Signature Deadline Under Identity Restrictions")
+- **Decision:**
+  1. Passport expiry: contract signing is blocked until the renewed passport is verified; the original signature deadline is preserved without extension; if it expires, the allocation is released and the existing reserve replacement process starts; no penalty or negative behavioral count applies for passport expiry.
+  2. Identity verification revocation: contract signing is blocked and authorized review and re-verification are required; the original deadline is not automatically extended; the allocation is held until legal review determines its disposition; reserve replacement and any penalties apply only according to the authorized review outcome and existing approved policies.
+  3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Open:** OD-045 Part 2, a held published opportunity whose start time arrives or whose competition is already running (D-229). A missed deadline where the restricted signer is the organizer, who holds no allocation to release, is not stated. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
