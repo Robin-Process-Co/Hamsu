@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Development HTTPS for the canonical public hostnames.
-#   TLS_PROFILE=main  (default): https://app-hamsu.com/ (D-135)
-#   TLS_PROFILE=admin           : https://norvex407.site/ (Admin domain decision), via admin-public-tls-dev.sh
+# Development HTTPS for the public names of this environment.
+#   TLS_PROFILE=main  (default): the name in infra/nginx/main-public.env (D-135)
+#   TLS_PROFILE=admin           : the name in infra/nginx/admin-public.env (D-143), via admin-public-tls-dev.sh
 # check: DNS only. prepare: edge files, no certbot. issue: certificate after DNS matches.
+# ensure: nothing if the approved name has its certificate, server and settings; otherwise issue.
 # refresh: re-render the HTTP and HTTPS servers from the templates, for the canonical name only.
 # No other public name is ever rendered: retired and unknown names are refused by edge.conf.
 # A profile never touches the other plane's hostname, certificate, or containers.
@@ -183,7 +184,7 @@ lookup_failed() {
   esac
 }
 
-# Non-wildcard HTTP-01 decision for app-hamsu.com.
+# Non-wildcard HTTP-01 decision for the approved name.
 # issuewild does not authorize or restrict this name.
 # Results: absent, unrestricted, allow, deny, unresolved.
 # unresolved means authorization could not be confirmed.
@@ -781,6 +782,20 @@ issue_cert() {
   fi
 }
 
+# For a release, before it changes a service: a changed name gets its certificate, its servers and the
+# origin settings that the services and the frontend build take from .env. The files of the previous
+# name's certificate stay, but it is no longer served or renewed.
+ensure_https() {
+  tls_init
+  local key=PUBLIC_APP_URL
+  if [[ "$PLANE" == admin ]]; then key=ADMIN_PANEL_ORIGIN; fi
+  if https_is_live && grep -qxF "${key}=${ORIGIN}" "$ENV_FILE" 2>/dev/null; then
+    echo "${PLANE}_tls_ensure: already active ${MAIN_HOST}"
+    return 0
+  fi
+  issue_cert
+}
+
 # Re-renders both servers of the canonical name from the current templates. This is also the step
 # that drops a retired name from an earlier rendering. Backup, nginx -t and reload are verified;
 # any failure restores the previous files. No certificate, DNS or environment change.
@@ -810,9 +825,10 @@ main() {
     check) check_dns ;;
     prepare) prepare_edge ;;
     issue) issue_cert ;;
+    ensure) ensure_https ;;
     refresh) refresh_https ;;
     *)
-      echo "usage: $0 {check|prepare|issue|refresh}" >&2
+      echo "usage: $0 {check|prepare|issue|ensure|refresh}" >&2
       return 1
       ;;
   esac

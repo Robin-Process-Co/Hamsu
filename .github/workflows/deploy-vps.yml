@@ -270,6 +270,10 @@ jobs:
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
             # The src directories hold exactly the files of this revision before an image is built from them.
             python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
+            # The public names of this environment, before anything is built or changed: a changed name gets
+            # its certificate and origin settings here, and a name that does not point here stops the release.
+            bash infra/scripts/main-public-tls-dev.sh ensure </dev/null
+            bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
             for service in identity-service opportunity-service notification-service audit-service config-service \

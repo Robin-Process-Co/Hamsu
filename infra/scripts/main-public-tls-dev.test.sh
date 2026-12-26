@@ -707,6 +707,48 @@ else
   fail "refresh without active HTTPS changes nothing"
 fi
 
+# A release after the public name changed: the earlier name is live, the approved one is not.
+moved_tree() {
+  refresh_tree
+  printf 'MAIN_PUBLIC_HOST=fr.app-hamsu.com\nMAIN_PUBLIC_IPV4=149.33.57.212\n' > "$WORK/infra/nginx/main-public.env"
+  printf 'server { server_name app-hamsu.com; }\n' > "$WORK/var/nginx/hamsu/main-http.conf"
+  printf 'KEEP=1\nPUBLIC_APP_URL=https://app-hamsu.com\n' > "$WORK/.env"
+  printf '17 3,15 * * * root /bin/bash certbot-renewal.sh renew app-hamsu.com \n' > "$WORK/cron"
+  certbot_issue() { ISSUES=$((ISSUES + 1)); mkdir -p "$CERT_LIVE"; printf 'c\n' > "$CERT_LIVE/fullchain.pem"; printf 'k\n' > "$CERT_LIVE/privkey.pem"; }
+}
+moved_tree
+ensure_https >/dev/null
+first="$ISSUES"
+ensure_https > "$WORK/ensure.out"
+if [[ "$first" -eq 1 && "$ISSUES" -eq 1 ]] && grep -q 'already active fr.app-hamsu.com' "$WORK/ensure.out" \
+  && grep -q 'server_name fr.app-hamsu.com;' "$WORK/var/nginx/hamsu/main-https.conf" \
+  && ! grep -qE 'server_name app-hamsu\.com;' "$WORK/var/nginx/hamsu/main-https.conf" "$WORK/var/nginx/hamsu/main-http.conf" \
+  && grep -qx 'PUBLIC_APP_URL=https://fr.app-hamsu.com' "$WORK/.env" && grep -qx 'KEEP=1' "$WORK/.env" \
+  && grep -qx 'OIDC_REDIRECT_URI=https://fr.app-hamsu.com/api/v1/auth/oidc/callback' "$WORK/.env" \
+  && grep -q 'renew fr.app-hamsu.com ' "$WORK/cron" && ! grep -q 'renew app-hamsu.com ' "$WORK/cron" \
+  && [[ -s "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem" ]]; then
+  pass "ensure moves to a changed name once, keeps the old certificate file and stops its renewal"
+else
+  fail "ensure moves to a changed name once, keeps the old certificate file and stops its renewal"
+fi
+moved_tree
+sed -i 's/^PUBLIC_APP_URL=.*/PUBLIC_APP_URL=https:\/\/fr.app-hamsu.com/' "$WORK/.env"
+DNS_MODE=ns2_wrong
+if (ensure_https) >/dev/null 2>&1; then rc=0; else rc=1; fi
+if [[ "$rc" -eq 1 ]] && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.conf"; then
+  pass "ensure changes nothing while the name does not point at this server"
+else
+  fail "ensure changes nothing while the name does not point at this server"
+fi
+# The workflow names must be ready before images are built (the frontend takes its origin at build time).
+workflow="$ROOT_DIR/.github/workflows/deploy-vps.yml"
+order="$(grep -nE 'main-public-tls-dev.sh ensure|admin-public-tls-dev.sh ensure|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
+if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build "$service"|# hold:begin' ]]; then
+  pass "a release settles both names before it builds or changes a service"
+else
+  fail "a release settles both names before it builds or changes a service"; printf '%s\n' "$order"
+fi
+
 # D-156: only the document upload route is raised; nothing raises the limit globally.
 tmpl="$ROOT_DIR/infra/nginx/main-https.conf.template"
 if [[ "$(grep -c 'client_max_body_size' "$tmpl")" -eq 2 ]] \

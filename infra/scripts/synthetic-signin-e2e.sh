@@ -15,7 +15,7 @@ set -euo pipefail
 
 IDC="${HAMSU_IDENTITY_CONTAINER:-hamsu-dev-identity-service-1}"
 PGC="${HAMSU_PG_MAIN_CONTAINER:-hamsu-dev-postgres-1}"
-ORIGIN="${HAMSU_PUBLIC_ORIGIN:-https://app-hamsu.com}"
+ORIGIN="${HAMSU_PUBLIC_ORIGIN:-$(sed -n 's/^PUBLIC_APP_URL=//p' "${HAMSU_ROOT:-/opt/hamsu}/.env" 2>/dev/null || true)}"
 NODE_IMAGE="node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 SINK=hamsu-synthetic-smtp-sink
 TAG=hamsu-synthetic-smtp-sink
@@ -35,6 +35,7 @@ remove_redirect() {
 }
 
 if [[ "${1:-}" == "--cleanup" ]]; then remove_redirect; exit 0; fi
+[[ -n "$ORIGIN" ]] || { echo "PUBLIC_APP_URL is not set" >&2; exit 2; }
 if [[ "${HAMSU_SYNTHETIC_E2E_CONFIRM:-}" != "1" ]]; then
   echo "Refusing to run. Set HAMSU_SYNTHETIC_E2E_CONFIRM=1 for an authorized synthetic sign-in check." >&2
   exit 2
