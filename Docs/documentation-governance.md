@@ -2495,6 +2495,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. `paid_at`, `confirmed_at` and `created_at` stay independent. `confirmed_at` is the service clock at the confirmation and is never stated by a caller. All are stored in UTC; Tehran business days are computed from the instant (D-166).
   5. A scheduled payment and an unfulfilled payment commitment are not completed payments: they cannot be confirmed and never enter settled volume.
 - **Explicitly unresolved (not settled here):** none.
+- **Technical determination TD-025 (MasterAgent, 2026-12-26):** no tolerance is added. The ledger admits no payment while `paid_at` is later than its trusted time. A confirmation that is consistent (`paid_at` not later than `confirmed_at`) but ahead of the ledger clock is not acknowledged and dropped: it is evaluated again under the existing retry and dead-letter policy and, if still ahead, kept in the dead letter with an alert. `paid_at` later than `confirmed_at` is rejected. Not built.
 - **Affected documents:** `fees-invoices-payment.md` §6, §7; `data-models.md` §5.4; `proposals/FEE-settlement-integration.md` part D; this Decision Log.
 - **Effect:** Makes the safeguard already in the ledger a binding rule. Activates nothing.
 
