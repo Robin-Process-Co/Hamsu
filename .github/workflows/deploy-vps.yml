@@ -151,6 +151,19 @@ jobs:
           test -s infra/keycloak/providers/hamsu-login-otp-1.0.0.jar
           sha256sum infra/keycloak/providers/hamsu-login-otp-1.0.0.jar
 
+      # The sync deletes nothing. With this list the host takes out the source files that the revision
+      # does not have. Written here and not by a script of the revision, which may be an older one.
+      - name: List the source files of this revision
+        env:
+          AUTHORIZED_SHA: ${{ needs.authorize.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # sources:begin
+          { echo "# ${AUTHORIZED_SHA}"
+            git ls-files -z -- 'services/*/src/*' 'packages/*/src/*' 'admin/src/*' 'frontend/src/*' | xargs -0 sha256sum
+          } > infra/release-sources.txt
+          # sources:end
+
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -237,6 +250,8 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            # An image is built from exactly the source files of this revision: others leave the host first.
+            python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
             for service in identity-service opportunity-service notification-service audit-service config-service \
