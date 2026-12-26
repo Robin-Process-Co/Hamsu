@@ -775,6 +775,8 @@ Provisional selection must not be presented as unconditional contract completion
 
 ### 14.2 Reservation Expiry
 
+**Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+
 If the provisionally selected participant does not provide the required confirmation or signature within the applicable period:
 
 - Its reservation expires under the applicable workflow.
@@ -786,6 +788,8 @@ Exceptions (approved, not yet implemented): a selected participant whose identit
 Default deadlines are set by D-038.
 
 ### 14.3 Reserve Replacement
+
+**Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 **Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
@@ -1205,7 +1209,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   38. Previous and new settings, effective dates and operator identity are audited.
   39. Maintenance is planned around all previously approved competition schedules, including exceptions.
 - **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines. (D-261: a paused deadline is not a conflict and does not resume during disruptive Maintenance.)
   41. The Super Admin specifies the expected Maintenance start and end times.
   42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
   43. Planned disruptive Maintenance is blocked when conflicts exist.
@@ -1262,7 +1266,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
+- **Open:** whether a reserve is invited after an approved release; how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1289,7 +1293,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   2. Both deadlines start simultaneously for the same contract.
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
-- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
+- **Open:** none; both points are decided by D-259.
 
 #### D-251 — Winner fee payment deadline
 
@@ -1351,3 +1355,60 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. Incompatible quantities are rejected by both the frontend and the backend.
   4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
   5. Quantities are never rounded automatically.
+
+#### D-258 — Winner release approval permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused to approve or reject release requests; Super Admin authority is preserved.
+  2. Every decision has a documented reason.
+  3. Existing conflict-of-interest and approval-count rules apply.
+  4. Upon approval the winner is released without penalty.
+  5. Winner and organizer are notified of the outcome.
+  6. This permission cancels no valid signed contract.
+  7. All administrative actions are audited.
+
+#### D-259 — Organizer signature deadline expiry
+
+- **Decision:**
+  1. When an organizer with no identity restriction misses the signature deadline, the unsigned contract is referred to authorized administrative review.
+  2. The contract is not cancelled and the deadline is not extended automatically.
+  3. The winner is not penalized; organizer consequences follow the cause and the approved business rules.
+  4. No reserve is activated until the review is resolved.
+  5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
+  6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
+- **Open:** what the review may decide (as for D-240).
+
+#### D-260 — Allocation confirmation deadline under organizer restriction
+
+- **Decision:**
+  1. When the organizer becomes identity-restricted, affected winners’ allocation confirmation deadlines are paused.
+  2. The allocation and the exact remaining confirmation time are preserved, and reserve activation is suspended.
+  3. Affected winners are not penalized.
+  4. The countdown resumes only after valid identity clearance and authorized continuation.
+  5. If the allocation process is permanently cancelled, affected deadlines are closed without penalty.
+  6. Affected users are notified and all transitions are audited.
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.
+
+#### TD-031 (with D-258 to D-261)
+
+- **Technical determination TD-031 (MasterAgent):**
+  - A paused deadline’s reservation is not a Maintenance conflict either (D-261 with D-236 item 40).
+  - Release requests are approved with the opportunity approval permission and rejected with its rejection counterpart; never automatically; no administrator decides a case in which their own organization is the organizer or the winner.
+  - A contract is valid and signed for D-258 item 6 once both parties have signed.
+  - Where winner and organizer both miss the same signature deadline, no reserve is invited until the review is resolved (D-259 item 4).
+  - Notices to a winner under D-259 and D-260 name neither the organizer nor the identity problem.
+  - A contract is new for D-259 item 6 when the winner confirms after the organizer deadline is activated.
+- **Open:** what happens to a winner who also missed the signature deadline; whether D-260 pauses an already invited reserve’s response deadline; whether a winner may confirm or decline during the pause; how a remainder waiting for a D-259 review relates to its schedule. No rule is to be assumed.

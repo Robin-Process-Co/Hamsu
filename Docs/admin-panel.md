@@ -1,6 +1,8 @@
 # Admin Panel and System Configuration
 
-Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
+
+Decisions D-258 and D-261 (approved, not yet implemented): release requests are decided with the opportunity approval permission and a reason; planned Maintenance is offered only outside competition operating windows without conflicts.
 
 ## Source, scope, and ownership
 
@@ -309,7 +311,7 @@ Provide authorized administration of electronic-signature providers, commitment 
 
 **Decision D-045:** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
 
-**Decision D-038:** Expose separately:
+**Decision D-038:** Expose separately: **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - **Initial selected-party response deadline** — documented default **24 hours** from selection notification; configurable globally or per category.
 - **Signature completion deadline** — documented default **24 hours** after the selected party’s acceptance/confirmation; configurable globally or per category.
 

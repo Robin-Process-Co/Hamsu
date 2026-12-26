@@ -970,6 +970,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-049):** the organizer has a signature deadline identical to the selected participant’s and starting with it (D-250).
 - **Effect:** Supplies numeric commitment deadline defaults with Admin override. Does not invent provider-outage extensions of these clocks or a separate organizer signature-duration default beyond independent organizer signing under D-017.
 
+- **Amendment (2026-12-26, OD-052):** the allocation confirmation deadline pauses while the organizer is identity-restricted (D-260).
+
 ### D-039 — Global automatic successive reserve invitation
 
 - **Date:** 2026-12-04
@@ -978,6 +980,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Reserve invitation is a system-wide platform governance policy, not a per-opportunity creation setting. On expiration of the response or signature deadline (Decision D-038) without fulfillment by the provisionally selected participant, the reserved allocation is automatically released and the platform immediately invites the next eligible highest-ranked backup/reserve according to pre-established ranking, without manual intervention and without blocking the workflow. Decision D-007’s per-opportunity/category `automatic` vs `human-approval-required` modes and blocked-until-configured default are superseded for MVP.
 - **Affected documents:** `commitment-contract-tracking.md` Section 7.1; `state-machines.md` Section 6.5; `competition-rules.md` reserve invitation; `admin-panel.md`; `rbac.md` Section 11.2; `notifications.md`; `fees-invoices-payment.md`; `implementation-readiness.md` IR-08; D-007 and D-038 log notes; this Decision Log.
 - **Effect:** Ensures continuous allocation progression after D-038 expiry. Does not authorize manual winner replacement or change ranking/feasibility ownership.
+
+- **Amendment (2026-12-26):** automatic reserve invitation is limited by D-248, D-259 and D-260.
 
 ### D-040 — Same Fixed fee parameters for organizer and participant
 
@@ -3599,7 +3603,7 @@ This section records explicit product-owner decisions that amend documentation a
   38. Previous and new settings, effective dates and operator identity are audited.
   39. Maintenance is planned around all previously approved competition schedules, including exceptions.
 - **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines. (D-261: a paused deadline is not a conflict and does not resume during disruptive Maintenance.)
   41. The Super Admin specifies the expected Maintenance start and end times.
   42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
   43. Planned disruptive Maintenance is blocked when conflicts exist.
@@ -3611,6 +3615,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens when the approved remainder schedule can no longer be met because allocation closes too late (D-158) or an enforceable constraint forbids it; the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-052):** planned Maintenance takes place outside competition operating windows; in item 40 a paused deadline is not a conflict (D-261).
 - **Effect:** Approves requirements. Implements and activates nothing.
 
 ### D-237 — Signature deadline under identity restrictions
@@ -3817,8 +3822,9 @@ This section records explicit product-owner decisions that amend documentation a
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
+- **Open:** whether a reserve is invited after an approved release; how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-052):** the release permission is decided by D-258, the confirmation deadline by D-260.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
 ### D-248 — Winner signature deadline during organizer identity review
@@ -3859,8 +3865,9 @@ This section records explicit product-owner decisions that amend documentation a
   2. Both deadlines start simultaneously for the same contract.
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
-- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
+- **Open:** none; both points are decided by D-259.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-052):** decided by D-259.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
 ### D-251 — Winner fee payment deadline
@@ -3967,3 +3974,77 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md`; this Decision Log.
 - **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Extends D-235 and D-244 to the moment of entry. Implementation is tracked with REQ-20261225-246.
+
+### D-258 — Winner release approval permission
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-052, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-052 — Part 2")
+- **Decision:**
+  1. The existing opportunity approval permission is reused to approve or reject release requests; Super Admin authority is preserved.
+  2. Every decision has a documented reason.
+  3. Existing conflict-of-interest and approval-count rules apply.
+  4. Upon approval the winner is released without penalty.
+  5. Winner and organizer are notified of the outcome.
+  6. This permission cancels no valid signed contract.
+  7. All administrative actions are audited.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `rbac.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-259 — Organizer signature deadline expiry
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-052, Part 3)
+- **Approver:** Product owner (explicit instruction "OD-052 — Part 3")
+- **Decision:**
+  1. When an organizer with no identity restriction misses the signature deadline, the unsigned contract is referred to authorized administrative review.
+  2. The contract is not cancelled and the deadline is not extended automatically.
+  3. The winner is not penalized; organizer consequences follow the cause and the approved business rules.
+  4. No reserve is activated until the review is resolved.
+  5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
+  6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
+- **Open:** what the review may decide (as for D-240).
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-260 — Allocation confirmation deadline under organizer restriction
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-052, Part 4)
+- **Approver:** Product owner (explicit instruction "OD-052 — Part 4")
+- **Decision:**
+  1. When the organizer becomes identity-restricted, affected winners’ allocation confirmation deadlines are paused.
+  2. The allocation and the exact remaining confirmation time are preserved, and reserve activation is suspended.
+  3. Affected winners are not penalized.
+  4. The countdown resumes only after valid identity clearance and authorized continuation.
+  5. If the allocation process is permanently cancelled, affected deadlines are closed without penalty.
+  6. Affected users are notified and all transitions are audited.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-261 — Planned Maintenance outside competition operating windows
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-052, Part 5)
+- **Approver:** Product owner (explicit instruction "OD-052 — Part 5")
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.
+- **Technical determination TD-031 (MasterAgent):**
+  - A paused deadline’s reservation is not a Maintenance conflict either (D-261 with D-236 item 40).
+  - Release requests are approved with the opportunity approval permission and rejected with its rejection counterpart; never automatically; no administrator decides a case in which their own organization is the organizer or the winner.
+  - A contract is valid and signed for D-258 item 6 once both parties have signed.
+  - Where winner and organizer both miss the same signature deadline, no reserve is invited until the review is resolved (D-259 item 4).
+  - Notices to a winner under D-259 and D-260 name neither the organizer nor the identity problem.
+  - A contract is new for D-259 item 6 when the winner confirms after the organizer deadline is activated.
+- **Open:** what happens to a winner who also missed the signature deadline; whether D-260 pauses an already invited reserve’s response deadline; whether a winner may confirm or decline during the pause; how a remainder waiting for a D-259 review relates to its schedule. No rule is to be assumed.
+- **Affected documents:** `architecture.md`; `competition-rules.md`; `operations-runbooks.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
