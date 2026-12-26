@@ -27,7 +27,6 @@ x-required:
   - ${OIDC_REDIRECT_URI:?}
   - ${ADMIN_PANEL_ORIGIN:?}
   - ${ADMIN_PUBLIC_HOST:?}
-  - ${ADMIN_OIDC_ISSUER:?}
 
 x-production-mode: &production-mode
   environment:

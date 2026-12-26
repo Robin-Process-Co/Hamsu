@@ -4,8 +4,8 @@
 Usage: docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml -f docker-compose.stage.yml \
          [-f docker-compose.prod.yml] --profile '*' config --format json | check-release-compose.py stage|prod
 
-It finds a missing overlay file, a development mode or default that is left, and a public address
-without HTTPS. Only names are printed, never a value: the input holds credentials.
+It finds a missing overlay file, a development mode or default that is left, a public address
+without HTTPS, and another address for the Admin identity server than the internal one. Only names are printed, never a value: the input holds credentials.
 """
 import json
 import re
@@ -16,9 +16,18 @@ APPLICATION = ("identity-service", "opportunity-service", "competition-service",
 # Placeholders that this repository publishes.
 PLACEHOLDER = re.compile(r"change[-_]?me|(?:^|[:=/@ ])(?:dev|test|local)[-_][a-z]", re.IGNORECASE)
 PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KEYCLOAK_ISSUER", "OIDC_REDIRECT_URI",
-                               "ADMIN_PANEL_ORIGIN", "ADMIN_OIDC_ISSUER", "CORS_ORIGINS"),
-          "admin-panel": ("ADMIN_PANEL_ORIGIN", "ADMIN_OIDC_ISSUER"),
+                               "ADMIN_PANEL_ORIGIN", "CORS_ORIGINS"),
+          "admin-panel": ("ADMIN_PANEL_ORIGIN",),
           "frontend": ("NEXT_PUBLIC_API_BASE_URL",)}
+
+# The Admin identity server is internal only (D-055). The panel derives its token address from the issuer
+# and the services compare the issuer exactly, so any other value leaves every Admin command refused.
+ADMIN_IDP = "http://keycloak-admin:8080"
+ADMIN_ISSUER = f"{ADMIN_IDP}/realms/hamsu-admin"
+INTERNAL = {**{(name, "ADMIN_OIDC_ISSUER"): ADMIN_ISSUER for name in
+               ("identity-service", "opportunity-service", "competition-service", "config-service", "admin-panel")},
+            ("admin-panel", "ADMIN_IDP_URL"): ADMIN_IDP,
+            ("admin-panel", "ADMIN_OIDC_JWKS_URL"): f"{ADMIN_ISSUER}/protocol/openid-connect/certs"}
 
 
 def problems(services: dict, target: str) -> list[str]:
@@ -48,6 +57,9 @@ def problems(services: dict, target: str) -> list[str]:
             addresses = (environment(name).get(key) or "").split(",")
             if not all(re.match(r"https://(?!localhost|127\.)[^/]", address.strip()) for address in addresses):
                 found.append(f"{name}: {key} is not an HTTPS address")
+    for (name, key), address in INTERNAL.items():
+        if environment(name).get(key) != address:
+            found.append(f"{name}: {key} is not the internal address of the Admin identity server")
     for name, service in services.items():
         for key, value in environment(name).items():
             if PLACEHOLDER.search(str(value or "")):
