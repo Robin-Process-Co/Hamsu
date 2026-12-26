@@ -88,6 +88,8 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Signature completion deadline
 
+**D-250 (approved, not yet implemented):** the organizer has the same initial signature deadline as the selected participant, starting at the same moment. **D-247 to D-249:** while the organizer is identity-restricted the winner stays bound, the allocation is preserved, the winner’s deadline is paused and may be released only on an approved request.
+
 - **Documented default:** **24 hours** following the selected party’s **acceptance/confirmation** of the allocation, for completing and submitting the required commitment agreement / contract signature.
 - **Fully configurable** in the Admin Panel (globally or per category) prior to competition launch.
 - The organizer’s signature obligations remain independent under Section 5; this deadline governs the selected participant’s signature-completion window after their acceptance/confirmation unless a later rule defines a separate organizer clock.

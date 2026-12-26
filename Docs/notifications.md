@@ -2,6 +2,8 @@
 
 Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
 
+Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner share the signature deadline; under an organizer identity restriction the winner’s deadline pauses, the allocation is preserved, no reserve is activated and release is by approved request; notify and audit every transition.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the notification provisions on page 7 and the notice-and-appeal provisions on page 6.

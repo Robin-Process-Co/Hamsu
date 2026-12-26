@@ -1253,3 +1253,40 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
 - **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
 - **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
+
+#### D-247 — Winner commitment during organizer identity review
+
+- **Decision:**
+  1. The winner remains bound while the unsigned contract is under administrative or legal review because of the organizer’s identity restriction.
+  2. The allocation is preserved during the review.
+  3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
+  4. The request, decision, reason and outcome are recorded in the audit history.
+  5. Existing valid signed contracts are preserved.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release. No rule is to be assumed.
+
+#### D-248 — Winner signature deadline during organizer identity review
+
+- **Decision:**
+  1. The winner’s allocation is preserved if their signature deadline expires during the organizer’s identity review.
+  2. The allocation is not released automatically and reserve participants are not activated.
+  3. The winner is not penalized.
+  4. The subsequent action follows the authorized review outcome and approved business rules.
+
+#### D-249 — Pausing winner signature deadlines
+
+- **Decision:**
+  1. Affected winner signature deadlines are paused when the organizer becomes identity-restricted during the signing stage, even when no competition is frozen.
+  2. The exact remaining time is preserved; a deadline is never reset to its original duration.
+  3. The countdown resumes only after valid identity clearance and authorized continuation.
+  4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
+  5. Unrelated contracts and opportunities are unaffected.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a review continuing without a pause in force). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ.
+
+#### D-250 — Organizer signature deadline
+
+- **Decision:**
+  1. The organizer and the winner have identical initial contract signature deadlines.
+  2. Both deadlines start simultaneously for the same contract.
+  3. The existing configurable signature duration is used.
+  4. Previously approved identity restriction and deadline pause rules apply where applicable.
+- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
