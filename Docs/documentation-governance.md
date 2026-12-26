@@ -3455,6 +3455,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-045 Part 1):** the signature deadline under expiry or revocation is decided by D-237.
 - **Amendment (2026-12-26, OD-045 Part 2):** a published opportunity and an active competition of an organizer whose identity verification is revoked are decided by D-238.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 1):** contract signing and the signature deadline of a restricted organizer are decided by D-240.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
 ### D-230 — Identity and opportunity notification policy
@@ -3606,7 +3607,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. Identity verification revocation: contract signing is blocked and authorized review and re-verification are required; the original deadline is not automatically extended; the allocation is held until legal review determines its disposition; reserve replacement and any penalties apply only according to the authorized review outcome and existing approved policies.
   3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
 - **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
-- **Open:** a missed signature deadline where the restricted signer is the organizer, who holds no allocation to release. No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
 
@@ -3628,6 +3629,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Scope:** identity verification revocation, not ordinary passport expiry.
 - **Open:** the publication quota and any organizer consequence of a cancellation under item 2; whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
 - **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
 
 ### D-239 — Identity verification states: Verified, Expired, Revoked
@@ -3645,3 +3647,21 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
 - **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `admin-panel.md`; this Decision Log.
 - **Effect:** Names the states of the existing policies and adds erroneous verification as a stated ground of revocation. Nothing is implemented or activated.
+
+### D-240 — Organizer identity invalidity during contract signing
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 1: Organizer Identity Invalidity During Contract Signing")
+- **Decision:**
+  1. Contract signing by the organizer is blocked upon passport expiry or identity verification revocation.
+  2. Original signature deadlines are preserved without automatic extension.
+  3. When a deadline expires, the unsigned contract is referred to authorized administrative review for passport expiry, or to legal review for identity revocation.
+  4. Unsigned contracts are not cancelled automatically.
+  5. No organizer penalty applies solely for passport expiry. Consequences of revocation depend on the authorized review outcome.
+  6. Winning participants are not penalized for the organizer's identity restriction.
+  7. Existing valid contracts are preserved without automatic invalidation.
+  8. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Reconciles D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
