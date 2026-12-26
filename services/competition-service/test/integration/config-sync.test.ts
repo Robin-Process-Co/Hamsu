@@ -40,11 +40,15 @@ function fakeSource(initial: ConfigSnapshot | null) {
 const model = async () =>
   Object.fromEntries((await query<{ setting_key: string; value: unknown; config_version_id: string }>("SELECT setting_key, value, config_version_id FROM config_local_read_model ORDER BY setting_key")).map((r) => [r.setting_key, [r.value, r.config_version_id]]));
 
-test("config sync: nothing published leaves the model empty and required settings unavailable", async () => {
+test("config sync: nothing published leaves the model empty and required settings unavailable, and the service stays blocked (D-157)", async () => {
   await resetConfigSync();
   fakeSource(null);
-  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "unchanged", versionNo: 0 });
-  assert.equal((await syncState()).appliedVersionNo, 0);
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "nothing_published", versionNo: 0 });
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "nothing_published", versionNo: 0 });
+  // Reaching a source with no version is not a synchronization: no time of success, so the gate stays closed.
+  const state = await syncState();
+  assert.deepEqual([state.appliedVersionNo, state.lastSyncedAt, state.lastError, state.lastAttemptAt !== null], [0, null, "nothing_published", true]);
+  assert.equal(stalenessOf(await syncAgeSeconds()), "blocked");
   assert.equal(await readConfig(A), null);
   await assert.rejects(requireConfig(A), (e: { code?: string; getStatus?: () => number }) => e.code === "CONFIGURATION_UNAVAILABLE" && e.getStatus?.() === 503);
 });

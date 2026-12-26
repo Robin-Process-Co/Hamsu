@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-service, competition-service and config-service (D-084).
+# Development Flyway migrations for opportunity-service, competition-service, config-service and contract-service (D-084).
 # Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
@@ -27,7 +27,7 @@ NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
 ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition config)
+SERVICES=(opportunity competition config contract)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
@@ -94,7 +94,8 @@ for service in "${SERVICES[@]}"; do
   fi
   # V8 binds fee conditions at publication and never afterwards, and the first synchronization
   # replaces hand-placed settings. Existing rows need a decision of the owner first.
-  if [[ "$service" != config && "$before" -ge 2 && "$before" -lt 8 ]]; then
+  # Only the two consumers have these tables; config and contract do not.
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 2 && "$before" -lt 8 ]]; then
     case "$service" in
       opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
       competition) published="SELECT count(*) FROM competition_opportunity" ;;
@@ -104,9 +105,19 @@ for service in "${SERVICES[@]}"; do
     log "service=${service} settings_rows=${settings} published_rows=${published}"
     [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
   fi
+  # competition V10 numbers no existing invoice and stops on one (D-180). Checked here, so that it
+  # stops before any database is migrated, not after the others were.
+  if [[ "$service" == "competition" && "$before" -lt 10 && -f "$ROOT/services/competition-service/flyway/sql/V10__invoice_number.sql" ]]; then
+    if [[ "$(psql_main -d competition -c "SELECT to_regclass('public.invoice') IS NOT NULL")" == "t" ]]; then
+      invoices="$(psql_main -d competition -c "SELECT count(*) FROM invoice")"
+      [[ "$invoices" == "0" ]] || fail "competition: ${invoices} invoice(s) exist; V10 numbers no existing invoice. Nothing was migrated; a historical-numbering assessment and owner approval are needed"
+      log "service=competition invoices=0 v10_gate=ok"
+    fi
+  fi
   # From V8 on, a published record always carries its fee conditions (D-155). One without them
   # can never be activated, offered on or allocated, so it stops the release for a decision.
-  if [[ "$service" != config && "$before" -ge 8 ]]; then
+  # Only the two consumers have such records; config and contract do not.
+  if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 8 ]]; then
     case "$service" in
       opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;
       competition) unbound="SELECT count(*) FROM competition_opportunity WHERE fee_conditions IS NULL" ;;

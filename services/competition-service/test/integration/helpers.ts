@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { onOpportunityPublished } from "../../src/competition/events";
 import type { Clock, ClockFn } from "../../src/competition/store";
-import { query } from "../../src/infra/db";
+import { query, withTransaction, type Db } from "../../src/infra/db";
 import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
 import type { Job } from "../../src/infra/jobs";
 
@@ -40,12 +40,18 @@ const directIdentity: IdentityPort = {
  */
 export async function resetDb(): Promise<void> {
   setIdentityPort(directIdentity);
-  await query(
+  // Financial tables refuse TRUNCATE (V11). Only the test database is emptied, by its superuser,
+  // with triggers set aside for this one transaction.
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query(
     `TRUNCATE invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
-              competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model
+              competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model,
+              party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
-  );
+    );
+  });
   await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");
   await query("ALTER SEQUENCE autobid_queue_entry_seq RESTART WITH 1");
   await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
@@ -146,4 +152,22 @@ export async function events(type: string, aggregateId?: string): Promise<Array<
     [type, aggregateId ?? null],
   );
   return rows.map((r) => r.payload);
+}
+
+/** Last number taken in a Solar Hijri year; 0 when the year has no counter row yet. */
+export async function counterOf(year: number): Promise<bigint> {
+  const rows = await query<{ last_value: string }>("SELECT last_value::text FROM invoice_number_counter WHERE solar_year = $1", [year]);
+  return BigInt(rows[0]?.last_value ?? "0");
+}
+
+/**
+ * Takes the next number the way issuance does, inside the caller's transaction. A number can
+ * only be committed together with the invoice that carries it (Decision D-180), so a test that
+ * inserts an invoice row directly takes the number and inserts in one transaction.
+ */
+export async function freshNumber(db: Db, year = 1405): Promise<[number, string]> {
+  const rows = await query<{ last_value: string }>(
+    `INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 1)
+     ON CONFLICT (solar_year) DO UPDATE SET last_value = invoice_number_counter.last_value + 1 RETURNING last_value::text`, [year], db);
+  return [year, rows[0].last_value];
 }

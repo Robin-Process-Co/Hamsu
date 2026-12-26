@@ -6,13 +6,14 @@ import {
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { onOpportunityCancelled } from "../../src/competition/events";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
-import { listAllocations, listMyInvoices } from "../../src/competition/queries";
+import { listMyInvoices } from "../../src/competition/invoice-reads";
+import { listAllocations } from "../../src/competition/queries";
 import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
-import { query } from "../../src/infra/db";
+import { query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, BOUND_VERSION_ID, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, BOUND_VERSION_ID, count, DEFAULT_CONFIG, END, events, feeConditions, freshNumber, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -92,12 +93,14 @@ test("end of competition is applied once: a repeated end job changes nothing", a
   assert.equal(await count("invoice"), 2);
   assert.equal(await count("competition_closure_record"), 1);
   await assert.rejects(
-    query(
+    withTransaction(async (db) => db.query(
       `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount,
-                            fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+                            fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
+                            number_year, number_seq)
        SELECT gen_random_uuid(), allocation_id, liable_party_id, liable_side, opportunity_id, 1, 1, 1, 'fixed',
-              gen_random_uuid(), 'issued', clock_timestamp(), clock_timestamp() FROM invoice LIMIT 1`,
-    ),
+              gen_random_uuid(), 'issued', issued_at, issued_at, $1, $2 FROM invoice LIMIT 1`,
+      await freshNumber(db),
+    )),
     /duplicate key/,
   );
 });
@@ -158,19 +161,19 @@ test("indivisible: the whole quantity goes to rank one; tender ranks the lowest 
   assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[1].partyId, "100"]]);
 });
 
-test("bound Tiered tariff holds the allocation; Fixed is never substituted, even after configuration changes (D-155, D-159)", async () => {
+test("bound Tiered tariff without an approved ledger history holds the allocation; Fixed is never substituted (D-155, D-159, D-169)", async () => {
   const c = await competition({ fee_conditions: feeConditions({ tariffModel: "tiered", fixedPercent: null, tieredWindowDays: 30, tieredSchedule: [{ upTo: "1000", percent: "1.0" }, { upTo: null, percent: "0.5" }] }) }, [["1300", "60"]]);
   await end(c.opportunityId);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
-  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_tariff_inputs_unavailable"]);
+  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_ledger_history_incomplete"]);
   assert.equal(await count("competition_closure_record"), 1); // results are preserved
 
   // A later Fixed configuration does not release an opportunity whose bound model is Tiered.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" });
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, c.opportunityId), "w1", at(END + 60_000));
   assert.equal(await count("allocation"), 0);
-  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_tariff_inputs_unavailable");
+  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_ledger_history_incomplete");
 });
 
 test("indivisible: automatic bidding changes the price only and a reserve is invited for the whole quantity (§2.3, §5.5A, D-039)", async () => {
@@ -437,12 +440,13 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   assert.deepEqual(seen.map((a) => (syncAlertPayload(a) as Record<string, unknown>).restriction_active), [false, false]);
 
   // A second invoice for the same allocation and side cannot be stored, and the end job cannot run twice.
-  await assert.rejects(query(
+  await assert.rejects(withTransaction(async (db) => db.query(
     `INSERT INTO invoice (invoice_id, allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
-                          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+                          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
+                          number_year, number_seq)
      SELECT gen_random_uuid(), allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
-            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', clock_timestamp(), clock_timestamp()
-       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id]), /duplicate key/);
+            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', issued_at, issued_at, $2, $3
+       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id, ...(await freshNumber(db))])), /duplicate key/);
   await assert.rejects(lease(END_JOB, c.opportunityId), /no pending/);
 
   // Recovery brings a newer version with other fee conditions. Nothing issued is recalculated,

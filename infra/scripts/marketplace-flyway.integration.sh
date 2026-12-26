@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # marketplace-flyway-dev.sh and the synchronization check of postdeploy-verify.sh against a real
 # PostgreSQL that starts at the versions of the release before (opportunity 6, competition 6,
-# config 1). CI or an isolated Linux host. Everything is disposable.
+# config 1, contract: assumed to be an empty database without Flyway history). CI or an isolated Linux host. Everything is disposable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -22,9 +22,18 @@ docker run -d --name "$P-postgres" --network "$P" --network-alias postgres -e PO
 for _ in $(seq 1 60); do docker exec "$P-postgres" psql -h 127.0.0.1 -U hamsu -d hamsu -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
 
 db() { docker exec -i "$P-postgres" psql -U hamsu -v ON_ERROR_STOP=1 -qAt -d "$@"; }
-versions() { for d in opportunity competition config; do db $d -c "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success"; done | xargs; }
-# Puts the three databases back to the state of the release before.
-reset() { local d; for d in opportunity competition config; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
+DATABASES="opportunity competition config contract"
+# 0 for a database that has no Flyway history yet.
+versions() {
+  local d
+  for d in $DATABASES; do
+    if [[ "$(db $d -c "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL")" == t ]]; then
+      db $d -c "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success"
+    else echo 0; fi
+  done | xargs
+}
+# Puts the four databases back to the state of the release before.
+reset() { local d; for d in $DATABASES; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
 
 # The script talks to Compose only for PostgreSQL; any other service answers "yes".
 printf '%s\n' '#!/usr/bin/env bash' 'shift 2; service="$1"; shift' \
@@ -45,6 +54,9 @@ for entry in opportunity:6 competition:6 config:1; do
   docker run --rm --network "$P" -e FLYWAY_PASSWORD -v "$ROOT/services/$d-service/flyway/sql:/flyway/sql:ro" "$BASE" \
     -url="jdbc:postgresql://postgres:5432/before_$d" -user=hamsu -locations=filesystem:/flyway/sql -target="${entry#*:}" migrate >/dev/null
 done
+# Assumed start state, to be confirmed by the read-only check on the host: the contract database exists and is
+# empty, without Flyway history. Not covered here: a contract database already at V1, and a missing one.
+db hamsu -c "CREATE DATABASE before_contract"
 db hamsu -c "CREATE DATABASE identity"
 db identity -c "CREATE TABLE operator_token_use (jti TEXT)"
 
@@ -60,21 +72,33 @@ for entry in "opportunity|a setting placed by hand|$setting" "opportunity|a publ
   reset
   db "$d" -c "$sql"
   check "$d: $what stops the release" "stop yes" "$(migrate) $(says "$d: rows from before V8 need an owner decision")"
-  check "$d: $what: nothing was migrated" "6 6 1" "$(versions)"
+  check "$d: $what: nothing was migrated" "6 6 1 0" "$(versions)"
 done
+
+# competition V10 numbers no existing invoice (D-180): one invoice stops the release before any database is migrated.
+reset
+db competition -c "SET session_replication_role = replica; INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+  VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'organizer', gen_random_uuid(), 1000, 10, 1, 'fixed', gen_random_uuid(), 'issued', now(), now())"
+check "competition: an existing invoice stops the release" "stop yes" "$(migrate) $(says "V10 numbers no existing invoice")"
+check "competition: an existing invoice: nothing was migrated" "6 6 1 0" "$(versions)"
+reset
+db hamsu -c "DROP DATABASE contract" -c "CREATE DATABASE contract"
+db contract -c "CREATE TABLE unknown_origin (id INT)"
+check "contract: objects without history stop the release" "stop yes" "$(migrate) $(says 'contract: 1 objects without Flyway history')"
+check "contract: objects without history: nothing was migrated" "6 6 1 0" "$(versions)"
 
 reset
 db config -c "UPDATE flyway_schema_history SET checksum = 1 WHERE version = '1'"
-check "a changed history stops the release" "stop 6 6 1" "$(migrate) $(versions)"
+check "a changed history stops the release" "stop 6 6 1 0" "$(migrate) $(versions)"
 reset
 db hamsu -c "DROP DATABASE config" -c "CREATE DATABASE config"
 db config -c "CREATE TABLE unknown_origin (id INT)"
 check "objects without history stop the release" "stop yes" "$(migrate) $(says 'objects without Flyway history')"
 
 reset
-check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
-check "the check migrates nothing" "6 6 1" "$(versions)"
-latest=$(for d in opportunity competition config; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
+check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+check "the check migrates nothing" "6 6 1 0" "$(versions)"
+latest=$(for d in $DATABASES; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
 check "the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
 # Trading parties (D-172): a record from before them stops the release, a draft too; later ones do not.
 draft="${opportunity/\'Published\'/\'Draft\'}"
@@ -87,6 +111,25 @@ check "with trading parties the same draft does not stop it" pass "$(migrate --c
 db opportunity -c "$setting"
 check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) $(versions)"
 
+# The versions a server of the release before runs: 8/8/3 and an empty contract database, with a
+# competition that has an allocation and no invoice. Nothing may stop, and the records stay.
+for entry in opportunity:8 competition:8 config:3; do
+  d=${entry%:*}
+  db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d"
+  docker run --rm --network "$P" -e FLYWAY_PASSWORD -v "$ROOT/services/$d-service/flyway/sql:/flyway/sql:ro" "$BASE" \
+    -url="jdbc:postgresql://postgres:5432/$d" -user=hamsu -locations=filesystem:/flyway/sql -target="${entry#*:}" migrate >/dev/null
+done
+db hamsu -c "DROP DATABASE IF EXISTS contract" -c "CREATE DATABASE contract"
+bound="${competition/rule_version, phase,/rule_version, fee_conditions, fee_config_version_id, phase,}"
+bound="${bound/\'rules-1\', \'open\',/\'rules-1\', \'{\}\'::jsonb, gen_random_uuid(), \'open\',}"
+db competition -c "$bound" -c "SET session_replication_role = replica; INSERT INTO allocation (allocation_id, opportunity_id, offer_id, participant_party_id, accepted_quantity, unit_price, status, created_at, updated_at)
+  SELECT gen_random_uuid(), opportunity_id, gen_random_uuid(), gen_random_uuid(), 10, 1000, 'provisional', now(), now() FROM competition_opportunity"
+kept() { db competition -c "SELECT (SELECT count(*) FROM competition_opportunity) || ' ' || (SELECT count(*) FROM allocation) || ' ' || (SELECT count(*) FROM invoice)"; }
+check "from the deployed versions: the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+check "from the deployed versions: the check migrates nothing" "8 8 3 0" "$(versions)"
+check "from the deployed versions: the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+check "from the deployed versions: the competition and its allocation are kept, no invoice appears" "1 1 0" "$(kept)"
+
 # A password that changed in a release that was cut: .env is ahead of the file.
 echo not-the-password >"$WORK/older"; echo "POSTGRES_PASSWORD=$FLYWAY_PASSWORD" >"$WORK/env"
 check "with an older password file alone the release stops" stop "$(PASSWORD_FILE="$WORK/older" ENV_FILE="$WORK/none" migrate --check)"
@@ -98,7 +141,7 @@ for entry in "opportunity|opportunity|$opportunity" "competition|competition_opp
   db "$d" -c "$sql"
   check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
   db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
-  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=3')"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
 done
 
 # The final check of a deployment reads the synchronization state.
