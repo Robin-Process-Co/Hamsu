@@ -1,5 +1,7 @@
 # Audit Log and System Event Traceability
 
+Decision D-236 item 30 (approved, not yet implemented): an opportunity approval records the approved original and remainder schedules and the operating-hour exception scope.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.
