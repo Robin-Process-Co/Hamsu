@@ -10,6 +10,8 @@ Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner s
 
 Decisions D-251 to D-256 (approved, not yet implemented): deadline transitions, review outcomes, quota restoration and resumption approvals are audited.
 
+Decisions D-258 to D-260 (approved, not yet implemented): release decisions with reason, review outcomes and deadline transitions are audited.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.

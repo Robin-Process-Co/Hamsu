@@ -244,3 +244,14 @@ Evidence used:
 - `Docs v2.0.zip/glossary.md`, lines 1–99: actor, allocation, winner, reserve, and fee terminology.
 
 This reproduction does not claim cover-to-cover primary-source verification, a new corroborating review of `Final v4.9.pdf`, or verification of unreadable embedded equations in `Appex1 v4.9.docx`. No deadline, provider behavior, permission, or lifecycle transition is derived from those unverified materials.
+
+#### D-259 — Organizer signature deadline expiry
+
+- **Decision:**
+  1. When an organizer with no identity restriction misses the signature deadline, the unsigned contract is referred to authorized administrative review.
+  2. The contract is not cancelled and the deadline is not extended automatically.
+  3. The winner is not penalized; organizer consequences follow the cause and the approved business rules.
+  4. No reserve is activated until the review is resolved.
+  5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
+  6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
+- **Open:** what the review may decide (as for D-240).

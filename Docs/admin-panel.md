@@ -2,6 +2,8 @@
 
 Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
 
+Decisions D-258 and D-261 (approved, not yet implemented): release requests are decided with the opportunity approval permission and a reason; planned Maintenance is offered only outside competition operating windows without conflicts.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.

@@ -6,6 +6,8 @@ Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner s
 
 Decisions D-251, D-252 and D-254 (approved, not yet implemented): fee deadline pause and resume, review referrals and deadline closures are notified.
 
+Decisions D-258 to D-260 (approved, not yet implemented): release outcomes, organizer deadline referrals and confirmation deadline pauses are notified.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the notification provisions on page 7 and the notice-and-appeal provisions on page 6.

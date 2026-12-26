@@ -1243,3 +1243,13 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Resumption approval changes no offer price, quantity, ranking or the original end time.
 - **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
 
+#### D-258 — Winner release approval permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused to approve or reject release requests; Super Admin authority is preserved.
+  2. Every decision has a documented reason.
+  3. Existing conflict-of-interest and approval-count rules apply.
+  4. Upon approval the winner is released without penalty.
+  5. Winner and organizer are notified of the outcome.
+  6. This permission cancels no valid signed contract.
+  7. All administrative actions are audited.
