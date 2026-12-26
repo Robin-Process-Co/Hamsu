@@ -1205,7 +1205,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   38. Previous and new settings, effective dates and operator identity are audited.
   39. Maintenance is planned around all previously approved competition schedules, including exceptions.
 - **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines. (D-261: a paused deadline is not a conflict and does not resume during disruptive Maintenance.)
   41. The Super Admin specifies the expected Maintenance start and end times.
   42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
   43. Planned disruptive Maintenance is blocked when conflicts exist.

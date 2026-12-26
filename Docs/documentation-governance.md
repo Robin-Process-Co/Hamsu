@@ -970,6 +970,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-049):** the organizer has a signature deadline identical to the selected participant’s and starting with it (D-250).
 - **Effect:** Supplies numeric commitment deadline defaults with Admin override. Does not invent provider-outage extensions of these clocks or a separate organizer signature-duration default beyond independent organizer signing under D-017.
 
+- **Amendment (2026-12-26, OD-052):** the allocation confirmation deadline pauses while the organizer is identity-restricted (D-260).
+
 ### D-039 — Global automatic successive reserve invitation
 
 - **Date:** 2026-12-04
@@ -3599,7 +3601,7 @@ This section records explicit product-owner decisions that amend documentation a
   38. Previous and new settings, effective dates and operator identity are audited.
   39. Maintenance is planned around all previously approved competition schedules, including exceptions.
 - **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines. (D-261: a paused deadline is not a conflict and does not resume during disruptive Maintenance.)
   41. The Super Admin specifies the expected Maintenance start and end times.
   42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
   43. Planned disruptive Maintenance is blocked when conflicts exist.
