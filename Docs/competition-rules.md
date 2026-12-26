@@ -1342,3 +1342,12 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   4. If the competition is permanently cancelled, no winners are determined from preserved offers.
   5. All offer and competition history is preserved, including for cancelled competitions.
   6. Independent participant eligibility restrictions continue to apply.
+
+#### D-257 — Immediate quantity-step validation
+
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.

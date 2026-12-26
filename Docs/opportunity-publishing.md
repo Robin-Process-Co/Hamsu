@@ -517,3 +517,12 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   2. If that day has ended, the quota is neither restored nor carried forward, and no additional allowance is granted on later days.
   3. Approved restoration eligibility, penalty exemptions and audit requirements are preserved.
   4. Duplicate restoration is prevented.
+
+#### D-257 — Immediate quantity-step validation
+
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.

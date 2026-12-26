@@ -3949,3 +3949,17 @@ This section records explicit product-owner decisions that amend documentation a
   6. Independent participant eligibility restrictions continue to apply.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-257 — Immediate quantity-step validation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction with "OD-051 — Merge Authorization")
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.
+- **Affected documents:** `opportunity-publishing.md`; `competition-rules.md`; this Decision Log.
+- **Effect:** Extends D-235 and D-244 to the moment of entry. Implementation is tracked with REQ-20261225-246.
