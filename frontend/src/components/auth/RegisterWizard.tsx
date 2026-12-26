@@ -33,7 +33,7 @@ import { DateField } from "@/components/ui/DateField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
-import { legalEntityFieldErrors } from "@/lib/validation/legalEntity";
+import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
 type Step =
@@ -91,6 +91,7 @@ export function RegisterWizard() {
 
   const requiredLabel = t("common:required");
   const clockLocale = router.locale === "en" ? "en" : "fa";
+  const companyNoteKey = companyVerificationNoteKey(countryOfIncorporation);
   const allCountryOptions = useMemo(() => countryOptions(clockLocale), [clockLocale]);
   const foreignNationalityOptions = useMemo(() => countryOptions(clockLocale, ["IR"]), [clockLocale]);
 
@@ -735,7 +736,7 @@ export function RegisterWizard() {
                     helpText={t("auth:ceoNationalityHelp")}
                     error={fieldErrors.ceoNationality}
                   />
-                  <Alert tone="info">{t("auth:legalEntityLaterNote")}</Alert>
+                  {companyNoteKey ? <Alert tone="info">{t(companyNoteKey)}</Alert> : null}
                 </fieldset>
               </>
             ) : null}
