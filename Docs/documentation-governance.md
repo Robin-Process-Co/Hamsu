@@ -3628,7 +3628,7 @@ This section records explicit product-owner decisions that amend documentation a
   8. Participants are not penalized for disruption caused by the organizer's identity restriction.
   9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
 - **Scope:** identity verification revocation, not ordinary passport expiry.
-- **Open:** the publication quota and any organizer consequence of a cancellation under item 2; whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
+- **Open:** whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
 - **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
@@ -3682,5 +3682,6 @@ This section records explicit product-owner decisions that amend documentation a
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
+- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
 - **Affected documents:** `opportunity-publishing.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Reconciles D-232, D-238 and D-240. Approves policy. Nothing is implemented or activated.

@@ -2,6 +2,8 @@
 
 Decision D-236 item 30 (approved, not yet implemented): an opportunity approval records the approved original and remainder schedules and the operating-hour exception scope; changes of operating hours record previous and new settings, effective date and operator (item 38).
 
+Decision D-241 item 6 (approved, not yet implemented): cancellation causes, review outcomes, penalties and quota restoration are recorded.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.
