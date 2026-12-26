@@ -64,8 +64,8 @@ const SUPER = "00000000-0000-4000-8000-000000000001";
 const OPERATOR = "00000000-0000-4000-8000-000000000002";
 const session = (id) => ({ keycloakUserId: id });
 
-// Command boundaries with no approved Permission Catalog key (opportunity review, approval, rejection,
-// competition monitoring, offer invalidation) and internal command names: never permission keys.
+// Names whose function is not released (opportunity review, approval, rejection, competition monitoring),
+// the disabled offer invalidation (D-192) and internal command names: nobody can hold them.
 const UNAPPROVED_MARKETPLACE = [
   "opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor", "offer:invalidate",
   "opportunity.review", "competition.monitor", "offer.invalidate", "catalog.read", "marketplace:*",
@@ -101,16 +101,55 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     }
   }
   {
-    // Super Admin day-one defaults are preserved and imply no marketplace permission.
+    // D-189: the Super Admin holds every active registered key without a grant, and nothing else.
     const r = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] });
     for (const k of ["kyc:decide", "audit:view", "audit:export", "opportunity:cancel", "fx:resolve_hold",
       "organizer:clear_under_review", "organizer:reset_self_cancel_count", rbac.SMTP_MANAGE, rbac.FINNOTECH_MANAGE,
       rbac.REGISTRATION_EMAIL_DELIVERY_VIEW, rbac.IDENTITY_USERS_VIEW, rbac.IDENTITY_ORGANIZATIONS_VIEW,
       rbac.KYC_QUEUE_VIEW, rbac.KYC_PRELIMINARY_REVIEW]) {
-      assert.ok(r.permissions.includes(k), `super admin keeps day-one ${k}`);
+      assert.ok(r.permissions.includes(k), `super admin keeps ${k}`);
       assert.ok(rbac.isApprovedPermission(k), `${k} is in the approved catalog`);
     }
-    assert.ok(!r.permissions.some((k) => /^(catalog|opportunity_document|competition|offer|marketplace)[:.]/.test(k)), "no implicit marketplace permission");
+    // Written out on purpose: releasing a key must change this list too.
+    assert.deepStrictEqual([...r.permissions].sort(), [
+      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "config:approve", "config:manage",
+      "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
+      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel",
+      "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
+      "registration_email_delivery:view", "smtp:manage",
+    ], "exactly the active registered keys");
+    // Everybody else starts with nothing, whatever the registry holds.
+    assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
+    // Not released or disabled: closed for the Super Admin too, also when a row was stored.
+    for (const p of rbac.PERMISSION_REGISTRY.filter((x) => x.state !== "active")) {
+      for (const s of [false, true]) {
+        const stored = rbac.effectivePermissions({ isSuperAdminSingleton: s, grants: [{ grantId: "n", permissionKey: p.key }] });
+        assert.ok(!stored.permissions.includes(p.key), `${p.key} is held by nobody (super admin: ${s})`);
+        assert.deepStrictEqual(stored.ineffective, [{ grantId: "n", category: p.state }]);
+      }
+      assert.ok(!rbac.hasGrantInterface(p.key), `${p.key} cannot be granted`);
+    }
+  }
+  {
+    // The registry itself: one row per key, well-formed, with a decision; exclusive keys stay exclusive.
+    const rows = rbac.PERMISSION_REGISTRY;
+    assert.strictEqual(new Set(rows.map((p) => p.key)).size, rows.length, "one row per key");
+    for (const p of rows) {
+      assert.match(p.decision, /^D-\d{3}(, D-\d{3})*$/, p.key);
+      assert.notStrictEqual(rbac.classifyPermission(p.key), "unknown", `${p.key} has the shape of a key`);
+      if (p.grantPage) assert.ok(p.state === "active" && p.holder === "delegable", `${p.key} may be granted`);
+    }
+    const row = (key) => rows.find((p) => p.key === key);
+    for (const key of ["fx:resolve_hold", "system:maintenance", "financial:invoice_issuance", "system_monitoring:configure"]) {
+      assert.strictEqual(row(key).holder, "super_admin", `${key} is exclusive to the Super Admin`);
+      assert.ok(!rbac.explicitGrantAllowed(key), key);
+    }
+    assert.strictEqual(row("offer:invalidate").state, "disabled", "D-192");
+    // Releasing an exclusive function gives it to the Super Admin only.
+    const released = { ...rbac.PERMISSION_CATALOG, awaiting: [], restricted: ["fx:resolve_hold", "system:maintenance"] };
+    const grants = [{ grantId: "x", permissionKey: "system:maintenance" }];
+    assert.ok(rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [], catalog: released }).permissions.includes("system:maintenance"));
+    assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants, catalog: released }).permissions, []);
   }
   {
     // Grant lifecycle: approved, default assignment, delegation eligibility, grant interface and effective
@@ -144,15 +183,8 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "the singleton keeps fx:resolve_hold");
     // Grant-interface keys are a subset of the delegable keys.
     for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.hasGrantInterface(k) && C(k) === "delegable", `${k} has a grant interface`);
-    // D-149 catalogue and document keys (TASK 14; checked here against a synthetic catalog): never granted implicitly, also not
-    // to the Super Admin, and refused until their decision adds them to the catalog.
-    const d149 = ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review"];
-    const sa = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] });
-    for (const k of d149) assert.ok(!sa.permissions.includes(k), `${k} is never implicit`);
-    // With the D-149 keys added as explicit-grant keys (the PR #33 shape), only an explicit grant makes them effective.
-    const withD149 = { ...cat, delegable: [...cat.delegable, ...d149], grantInterface: [...cat.grantInterface, ...d149] };
-    assert.ok(!rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [], catalog: withD149 }).permissions.some((k) => d149.includes(k)));
-    assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [{ grantId: "k1", permissionKey: "catalog:view" }], catalog: withD149 }).permissions, ["catalog:view"]);
+    // Everyone but the Super Admin needs a grant per key, and one key brings no other.
+    assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [{ grantId: "k1", permissionKey: "catalog:view" }] }).permissions, ["catalog:view"]);
     // D-024: organizer self-cancellation is not an Admin permission; no Admin key covers it, and the counter
     // reset (D-081), Under Review clearance and administrative cancel do not imply one another.
     assert.ok(!rbac.APPROVED_PERMISSION_KEYS.some((k) => /self_cancel(?!_count)|organizer:cancel/.test(k)), "no Admin key gates organizer self-cancel");
@@ -162,24 +194,26 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     }
   }
   {
-    // Six categories, each classified and enforced from the code allowlist only.
+    // Each category is classified and enforced from the code allowlist only.
     const C = rbac.classifyPermission;
     assert.strictEqual(C(rbac.KYC_QUEUE_VIEW), "delegable");
     for (const k of ["super_admin", "admin", "*", "admin:*", "marketplace:*", "kyc:*"]) assert.strictEqual(C(k), "reserved", `${k} is reserved`);
-    for (const k of ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor", "competition:view", "offer:invalidate"]) {
-      assert.strictEqual(C(k), "unresolved", `${k} is an unresolved marketplace boundary`);
+    for (const k of ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor"]) {
+      assert.strictEqual(C(k), "awaiting", `${k} waits for its function`);
     }
-    // D-149 (TASK 14): the four catalog and document keys are approved, delegable and never a default.
+    assert.strictEqual(C("offer:invalidate"), "disabled");
+    assert.strictEqual(C("competition:view"), "unresolved");
+    // D-149 and D-189: delegable, and held by the Super Admin without a grant.
     for (const k of ["catalog:view", "catalog:manage", "catalog:publish", "opportunity_document:review"]) {
       assert.strictEqual(C(k), "delegable", `${k} is delegable`);
       assert.ok(rbac.hasGrantInterface(k), `${k} has a grant interface`);
-      assert.ok(!rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions.includes(k), `${k} is not a Super Admin default`);
+      assert.ok(rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions.includes(k), `${k} is held by the Super Admin`);
     }
     for (const k of ["superuser", "kyc:queue:veiw", "opportunity.review", "catalog.read", "catalog:veiw", " kyc:queue:view", "KYC:QUEUE:VIEW", "kyc:queue:view\u200c", "", null, 7, {}]) {
       assert.strictEqual(C(k), "unknown", `${JSON.stringify(k)} is unknown`);
     }
     const cat = rbac.PERMISSION_CATALOG;
-    const all = [...cat.delegable, ...cat.restricted, ...cat.proposed, ...cat.reserved, ...cat.unresolved];
+    const all = [...cat.delegable, ...cat.restricted, ...cat.awaiting, ...cat.disabled, ...cat.proposed, ...cat.reserved, ...cat.unresolved];
     assert.strictEqual(new Set(all).size, all.length, "categories are disjoint");
     assert.deepStrictEqual(cat.proposed, [], "no proposed key on this revision");
     // A proposed key is never effective, even when it is also stored as a grant (synthetic catalog).
@@ -194,12 +228,12 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       { grantId: "c", permissionKey: "admin" }, { grantId: "d", permissionKey: "offer:invalidate" }, { grantId: "e", permissionKey: "x:y:z" } ] });
     assert.deepStrictEqual(mixed.permissions, [rbac.SMTP_MANAGE]);
     assert.deepStrictEqual(mixed.ineffective, [{ grantId: "b", category: "restricted" }, { grantId: "c", category: "reserved" },
-      { grantId: "d", category: "unresolved" }, { grantId: "e", category: "unknown" }]);
+      { grantId: "d", category: "disabled" }, { grantId: "e", category: "unknown" }]);
     // Approved = delegable + restricted, nothing else.
     for (const k of rbac.APPROVED_PERMISSION_KEYS) assert.ok(["delegable", "restricted"].includes(C(k)));
   }
   {
-    // Supplementary consistency evidence only (runtime never reads documents): every approved code key is
+    // Supplementary consistency evidence only (runtime never reads documents): every registered key is
     // named in Docs/rbac.md §15, and no unresolved boundary is approved in code even if a document names it.
     const fs = require("fs");
     const doc = fs.readFileSync(path.join(__dirname, "../../../Docs/rbac.md"), "utf8").replace(/\r\n/g, "\n");
@@ -207,7 +241,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     // Keys appear as entry headings or in the catalog tables of §15, always in backticks.
     const documented = new Set([...section.matchAll(/`([a-z_]+(?::[a-z_*]+)+)`/g)].map((m) => m[1]));
     assert.ok(documented.size >= 10, "catalog headings found");
-    for (const k of rbac.APPROVED_PERMISSION_KEYS) assert.ok(documented.has(k), `${k} is documented in rbac.md §15`);
+    for (const { key } of rbac.PERMISSION_REGISTRY) assert.ok(documented.has(key), `${key} is documented in rbac.md §15`);
     for (const k of rbac.PERMISSION_CATALOG.unresolved) assert.ok(!rbac.isApprovedPermission(k));
   }
 
@@ -234,7 +268,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
   assert.strictEqual(db.audits.length, 2, "an ignored row is audited once per process, not per request");
 
   const sup = await rbac.resolveAdminPermissions(session(SUPER));
-  assert.ok(sup.includes("audit:view") && !sup.includes("offer:invalidate"), "super admin: defaults kept, stored marketplace key ignored");
+  assert.ok(sup.includes("audit:view") && !sup.includes("offer:invalidate"), "super admin: rights kept, stored disabled key ignored");
   assert.strictEqual(db.audits.length, 3);
 
   // An audit failure never widens access and is retried later.
