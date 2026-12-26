@@ -271,7 +271,10 @@ jobs:
             # The src directories hold exactly the files of this revision before an image is built from them.
             python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
             # The public names of this environment, before anything is built or changed: a changed name gets
-            # its certificate and origin settings here, and a name that does not point here stops the release.
+            # its certificate and origin settings here. Both are checked first, so that a name that does not
+            # point here stops the release before the other one has moved.
+            bash infra/scripts/main-public-tls-dev.sh check </dev/null
+            bash infra/scripts/admin-public-tls-dev.sh check </dev/null
             bash infra/scripts/main-public-tls-dev.sh ensure </dev/null
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
@@ -355,8 +358,6 @@ jobs:
             bash infra/scripts/notification-vault-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
-            # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
-            bash infra/scripts/admin-public-tls-dev.sh
             # Render both public hostnames from this SHA; a retired name disappears here (D-143).
             bash infra/scripts/main-public-tls-dev.sh refresh
             bash infra/scripts/admin-public-tls-dev.sh refresh

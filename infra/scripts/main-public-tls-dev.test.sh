@@ -37,6 +37,7 @@ EOF
   # shellcheck disable=SC1091
   source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
   eval "$(declare -f certbot_renew | sed '1s/certbot_renew/certbot_renew_real/')"
+  eval "$(declare -f lookup_nameservers | sed '1s/lookup_nameservers/lookup_nameservers_real/')"
   public_ip() { printf '149.33.57.212\n'; }
   lookup_nameservers() { printf 'ns1.example\nns2.example\n'; }
   report_public_resolvers() { echo "main_tls_check: public_resolvers=fixture"; }
@@ -150,6 +151,31 @@ if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"caa_nonwildcard=absent"* && "$CHECK
 else
   fail "all authoritative servers correct"
 fi
+
+# Only an empty answer goes up to the zone that holds the name.
+nameservers_of() { # answer for the name itself: empty, SERVFAIL, NXDOMAIN or timeout
+  setup_tree all_ok
+  tls_init
+  MAIN_HOST=fr.app-hamsu.com
+  NS_CASE="$1"
+  ns_query() {
+    echo "$1" >> "$WORK/asked"
+    if [[ "$1" == app-hamsu.com ]]; then
+      printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\napp-hamsu.com. 300 IN NS ns2.example.\napp-hamsu.com. 300 IN NS ns1.example.\n'
+    elif [[ "$NS_CASE" == timeout ]]; then return 9
+    elif [[ "$NS_CASE" == empty ]]; then printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n'
+    else printf ';; ->>HEADER<<- opcode: QUERY, status: %s, id: 1\n' "$NS_CASE"; fi
+  }
+  NS_OUT="$(lookup_nameservers_real 2>/dev/null)" && NS_OUT="ok $(paste -sd, <<<"$NS_OUT")" || NS_OUT="stopped after $(paste -sd, "$WORK/asked")"
+}
+nameservers_of empty
+if [[ "$NS_OUT" == "ok ns1.example,ns2.example" ]]; then pass "a name inside a zone uses the nameservers of the zone"
+else fail "a name inside a zone uses the nameservers of the zone"; printf '%s\n' "$NS_OUT"; fi
+for ns_case in SERVFAIL NXDOMAIN timeout; do
+  nameservers_of "$ns_case"
+  if [[ "$NS_OUT" == "stopped after fr.app-hamsu.com" ]]; then pass "a nameserver lookup with $ns_case does not go up"
+  else fail "a nameserver lookup with $ns_case does not go up"; printf '%s\n' "$NS_OUT"; fi
+done
 
 assert_fail_check "one nameserver unavailable" ns2_down
 assert_fail_check "one nameserver returns an incorrect address" ns2_wrong
@@ -742,11 +768,11 @@ else
 fi
 # The workflow names must be ready before images are built (the frontend takes its origin at build time).
 workflow="$ROOT_DIR/.github/workflows/deploy-vps.yml"
-order="$(grep -nE 'main-public-tls-dev.sh ensure|admin-public-tls-dev.sh ensure|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
-if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build "$service"|# hold:begin' ]]; then
-  pass "a release settles both names before it builds or changes a service"
+order="$(grep -nE '(main|admin)-public-tls-dev.sh (check|ensure)|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
+if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh check|bash infra/scripts/admin-public-tls-dev.sh check|bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build "$service"|# hold:begin' ]]; then
+  pass "a release checks both names, then settles both, before it builds or changes a service"
 else
-  fail "a release settles both names before it builds or changes a service"; printf '%s\n' "$order"
+  fail "a release checks both names, then settles both, before it builds or changes a service"; printf '%s\n' "$order"
 fi
 
 # D-156: only the document upload route is raised; nothing raises the limit globally.

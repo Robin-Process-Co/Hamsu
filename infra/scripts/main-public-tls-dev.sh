@@ -68,24 +68,35 @@ public_ip() {
   curl -fsS --max-time 5 https://api.ipify.org
 }
 
+ns_query() {
+  dig +time=3 +tries=1 +noall +comments +answer NS "$1" 2>&1
+}
+
+# The nameservers of the zone that holds the name. A name inside a zone has no NS records of its own, so
+# an empty answer goes one level up. A failed lookup or a name that does not exist stops.
 lookup_nameservers() {
-  local raw rc=0 status names
-  raw="$(dig +time=3 +tries=1 +noall +comments +answer NS "$MAIN_HOST" 2>&1)" || rc=$?
-  if [[ "$rc" -ne 0 ]]; then
-    echo "BLOCKER: NS lookup failed rc=${rc}" >&2
-    return 1
-  fi
-  status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
-  if [[ "$status" != "NOERROR" ]]; then
-    echo "BLOCKER: NS lookup status=${status:-missing}" >&2
-    return 1
-  fi
-  names="$(printf '%s\n' "$raw" | awk 'NF && $1 !~ /^;/ && $4 == "NS" { print $5 }' | sed 's/\.$//' | awk 'NF' | sort -u)"
-  if [[ -z "$names" ]]; then
-    echo "BLOCKER: NS lookup returned no nameservers" >&2
-    return 1
-  fi
-  printf '%s\n' "$names"
+  local name="$MAIN_HOST" raw rc status names
+  while [[ "$name" == *.* ]]; do
+    rc=0
+    raw="$(ns_query "$name")" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+      echo "BLOCKER: NS lookup of ${name} failed rc=${rc}" >&2
+      return 1
+    fi
+    status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
+    if [[ "$status" != "NOERROR" ]]; then
+      echo "BLOCKER: NS lookup of ${name} status=${status:-missing}" >&2
+      return 1
+    fi
+    names="$(printf '%s\n' "$raw" | awk 'NF && $1 !~ /^;/ && $4 == "NS" { print $5 }' | sed 's/\.$//' | awk 'NF' | sort -u)"
+    if [[ -n "$names" ]]; then
+      printf '%s\n' "$names"
+      return 0
+    fi
+    name="${name#*.}"
+  done
+  echo "BLOCKER: NS lookup returned no nameservers" >&2
+  return 1
 }
 
 # stdout: status line, then zero or more answer lines.

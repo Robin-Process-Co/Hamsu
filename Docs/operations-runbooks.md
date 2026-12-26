@@ -263,9 +263,11 @@ The live realms keep any redirect URI that an earlier import created. Compare th
 
 `check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
 
+The nameservers are those of the zone that holds the name: an empty NS answer goes one level up, and a failed lookup or a name that does not exist stops the check.
+
 The CAA preflight queries the requested hostname on every authoritative nameserver. When that set is empty, it climbs to each parent zone through the host resolver (RFC 8659 §3) and uses the nearest ancestor that has a CAA set. A lookup error at any level fails closed. Records that are present are still checked for `issue`, `issuewild`, `validationmethods`, `accounturi`, and unknown critical properties.
 
-**Change of a public name.** Point the name at the server, put it in the public address file, and release. Before anything is built or changed, `deploy-vps` runs `ensure` for both planes. A name that does not point at the server, or a refused certificate, ends the release there with the services unchanged. Then:
+**Change of a public name.** Point the name at the server, put it in the public address file, and release. Before anything is built or changed, `deploy-vps` runs `check` for both planes and then `ensure` for both. A name that does not point at the server ends the release with nothing changed. A refused certificate ends it with the services unchanged, but a name that was settled before it stays settled; the next release continues from there. Then:
 
 - The former name is refused from that moment. Its certificate stays on disk, and its renewal line is gone from the schedule.
 - The frontend is built with the new origin. identity-service sets the redirect, web origin and sign-out address of the Keycloak Main client to it when it starts. Users sign in again, because cookies and the token issuer belong to the name.
