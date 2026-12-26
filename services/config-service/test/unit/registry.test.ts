@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { test } from "../harness";
-import { snapshotProblems, checkValue, findSetting, missingDependencies, SETTINGS, TIERED_PREREQUISITES_MET } from "../../src/config/registry";
+import { FULL_OFFER_RULES_PREREQUISITES_MET, snapshotProblems, checkValue, findSetting, missingDependencies, SETTINGS, TIERED_PREREQUISITES_MET } from "../../src/config/registry";
 
 const S = (key: string) => findSetting(key)!;
 
@@ -21,6 +21,11 @@ test("rule version: only a version the services know can be published; the docum
   assert.equal(checkValue(setting, "competition-v3").ok, false);
   assert.equal(checkValue(setting, "rules-1").ok, false);
   assert.equal(setting.documented!.value, "competition-v1");
+  // The value is known, but a snapshot that selects it is refused until its prerequisites are recorded as met.
+  const codes = (entries: Record<string, unknown>) => snapshotProblems(new Map(Object.entries(entries))).map((p) => p.code);
+  assert.equal(FULL_OFFER_RULES_PREREQUISITES_MET, false);
+  assert.deepEqual(codes({ "competition.rule_version": "competition-v2" }), ["FULL_OFFER_RULES_NOT_AVAILABLE"]);
+  assert.deepEqual(codes({ "competition.rule_version": "competition-v1" }), []);
 });
 
 test("registry D-158: no setting is open; every value the owner approved is documented with its source", () => {

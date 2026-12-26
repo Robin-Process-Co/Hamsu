@@ -1,4 +1,4 @@
-import { KNOWN_RULE_VERSIONS } from "@hamsu/shared";
+import { fullOfferAllocation, KNOWN_RULE_VERSIONS } from "@hamsu/shared";
 /**
  * Typed registry of runtime settings (Decision D-153).
  *
@@ -301,6 +301,17 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
 export const TIERED_PREREQUISITES_MET: boolean = false;
 
 /**
+ * Whether a rule version with full-offer allocation (Decision D-245) may be published. An
+ * opportunity that is not yet Active takes the published version at its start (D-069), and an
+ * automatic remainder takes the one published when it is created, so publishing it early would move
+ * existing opportunities onto rules their participants did not accept. It stays refused until the
+ * treatment of existing opportunities is decided (OD-048, OD-050) and the compatibility report
+ * (`infra/scripts/quantity-step-report.sql`) is empty, recorded here by a reviewed change. This
+ * service holds no opportunity data, so the refusal is a recorded switch and not a live query.
+ */
+export const FULL_OFFER_RULES_PREREQUISITES_MET: boolean = false;
+
+/**
  * Rules that hold between settings of one snapshot. Each is refused at publication, so a
  * consumer never receives a snapshot it would have to interpret.
  */
@@ -322,6 +333,9 @@ export function snapshotProblems(snapshot: ReadonlyMap<string, unknown>): Array<
     out.push({ code: "TIERED_SCHEDULE_MISSING", keys: ["fees.tariff_model", "fees.tiered_schedule", "fees.tiered_window_days"] });
   }
   if (model === "tiered" && !TIERED_PREREQUISITES_MET) out.push({ code: "TIERED_NOT_AVAILABLE", keys: ["fees.tariff_model"] });
+  if (fullOfferAllocation(snapshot.get("competition.rule_version") as string | undefined) && !FULL_OFFER_RULES_PREREQUISITES_MET) {
+    out.push({ code: "FULL_OFFER_RULES_NOT_AVAILABLE", keys: ["competition.rule_version"] });
+  }
   return out;
 }
 
