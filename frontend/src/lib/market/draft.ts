@@ -225,6 +225,12 @@ export function draftProblems(values: FormValues, catalog: Catalog | null = null
   if (values.mode === "tender" && base && priceStep && compareDecimal(base, priceStep) <= 0) set("priceStep", "NO_VALID_PRICE_BELOW_BASE");
   if (cap && input.minAllocationQuantity && compareDecimal(input.minAllocationQuantity, cap) > 0) set("minAllocationQuantity", "ABOVE_QUANTITY_CAP");
   if (cap && input.minTotalAllocation && compareDecimal(input.minTotalAllocation, cap) > 0) set("minTotalAllocation", "ABOVE_QUANTITY_CAP");
+  // Decisions D-235, D-244: every quantity is an exact multiple of the step. Nothing is rounded for the organizer.
+  if (step && compareDecimal(step, "0") > 0) {
+    for (const [field, value] of [["quantityCap", cap], ["minimumQuantity", min], ["minAllocationQuantity", input.minAllocationQuantity], ["minTotalAllocation", input.minTotalAllocation]] as const) {
+      if (value && !isOnGrid(value, "0", step)) set(field, "NOT_A_MULTIPLE_OF_QUANTITY_STEP");
+    }
+  }
   if (input.startTime && input.endTime && Date.parse(input.endTime) <= Date.parse(input.startTime)) set("endTime", "END_NOT_AFTER_START");
   if (input.withdrawalDeadline && input.endTime && Date.parse(input.withdrawalDeadline) > Date.parse(input.endTime)) set("withdrawalDeadline", "AFTER_END");
   if (input.deliveryStart && input.deliveryEnd && input.deliveryEnd < input.deliveryStart) set("deliveryEnd", "DELIVERY_END_BEFORE_START");

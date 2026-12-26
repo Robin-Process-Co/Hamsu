@@ -91,7 +91,7 @@ test("approval: configured approver count, no self-approval (D-018), publication
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(
     [event.organizer_party_id, event.base_price, event.price_weight, event.rule_version, event.is_remainder],
-    [organizer.partyId, "1000", "70", "rules-1", false],
+    [organizer.partyId, "1000", "70", "competition-v1", false],
   );
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status = 'pending'", [ACTIVATE_JOB, id]), 1);
   assert.equal(await code(approveOpportunity(id, "approver-3", null)), "NOT_PENDING_APPROVAL");
@@ -158,20 +158,20 @@ test("activation: parameters lock and the configuration version binds at Active 
   await assert.rejects(runActivation(early, "w1"), /before the scheduled start/);
   assert.equal(await state(id), "Published");
   await shiftSchedule(id, -1000, 3_600_000);
-  await setConfig({ "competition.rule_version": "rules-2" });
+  await setConfig({ "competition.rule_version": "competition-v2" });
   await runActivation(early, "w1");
   const row = (await query<{ state: string; rule_version: string; bound_config_version_id: string; published_parameters: Record<string, unknown>; parameters_locked_at: Date }>(
     "SELECT state, rule_version, bound_config_version_id, published_parameters, parameters_locked_at FROM opportunity WHERE opportunity_id = $1", [id],
   ))[0];
   const version = await query<{ config_version_id: string }>("SELECT config_version_id FROM config_local_read_model WHERE setting_key = 'competition.rule_version'");
-  assert.deepEqual([row.state, row.rule_version, row.bound_config_version_id], ["Active", "rules-2", version[0].config_version_id]);
+  assert.deepEqual([row.state, row.rule_version, row.bound_config_version_id], ["Active", "competition-v2", version[0].config_version_id]);
   assert.equal(row.published_parameters.base_price, "1000");
   assert.ok(row.parameters_locked_at);
-  assert.equal((await events("opportunity.activated", id))[0].rule_version, "rules-2");
+  assert.equal((await events("opportunity.activated", id))[0].rule_version, "competition-v2");
 
   // A later configuration version does not touch the Active opportunity.
-  await setConfig({ "competition.rule_version": "rules-3" });
-  for (const change of ["base_price = 2000", "end_time = end_time + interval '1 hour'", "price_weight = 60, quantity_weight = 40", "rule_version = 'rules-3'", "published_parameters = '{}'"]) {
+  await setConfig({ "competition.rule_version": "competition-v1" });
+  for (const change of ["base_price = 2000", "end_time = end_time + interval '1 hour'", "price_weight = 60, quantity_weight = 40", "rule_version = 'competition-v1'", "published_parameters = '{}'"]) {
     await assert.rejects(query(`UPDATE opportunity SET ${change} WHERE opportunity_id = $1`, [id]), /locked at Active/);
   }
   await assert.rejects(query("UPDATE opportunity SET transaction_currency = 'USD' WHERE opportunity_id = $1", [id]), /D-016/);

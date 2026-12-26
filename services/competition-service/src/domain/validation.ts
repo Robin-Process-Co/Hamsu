@@ -12,6 +12,8 @@ export type CompetitionParams = {
   qcap: Frac;
   qmin: Frac;
   quantityStep: Frac;
+  /** Decision D-245: no participant acceptance condition exists; every offer stands for its whole quantity. */
+  fullOfferOnly?: boolean;
 };
 
 export type AcceptanceCondition = {
@@ -37,6 +39,7 @@ export type RejectionCode =
   | "QUANTITY_LOCKED"
   | "QUANTITY_DECREASE"
   | "ACCEPTANCE_CONDITION_INVALID"
+  | "PARTIAL_ACCEPTANCE_NOT_ALLOWED"
   | "REVISION_WITHOUT_CHANGE";
 
 export type ValidationResult = { ok: true } | { ok: false; code: RejectionCode };
@@ -84,12 +87,16 @@ export function validateOffer(
   if (!fromBase.isPositive()) return reject("PRICE_WRONG_DIRECTION");
   if (!isOnPriceGrid(params, next.price)) return reject("PRICE_OFF_GRID");
 
-  // Participant acceptance (§12.2) exists only for divisible opportunities.
-  if (next.allOrNothing && next.minAcceptableQuantity) return reject("ACCEPTANCE_CONDITION_INVALID");
-  if (!params.divisible && (next.allOrNothing || next.minAcceptableQuantity)) {
+  if (params.fullOfferOnly) {
+    // D-245: the whole offered quantity or nothing, for every offer; a smaller acceptable quantity cannot be stated.
+    if (!next.allOrNothing || next.minAcceptableQuantity) return reject("PARTIAL_ACCEPTANCE_NOT_ALLOWED");
+  } else if (next.allOrNothing && next.minAcceptableQuantity) {
+    // Participant acceptance (§12.2) exists only for divisible opportunities.
+    return reject("ACCEPTANCE_CONDITION_INVALID");
+  } else if (!params.divisible && (next.allOrNothing || next.minAcceptableQuantity)) {
     return reject("ACCEPTANCE_CONDITION_INVALID");
   }
-  if (next.minAcceptableQuantity) {
+  if (!params.fullOfferOnly && next.minAcceptableQuantity) {
     if (!next.minAcceptableQuantity.isPositive() || next.minAcceptableQuantity.gt(next.quantity)) {
       return reject("ACCEPTANCE_CONDITION_INVALID");
     }

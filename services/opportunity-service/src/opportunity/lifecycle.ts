@@ -1,3 +1,4 @@
+import { knownRuleVersion } from "@hamsu/shared";
 import { inheritDocuments } from "../documents/documents";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
@@ -143,7 +144,7 @@ export async function runActivation(job: Job, workerId: string): Promise<void> {
     await requireSynchronizedConfig(db);
 
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-    if (typeof rules.value !== "string" || !rules.value) throw new Error("competition.rule_version is not valid");
+    if (!knownRuleVersion(rules.value)) throw new Error("competition.rule_version is not valid");
     const locked = { ...row, rule_version: rules.value };
     const active = await transition(db, row, "Active", SYSTEM, null, {
       rule_version: rules.value,
@@ -261,7 +262,9 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
       .some((value) => fromNumeric(value)?.gt(remaining));
     if (!parent.divisible || tooSmall) return skip("remainder_not_published:inherited_minimum_exceeds_remaining_quantity");
-    if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
+    // D-235: the published quantity is a multiple of the step, and it is never rounded to become one.
+    if (!remaining.div(fromNumeric(parent.quantity_step)!).isInteger()
+      || !remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
       return skip("remainder_not_published:remaining_quantity_off_grid");
     }
     const now = await dbNow(db);
@@ -276,7 +279,7 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
         throw unavailable("CONFIGURATION_UNAVAILABLE", "The remainder start delay is not published");
       }
       rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-      if (typeof rules.value !== "string" || !rules.value) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
+      if (!knownRuleVersion(rules.value)) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
       fees = await currentFeeConditions(db, now);
     } catch (err) {
       if (!(err instanceof DomainError) || err.getStatus() !== 503) throw err;

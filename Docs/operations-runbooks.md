@@ -375,6 +375,15 @@ The same step applies the migrations of `config` and `contract` (`marketplace-fl
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
+### 1.12a Quantity step compatibility report (D-235, D-246)
+
+`infra/scripts/quantity-step-report.sql` lists the opportunities whose total quantity, minimum offer quantity, minimum per winner or minimum total allocation is not an exact multiple of the quantity step, and those whose minimum per winner differs from the minimum offer quantity (TD-028). It runs in a read-only transaction against the `opportunity` database and changes nothing; it never proposes a corrected quantity.
+
+- The operator with database access runs it; the output holds opportunity identifiers, states and quantities only.
+- A Draft or Pending approval row is corrected by its organizer before approval. A Published or Active row is reported and keeps its rules. Closed and cancelled rows stay as they are.
+- `competition.rule_version` stays `competition-v1`. `competition-v2` (full-offer allocation, D-245) is not published while the report shows an active incompatible opportunity or while the treatment of existing opportunities is open (OD-048, OD-050): an opportunity that is not yet Active takes the version published at its start (D-069).
+- Offers already made under partial-acceptance terms live in the `competition` database and are not part of this report; no competition is switched to another rule version by a release.
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 **Status 2026-12-24.**

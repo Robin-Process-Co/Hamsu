@@ -197,7 +197,16 @@ test("draft stages: problems use the server's codes, belong to one stage, and de
   assert.equal(resumeStep({ ...complete, quantityWeight: "40" }), 3);
   // A field that does not apply to the chosen type is neither required nor sent.
   assert.deepEqual(draftProblems({ ...complete, mode: "tender", maxPriceStep: "75" }), {});
-  assert.deepEqual(draftProblems({ ...complete, divisible: false, minimumQuantity: "30", quantityStep: "40" }), { quantityCap: "CAP_OFF_QUANTITY_GRID" });
+  assert.deepEqual(draftProblems({ ...complete, divisible: false, minimumQuantity: "30", quantityStep: "40" }), {
+    quantityCap: "CAP_OFF_QUANTITY_GRID", minimumQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP",
+  });
+  // Decisions D-235, D-244: every quantity is an exact multiple of the step; the form says so before sending.
+  assert.deepEqual(draftProblems({ ...complete, quantityCap: "102" }), { quantityCap: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" });
+  assert.deepEqual(draftProblems({ ...complete, minimumQuantity: "12" }), { minimumQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" });
+  assert.deepEqual(draftProblems({ ...complete, minAllocationQuantity: "12.5", minTotalAllocation: "52" }), {
+    minAllocationQuantity: "NOT_A_MULTIPLE_OF_QUANTITY_STEP", minTotalAllocation: "NOT_A_MULTIPLE_OF_QUANTITY_STEP",
+  });
+  assert.deepEqual(draftProblems({ ...complete, quantityCap: "10", minimumQuantity: "0.3", quantityStep: "0.1", minTotalAllocation: "0.7" }), {});
   assert.deepEqual(draftProblems({ ...complete, mode: "tender", basePrice: "50" }), { priceStep: "NO_VALID_PRICE_BELOW_BASE" });
 });
 

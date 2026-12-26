@@ -14,6 +14,15 @@ test("registry: every setting has a type, labels in both languages and at least 
   }
 });
 
+test("rule version: only a version the services know can be published; the documented value stays competition-v1", () => {
+  const setting = findSetting("competition.rule_version")!;
+  assert.equal(checkValue(setting, "competition-v1").ok, true);
+  assert.equal(checkValue(setting, "competition-v2").ok, true);
+  assert.equal(checkValue(setting, "competition-v3").ok, false);
+  assert.equal(checkValue(setting, "rules-1").ok, false);
+  assert.equal(setting.documented!.value, "competition-v1");
+});
+
 test("registry D-158: no setting is open; every value the owner approved is documented with its source", () => {
   assert.deepEqual(SETTINGS.filter((s) => s.status === "open").map((s) => s.key), []);
   const documented = Object.fromEntries(SETTINGS.filter((s) => s.documented).map((s) => [s.key, s.documented!.value]));

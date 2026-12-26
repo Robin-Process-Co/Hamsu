@@ -55,6 +55,8 @@ function publicParameters(c: Competition) {
     endTime: c.endTime.toISOString(),
     withdrawalDeadline: c.withdrawalDeadlineMs === null ? null : new Date(Number(c.withdrawalDeadlineMs)).toISOString(),
     ruleVersion: c.ruleVersion,
+    // D-245: under this rule version an offer is allocated whole or not at all; the offer form has no partial terms.
+    fullOfferOnly: c.params.fullOfferOnly === true,
   };
 }
 

@@ -7,6 +7,8 @@ import { CONFIG_KEYS, requireConfig, requireNumber } from "../infra/config";
 import { query, withTransaction } from "../infra/db";
 import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
+import { knownRuleVersion } from "@hamsu/shared";
+import { quantityStepProblems } from "./drafts";
 import type { OpportunityRow } from "./model";
 import { announcePublished, dbNow, loadOpportunity, transition, type TransitionActor } from "./store";
 
@@ -128,8 +130,14 @@ export async function approveOpportunity(id: string, operatorId: string, correla
     // Decision D-155: the announced fee conditions are bound here and never change afterwards.
     const fees = await currentFeeConditions(db, now);
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-    if (typeof rules.value !== "string" || !rules.value) {
+    if (!knownRuleVersion(rules.value)) {
       throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
+    }
+    // D-235, D-245: quantities are checked again where the rule version is bound. A draft submitted
+    // before these rules, or under another rule version, is not published against them.
+    const quantityProblems = quantityStepProblems(row, rules.value);
+    if (quantityProblems.length > 0) {
+      throw conflict("QUANTITIES_NOT_PUBLISHABLE", "The quantities do not meet the quantity step rules", { problems: quantityProblems });
     }
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),

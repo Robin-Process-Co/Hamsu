@@ -50,7 +50,7 @@ export const DEFAULT_CONFIG = {
   "publishing.platform_timezone": "Asia/Tehran",
   "publishing.required_approver_count": 1,
   "publishing.currency_allowlist": ["IRR", "USD"],
-  "competition.rule_version": "rules-1",
+  "competition.rule_version": "competition-v1",
   "cancellation.self_cancel_penalty_points": -1,
   "documents.max_file_bytes": 10 * 1024 * 1024,
   "documents.max_total_bytes": 50 * 1024 * 1024,

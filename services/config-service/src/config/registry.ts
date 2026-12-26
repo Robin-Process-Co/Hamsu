@@ -1,3 +1,4 @@
+import { KNOWN_RULE_VERSIONS } from "@hamsu/shared";
 /**
  * Typed registry of runtime settings (Decision D-153).
  *
@@ -103,7 +104,7 @@ export const SETTINGS: readonly Setting[] = [
     documented: { value: -1, source: "D-050" },
   },
   {
-    key: "competition.rule_version", category: "competition", type: "string", unit: null,
+    key: "competition.rule_version", category: "competition", type: "enum", unit: null, allowed: KNOWN_RULE_VERSIONS,
     labelEn: "Competition rules version", labelFa: "شناسهٔ نسخهٔ قواعد رقابت",
     consumers: ["opportunity-service"], decisions: ["D-069", "D-158"], status: "approved",
     documented: { value: "competition-v1", source: "D-158" },
