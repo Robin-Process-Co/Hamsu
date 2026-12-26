@@ -1,28 +1,62 @@
-# Stage stack — same topology as prod with reduced replicas. Promote via GitHub Actions (runbooks).
-# Extends patterns from docker-compose.dev.yml; override image digests in CI.
+# Stage: the base stack with production settings (architecture.md 11.1). It is an overlay, not a stack:
+#   docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml -f docker-compose.stage.yml ...
+# Production adds docker-compose.prod.yml after it. Before either is started, the rendered configuration
+# must pass infra/security/check-release-compose.py (operations-runbooks.md 1.1a).
 
-include:
-  - path: docker-compose.dev.yml
+# The base file has a development default for each of these. Here Compose stops if one is unset or empty.
+# That a value is not a published one is checked by check-release-compose.py and runtime-secrets.py.
+x-required:
+  - ${HAMSU_DEPLOYED_REVISION:?}
+  - ${POSTGRES_PASSWORD:?}
+  - ${POSTGRES_ADMIN_PASSWORD:?}
+  - ${REDIS_PASSWORD:?}
+  - ${RABBITMQ_PASSWORD:?}
+  - ${KEYCLOAK_ADMIN_PASSWORD:?}
+  - ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:?}
+  - ${KEYCLOAK_IDENTITY_CLIENT_SECRET:?}
+  - ${AUTH_TOKEN_ENCRYPTION_KEY:?}
+  - ${EDGE_CHANNEL_SECRET:?}
+  - ${LOGIN_TRANSACTION_SECRET:?}
+  - ${ADMIN_OIDC_CLIENT_SECRET:?}
+  - ${ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET:?}
+  - ${ADMIN_SESSION_SECRET:?}
+  - ${PUBLIC_APP_URL:?}
+  - ${PWA_ORIGIN:?}
+  - ${KEYCLOAK_PUBLIC_BASE_URL:?}
+  - ${KEYCLOAK_ISSUER:?}
+  - ${OIDC_REDIRECT_URI:?}
+  - ${ADMIN_PANEL_ORIGIN:?}
+  - ${ADMIN_PUBLIC_HOST:?}
+  - ${ADMIN_OIDC_ISSUER:?}
+
+x-production-mode: &production-mode
+  environment:
+    NODE_ENV: production
 
 services:
-  identity-service:
-    deploy:
-      replicas: 1
-  opportunity-service:
-    deploy:
-      replicas: 1
-  competition-service:
-    deploy:
-      replicas: 1
-  contract-service:
-    deploy:
-      replicas: 1
-  notification-service:
-    deploy:
-      replicas: 1
-  audit-service:
-    deploy:
-      replicas: 1
-  config-service:
-    deploy:
-      replicas: 1
+  identity-service: *production-mode
+  opportunity-service: *production-mode
+  competition-service: *production-mode
+  contract-service: *production-mode
+  notification-service: *production-mode
+  audit-service: *production-mode
+  config-service: *production-mode
+
+  # Production mode. The issuer still follows the requested host name: services check tokens under the
+  # internal name, browsers under the public one, and the edge admits its own names only (D-143). The
+  # cache stays local because one server runs; a second one needs a shared cache.
+  keycloak:
+    command: ["start", "--http-port=8080", "--hostname-strict=false", "--cache=local", "--import-realm", "--features=token-exchange,admin-fine-grained-authz"]
+  keycloak-admin:
+    command: ["start", "--http-port=8080", "--hostname-strict=false", "--cache=local", "--import-realm"]
+
+  # Literals: a host variable cannot bring the development sign-in or cookies without Secure back.
+  admin-panel:
+    environment:
+      HAMSU_APP_ENV: stage
+      ADMIN_BOOTSTRAP_DEV_CREDENTIALS: "false"
+      ADMIN_COOKIE_SECURE: "true"
+  admin-idp-bootstrap:
+    environment:
+      HAMSU_APP_ENV: stage
+      ADMIN_BOOTSTRAP_DEV_CREDENTIALS: "false"

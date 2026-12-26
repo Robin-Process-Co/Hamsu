@@ -24,6 +24,19 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
    - `docker-compose.stage.yml`
    - `docker-compose.prod.yml`
 
+### 1.1a Compose files per environment
+
+| Environment | Files, in this order |
+|---|---|
+| Development | `docker-compose.dev.yml`, `docker-compose.vault.yml` |
+| Stage | the two above, then `docker-compose.stage.yml` |
+| Production | the three above, then `docker-compose.prod.yml` |
+
+- `docker-compose.stage.yml` sets the production mode of every service and of both Keycloak servers, switches the development sign-in of the Admin Panel off, and makes Compose stop while a secret or a public address is missing. `docker-compose.prod.yml` adds only the second copies.
+- Before the stack is started or changed, the rendered configuration must pass `infra/security/check-release-compose.py stage` or `prod` (usage in the file). It refuses a missing file, a development default and a public address without HTTPS. Pipe the rendering into it; never print it (§1.2 item 5).
+- `deploy-vps` knows the development server only. No workflow deploys stage or production, and the scripts under `infra/scripts` use the development files unless `COMPOSE` is set.
+- Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin outside development (`admin-idp-bootstrap.sh` refuses it).
+
 ### 1.2 Secrets and TLS
 
 1. Inject secrets via the selected deployment mechanism (Docker secrets and/or approved external `.env` injection per `architecture.md`). Never commit secrets to GitHub.

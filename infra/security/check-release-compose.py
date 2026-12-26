@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Refuse a rendered Compose configuration that is not fit for stage or production.
+
+Usage: docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml -f docker-compose.stage.yml \
+         [-f docker-compose.prod.yml] --profile '*' config --format json | check-release-compose.py stage|prod
+
+It finds a missing overlay file, a development mode or default that is left, and a public address
+without HTTPS. Only names are printed, never a value: the input holds credentials.
+"""
+import json
+import re
+import sys
+
+APPLICATION = ("identity-service", "opportunity-service", "competition-service", "contract-service",
+               "notification-service", "audit-service", "config-service")
+# Placeholders that this repository publishes.
+PLACEHOLDER = re.compile(r"change[-_]?me|(?:^|[:=/@ ])(?:dev|test|local)[-_][a-z]", re.IGNORECASE)
+PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KEYCLOAK_ISSUER", "OIDC_REDIRECT_URI",
+                               "ADMIN_PANEL_ORIGIN", "ADMIN_OIDC_ISSUER", "CORS_ORIGINS"),
+          "admin-panel": ("ADMIN_PANEL_ORIGIN", "ADMIN_OIDC_ISSUER"),
+          "frontend": ("NEXT_PUBLIC_API_BASE_URL",)}
+
+
+def problems(services: dict, target: str) -> list[str]:
+    found = []
+
+    def environment(name: str) -> dict:
+        return (services.get(name) or {}).get("environment") or {}
+
+    for name in (*APPLICATION, "frontend", "admin-panel"):
+        if environment(name).get("NODE_ENV") != "production":
+            found.append(f"{name}: not in production mode")
+    for name in ("keycloak", "keycloak-admin"):
+        if (services.get(name, {}).get("command") or [""])[0] != "start":
+            found.append(f"{name}: not in production mode")
+    expected = {"stage": "stage", "prod": "production"}[target]
+    for name in ("admin-panel", "admin-idp-bootstrap"):
+        if environment(name).get("HAMSU_APP_ENV") != expected:
+            found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
+        if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
+            found.append(f"{name}: development sign-in is not switched off")
+    copies = 2 if target == "prod" else 1
+    for name in (*APPLICATION, "kong"):
+        if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:
+            found.append(f"{name}: does not run {copies} time(s)")
+    for name, keys in PUBLIC.items():
+        for key in keys:
+            addresses = (environment(name).get(key) or "").split(",")
+            if not all(re.match(r"https://(?!localhost|127\.)[^/]", address.strip()) for address in addresses):
+                found.append(f"{name}: {key} is not an HTTPS address")
+    for name, service in services.items():
+        for key, value in environment(name).items():
+            if PLACEHOLDER.search(str(value or "")):
+                found.append(f"{name}: {key} holds a published placeholder")
+        for part in ("command", "entrypoint"):
+            if any(PLACEHOLDER.search(str(item)) for item in service.get(part) or []):
+                found.append(f"{name}: {part} holds a published placeholder")
+    return sorted(found)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("stage", "prod"):
+        sys.exit(__doc__)
+    result = problems(json.load(sys.stdin).get("services") or {}, sys.argv[1])
+    for line in result:
+        print(f"release-compose: {line}")
+    print(f"release-compose: {'FAIL' if result else 'PASS'} target={sys.argv[1]}")
+    sys.exit(1 if result else 0)
