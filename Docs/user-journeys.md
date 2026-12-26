@@ -239,7 +239,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 1. Organizer creates/edits opportunity in `Draft` (main app → `opportunity-service` / `PG-opportunity`).
 2. Organizer submits for approval: `Draft` → `Pending approval` (`state-machines.md` §4.2).
 3. Approver approves under configured routing: → `Published` (§4.3). Rejection returns to `Draft` (§4.4).
-4. At configured start: `Published` → `Active` (§4.5). System job may drive activation. At this transition, mutable published parameters **lock** and the then-effective configuration version is **bound** (D-069); later global config publish does not rewrite those locked values. Currency/unit settings already locked at publication (D-016).
+4. At configured start: `Published` → `Active` (§4.5). System job may drive activation. At this transition, mutable published parameters **lock** and the then-effective configuration version is **bound** (D-069); later global config publish does not rewrite those locked values. Currency/unit settings already locked at publication (D-016). Exceptions (approved, not yet implemented): D-227, D-232, D-236 and D-238 govern when a start does not happen.
 5. Events outboxed from `PG-opportunity`; notifications per `notifications.md` for configured classes.
 6. Audit: covered mutating actions under D-072; fail-closed if audit cannot be **durably accepted or reliably outboxed** for covered **mutations** (D-083). Sensitive reads/exports: durable capture **before** content release (D-117).
 
@@ -247,7 +247,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3).
+- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name.
 - `Active` → `Extended` → `Active` for bidding extension: **not utilized** (D-025).
 - Admin supervision reads may use Admin→main read path (D-058); writes go through admin command APIs (D-059).
 
