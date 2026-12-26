@@ -3617,7 +3617,7 @@ This section records explicit product-owner decisions that amend documentation a
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** how item 15 relates to the independent approval of governed configuration; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** planned Maintenance takes place outside competition operating windows; in item 40 a paused deadline is not a conflict (D-261).
@@ -4178,6 +4178,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The applicable eligibility rules are reinstated when the payment deadline resumes.
   4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
   5. This is an approved exception to D-017.
+- **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 

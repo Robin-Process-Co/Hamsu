@@ -385,7 +385,7 @@ Copied from the Decision Log, which stays canonical.
   6. Unrelated debts and financial obligations are unaffected.
   7. The winner is notified and every deadline transition is audited.
 - **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
-- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
+- **Open:** none; the debt bar during a paused fee deadline is decided by D-268.
 
 #### D-268 — Participation eligibility during a fee deadline pause
 
@@ -395,3 +395,4 @@ Copied from the Decision Log, which stays canonical.
   3. The applicable eligibility rules are reinstated when the payment deadline resumes.
   4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
   5. This is an approved exception to D-017.
+- **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.

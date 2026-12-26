@@ -203,7 +203,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 **In scope for MVP:**
 
-- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled.
+- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled. (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
 - **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
@@ -223,7 +223,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
 - A financial-strength-based capacity limit is not required in MVP.
 - No credit score, financial threshold, or capacity limit may be introduced unless it is added through an approved product decision and configuration.
 - Finance-related document or receipt review does not replace identity or authority verification.
-- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017).
+- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017). (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** When an organizer’s cumulative direct post-publication self-cancellations reach threshold **`X`** (**documented default `X = 3`**, Admin-overridable), the organizer account automatically enters `Under Review`. While `Under Review`, the organizer is blocked from creating or publishing new opportunities until cleared by a holder of `organizer:clear_under_review` (day-one default: `super_admin`; grantable; mandatory justification + audit; counter not auto-reset). Draft cancellations do not count toward `X`.
 - **Organizer self-cancel penalty score (Decision D-050):** Each post-publication organizer self-cancel records a documented default of **−1 point** in the user’s penalty/audit ledger (Admin-overridable). Under Decision D-053 this is ledger/record-only in MVP and does not activate score-band restriction automation.
 
@@ -239,7 +239,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
   - Completed authority verification where applicable
   - Completed foreign-user review where applicable
   - No active eligibility restriction
-  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017)
+  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
   - Acceptance of the opportunity rules
   - Compliance with the opportunity-specific conditions
 - Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).

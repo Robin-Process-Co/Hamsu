@@ -1218,7 +1218,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** how item 15 relates to the independent approval of governed configuration; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 
 #### D-244 — Quantity threshold alignment
@@ -1306,7 +1306,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   6. Unrelated debts and financial obligations are unaffected.
   7. The winner is notified and every deadline transition is audited.
 - **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
-- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
+- **Open:** none; the debt bar during a paused fee deadline is decided by D-268.
 
 #### D-252 — Late organizer identity clearance
 
@@ -1487,6 +1487,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The applicable eligibility rules are reinstated when the payment deadline resumes.
   4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
   5. This is an approved exception to D-017.
+- **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.
 
 #### D-269 — Both parties miss the signature deadline
 
