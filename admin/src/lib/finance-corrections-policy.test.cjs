@@ -19,7 +19,7 @@ assert.ok(/catch \{\s*res\.status\(503\)\.json\(\{ code: "AUTHORITY_LOOKUP_FAILE
 // No Permission Catalog key is involved: it cannot be granted, delegated or implied by other keys.
 assert.ok(!/requireExplicitPermission|resolveAdminPermissions|marketPermissionKey|permissionKey/.test(source));
 assert.ok(!/permission:/.test(source));
-const rbacSource = lib("admin-rbac.ts");
+const rbacSource = lib("admin-rbac.ts") + lib("permission-registry.ts");
 assert.ok(!/payment_confirmation|finance:/.test(rbacSource), "no catalog key exists for the correction");
 
 // CLOSED: nothing is dispatched, and no authority is stated in a header for the operator.

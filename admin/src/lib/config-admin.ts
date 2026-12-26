@@ -48,7 +48,7 @@ function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | nul
 /**
  * Server-side gate of one configuration route: active Admin session, no Main token,
  * same-origin for writes, and the one `config:*` key the route needs, granted to this
- * operator now. No key implies another and no role holds one by default (Decision D-154).
+ * operator now. No key implies another and only the Super Admin holds them without a grant (D-154, D-189).
  */
 export async function requireConfigAccess(
   req: NextApiRequest,
