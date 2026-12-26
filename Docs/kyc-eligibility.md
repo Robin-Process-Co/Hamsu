@@ -203,7 +203,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 **In scope for MVP:**
 
-- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled. (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
+- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
 - **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
@@ -223,7 +223,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
 - A financial-strength-based capacity limit is not required in MVP.
 - No credit score, financial threshold, or capacity limit may be introduced unless it is added through an approved product decision and configuration.
 - Finance-related document or receipt review does not replace identity or authority verification.
-- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017). (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
+- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** When an organizer’s cumulative direct post-publication self-cancellations reach threshold **`X`** (**documented default `X = 3`**, Admin-overridable), the organizer account automatically enters `Under Review`. While `Under Review`, the organizer is blocked from creating or publishing new opportunities until cleared by a holder of `organizer:clear_under_review` (day-one default: `super_admin`; grantable; mandatory justification + audit; counter not auto-reset). Draft cancellations do not count toward `X`.
 - **Organizer self-cancel penalty score (Decision D-050):** Each post-publication organizer self-cancel records a documented default of **−1 point** in the user’s penalty/audit ledger (Admin-overridable). Under Decision D-053 this is ledger/record-only in MVP and does not activate score-band restriction automation.
 
@@ -239,7 +239,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
   - Completed authority verification where applicable
   - Completed foreign-user review where applicable
   - No active eligibility restriction
-  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
+  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
   - Acceptance of the opportunity rules
   - Compliance with the opportunity-specific conditions
 - Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).
@@ -441,3 +441,25 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
   6. Iranian and foreign users are treated alike through the shared identity architecture.
 - **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+
+#### D-272 — Identity verification acceptance with real identities
+
+- **Decision:**
+  1. Real identity verification acceptance testing is authorized with the owner's own identity, consenting colleagues' identities, and the owner's company with its authorized representatives.
+  2. It takes place in the Iranian Test/Stage environment (D-271), in authorized acceptance sessions.
+  3. Each participant enters their own identity information, passwords and verification codes directly in the application.
+  4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
+  5. Automated tests use synthetic data.
+  6. Provider readiness, implementation gaps and acceptance results are tracked separately.
+- **Open:** what happens to participants' real data after acceptance (D-197 item 3, D-207 item 3), and who decides the owner's own case.
+- **Reference:** item 3 applies the owner-data rule of `kyc-eligibility.md` 14.4 to every participant.
+
+#### D-273 — Organizer eligibility during a fee deadline pause
+
+- **Decision:**
+  1. D-268 extends to both eligibility restrictions of D-017. While a winner fee payment deadline is paused because of the organizer’s identity restriction, the debtor may take part in new opportunities.
+  2. The debtor may also create and publish opportunities as an organizer, subject to all other approved eligibility and approval requirements.
+  3. Only the restrictions arising from the affected unpaid fee are suspended.
+  4. The financial obligation and the exact remaining payment time are preserved.
+  5. Unrelated debts and restrictions are preserved.
+  6. The applicable eligibility rules are restored when the payment deadline resumes.
