@@ -944,3 +944,13 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
   9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
   10. All relevant transitions are audited.
+
+#### D-271 — Role of the Iranian server
+
+- **Decision:**
+  1. The Iranian server is a Test/Stage environment.
+  2. The existing development server is preserved; the Iranian server is neither production nor its replacement.
+  3. It is used for identity verification acceptance and Iranian provider integration testing.
+  4. Environment configuration, credentials and data are kept isolated.
+  5. The approved integrated release may be deployed to it after readiness verification.
+- **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
