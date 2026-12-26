@@ -1226,7 +1226,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
   3. The frontend and the backend both enforce the rule.
   4. Historical records and existing contracts are preserved.
-- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed. The first of these no longer arises (D-245).
+- **Open:** none; the partial allocation is decided by D-245 and existing opportunities by D-246.
 
 #### D-245 — Mandatory full-offer allocation
 
@@ -1252,4 +1252,4 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   6. All active opportunity incompatibilities are resolved before production activation.
   7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
 - **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
-- **Open:** which rule the automatic remainder of an opportunity published under the earlier rule takes (inherited parent rules, D-009, or the unified algorithm, item 7); how an active incompatibility is resolved before activation where it cannot simply run to completion. No rule is to be assumed.
+- **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
