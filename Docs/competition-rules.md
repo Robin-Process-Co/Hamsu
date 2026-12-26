@@ -1218,7 +1218,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 
 #### D-244 — Quantity threshold alignment
@@ -1457,3 +1457,14 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
 - **Decision:**
   1. After a winner is released on an approved request, a reserve is invited under the previously approved reserve activation policy (D-039) and its existing limits (D-248, D-259, D-260).
 - **Technical reading:** where the organizer is still identity-restricted, reserve activation stays suspended until valid identity clearance and authorized continuation, as under D-260 item 2.
+
+#### D-266 — Calendar change rules
+
+- **Decision:**
+  1. The existing operating-hours change rules (D-236 items 31 to 38) also apply to official holidays, custom closures, closed weekdays and date-specific calendar settings.
+  2. Updated calendar rules apply to drafts and pending submissions.
+  3. Approved but unpublished opportunities are revalidated and, where necessary, require authorized exception approval.
+  4. Published and active competition schedules, and previously approved automatic remainder schedules, are preserved.
+  5. Affected competitions and scheduling conflicts are shown to the Super Admin before calendar changes are saved.
+  6. No existing competition is automatically cancelled, rescheduled, shortened or extended.
+  7. Configuration history is preserved and all changes are audited.

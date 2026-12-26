@@ -605,3 +605,14 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   2. Time zone: Asia/Tehran.
   3. The Super Admin can modify operating hours and open or closed weekdays through the Admin Panel, without code changes or deployment.
   4. Previously approved holiday, date-specific schedule, authorized scheduling exception and automatic remainder competition rules are preserved (D-236).
+
+#### D-266 — Calendar change rules
+
+- **Decision:**
+  1. The existing operating-hours change rules (D-236 items 31 to 38) also apply to official holidays, custom closures, closed weekdays and date-specific calendar settings.
+  2. Updated calendar rules apply to drafts and pending submissions.
+  3. Approved but unpublished opportunities are revalidated and, where necessary, require authorized exception approval.
+  4. Published and active competition schedules, and previously approved automatic remainder schedules, are preserved.
+  5. Affected competitions and scheduling conflicts are shown to the Super Admin before calendar changes are saved.
+  6. No existing competition is automatically cancelled, rescheduled, shortened or extended.
+  7. Configuration history is preserved and all changes are audited.
