@@ -677,7 +677,7 @@ Convention for each row:
 | **Route** | `/finance/config/fee-payment-deadline` |
 | **Description** | Configure post-signature platform-fee payment deadline duration globally or per category. |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. |
+| **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.4.7 FX sources & aggregation

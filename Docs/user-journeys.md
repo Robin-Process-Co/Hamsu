@@ -247,7 +247,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name.
+- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 - `Active` → `Extended` → `Active` for bidding extension: **not utilized** (D-025).
 - Admin supervision reads may use Admin→main read path (D-058); writes go through admin command APIs (D-059).
 

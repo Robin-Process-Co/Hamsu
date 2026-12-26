@@ -141,7 +141,7 @@ A reserve notification must follow Decision D-039: after provisional reservation
 
 ### Financial obligations
 
-Automated fee-payment reminders are supported. Under Decision D-033, the due date defaults to **3 calendar days (72 hours)** after that party’s valid commitment signing, configurable globally or per category in the Admin Panel. Reminders and overdue notices use that configured deadline. The financial rule owner determines the liable actor, relevant invoice, and payment-confirmation requirements.
+Automated fee-payment reminders are supported. Under Decision D-033, the due date defaults to **3 calendar days (72 hours)** after that party’s valid commitment signing, configurable globally or per category in the Admin Panel. Reminders and overdue notices use that configured deadline. The financial rule owner determines the liable actor, relevant invoice, and payment-confirmation requirements. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 An issued invoice, uploaded receipt, completed reconciliation, and confirmed payment are distinct events. Notification wording must not equate them.
 
@@ -471,7 +471,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** none; no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251.
+- **Open:** no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251; the final fate of a signing deadline paused without a freeze depends on what the review may decide (D-240).
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-243 — Resumption and disposition of a frozen competition

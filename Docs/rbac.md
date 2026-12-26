@@ -1241,3 +1241,5 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   4. Approver, decision, reason and timestamp are audited.
   5. Identity clearance never resumes a competition automatically.
   6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
+

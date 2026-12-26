@@ -1162,7 +1162,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** none; no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251.
+- **Open:** no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251; the final fate of a signing deadline paused without a freeze depends on what the review may decide (D-240).
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-236 — Competition operating hours: confirmed requirements
@@ -1301,6 +1301,8 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   5. Existing payments and valid financial records are preserved.
   6. Unrelated debts and financial obligations are unaffected.
   7. The winner is notified and every deadline transition is audited.
+- **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
+- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
 
 #### D-252 — Late organizer identity clearance
 
@@ -1329,6 +1331,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   4. Approver, decision, reason and timestamp are audited.
   5. Identity clearance never resumes a competition automatically.
   6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
 
 #### D-256 — Offer validity after competition resumption
 

@@ -754,7 +754,7 @@ Indexes: `(opportunity_id, occurred_at)`.
 
 ### 3.6 `organizer_publication_day` (D-145)
 
-Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010). Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
+Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010). Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 
 - `organizer_party_id` UUID NOT NULL
 - `platform_day` DATE NOT NULL (platform calendar day, `Asia/Tehran`)

@@ -301,7 +301,7 @@ The panel may display related invoices, fee records, and settlement statuses wit
 
 Partial-payment recording follows Decision D-030. **Decision D-032:** No debt-waiver / write-off path in MVP. Debt clears only via full settlement confirmation (Decision D-005). Pre-confirmation correction of obvious invoice calculation errors is allowed with recorded reason and audit; it is not a post-confirmation waiver.
 
-**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt.
+**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 7. Signatures, contracts, and exception handling
 
@@ -470,6 +470,8 @@ Archive extraction encountered basename collisions. The administrative baseline 
 
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 
+Resumption of a frozen competition in the panel: D-255 and TD-030 (the existing opportunity approval permission; never automatic).
+
 Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
 
 #### D-191 — Centralized permission definitions and governance
@@ -577,7 +579,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
-- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Open:** none; the publication day is decided by D-253.
 
 #### D-243 — Resumption and disposition of a frozen competition
 
@@ -590,4 +592,4 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.

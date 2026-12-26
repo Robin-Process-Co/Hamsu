@@ -170,7 +170,7 @@ Notification terms such as review, paused, and completed do not establish additi
 
 **Guard:** The configured approval path has completed successfully; the owning organizer still has remaining daily publication quota under Decision D-020; and the scheduled start satisfies Decision D-022 (not in the past at approval, and not inside the prohibited minimum lead window from the draft-submission moment).
 
-**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
+**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 
 Approver count, assigned roles, sequential or parallel routing, automatic-approval criteria, the organizer daily publication limit, and the minimum start lead time `X` are configuration decisions. This state machine does not hard-code an approver count, a numeric daily limit, or the value of `X`.
 
@@ -190,7 +190,7 @@ The administrative baseline mentions a default of one or more designated approva
 
 Rejection is not cancellation or permanent deletion.
 
-**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
+**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 
 **Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 109–113.
 
@@ -544,7 +544,7 @@ A repeated signature callback must not complete another party's record or create
 
 Completion requires the approvals and valid signatures specified by the commitment owner.
 
-Under Decision D-033, the normal fee-payment deadline starts at that party’s valid commitment signature, with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters.
+Under Decision D-033, the normal fee-payment deadline starts at that party’s valid commitment signature, with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 The source does not fully specify which signature event starts each party's fee clock in every case, including whether it is that party's signature or completion of both signatures. That detail belongs to `fees-invoices-payment.md` and must not be guessed here.
 
@@ -1040,6 +1040,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. Approver, decision, reason and timestamp are audited.
   5. Identity clearance never resumes a competition automatically.
   6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
 
 #### D-256 — Offer validity after competition resumption
 
