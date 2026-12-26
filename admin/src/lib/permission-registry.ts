@@ -102,8 +102,10 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
 
-  ...COMMUNICATION_PERMISSIONS.map((key) =>
-    (process.env.COMMUNICATION_GRANTS_ENABLED === "true" ? granted : withoutPage)(key, "D-173")),
+  // Manual retry waits for an approved retry policy (`rbac.md` §15); there is none yet.
+  ...COMMUNICATION_PERMISSIONS.map((key) => key === "communications:delivery_retry"
+    ? awaiting(key, "delegable", "D-173")
+    : (process.env.COMMUNICATION_GRANTS_ENABLED === "true" ? granted : withoutPage)(key, "D-173")),
 
   { key: "fx:resolve_hold", decision: "D-078", holder: "super_admin", state: "active", grantPage: false },
 

@@ -113,7 +113,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     // Written out on purpose: releasing a key must change this list too.
     assert.deepStrictEqual([...r.permissions].sort(), [
       "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "communications:channels_manage",
-      "communications:delivery_retry", "communications:delivery_view", "communications:recipients_manage",
+      "communications:delivery_view", "communications:recipients_manage",
       "communications:templates_manage", "communications:templates_publish", "communications:view",
       "config:approve", "config:manage",
       "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
@@ -191,7 +191,12 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     // where the deployment switch says exactly "true".
     assert.equal(rbac.COMMUNICATION_PERMISSIONS.length, 12);
     const inherent = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions;
-    for (const k of rbac.COMMUNICATION_PERMISSIONS) {
+    // Retry is held by nobody until a retry policy is approved.
+    const RETRY = "communications:delivery_retry";
+    assert.equal(C(RETRY), "awaiting");
+    assert.ok(!inherent.includes(RETRY) && !rbac.explicitGrantAllowed(RETRY));
+    const released = rbac.COMMUNICATION_PERMISSIONS.filter((k) => k !== RETRY);
+    for (const k of released) {
       assert.equal(C(k), "delegable", k);
       assert.equal(rbac.hasGrantInterface(k), false, k);
       assert.ok(inherent.includes(k), k);
@@ -203,7 +208,8 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     process.env.COMMUNICATION_GRANTS_ENABLED = "true";
     try {
       const open = require("./admin-rbac.ts");
-      for (const k of rbac.COMMUNICATION_PERMISSIONS) assert.ok(open.hasGrantInterface(k), k);
+      for (const k of released) assert.ok(open.hasGrantInterface(k), k);
+      assert.ok(!open.hasGrantInterface(RETRY));
     } finally {
       delete process.env.COMMUNICATION_GRANTS_ENABLED;
       files.forEach((file, i) => { require.cache[file] = closed[i]; });
