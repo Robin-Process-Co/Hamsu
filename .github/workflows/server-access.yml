@@ -1,7 +1,8 @@
 name: server-access
 
-# Reads the SSH host keys of the new server from two runners. No password is used and nobody signs in.
-# This log is public: it gets yes or no. The result is encrypted for the operator.
+# Read-only look at the new server, authorized by the owner. The host key is compared with the stored
+# fingerprint before the password is used. This log is public: it gets a yes or no. The result is
+# encrypted for the operator.
 on:
   push:
     branches: [ops/server-access]
@@ -14,30 +15,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  host-keys:
+  inventory:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      matrix:
-        place: [one, two]
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: Read the host keys
+      - name: Read the state of the server
         env:
           HOST: ${{ secrets.IRAN_VPS_HOST }}
           PORT: ${{ secrets.IRAN_VPS_PORT }}
+          LOGIN: ${{ secrets.IRAN_VPS_USER }}
+          PASSWORD: ${{ secrets.IRAN_VPS_PASSWORD }}
+          FINGERPRINT: ${{ secrets.IRAN_VPS_FINGERPRINT }}
         run: |
           set -euo pipefail
           umask 077
-          [[ "$HOST" =~ ^[A-Za-z0-9.:-]+$ && "$PORT" =~ ^[0-9]+$ ]] || { echo "address or port has an unexpected form"; exit 1; }
+          [[ "$HOST" =~ ^[A-Za-z0-9.:-]+$ && "$PORT" =~ ^[0-9]+$ && "$LOGIN" =~ ^[a-z_][a-z0-9_-]*$ && -n "$FINGERPRINT" ]] || { echo "a setting has an unexpected form"; exit 1; }
           work=$(mktemp -d)
-          ssh-keyscan -T 15 -p "$PORT" -t ed25519,ecdsa,rsa "$HOST" >"$work/keys" 2>/dev/null || true
-          { echo "address=$HOST port=$PORT"; grep -v '^#' "$work/keys" || true; ssh-keygen -lf "$work/keys" 2>/dev/null || true
-            timeout 10 bash -c 'exec 3<>"/dev/tcp/$1/$2"; head -c 80 <&3 | head -1' _ "$HOST" "$PORT" || echo "no banner"; } >"$work/report"
-          openssl cms -encrypt -aes256 -binary -outform DER -in "$work/report" -out report.enc infra/server-access/report-cert.pem
-          [[ -s "$work/keys" ]] && echo "host keys read: yes" || { echo "host keys read: no"; }
+          for _ in 1 2 3; do ssh-keyscan -T 20 -p "$PORT" -t rsa "$HOST" 2>/dev/null >"$work/known" || true; [[ -s "$work/known" ]] && break; sleep 3; done
+          [[ "$(ssh-keygen -lf "$work/known" | awk '{print $2}')" == "$FINGERPRINT" ]] || { echo "host key: NOT the approved one, no password sent"; exit 1; }
+          echo "host key: approved"
+          printf '#!/bin/sh\nprintf "%%s\\n" "$PASSWORD"\n' >"$work/ask"; chmod 700 "$work/ask"
+          rc=0
+          SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force timeout 240 ssh -p "$PORT" -l "$LOGIN" \
+            -o UserKnownHostsFile="$work/known" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256 \
+            -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=25 \
+            "$HOST" 'bash -s' <infra/server-access/inventory.sh >"$work/report" 2>"$work/err" || rc=$?
+          { cat "$work/report"; echo "== ssh"; echo "rc=$rc"; tail -5 "$work/err"; } >"$work/all"
+          openssl cms -encrypt -aes256 -binary -outform DER -in "$work/all" -out report.enc infra/server-access/report-cert.pem
+          grep -q '^== end' "$work/report" && echo "signed in and read: yes" || echo "signed in and read: no"
       - uses: actions/upload-artifact@v4
         with:
-          name: report-${{ matrix.place }}
+          name: report
           path: report.enc
           retention-days: 1
