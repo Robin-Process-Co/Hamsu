@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Secrets that the services share with the databases, Redis and Keycloak. Authorized Linux host only.
 
+  runtime-secrets.py --new-host  before the first server starts on a host without data (scripts/linux-bootstrap.sh):
+                                 random values in .env, for the databases and for the edge. A host that has
+                                 a container or a volume of this project is left as it is
   runtime-secrets.py --repair    before the checks of a release: a Keycloak server that an ended release
                                  left with an older database password gets the present one
   runtime-secrets.py --prepare   before services are recreated: .env, PostgreSQL, Redis, the Keycloak
@@ -363,6 +366,27 @@ def sql(service, role, database, text):
     run([*COMPOSE, "exec", "-T", service, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", role, "-d", database, "-f", "-"], text)
 
 
+def new_host():
+    """No server has a value yet, so nothing has to follow and there is nothing to back up. Values that
+    meet the rule stay: a run that was cut before the first start is completed by the next one."""
+    project = json.loads(run([*COMPOSE, "config", "--format", "json"])[1])["name"]
+    label = f"label=com.docker.compose.project={project}"
+    volumes = run(["docker", "volume", "ls", "--format", "{{.Name}}"])[1].split()
+    if run(["docker", "ps", "-aq", "--filter", label])[1].strip() or any(v.startswith(f"{project}_") for v in volumes):
+        raise Failed("this host has data of the project")
+    values = effective()
+    names = [*unfit(values), *(n for n, v in values.items() if not v and n in MAY_BE_EMPTY)]
+    new = {n: base64.b64encode(secrets.token_bytes(32)).decode() if n == "AUTH_TOKEN_ENCRYPTION_KEY" else secrets.token_hex(24) for n in names}
+    store(new)
+    values.update(new)
+    if effective() != values:
+        raise Failed("the settings do not arrive at the services")
+    for name, (_, _, file) in DATABASES.items():
+        replace_file(f"{SECRETS_DIR}/{file}", values[name])
+    replace_file(EDGE_HEADER, f'proxy_set_header X-Hamsu-Edge-Auth "{values["EDGE_CHANNEL_SECRET"]}";\n')
+    report(values, names)
+
+
 def repair():
     """An ended release can leave a Keycloak server with a database password that is no longer valid. It
     works until it needs a new connection, and then no administrator can sign in: the checks of the next
@@ -672,9 +696,9 @@ def failed(step, reason):
 def main():
     os.umask(0o077)
     stop_signals(stop)
-    step = {"--repair": repair, "--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
+    step = {"--new-host": new_host, "--repair": repair, "--prepare": prepare, "--clients": clients, "--finish": finish, "--verify": verify}.get(sys.argv[1] if len(sys.argv) == 2 else "")
     if not step:
-        sys.exit("usage: runtime-secrets.py --repair|--prepare|--clients|--finish|--verify")
+        sys.exit("usage: runtime-secrets.py --new-host|--repair|--prepare|--clients|--finish|--verify")
     try:
         step()
     except Failed as problem:

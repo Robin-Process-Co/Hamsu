@@ -24,6 +24,19 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
    - `docker-compose.stage.yml`
    - `docker-compose.prod.yml`
 
+### 1.1b First start on a host without data
+
+`scripts/linux-bootstrap.sh` prepares an empty Linux host for its first release. It runs once, on the host, from the deployed files of the commit to be released, after `docker login ghcr.io` (the images of PostgreSQL and Keycloak are private).
+
+1. `runtime-secrets.py --new-host` writes random values to `.env`, to the password files of the databases and to the edge header before any server starts. No value of the repository is ever in use, and none is printed. It refuses a host that has a container or a volume of the project.
+2. The script starts both PostgreSQL servers, Redis, RabbitMQ and both Keycloak servers, gives the broker its login, and makes the Keycloak client of identity-service follow `.env`.
+3. It starts no application service, no gateway and no edge. The release (§1.15) does that: its first steps check and back up the servers that now run.
+
+- Public addresses in `.env`, certificates (§1.7) and mail settings are entered by the operator before the release.
+- In development the release creates the first Super Admin with the initial password of D-130, which has to be changed at the first sign-in. In production `admin-idp-bootstrap.sh` refuses, and no other way is decided.
+- If the script stops after a server has started, it refuses to run again, because the host then has data. The reason stands in its output or in `var/backups/runtime-secrets.txt`. Volumes are removed only after a look inside and with the owner's authorization.
+- CI tests the script and the secret steps of a release after it. A complete first release on such a host has not been tried.
+
 ### 1.2 Secrets and TLS
 
 1. Inject secrets via the selected deployment mechanism (Docker secrets and/or approved external `.env` injection per `architecture.md`). Never commit secrets to GitHub.

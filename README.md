@@ -26,7 +26,7 @@ Main Keycloak tokens must never be accepted by the Admin Panel.
 ```bash
 # On the remote Linux VPS after git clone / deploy checkout:
 cp .env.example .env   # fill secrets via approved secret delivery — not committed
-bash scripts/linux-bootstrap.sh
+bash scripts/linux-bootstrap.sh   # host without data only: random secrets, then the servers the first release needs
 ```
 
 Compose files: `docker-compose.dev.yml`, `docker-compose.stage.yml`, `docker-compose.prod.yml`.

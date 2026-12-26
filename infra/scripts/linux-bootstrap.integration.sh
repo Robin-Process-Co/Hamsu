@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# linux-bootstrap.sh on a host without data: the real images and Compose files, in a copy of the
+# checkout. CI or an isolated Linux host. Everything is disposable; no generated value is printed.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DIR=$(mktemp -d); chmod 755 "$DIR"
+git -C "$ROOT" archive HEAD | tar -x -C "$DIR"
+P="hamsu-new-$$"
+export COMPOSE="docker compose -p $P --env-file $DIR/.env -f $DIR/docker-compose.dev.yml -f $DIR/docker-compose.vault.yml"
+trap '$COMPOSE --profile admin-bootstrap down -v >/dev/null 2>&1 || true; sudo -n rm -rf "$DIR" 2>/dev/null || rm -rf "$DIR" || true' EXIT
+FAIL=0
+is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
+value() { sed -n "s/^$1=//p" "$DIR/.env" | tail -1; }
+start() { bash "$DIR/scripts/linux-bootstrap.sh" >"$DIR/out" 2>&1 && echo pass || echo fail; }
+reason() { tail -1 "$DIR/var/backups/runtime-secrets.txt" | sed 's/^  //'; }
+
+is "the first start" pass "$(start)"
+[[ "$FAIL" == 0 ]] || { tail -40 "$DIR/out"; reason; $COMPOSE logs --tail 20; exit 1; }
+names="POSTGRES_PASSWORD POSTGRES_ADMIN_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_IDENTITY_CLIENT_SECRET LOGIN_TRANSACTION_SECRET EDGE_CHANNEL_SECRET AUTH_TOKEN_ENCRYPTION_KEY ADMIN_OIDC_CLIENT_SECRET ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ADMIN_SESSION_SECRET"
+is "every secret is set, long and different" 13 "$(for n in $names; do value "$n" | grep -xE '.{40,}' || true; done | sort -u | wc -l)"
+is "none was printed or reported" 0 "$(for n in $names; do cat "$DIR/out" "$DIR/var/backups/runtime-secrets.txt" | grep -cF -- "$(value "$n")" || true; done | paste -sd+ | bc)"
+is "the files hold the values of the databases" "same same" "$([[ "$(cat "$DIR/infra/secrets/postgres_password")" == "$(value POSTGRES_PASSWORD)" ]] && echo same) $([[ "$(cat "$DIR/infra/secrets/postgres_admin_password")" == "$(value POSTGRES_ADMIN_PASSWORD)" ]] && echo same)"
+is "the edge has its header" same "$([[ "$(cat "$DIR/var/nginx/hamsu/edge-auth-header.conf")" == "proxy_set_header X-Hamsu-Edge-Auth \"$(value EDGE_CHANNEL_SECRET)\";" ]] && echo same)"
+is "only the owner reads them" "600 600 600" "$(stat -c %a "$DIR/.env" "$DIR/infra/secrets/postgres_password" "$DIR/var/nginx/hamsu/edge-auth-header.conf" | paste -sd' ')"
+is "only the base servers run" "keycloak keycloak-admin postgres postgres-admin rabbitmq redis" "$($COMPOSE ps --status running --services | sort | paste -sd' ')"
+
+# Over the network address, where the image asks for the password.
+database() { printf '%s\n' "$3" | $COMPOSE exec -T "$1" sh -c 'read -r PGPASSWORD; export PGPASSWORD; psql -At -h "$(hostname -i | cut -d" " -f1)" -U "$1" -d postgres -c "SELECT 1"' sh "$2" 2>/dev/null || echo no; }
+is "the databases do not take the published password" "1 no 1 no" "$(database postgres hamsu "$(value POSTGRES_PASSWORD)") $(database postgres hamsu dev-postgres-change-me) $(database postgres-admin hamsu_admin "$(value POSTGRES_ADMIN_PASSWORD)") $(database postgres-admin hamsu_admin dev-admin-postgres-change-me)"
+
+# The release continues from here: its own steps replace nothing, and every secret then works.
+step() { HAMSU_ROOT="$DIR" python3 "$DIR/infra/scripts/runtime-secrets.py" "$1" 2>&1 | tail -1; }
+before=$(sha256sum "$DIR/.env")
+is "the Admin identity provider is set up" ok "$($COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 && echo ok)"
+is "the secret steps of a release" "prepare=PASS clients=PASS finish=PASS verify=PASS" "$(for s in prepare clients finish verify; do step "--$s"; done | grep -o '[a-z]*=[A-Z]*' | paste -sd' ')"
+[[ "$FAIL" == 0 ]] || grep -E '=NO$|FAIL' -A1 "$DIR/var/backups/runtime-secrets.txt" || true
+is "they changed no setting" "$before" "$(sha256sum "$DIR/.env")"
+
+is "a second start is refused" "fail this host has data of the project" "$(start) $(reason)"
+$COMPOSE --profile admin-bootstrap down >/dev/null 2>&1
+is "also when only the data is left" "fail this host has data of the project" "$(start) $(reason)"
+is "and changes no setting" "$before" "$(sha256sum "$DIR/.env")"
+exit "$FAIL"
