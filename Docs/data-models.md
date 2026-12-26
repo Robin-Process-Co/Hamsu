@@ -651,7 +651,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 
 ### 3.1 `opportunity`
 
-Approved rule (D-235, not yet implemented): quantity total, minimum, minimum total allocation and participant minimum acceptable quantity are exact multiples of the quantity step (D-244).
+Approved rule (D-235, not yet implemented): quantity total, minimum, and minimum total allocation are exact multiples of the quantity step (D-244); the participant minimum acceptable quantity is obsolete for new terms (D-245).
 
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
@@ -719,7 +719,7 @@ Decision D-145 adds storage only. Each field below persists a rule that its cite
 | `price_unit`, `quantity_unit` | TEXT NULL | Published price unit and quantity unit (`competition-rules.md` §3.1; D-016) |
 | `price_weight`, `quantity_weight` | NUMERIC NULL | `Wp`, `Wq`; both positive and summing to 100 (`competition-rules.md` §10.1) |
 | `max_price_step` | NUMERIC NULL | Auction maximum upward step; never set for a tender (`competition-rules.md` §5.5) |
-| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1) |
+| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1) D-245 item 4 makes them one value for new terms. |
 | `min_total_allocation` | NUMERIC NULL | Minimum acceptable total allocation (§3.3, §13.4) |
 | `max_winner_count` | INT NULL | Maximum winner count (§3.3) |
 | `full_completion_required` | BOOLEAN NOT NULL DEFAULT FALSE | Full-quantity completion condition (§3.3) |

@@ -649,7 +649,7 @@ The following conditions must remain separate:
 
 They must not be collapsed into one “minimum participation” field.
 
-Where the source uses “minimum offer or allocation quantity,” the configured rule must specify which object is constrained. This document does not assume that one value necessarily governs both.
+Where the source uses “minimum offer or allocation quantity,” the configured rule must specify which object is constrained. This document does not assume that one value necessarily governs both. **Replaced by D-245 item 4:** the minimum allocation quantity is the minimum permitted offer quantity.
 
 ### 12.2 Participant Acceptance
 
@@ -702,9 +702,9 @@ Closing the competition does not automatically finalize every selected offer.
 
 **Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
 
-Decision D-235 (approved, not yet implemented): partial and reserve allocations must be exact multiples of the quantity step (Section 5.5A).
+Decision D-235 (approved, not yet implemented): every allocation, including a reserve, must be an exact multiple of the quantity step (Section 5.5A).
 
-**Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants.
+**Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants. Under D-245 that share is the full offered quantity.
 
 If a remainder cannot be allocated under a given offer's acceptance conditions, that remainder does not prevent the higher-ranked participant from keeping the quantity already allocated to them.
 
@@ -712,7 +712,7 @@ Divisible or sequential allocation does not use multi-combination search or arbi
 
 ### 13.3 No Multi-Combination Reordering
 
-The system must not replace rank-order allocation with an optimization over alternative feasible combinations (for example maximizing total quantity, total score, revenue, expenditure, or winner count by skipping or reordering higher-ranked offers).
+The system must not replace rank-order allocation with an optimization over alternative feasible combinations (for example maximizing total quantity, total score, revenue, expenditure, or winner count by skipping or reordering higher-ranked offers). Passing over an offer that does not fit the remaining quantity in full is D-245 item 3, not such an optimization.
 
 If sequential rank-order allocation leaves remaining quantity that subsequent eligible participants or reserves do not take, handle that remainder under Section 13.5. Do not invent a combination-selection priority to reassign earlier ranked shares.
 
@@ -1226,7 +1226,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
   3. The frontend and the backend both enforce the rule.
   4. Historical records and existing contracts are preserved.
-- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
+- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed. The first of these no longer arises (D-245).
 
 #### D-245 — Mandatory full-offer allocation
 

@@ -386,7 +386,7 @@ A lower quantity bound applied to an offer or an individual allocation, accordin
 
 Under Decision D-012, the configured minimum offer quantity `Qmin` is the anchor of the absolute quantity grid for offer validation.
 
-The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity.
+The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity. **Replaced by D-245 item 4:** the two are one value.
 
 Related document: [competition-rules.md](competition-rules.md) Section 5.5A.
 
