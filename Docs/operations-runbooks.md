@@ -1,5 +1,7 @@
 # Operations Runbooks (MVP)
 
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
+
 ## Source, scope, and ownership
 
 - **Authority:** This Markdown file under `Docs/`, authorized by Decision D-098 and listed under Decision D-002 official filenames (as amended by D-098).
