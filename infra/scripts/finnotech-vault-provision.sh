@@ -19,7 +19,7 @@
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+COMPOSE="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle}"
 POLICY_DIR="${POLICY_DIR:-$ROOT/infra/vault/policies}"

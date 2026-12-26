@@ -9,23 +9,15 @@ HOST="${IDENTITY_PROBE_HOST:-127.0.0.1}"
 PORT="${IDENTITY_PROBE_PORT:-3001}"
 MAX_ATTEMPTS="${IDENTITY_PROBE_ATTEMPTS:-60}"
 SLEEP_SECONDS="${IDENTITY_PROBE_SLEEP:-2}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.dev.yml}"
-COMPOSE_VAULT_FILE="${COMPOSE_VAULT_FILE:-docker-compose.vault.yml}"
-
-compose() {
-  if [[ -f "${COMPOSE_VAULT_FILE}" ]]; then
-    docker compose -f "${COMPOSE_FILE}" -f "${COMPOSE_VAULT_FILE}" "$@"
-  else
-    docker compose -f "${COMPOSE_FILE}" "$@"
-  fi
-}
+ROOT="${HAMSU_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 
 probe_once() {
   local path="$1"
   if curl -fsS --max-time 5 "http://${HOST}:${PORT}${path}" >/dev/null 2>&1; then
     return 0
   fi
-  compose exec -T identity-service node -e \
+  $COMPOSE exec -T identity-service node -e \
     "fetch('http://127.0.0.1:3001${path}').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 }
 
