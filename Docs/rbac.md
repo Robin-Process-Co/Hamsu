@@ -1112,7 +1112,7 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 | `catalog.read` | View the product catalog, templates, their versions and the catalog audit history | `catalog:view` |
 | `catalog.manage` | Create and edit categories, products, units, packaging types, delivery bases and draft templates | `catalog:manage` |
 | `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
-| `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
+| `document.review` | List an opportunity's organizer documents, open the clean ones, approve or reject them; participant evidence is not found | `opportunity_document:review` |
 
 **Decision D-149:** the four keys above are catalogued and independent. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 

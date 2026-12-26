@@ -110,8 +110,14 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       assert.ok(r.permissions.includes(k), `super admin keeps ${k}`);
       assert.ok(rbac.isApprovedPermission(k), `${k} is in the approved catalog`);
     }
-    const active = rbac.PERMISSION_REGISTRY.filter((p) => p.state === "active").map((p) => p.key).sort();
-    assert.deepStrictEqual([...r.permissions].sort(), active, "exactly the active registered keys");
+    // Written out on purpose: releasing a key must change this list too.
+    assert.deepStrictEqual([...r.permissions].sort(), [
+      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "config:approve", "config:manage",
+      "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
+      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel",
+      "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
+      "registration_email_delivery:view", "smtp:manage",
+    ], "exactly the active registered keys");
     // Everybody else starts with nothing, whatever the registry holds.
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
     // Not released or disabled: closed for the Super Admin too, also when a row was stored.

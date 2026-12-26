@@ -94,14 +94,15 @@ for (const key of Object.values(d149)) {
 }
 // The five closed commands: no key in the marketplace, and their names grant nothing when stored.
 const unresolvedNames = ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"];
-const stored = holds(true, [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]);
+const stored = holds(false, [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]);
 for (const key of [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]) {
   assert.equal(stored.permissions.includes(key), false, `${key} must grant nothing`);
   assert.equal(rbacModule.explicitGrantAllowed(key), false, key);
 }
 assert.equal(stored.ineffective.length, 10);
+for (const key of unresolvedNames) assert.equal(holds(true, [key]).permissions.includes(key), false, `${key}: the Super Admin neither`);
 for (const key of unresolvedNames) assert.equal(rbacModule.isApprovedPermission(key), false, key);
-assert.equal(stored.permissions.includes("catalog:view"), false, "a misspelled key is not the key");
+assert.deepEqual(stored.permissions, [], "a misspelled key is not the key");
 
 assert.equal(isMarketUuid("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), true);
 for (const bad of ["", "x", "../cancel", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/approve", ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"], undefined]) {

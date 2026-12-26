@@ -122,8 +122,8 @@ export class InternalCatalogController {
 }
 
 /**
- * Internal Admin commands for document review (Decision D-148). Command `document.review`
- * has no approved permission key yet and is refused for every caller (Decision D-124).
+ * Internal Admin commands for the review of organizer documents (Decision D-148). Command
+ * `document.review` needs `opportunity_document:review` (Decision D-149).
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
@@ -132,7 +132,7 @@ export class InternalCatalogController {
 @Controller("internal/marketplace/documents")
 export class InternalDocumentsController {
   @Get()
-  @ApiOperation({ summary: "Documents of one opportunity with scan and review status (fail-closed: permission key OPEN)" })
+  @ApiOperation({ summary: "Organizer documents of one opportunity with scan and review status" })
   async list(@Headers() headers: HeaderBag, @Query("opportunityId") opportunityId: string) {
     await authorize(headers, "document.review", "read");
     return adminListDocuments(requireUuid(opportunityId, "opportunityId"));
