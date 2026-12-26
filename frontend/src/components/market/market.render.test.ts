@@ -18,7 +18,7 @@ function opportunity(overrides: Partial<Opportunity> = {}): Opportunity {
     minimumQuantity: "10", quantityStep: "5", basePrice: "1000", priceStep: "50", maxPriceStep: null, priceWeight: "70",
     quantityWeight: "30", minAllocationQuantity: null, minTotalAllocation: null, maxWinnerCount: null,
     fullCompletionRequired: false, automaticExtensionEnabled: false, startTime: "2027-01-01T10:00:00.000Z",
-    endTime: "2027-01-01T11:00:00.000Z", withdrawalDeadline: null, ruleVersion: "rules-1", parametersLockedAt: null,
+    endTime: "2027-01-01T11:00:00.000Z", withdrawalDeadline: null, ruleVersion: "competition-v1", parametersLockedAt: null,
     publishedAt: null, isRemainder: false, parentOpportunityId: null, closureReason: null, viewerIsOrganizer: false,
     ...overrides,
   };

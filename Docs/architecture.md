@@ -156,7 +156,7 @@ When one service needs another service's data:
 
 The baseline uses email lookup as an example: the notification service may query the identity API or maintain an event-derived local copy. It also mentions replication of infrequently changing role data, while reserving synchronous checks for real-time authorization needs.
 
-Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement.
+Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement. For Admin operators, Decision D-190 settles this: rights are resolved from the Admin database on every request, no session or token carries them, and a failed resolution refuses the request (`rbac.md` §12.1; roles are not implemented yet).
 
 ## 3. Communication and event contracts
 
@@ -715,6 +715,8 @@ RabbitMQ queue definitions are kept in the repository and recreated at startup. 
 
 The source does not define equivalent backup and restore procedures for every Redis, RabbitMQ, object-storage, Keycloak, certificate, and secret dependency. Their inclusion in persistent volumes is not a recovery specification.
 
+**Decision D-187:** backups cover all databases, identity data, uploaded files, configuration, Vault data and audit records. They are managed in the Admin Panel and carried out by a scheduled job on the host; the Panel has no access to the host. Sets are encrypted to a recovery key whose private part is never on the primary server, and are copied over SFTP or FTPS to a server whose identity is verified. Design and state of implementation: `proposals/backup-restore-design.md`.
+
 The targets are not evidence that a four-hour recovery has been demonstrated. No fifteen-minute RPO, quarterly DR schedule, or numerical availability SLO is established by the corrected canonical baseline.
 
 ## 13. Frontend and real-time presentation
@@ -753,7 +755,7 @@ The source does not establish a unique-ID type or a PostgreSQL transaction-log o
 
 ### 14.2 FX boundary
 
-The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions.
+The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 Validity, aggregation, fallback, rounding, and correction rules remain owned by `fx-rate-policy.md`. An absent valid rate does not authorize silently substituting a later rate or bypassing the financial-finalization hold.
 
@@ -805,3 +807,42 @@ The baseline describes per-service rolling restarts through Docker Compose, at l
 - If a concrete executable architectural requirement later proves to have been part of the excised fragment, it must **not** be assumed; it must be escalated as a **new Decision Log** entry.
 
 Open architecture items that remain intentionally unresolved (non-invented) include operational details such as numeric lease/TTL defaults, full per-event payload schemas, and migration coordination windows—tracked in their owning sections rather than as reconstructed Section 16 bullets.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-208 — RabbitMQ queue lifecycle and resource governance
+
+- **Decision:**
+  1. Routine queue capacity, retention, resource and non-critical lifecycle settings are delegated to MasterAgent and Agent1 and are not reopened with the owner.
+  2. No queue or message is deleted, purged, expired, destructively migrated or replayed without investigation and separate authorization; zero consumers alone does not make a queue obsolete.
+  3. Financial, contractual and other critical messages do not expire or drop silently; outbox, idempotency, retry, dead-letter, reconciliation and ordering guarantees stay; a short deduplication TTL is not permanent financial idempotency.
+  4. Each queue has a classification and retention policy; a new queue documents purpose, producer, consumer, event contract, criticality, retention, retry, recovery and monitoring.
+  5. Queues are monitored under D-206 with abnormal-accumulation alerts; no paid platform. No financial or commercial processing is activated.
+- **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.

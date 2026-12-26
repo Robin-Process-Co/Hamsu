@@ -1,5 +1,9 @@
 # Commitment and Contract Tracking
 
+Decisions D-237, D-240 and D-242 (approved, not yet implemented) govern these deadlines under identity restrictions, including the pause and resume during a competition freeze.
+
+Decisions D-251, D-252 and D-254 (approved, not yet implemented): the winner’s fee deadline pauses under an organizer restriction; an expired organizer deadline is not extended after clearance and goes to review; deadlines of a cancelled competition are closed without penalty.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the commitment, payment, disclosure, conditional-selection, and independent-record provisions on pages 6 and 12.
@@ -80,24 +84,28 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Initial selected-party response deadline
 
+**Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+
 - **Documented default:** **24 hours** from the moment of selection/invitation for the selected party to confirm their allocation.
 - **Fully configurable** by authorized administrators in the Admin Panel **globally or per category** prior to competition launch.
 - **Clock start:** The response clock starts **immediately upon issuing the selection notification**.
 
 ### Signature completion deadline
 
+**D-250 (approved, not yet implemented):** the organizer has the same initial signature deadline as the selected participant, starting at the same moment. **D-247 to D-249:** while the organizer is identity-restricted the winner stays bound, the allocation is preserved, the winner’s deadline is paused, and the winner is released only on an approved request.
+
 - **Documented default:** **24 hours** following the selected party’s **acceptance/confirmation** of the allocation, for completing and submitting the required commitment agreement / contract signature.
 - **Fully configurable** in the Admin Panel (globally or per category) prior to competition launch.
-- The organizer’s signature obligations remain independent under Section 5; this deadline governs the selected participant’s signature-completion window after their acceptance/confirmation unless a later rule defines a separate organizer clock.
+- The organizer’s signature obligations remain independent under Section 5; this deadline governs the selected participant’s signature-completion window after their acceptance/confirmation unless a later rule defines a separate organizer clock. The organizer clock is now defined by D-250 (approved, not yet implemented).
 
 ### Expiration and reserve progression
 
-- If the provisional winner fails to **confirm** within the configured response deadline, or fails to **sign** within the configured signature-completion deadline after confirmation, the reservation **expires automatically**, the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait).
+- If the provisional winner fails to **confirm** within the configured response deadline, or fails to **sign** within the configured signature-completion deadline after confirmation, the reservation **expires automatically**, the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait). Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - Expiry, release, and invitation require an immutable audit trail (Section 7).
 
 Applicable timeframes must be announced before the competition. Mid-flight changes to an already-running participant deadline are not authorized by this decision unless a later rule defines them.
 
-The ordinary fee payment clock begins after commitment signing under `fees-invoices-payment.md` (Decision D-033). Invoice issuance, commitment completion, and the start of the payment period remain distinct events.
+The ordinary fee payment clock begins after commitment signing under `fees-invoices-payment.md` (Decision D-033). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 5. Identity-disclosure gate
 
@@ -134,14 +142,14 @@ Any separate prepayment branch is **out of MVP** under Decision D-026 and must n
 
 A conditionally selected participant has reserved capacity while completing the applicable response and commitment steps under Decision D-038.
 
-Nonresponse, failure to confirm within the response deadline, failure to sign within the signature-completion deadline, withdrawal, and documented violation lead to release of reserved capacity. Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039.
+Nonresponse, failure to confirm within the response deadline, failure to sign within the signature-completion deadline, withdrawal, and documented violation lead to release of reserved capacity. Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 ### 7.1 Reserve invitation and escalation policy (Decision D-039)
 
 **Decision D-039 (2026-12-04)** supersedes Decision D-007’s per-opportunity/category mode selection and blocked-until-configured default for MVP:
 
 - **System-wide operational policy:** Reserve invitation is managed as a **global platform-level governance policy**, not as a per-opportunity setting during opportunity creation.
-- **Automated successive selection:** Upon expiration of the response or signature deadline (defaults under Decision D-038) without fulfillment by the provisionally selected participant, the reserved allocation is **automatically released**.
+- **Automated successive selection:** Upon expiration of the response or signature deadline (defaults under Decision D-038) without fulfillment by the provisionally selected participant, the reserved allocation is **automatically released**. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 - **Immediate next-ranked invitation:** The platform **automatically invites** the next eligible, **highest-ranked** backup/reserve participant according to the pre-established ranking criteria, **without** requiring manual intervention and **without** blocking the workflow, ensuring continuous allocation progression.
 
 Invitation remains distinct from reserve acceptance, signature completion, and finalized allocation. Reserve ordering and allocation feasibility remain with `competition-rules.md`. Replacement preserves original competition conditions; FX treatment remains governed by `fx-rate-policy.md`.
@@ -238,3 +246,14 @@ Evidence used:
 - `Docs v2.0.zip/glossary.md`, lines 1–99: actor, allocation, winner, reserve, and fee terminology.
 
 This reproduction does not claim cover-to-cover primary-source verification, a new corroborating review of `Final v4.9.pdf`, or verification of unreadable embedded equations in `Appex1 v4.9.docx`. No deadline, provider behavior, permission, or lifecycle transition is derived from those unverified materials.
+
+#### D-259 — Organizer signature deadline expiry
+
+- **Decision:**
+  1. When an organizer with no identity restriction misses the signature deadline, the unsigned contract is referred to authorized administrative review.
+  2. The contract is not cancelled and the deadline is not extended automatically.
+  3. The winner is not penalized; organizer consequences follow the cause and the approved business rules.
+  4. No reserve is activated until the review is resolved.
+  5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
+  6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
+- **Open:** what the review may decide (as for D-240).

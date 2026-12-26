@@ -1,5 +1,7 @@
 # Operations Runbooks (MVP)
 
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
+
 ## Source, scope, and ownership
 
 - **Authority:** This Markdown file under `Docs/`, authorized by Decision D-098 and listed under Decision D-002 official filenames (as amended by D-098).
@@ -116,6 +118,17 @@ Related non-SMTP placeholders in `.env.example` (Keycloak, DB, Redis, etc.) rema
 | Evidence | Workflow `vault-smtp-lab`, job `notification-secrets`: the deployed Compose files, policy, Agent and script against a file-backed Vault, with synthetic values. It does not prove the development host. |
 
 This delivers secrets only. It does not activate email delivery by `notification-service`.
+
+**Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--repair`, `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done, why a step failed and every result of `--verify` stand in `var/backups/runtime-secrets.txt`, which only root can read; the public log has PASS or FAIL. The last lines of that file need a person to judge them: a client counts as known if its name stands in the repository, and only managers who hold a role themselves are counted, not those with rights through a group or another role. After a replacement everybody may have to sign in again, and a release that replaces a database or broker password interrupts the services for the minutes until each is started again.
+
+If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
+
+1. `bash infra/scripts/predeploy-backup.sh`, because a replacement needs a backup of the last three hours; then `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
+2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
+3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
+4. `runtime-secrets.py --finish`, then `--verify`
+
+The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand.
 
 ### 1.3 Service ordering and health
 
@@ -327,7 +340,7 @@ One-time environment step. Afterwards Finnotech onboarding needs Admin configura
    It is idempotent and prints outcomes only:
    - Keycloak `hamsu-admin` client `hamsu-admin-kyc-command`: confidential, client credentials only, audience `hamsu-identity-kyc-command`, 60 s tokens. A fresh realm import already contains it. Keycloak generates the secret. The script pipes it into Vault KV `secret/dev/admin/kyc-command` without printing or storing it on disk.
    - Identity role `hamsu_identity_read` (`infra/postgres/identity-read-role.sql`): `SELECT` on the fifteen tables the Admin directory, KYC queue and Finnotech readiness read, and on six columns of `registration_email_delivery_attempt` for the e-mail delivery report (D-133; not the request identifiers); `default_transaction_read_only`; no write privilege or other table. Its URL goes into Vault KV `secret/dev/admin/identity-read`.
-   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working.
+   - Admin database (`admin-database-provision.sh`, D-190): applies `infra/postgres/admin-schema.sql` as the owner, then gives the panel its login `hamsu_admin_runtime`, which cannot change or delete an audit record. Its URL goes into Vault KV `secret/dev/admin/database`; `admin-panel` reads it from a delivered file and never holds the owner's password. A stored password that does not sign in is replaced by the next run. During a release the running panel is replaced only after this step; if the release ends before it, the previous panel keeps working. If the password was replaced and the release ended after that, recreate `admin-panel`.
    - Keycloak `hamsu-admin` client `hamsu-admin-market-command` (owner approval 2026-12-23, same D-141 pattern): confidential, client credentials only, audience `hamsu-marketplace-command`, 60 s tokens, its own secret in Vault KV `secret/dev/admin/market-command`. Admin calls `opportunity-service` and `competition-service` with it on the backend network (`OPPORTUNITY_COMMAND_BASE_URL`, `COMPETITION_COMMAND_BASE_URL`), never through Kong. Both services accept only tokens whose issuer, `azp` and audience match (`ADMIN_OIDC_ISSUER`, `MARKET_COMMAND_CLIENT_ID`, `MARKET_COMMAND_AUDIENCE`). Nothing is shared with the KYC client, and the client grants no permission: every command still needs the operator's catalogue key (D-149), and commands without a key stay refused.
    - Vault policy `admin-runtime-read` and AppRole `admin-runtime`. `vault-agent-admin` renders both values (`0400`) into the `hamsu-admin-runtime-secrets` volume. `admin-panel` reads them through `KYC_COMMAND_CLIENT_SECRET_FILE` and `IDENTITY_DATABASE_READ_URL_FILE`.
 3. Restart `admin-panel` once after the first run.
@@ -352,7 +365,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V16, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config`, `contract` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V16, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -360,11 +373,21 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 - The password comes from the Compose secret file into the container environment only. Output is one status line per database with the version before and after.
 - `V4__catalog_initial_data.sql` seeds units, packaging, delivery bases, categories and template versions. It seeds no products.
 
-The other application services (`contract`, `notification`, `audit`, `config`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
+The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the five databases `opportunity`, `competition`, `config`, `contract` and `notification`). The remaining application service (`audit`) is rebuilt from the deployed SHA on every deployment; its placeholder `V1__bootstrap.sql` file is not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
 Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
+
+### 1.12a Quantity step compatibility report (D-235, D-246)
+
+`infra/scripts/quantity-step-report.sql` lists the opportunities whose total quantity, minimum offer quantity, minimum per winner or minimum total allocation is not an exact multiple of the quantity step, and those whose minimum per winner differs from the minimum offer quantity (TD-028). It runs in a read-only transaction against the `opportunity` database and changes nothing; it never proposes a corrected quantity.
+
+- The operator with database access runs it; the output holds opportunity identifiers, states and quantities only.
+- A Draft or Pending approval row is corrected by its organizer before approval. A Published or Active row is reported and keeps its rules. Closed and cancelled rows stay as they are.
+- `competition.rule_version` stays `competition-v1`. `competition-v2` (full-offer allocation, D-245) is not published while the report shows an active incompatible opportunity or while the treatment of existing opportunities is open (OD-048, OD-050): an opportunity that is not yet Active takes the version published at its start (D-069).
+- The same file ends with a second list (TD-027): opportunities bound to an earlier rule version that have not started, and those whose competition can still publish an automatic remainder. A parent that is already `Closed, allocated` is listed too while it has no remainder child and no recorded reason for not publishing one, because the request arrives after the closing and may wait as a pending job; whether a remainder was requested for it is in the second list of `partial-terms-offers-report.sql` (competition database), and a closed parent with no requested remainder there is not a blocker. `competition-v2` is not published while a blocker remains in either report. Run the report again immediately before publication; an earlier run does not count. The check is not left to memory: config-service refuses a snapshot that selects `competition-v2` (`FULL_OFFER_RULES_NOT_AVAILABLE`) until `FULL_OFFER_RULES_PREREQUISITES_MET` is set by a reviewed change whose description carries the report result and its date. That refusal cannot see an opportunity created after the release that set the switch, so the last step stays with the operator: run the report immediately before publication, record its output and time, and do not publish if it lists anything, including a `competition-v1` opportunity created since that release.
+- Offers already made under partial-acceptance terms live in the `competition` database: `infra/scripts/partial-terms-offers-report.sql` lists the active ones the same read-only way, without party or account identifiers. It identifies them only; their treatment is open (OD-048), and no competition is switched to another rule version by a release.
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
@@ -474,9 +497,9 @@ No external alert channel exists yet, so these events are visible in container l
 1. CI and dependency checks of that SHA, then the environment policy.
 2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
-   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once in `infra/secrets/` and never printed. Keep a copy of it outside the server.
-3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
-4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
+   - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once on the host and never printed. Its custody follows Decision D-194.
+3. The src directories on the server are made equal to those of the SHA (`infra/scripts/release-sources.py`, see "Rollback") and every image is built. Then the financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
+4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off. It then prints `after_counts`: unsent events, invoices, and queues and bindings for payment events as the new release left them (information only).
    - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
 
 Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
@@ -503,9 +526,12 @@ After a restart of the broker alone, `opportunity-service` and `competition-serv
 
 A return to a revision before the fixed host name starts the broker as a node of another name. The login is made again from `.env`, but queued messages stay behind on the node `rabbit@rabbitmq` in the volume, and `--check` does not see them. Read the queues before such a return; if messages wait, the owner decides.
 
-**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
+**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so a server without the newer migration files refuses the older revision. The file synchronization deletes no migration file: normally the newer ones are still there, and this check does not stop an older SHA. If the newer release ended before its migrations ran, the older SHA would apply them. Such a direct return has not been tested. Use one of these:
 - **Preferred:** a forward fix through a pull request.
+- **Source files follow the revision, migrations do not.** The file synchronization of a deployment deletes nothing. `infra/scripts/release-sources.py` therefore compares `services/*/src`, `packages/*/src`, `admin/src` and `frontend/src` on the server with a list made from the released commit, before any image is built. A file with another content stops the release. A file the revision does not have is written to `var/backups/stale-sources-<UTC time>.tar.gz` (root only), read back and then removed; the log shows counts. `flyway/sql` and everything outside these directories stay: scripts, configuration and `public/` files that only a newer release has remain on the server. Never remove anything from a `flyway/sql` directory by hand.
+- **After competition V10 the earlier code cannot close a competition that has winners.** The invoice insert of the earlier code carries no number, V10 requires one, and the transaction is rolled back. Nothing is lost and no unnumbered invoice is created; the competition stays open until the newer code runs again. Known from the migration and the earlier source, not from a test. A competition left open this way makes `release-readiness.sh` refuse the next release, unless the release before is marked as unfinished (`var/release-unfinished`): an unfinished release may always be completed.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
+- **After every return to an older revision:** run `runtime-secrets.py --finish` and then `--verify` (§1.2; the file of the newer release stays on the server), because older releases reset one client secret. The return is not complete before `verify=PASS`. Never take a value back from an encrypted copy of the settings (`var/backups/settings-*.json.enc`); it exists to reach a server that kept an older value.
 - **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
 
 ## 2. Backup and restore
@@ -555,6 +581,30 @@ The drill now restores database-level grants, compares effective privileges (`ac
 - `postgres_upgrade_authorized` (default false) moves PostgreSQL 16 data to the target
 
 Because the variables have no default, ordinary Compose commands with an older or restored `.env` refuse to run instead of upgrading, even when the hardened image is already on the host. Mixed Main/Admin images are kept and reported. `postgres-upgrade-gate.test.sh` (CI) covers these cases on real containers and volumes. A read-only run against the shared servers on 2026-12-23 held both on 16.11. CI (`check-postgres-pins.py`) guards the target, the variables and the deploy order.
+
+### 2.2b Rules for backup and restore work (Decisions D-187, D-194)
+
+These rules hold now. The design is `proposals/backup-restore-design.md`.
+
+- The active environment is not restored without the owner's authorization for that restore. A restore test uses isolated, disposable containers.
+- No backup is deleted while there is no approved retention rule. When space runs short, report it.
+- Recovery keys are kept as Decision D-194 requires. They, and where they are kept, never appear in chat, code, logs, tickets or documents.
+- Before services start after a restore, follow the steps of `proposals/backup-restore-design.md` §5: sending stays off, unfinished messages count as unknown, broker messages and Redis entries are looked at before anything is removed.
+- Plain FTP is not used.
+- A successful backup is not proof that it can be restored. Report the two separately, with the date of the last restore test.
+- The backup before a release stops the release when it fails. Whoever releases reads its result.
+
+### 2.2c Custody of the recovery material (Decision D-194)
+
+Carried out by the owner in the owner's own session. What it covers and where the files are is given to the owner directly and is not written here.
+
+1. Choose a new passphrase of at least six random words. Keep it apart from the copies.
+2. Put the files into one archive that is encrypted while it is written (`tar` piped into `gpg --symmetric`). No unencrypted copy is made at any step.
+3. Compare the encrypted archive with the originals in memory (`gpg --decrypt` piped into `tar --compare`).
+4. Copy the encrypted archive by the secure method and to the storage that Decision D-194 requires.
+5. On each copy, compare the SHA-256 and list the content through `gpg --decrypt` piped into `tar --list`, which writes nothing.
+6. Delete the working copy of the encrypted archive. The originals stay unchanged.
+7. Report only what Decision D-194 allows, to the owner's records and not in this repository. Repeat after every change of the recovery material.
 
 ### 2.3 Restore procedure (meet RTO)
 
@@ -629,7 +679,7 @@ Because the variables have no default, ordinary Compose commands with an older o
 
 1. Identify channel (email/SMS/in-app pipeline) and provider errors.
 2. Confirm retry policy: exponential backoff, max **5** attempts, **24h** TTL, then **failed** without changing business state (D-077 / D-094).
-3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097).
+3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097). Amended by D-206 item 3 and D-230 items 2 and 3 (approved, not yet implemented): those govern the SMS channel and the language.
 4. Inspect notification-service queues/DLQs (D-065); replay only via **admin-triggered idempotent** replay where applicable (D-062).
 5. Restore provider credentials/connectivity; flush poison messages via DLQ runbook.
 6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
@@ -638,19 +688,25 @@ Because the variables have no default, ordinary Compose commands with an older o
 
 ### 3.4 Marketplace event queues: refused events and dead-letter queues
 
-State of 2026-12-25. The consumers of `opportunity-service` and `competition-service` do not start while `EVENT_DEDUP_TTL_SECONDS` has no value, so nothing below runs on a server yet.
+State of 2026-12-25. The senders of `opportunity-service`, `competition-service` and `config-service` run on the server. The consumers of the two marketplace services do not start while `EVENT_DEDUP_TTL_SECONDS` has no value, so the points about consumers and dead-letter queues do not run on a server yet.
 
-- A handler that refuses an event hands it back to the broker. After `EVENT_MAX_DELIVERIES` deliveries (10 when unset) the broker moves it to the queue's `.dlq`. Nothing reads a `.dlq` queue and no replay tool exists.
+- A handler that refuses an event hands it back to the broker. `EVENT_MAX_DELIVERIES` (10 when unset) is the number of hand-backs the broker allows: the event is delivered once more than that, 11 times at the default, and is then moved to the queue's `.dlq`. Nothing reads a `.dlq` queue and no replay tool exists.
+- An event that failed because Redis or the database could not be reached is not handed back. Its consumer keeps it and tries again every `EVENT_REDELIVERY_DELAY_MS` (at least 1 s) for as long as the outage lasts, so such an outage dead-letters nothing; the log shows `event_delivery_failed` with `retriedInPlace: true`. This is decided from the error (connection refused or lost, a timeout, PostgreSQL shutting down or out of connections); a Redis that is still loading counts too; any other failure of a dependency still counts as a refusal. The event at the head holds its queue meanwhile. Limit: no consumer timeout is configured, so after 30 minutes without an acknowledgement the broker closes the channel and delivers the event again, which counts; an outage of about 5.5 hours at the default limit still dead-letters the head event (from the broker's documented behaviour, not reproduced).
+- A PostgreSQL restart does not end a marketplace service or `config-service`: connections that waited in the pool are dropped and logged as `db_idle_connection_lost`. A connection lost while a handler or the outbox pass holds it fails that work and nothing else; tested with connections ended by the server.
 - Before an event is handed back the consumer waits `EVENT_REDELIVERY_DELAY_MS` (3000 ms). Compose does not pass this setting, so it is fixed at its default until Compose does. A value that is not digits from 0 to 60000 stops the consumer from starting.
-- The wait helps only when the cause lies outside the queue (configuration not served yet, a database that returns). A refused event returns to the head of its quorum queue: events behind it wait, about delay times limit (33 s at the defaults), until it is dead-lettered. Tested with a real broker in CI.
+- The wait helps only when the cause lies outside the queue (configuration not served yet, a database that returns). A refused event returns to the head of its quorum queue: events behind it wait, about delay times deliveries (33 s at the defaults), until it is dead-lettered. Tested with a real broker in CI.
 - `opportunity.cancelled` for a competition that `competition-service` does not know is refused and ends in the `.dlq`. Nothing stores it.
 - **Never replay `opportunity.published` from a dead-letter queue without first checking, in the same queue and in `opportunity-service`, whether that opportunity was cancelled.** A publication replayed alone opens a competition for a cancelled opportunity. Do not purge, move or edit dead-lettered messages without a recorded decision.
-- A queue exists only after its consumer has started once. An event sent before that is confirmed by the broker and reaches no queue: it is gone, and the outbox records it as sent. So a publication sent before `competition-service.inbox` exists never arrives, and its later cancellation is dead-lettered.
-- The outbox keeps order for one sender. Two instances of one service can send a newer event before an older one, so each marketplace service runs as one instance while its consumer is on.
+- An inbox exists only after its consumer has started once. An event sent before that reaches the queues of `definitions.json` but not the inbox: for its consumer it is gone, and the outbox records it as sent. So a publication sent before `competition-service.inbox` exists never arrives, and its later cancellation is dead-lettered.
+- One sender at a time sends an outbox (a lock in its database), so events leave in their order also when two instances run. A consumer keeps order only when it is alone on its queue, so each marketplace service still runs as one instance while its consumer is on.
 - When the broker closes the channel or the connection of a consumer, the service starts one consumer again within 5 s; `competition-service` also logs `event_consumer_closed`. Both services use the same shared keeper.
-- A sender whose connection is lost fails on its next event: the event stays pending with the error on its row, the connection is closed and the next pass (500 ms later by default) opens a new one. Nothing is sent twice by this; an event the broker did not confirm is sent again, so consumers stay idempotent.
-- The broker's connection list names them: `opportunity-service.inbox consumer`, `opportunity-service.inbox sender`, `competition-service.inbox consumer`, `competition-service.inbox sender`.
-- The queues `opportunity.events`, `competition.events`, `identity.events`, `contract.events`, `notification.dispatch`, `audit.ingest` and `config.published` come from `infra/rabbitmq/definitions.json` and collect every event of their kind (`opportunity.#` and so on). No service in this revision reads them, so they only grow. They are not the inboxes: a marketplace service reads `<service>.inbox` only. Do not purge them without a recorded decision.
+- A sender whose connection is lost fails on its next event: the event stays pending with the error on its row, the connection is closed and a later pass opens a new one. The wait before the next attempt doubles from twice the poll interval up to 30 s while the failures last, with one `worker_error` line per attempt; the first success returns to the poll interval. `config-service` uses the same sender.
+- An event counts as sent only when the broker confirmed it within 5 s and kept it in a queue. Without a confirmation in that time (a broker under a memory or disk alarm stops answering) the pass fails, its database transaction ends and the socket is closed after at most 3 s more, which keeps a stop under the 10 s a container gets. A connection attempt in progress (up to 10 s) can outlast that stop; nothing is lost by it. Such an event may still have been kept by the broker and is then sent a second time; so can any event whose confirmation was lost. Consumers therefore stay idempotent.
+- An event no queue is bound for is returned by the broker and is a failure: it stays pending with `no queue is bound for <type>` on its row and holds back every event behind it in that outbox until a queue is bound. So every kind of event must have a binding before it is first emitted. `infra/rabbitmq/definitions.json` binds the families `identity`, `opportunity`, `competition`, `offer`, `allocation`, `reserve`, `fee`, `contract`, `notification`, `audit` and `config` (the four in the middle go to `competition.events`); a test fails when a service emits a type none of them takes. `broker-provision.sh` declares the file's queues and bindings on the running broker at every release, before the services start, because the broker reads the file only at boot.
+- This does not notice a missing `<service>.inbox`: the queues above take the event, so it counts as sent.
+- An old sender (before this change) and a new one must not run side by side on one database: the old one does not take the sender lock. A release stops the old container before the new one starts.
+- The broker's connection list names them: `opportunity-service.inbox consumer`, `opportunity-service.inbox sender`, `competition-service.inbox consumer`, `competition-service.inbox sender`, `config-service sender`.
+- The queues `opportunity.events`, `competition.events`, `identity.events`, `contract.events`, `notification.dispatch`, `audit.ingest` and `config.published` come from `infra/rabbitmq/definitions.json` and collect every event of their kind (`opportunity.#` and so on). No service in this revision reads them, so they only grow: nothing reads them, they have no length limit and no alert. `competition.events` now also collects every offer, allocation, reserve and fee event, so it grows with trading. They are not the inboxes: a marketplace service reads `<service>.inbox` only. Do not purge them without a recorded decision.
 - Open: storing an early cancellation (planned with the ledger branch's next migration), an audited replay procedure, declaring the queues before any event is sent.
 
 ## 4. Release and promotion (GitHub Actions)
@@ -807,3 +863,60 @@ Initial settings; revised after the runtime inventory. Nothing here authorizes d
 | Non-critical technical queues | set per queue when one exists, with recorded reason | ordinary: more than 1000 ready messages |
 
 A new queue records purpose, producer, consumer, event contract, class, retention, retry, recovery and alerts before it is declared.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-204 — Platform Maintenance Mode
+
+**Replaced in part:** the open start-time question is decided by D-227; the choice of window in item 6 is replaced, for disruptive Maintenance, by D-236 items 40 to 48.
+
+- **Decision:**
+  1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
+  2. Activation and deactivation are exclusive to the Super Admin, enforced in the backend, not delegable by role assignment; authentication, MFA and reauthentication stay.
+  3. While active, no new tender or auction competition commences, enforced in the backend including scheduled activation and against races. The announcement shows on every authenticated user's dashboard, without internal detail or completion promises; no mandatory SMS or email.
+  4. Existing competitions and reservations complete before downtime; nothing is terminated, invalidated, cancelled or extended (D-025), and no emergency commercial policy is added without owner approval; a genuine emergency conflict is escalated.
+  5. The state survives restarts and deployments; if it cannot be determined, no new competition commences.
+  6. The technical team chooses the window (preferably night) after checking affected competitions and reservations, under existing backup, migration, recovery, security and deployment governance, verifies health, data and event integrity, authentication, authorization and acceptance, and then the Super Admin deactivates. Deactivation enables no otherwise disabled function, changes no published condition and starts no expired competition.
+- **Technical determination TD-014 (MasterAgent, as delegated):** the only commencement path is the scheduled activation in `opportunity-service`; it keeps the authoritative state and its history and checks it in the same database transaction that activates (row lock), so activation and maintenance serialize. The Admin Panel changes it through an internal Super Admin call; announcement text is versioned through the configuration mechanism; dashboards read the state from the backend. A missing or unreadable state counts as active for commencement. Permission: `system:maintenance`, held only by the Super Admin (D-189), never assignable.
+- **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
+- **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236). Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** planned disruptive Maintenance has an expected start and end set by the Super Admin and is blocked while it conflicts with competitions, reservations or commercial deadlines (D-236 items 40 to 48). This replaces the earlier open choice of window in item 6 for such Maintenance.
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.

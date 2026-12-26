@@ -1,5 +1,9 @@
 # Admin Panel and System Configuration
 
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
+
+Decisions D-258 and D-261 (approved, not yet implemented): release requests are decided with the opportunity approval permission and a reason; planned Maintenance is offered only outside competition operating windows without conflicts.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.
@@ -48,7 +52,7 @@ Decision D-138 proposes a later Main-user policy editor. It is not a live screen
 
 Decision D-139 places Finnotech credential administration at System Configuration → External Services → Finnotech, route `/system/external-services/finnotech`, under `finnotech:manage`. Per the D-139 amendment of 2026-12-21, the screen stores the Finnotech bundle (client ID, write-only client secret, access and refresh tokens, caller national ID, environment, SMS sender and template, service toggles) in Vault KV v2 with check-and-set, through the `finnotech-admin` AppRole. `identity-service` reads the same entry through `finnotech-identity` and has no other credential source. Its sections are connection details, token management, service status, SMS settings and change history (versions with changed field names, rollback, and audit rows for `audit:view` holders). A Vault failure fails closed. The screen does not publish an access-policy matrix, approve KYC, or enable a live provider call. The Proposed verification-provider route `/identity/config/providers` is not a second operational destination for that credential screen.
 
-Decisions D-153 and D-154 place operational configuration at System Configuration → Operational configuration, route `/system/configuration`, shown only to an operator holding `config:view`. The screen has five sections: settings by category with their published values; drafts with change comparison, approval and publication; published versions with their changes, authors and approvers; the configuration audit history; and consumer synchronization status. Drafts need `config:manage`, decisions `config:approve`, publication `config:publish`; none is held by default. An author cannot decide on their own draft, an edit voids an approval, and a published version is never edited or deleted: restoring a value is a new draft, approval and publication. A setting whose value has no approved decision is shown as awaiting an owner decision and cannot be drafted. **Decision D-160:** the screen is Persian only and right to left, like the rest of the Admin Panel; identifiers and Latin values are shown in left-to-right runs, and the English texts are kept only as a resource. Each published version shows, per change, the original author, every later editor, the approver with the approved revision and time, and the full action history of its draft. **Decisions D-158 and D-159:** no setting awaits an owner decision; the Tiered tariff window and schedule are edited here (tiers with an upper volume bound in IRR and a rate, last tier unbounded) and carry no pre-filled value.
+Decisions D-153 and D-154 place operational configuration at System Configuration → Operational configuration, route `/system/configuration`, shown only to an operator holding `config:view`. The screen has five sections: settings by category with their published values; drafts with change comparison, approval and publication; published versions with their changes, authors and approvers; the configuration audit history; and consumer synchronization status. Drafts need `config:manage`, decisions `config:approve`, publication `config:publish`; none is held by default. An author cannot decide on their own draft (Decision D-193 replaces this by a workflow and lets the Super Admin act alone; not implemented, `rbac.md` §12.2), an edit voids an approval, and a published version is never edited or deleted: restoring a value is a new draft, approval and publication. A setting whose value has no approved decision is shown as awaiting an owner decision and cannot be drafted. **Decision D-160:** the screen is Persian only and right to left, like the rest of the Admin Panel; identifiers and Latin values are shown in left-to-right runs, and the English texts are kept only as a resource. Each published version shows, per change, the original author, every later editor, the approver with the approved revision and time, and the full action history of its draft. **Decisions D-158 and D-159:** no setting awaits an owner decision; the Tiered tariff window and schedule are edited here (tiers with an upper volume bound in IRR and a rate, last tier unbounded) and carry no pre-filled value.
 
 Rank calculation, winner allocation, and reserve selection belong to the `system` engine. An administrative intervention requires explicit workflow authorization, a recorded justification, and audit tracing. The panel does not establish a general right to assign ranks or winners manually.
 
@@ -64,7 +68,7 @@ The panel presents capabilities according to explicit RBAC permissions. Unspecif
 
 The baseline assigns broad platform governance, global configuration, administrative account management, custom-role creation, and authorized emergency interventions to `super_admin`.
 
-This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions.
+This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions. For the Super Admin, D-199 replaces the need for a second approver.
 
 **Super Admin user stories:** Maintained in [`user-stories/super-admin.md`](user-stories/super-admin.md). **Decision D-130** documents **Initial Super Admin Bootstrap and Authentication**. **Decision D-131** documents **server-operated recovery** of the existing singleton account (not create/promote/delete-recreate). Other Admin / Super Admin operational scenarios remain **incomplete** and must not be invented here. Completing bootstrap/recovery docs does not mark this Admin Panel specification or its full capability catalog as implemented.
 
@@ -74,7 +78,7 @@ Provide an assigned publication-review workspace for approval or rejection under
 
 The panel baseline also mentions assigned verification queues. The exact authority to decide identity-verification cases must follow the eligibility workflow and explicit permissions; publication approval alone does not establish KYC approval authority.
 
-The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity. The count, roles and stages are Super Admin configuration (D-200); this initial value awaits the owner's confirmation.
+The canonical administrative default is **one approver**, configurable through the panel. This is a default, not a fixed approver count for every opportunity (Decision D-218). The count, roles and stages are Super Admin configuration (D-200).
 
 Organizers cannot approve their own opportunities (Decision D-018). Holding an additional approver or admin role on the same account does not create a self-approval exception. Approval routing and any automatic approval follow the publication workflow owner.
 
@@ -110,7 +114,7 @@ These names appear as support-role or component labels in the sources. They do n
 
 ### `custom_role_creation`
 
-Provide the custom-role management component operated by `super_admin`, using granular permissions and default deny.
+Provide the custom-role management component operated by `super_admin`, using granular permissions and default deny. **Decisions D-189, D-190:** only the Super Admin manages roles; roles are configured without a code change, an operator can hold several, and the effect is shown before it is saved. The model is `rbac.md` §12.1. It is not implemented yet.
 
 Under Decision D-005, this component must be able to grant or revoke the final payment-evidence confirmation permission on custom roles. Built-in holders of that permission are `super_admin` and `finance`. Screen access alone does not grant confirmation without the permission.
 
@@ -183,7 +187,7 @@ These interfaces configure the product model within approved policy. They do not
 
 **Decisions D-146, D-147, D-148 (2026-12-23):** the catalog is managed here as categories (hierarchical), products and grades, units, packaging types, delivery bases, and one versioned specification template per category (attributes and document requirements). A published template version is immutable; an edit is a new draft version that takes effect on publication. A template change never propagates to an opportunity that was already submitted or published: each keeps the version bound at its submission. Reviewers see the bound specification and review each attached document for identifying content before approving publication. Every catalog change is audited with before and after values.
 
-**Decisions D-149, D-150 (2026-12-23):** the catalog screens are gated by `catalog:view`, editing by `catalog:manage`, template publication by `catalog:publish`, and document review by `opportunity_document:review`. The keys are grant-only; no role holds them by default. An operator who created or edited a draft template version cannot publish it; the screen says so and the service refuses.
+**Decisions D-149, D-150 (2026-12-23):** the catalog screens are gated by `catalog:view`, editing by `catalog:manage`, template publication by `catalog:publish`, and document review by `opportunity_document:review`. The keys are grant-only; no role holds them by default. An operator who created or edited a draft template version cannot publish it; the screen says so and the service refuses. For the Super Admin, D-199 replaces the need for a second approver.
 
 Catalog screens call internal commands of `opportunity-service` (`catalog.read`, `catalog.manage`, `catalog.publish_template`, `document.review`), each checked against its D-149 key by the Admin API and again by the service. The Admin sidebar lists the catalog under "بازار و کاتالوگ" only for an operator who holds `catalog:view`. The opportunity review queue and competition monitoring have no sidebar entry while their keys are **OPEN** (D-124); they stay reachable only by address and refuse every caller until the owner records the keys.
 
@@ -195,7 +199,7 @@ Approver count, assigned roles, routing, and any automatic-approval conditions a
 
 The configurable one-approver default does not supply missing automatic-approval criteria.
 
-**Organizer daily publication limit (Decisions D-020 / D-051):** The panel exposes a versioned configuration for how many opportunities an individual organizer may publish per platform calendar day. There is no hard-coded per-opportunity resubmission cap after rejection; throughput is governed by this daily limit. **Documented default: 5 opportunities per platform calendar day** (Admin-overridable). System-created Automatic Extension remainder publications (Decision D-010) do not consume an organizer’s daily quota.
+**Organizer daily publication limit (Decisions D-020 / D-051):** The panel exposes a versioned configuration for how many opportunities an individual organizer may publish per platform calendar day. There is no hard-coded per-opportunity resubmission cap after rejection; throughput is governed by this daily limit. **Documented default: 5 opportunities per platform calendar day** (Admin-overridable). System-created Automatic Extension remainder publications (Decision D-010) do not consume an organizer’s daily quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 **Minimum start lead time (Decisions D-022 / D-052):** The panel exposes a versioned configuration for the minimum lead time `X` hours between draft submission (`Draft` → `Pending approval`) and the scheduled competition start. `X` may be set globally or per category. **Documented default: `X = 4` hours** (Admin-overridable). At publication approval, if the scheduled start is in the past or within the prohibited lead window relative to that submission anchor, the publish/approval transition is blocked until the organizer corrects the start. System-created Automatic Extension remainder opportunities remain under Decision D-010 and are not governed by this organizer lead-time rule.
 
@@ -299,7 +303,7 @@ The panel may display related invoices, fee records, and settlement statuses wit
 
 Partial-payment recording follows Decision D-030. **Decision D-032:** No debt-waiver / write-off path in MVP. Debt clears only via full settlement confirmation (Decision D-005). Pre-confirmation correction of obvious invoice calculation errors is allowed with recorded reason and audit; it is not a post-confirmation waiver.
 
-**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt.
+**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 7. Signatures, contracts, and exception handling
 
@@ -307,7 +311,7 @@ Provide authorized administration of electronic-signature providers, commitment 
 
 **Decision D-045:** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
 
-**Decision D-038:** Expose separately:
+**Decision D-038:** Expose separately: **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - **Initial selected-party response deadline** — documented default **24 hours** from selection notification; configurable globally or per category.
 - **Signature completion deadline** — documented default **24 hours** after the selected party’s acceptance/confirmation; configurable globally or per category.
 
@@ -465,3 +469,129 @@ Archive extraction encountered basename collisions. The administrative baseline 
 
 - **Maintenance Mode:** Super Admin only; Persian and English announcement with preview, confirmation, history; blocks commencement of new competitions; runs no infrastructure operation.
 - **Invoice Issuance:** Super Admin only, under financial settings; independent of other switches; default disabled; pending obligations are preserved and reconciled explicitly.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Resumption of a frozen competition in the panel: D-255 and TD-030 (the existing opportunity approval permission; never automatic).
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-191 — Centralized permission definitions and governance
+
+- **Decision:**
+  1. One central, granular registry covers actual administrative operations. View implies no edit, export or other right; edit implies no approval or publication; access to a module implies no operation in it; financial, security-sensitive and confidential-document operations have their own permissions. Authorization is applied per resource and operation in the backend.
+  2. Technical names and decomposition for already approved operations are delegated to MasterAgent. New business powers, financial authority, sensitive-data disclosure, security exceptions and changes to exclusive authority stay with the owner. This replaces, for approved operations, the requirement of D-185 item 4 to take each name to the owner.
+  3. Ordinary roles are assigned only by the Super Admin; nothing is assigned automatically; D-189 and D-190 and all independent-approval rules stay; OD-011 is not decided here.
+
+#### D-199 — Unified Super Admin approval and publication authority
+
+- **Decision:**
+  1. In every approved administrative configuration and content module (platform configuration, catalog templates and catalog configuration, SMS, email and in-app templates, support policies, SLA, undertaking definitions and others approved) the Super Admin may create, edit, approve and publish alone, permanently. No module keeps a different rule for the Super Admin.
+  2. For other administrators the Super Admin defines workflows through one shared approval architecture: whether approval is needed, one or several stages, eligible roles and approvers, operations, maker/approver separation and publication permission. Holding several roles bypasses no requirement.
+  3. Every action is audited (actor, operation, module, previous and new version, workflow, times, effective authority, outcome); self-approval is marked as such and never shown as independent; published versions are immutable.
+  4. Nothing here changes authentication, MFA, backend authorization, KYC/KYB, confidentiality, conflict of interest, the trading ban, financial transaction and payment confirmation controls, competition participation rules, activation gates or other separately approved safeguards. A genuine conflict goes to the owner before the control changes.
+  5. Opportunity publication approval is not decided here.
+- **Technical determination TD-010 (MasterAgent, as delegated):** one approval-workflow component in the Admin backend, extending the existing draft and approval mechanism of configuration (D-153). Workflow policies are versioned there and changed only by the Super Admin. Each owning service verifies at publication the stated author, approvals, policy version and the Super Admin ground, and refuses otherwise. TD-007 applies to every module: until configured, ordinary administrators keep today's independent approval.
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-227 — Maintenance and scheduled opportunities
+
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232. (The premise "no scheduled end" is replaced by D-236 item 40 once implemented.)
+- **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
+
+#### D-230 — Identity and opportunity notification policy
+
+- **Decision:**
+  1. Default passport expiry reminders: 180, 90, 30 and 7 days before expiry and on the expiry date.
+  2. In-app, email and SMS, subject to approved channel activation; no live external delivery before authorized service activation.
+  3. Persian or English by the user's selected language, not nationality.
+  4. The Super Admin configures schedules, channels and bilingual templates in the Admin Panel without code changes or deployment.
+  5. Duplicates are prevented; reminders for a previous passport stop after verified renewal; sending, delivery status and failures are recorded.
+  6. The central notification infrastructure also serves identity status changes, remainder non-publication and maintenance cancellations.
+
+#### D-234 — Unique catalog products
+
+- **Decision:**
+  1. Duplicate catalog products with identical defining specifications are prevented; the same name with a different grade or technical specification is allowed.
+  2. A clear duplicate validation error is shown; uniqueness and idempotency are enforced in the backend against repeated clicks, retries and concurrent requests.
+  3. The exact technical uniqueness criteria are delegated to MasterAgent.
+  4. Existing duplicate records are not deleted without investigation and authorization.
+  5. Different organizers may create independent opportunities with the same catalog product.
+- **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
+
+#### D-236 — Competition operating hours: confirmed requirements
+
+The full text is in `competition-rules.md` and the Decision Log; it applies to this document where it concerns it.
+
+#### D-238 — Organizer identity verification revocation
+
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
+- **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
+
+#### D-239 — Identity verification states: Verified, Expired, Revoked
+
+- **Decision:**
+  1. **Verified:** valid identity verification.
+  2. **Expired:** the verification becomes invalid automatically upon passport expiry. Validity is restored only after authorized verification of the renewed passport.
+  3. **Revoked:** the verification is invalidated by an authorized administrative decision based on documented invalid evidence, identity fraud or erroneous verification. Validity is restored only after authorized review and re-verification.
+  4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
+  5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
+- **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
+
+#### D-241 — Publication quota and organizer consequences
+
+- **Decision:**
+  1. The publication quota is restored for verified platform failures, Maintenance-related cancellations and confirmed platform or administrative verification errors.
+  2. It is not restored for ordinary passport expiry or for revocation caused by fraudulent or invalid identity evidence.
+  3. No automatic organizer penalty applies solely because of identity revocation or passport expiry. Revocation-related consequences are determined through authorized review and existing approved policies.
+  4. Affected participants are not penalized.
+  5. Quota restoration does not remove identity restrictions.
+  6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
+  7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
+- **Open:** none; the publication day is decided by D-253.
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.

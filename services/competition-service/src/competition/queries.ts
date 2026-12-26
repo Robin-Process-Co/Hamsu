@@ -55,6 +55,8 @@ function publicParameters(c: Competition) {
     endTime: c.endTime.toISOString(),
     withdrawalDeadline: c.withdrawalDeadlineMs === null ? null : new Date(Number(c.withdrawalDeadlineMs)).toISOString(),
     ruleVersion: c.ruleVersion,
+    // D-245: under this rule version an offer is allocated whole or not at all; the offer form has no partial terms.
+    fullOfferOnly: c.params.fullOfferOnly === true,
   };
 }
 
@@ -408,50 +410,6 @@ export async function listAllocations(opportunityId: string, viewerPartyId: stri
     outcomeReason: competition.outcomeReason,
     onHold: competition.finalizationHoldReason !== null,
     items: rows.map((r) => ({ ...allocationView(r, false), mine: r.participant_party_id === viewerPartyId })),
-  };
-}
-
-/** The caller's own platform-fee invoices. One party never sees the other side's invoice (§2). */
-export async function listMyInvoices(partyId: string | null, opts: { limit: unknown; cursor: unknown }) {
-  const limit = parseLimit(opts.limit);
-  const cursor = decodeCursor(opts.cursor);
-  const rows = await query<{
-    invoice_id: string;
-    allocation_id: string;
-    opportunity_id: string;
-    liable_side: string;
-    fee_basis_amount: string;
-    fee_amount_irr: string;
-    fee_rate_percent: string;
-    tariff_model: string;
-    status: string;
-    issued_at: Date;
-  }>(
-    `SELECT invoice_id, allocation_id, opportunity_id, liable_side, fee_basis_amount::text, fee_amount_irr::text,
-            fee_rate_percent::text, tariff_model, status, issued_at
-       FROM invoice
-      WHERE liable_party_id = $1
-        AND ($2::timestamptz IS NULL OR (issued_at, invoice_id) < ($2::timestamptz, $3::uuid))
-      ORDER BY issued_at DESC, invoice_id DESC LIMIT $4`,
-    [partyId, cursor?.at ?? null, cursor?.id ?? null, limit + 1],
-  );
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
-  return {
-    items: page.map((r) => ({
-      invoiceId: r.invoice_id,
-      allocationId: r.allocation_id,
-      opportunityId: r.opportunity_id,
-      liableSide: r.liable_side,
-      currency: "IRR",
-      feeBasisAmount: dec(r.fee_basis_amount),
-      feeAmount: dec(r.fee_amount_irr),
-      feeRatePercent: dec(r.fee_rate_percent),
-      tariffModel: r.tariff_model,
-      status: r.status,
-      issuedAt: r.issued_at.toISOString(),
-    })),
-    nextCursor: rows.length > limit && last ? encodeCursor(last.issued_at, last.invoice_id) : null,
   };
 }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. Prints states only.
+# Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. The log is
+# public: it learns whether the step succeeded, not what had to be done.
 #
 #   broker-provision.sh --check   changes nothing: refuses if the node change below would lose messages
 #   broker-provision.sh           password in .env, broker running, login present and proven
@@ -8,13 +9,17 @@
 # default user (rabbitmq.com/docs/3.13/access-control). RABBITMQ_DEFAULT_USER therefore has no effect.
 # RabbitMQ keeps its data under the host name. Compose fixes that name, so the login and the messages
 # survive a new container; the first start under the fixed name begins with an empty node.
-# Overridable for tests: HAMSU_ROOT, COMPOSE.
+# A broker that already runs does not read definitions.json again, so its queues and bindings are also
+# declared here: a service marks an event as sent only when a queue took it, and an event of a kind
+# that a release added and no queue is bound for would stay in its outbox and hold back all others.
+# Overridable for tests: HAMSU_ROOT, COMPOSE, HAMSU_DEFINITIONS.
 set -euo pipefail
 umask 077
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
 ENV_FILE="$ROOT/.env"
+DEFINITIONS="${HAMSU_DEFINITIONS:-$ROOT/infra/rabbitmq/definitions.json}"
 NAME=hamsu
 NODE_NAME=rabbit@rabbitmq
 fail() { echo "broker: FAIL - $*" >&2; exit 1; }
@@ -50,7 +55,6 @@ if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
   cp -p "$ENV_FILE" "$ENV_FILE.next"
   { grep -v '^RABBITMQ_PASSWORD=' "$ENV_FILE" || true; echo "RABBITMQ_PASSWORD=$password"; } >"$ENV_FILE.next"
   mv -f "$ENV_FILE.next" "$ENV_FILE"
-  echo "broker: password=created"
 fi
 
 # Also gives the container the password above, if it has another one.
@@ -59,11 +63,22 @@ ctl await_startup --timeout 60 </dev/null >/dev/null 2>&1 || fail "the broker di
 users=$(ctl list_users --no-table-headers </dev/null) || fail "the users cannot be read"
 if ! awk '{ print $1 }' <<<"$users" | grep -qx "$NAME"; then
   ctl_password add_user "$NAME" >/dev/null 2>&1 || fail "the login could not be created"
-  echo "broker: login=created"
 elif ! ctl_password authenticate_user "$NAME" >/dev/null 2>&1; then
   ctl_password change_password "$NAME" >/dev/null 2>&1 || fail "the password could not be set"
-  echo "broker: login=password_set"
 fi
 ctl set_permissions -p / "$NAME" '.*' '.*' '.*' </dev/null >/dev/null || fail "the permissions could not be set"
 ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does not work"
+
+# Declares what the file holds and removes nothing. The file is sent, not read inside the container:
+# a file mounted singly can still be the one of the release before.
+[[ -r "$DEFINITIONS" ]] || fail "definitions.json cannot be read"
+# rabbitmqctl takes a file name only, so the content goes to a temporary file inside the container.
+timeout 90 $COMPOSE exec -T rabbitmq sh -c 'f=$(mktemp) && cat >"$f" && chmod 644 "$f" && rabbitmqctl -q import_definitions "$f"; rc=$?; rm -f "$f"; exit $rc' <"$DEFINITIONS" >/dev/null 2>&1 \
+  || fail "the queues and bindings could not be declared"
+bound=$(ctl list_bindings --no-table-headers source_name destination_name routing_key </dev/null) || fail "the bindings cannot be read"
+wanted=$(python3 -c 'import json, sys
+for b in json.load(open(sys.argv[1]))["bindings"]: print(b["source"], b["destination"], b["routing_key"], sep="\t")' "$DEFINITIONS") || fail "definitions.json cannot be parsed"
+while IFS= read -r binding; do
+  grep -qxF -- "$binding" <<<"$bound" || fail "a binding of definitions.json is missing on the broker: $(tr '\t' ' ' <<<"$binding")"
+done <<<"$wanted"
 echo "broker: PASS"

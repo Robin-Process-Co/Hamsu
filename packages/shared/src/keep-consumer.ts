@@ -7,16 +7,21 @@
  * progress and closes what it produced, so a shutdown leaves no connection behind.
  *
  * `start` opens the consumer and resolves to its close function; it must call `onClosed`
- * when its connection or channel is gone.
+ * when its connection or channel is gone. It is given a signal that is aborted by stop, so a
+ * start in progress can give up at once instead of being waited for; `start` must be bounded
+ * in time by itself (see `startEventConsumer`). Stop may be called more than once: every call
+ * waits for the same single shutdown.
  */
 export function keepConsumer(
-  start: (onClosed: () => void) => Promise<() => Promise<void>>,
+  start: (onClosed: () => void, signal: AbortSignal) => Promise<() => Promise<void>>,
   onError: (err: Error) => void,
   retryMs = 5000,
 ): () => Promise<void> {
   let stopped = false;
   let current: { close: () => Promise<void> } | null = null;
   let attempt: Promise<void> | null = null;
+  let stopping: Promise<void> | null = null;
+  const cancel = new AbortController();
   const connect = (): Promise<void> => {
     if (stopped || current || attempt) return attempt ?? Promise.resolve();
     // Begun on a later turn, so that `attempt` is assigned before anything can finish: a start
@@ -28,7 +33,7 @@ export function keepConsumer(
         own.close = await start(() => {
           gone = true;
           if (current === own) current = null;
-        });
+        }, cancel.signal);
         // Stopped or already gone while it was starting: it is closed, not kept.
         if (stopped || gone) await own.close().catch(() => undefined);
         else current = own;
@@ -43,12 +48,14 @@ export function keepConsumer(
   };
   void connect();
   const timer = setInterval(() => void connect(), retryMs);
-  return async () => {
-    stopped = true;
-    clearInterval(timer);
-    await attempt;
-    const last = current;
-    current = null;
-    await last?.close().catch(() => undefined);
-  };
+  return () =>
+    (stopping ??= (async () => {
+      stopped = true;
+      clearInterval(timer);
+      cancel.abort();
+      await attempt;
+      const last = current;
+      current = null;
+      await last?.close().catch(() => undefined);
+    })());
 }

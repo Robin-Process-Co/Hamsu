@@ -11,7 +11,7 @@ import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
 import { Panel } from "../../../components/ui/Panel";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { useKeepsTypedText } from "../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { CATALOG_ACTION_LABELS, CATALOG_ENTITY_LABELS, labelOf, marketNumber, marketTs } from "../../../lib/market-admin-labels";
 import type { Catalog, CatalogEntry } from "../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
@@ -327,6 +327,8 @@ function CatalogView(props: { mayManage: boolean }) {
 
 export default function MarketCatalogPage() {
   const { capabilities, error } = useMarketCapabilities();
+  // Hidden, not removed, while there is no session: typed text comes back with the records.
+  const signedOut = useCommandHold().phase === "signed_out";
   return (
     <>
       <Head>
@@ -335,7 +337,7 @@ export default function MarketCatalogPage() {
       <AdminShell title="کاتالوگ محصول" support="دسته‌ها، محصولات، واحدها، بسته‌بندی، مبنای تحویل و قالب مشخصات فنی.">
         <MarketSectionLinks current="catalog" />
         <MarketGate command="catalog.read" capabilities={capabilities} error={error}>
-          <CatalogView mayManage={canRun(capabilities, "catalog.manage")} />
+          <div hidden={signedOut}><CatalogView mayManage={canRun(capabilities, "catalog.manage")} /></div>
         </MarketGate>
       </AdminShell>
     </>

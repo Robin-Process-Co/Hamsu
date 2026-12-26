@@ -19,7 +19,7 @@ The product supports:
 
 - Ascending-price auctions initiated by a supplier or seller.
 - Descending-price procurement tenders initiated by a requester or buyer.
-- Lump-sum opportunities and divisible opportunities under disclosed allocation conditions.
+- Lump-sum opportunities and divisible opportunities under disclosed allocation conditions. (D-245: no offer is partially allocated.)
 - Separate natural-person and company accounts.
 - Persian and English presentation, including mobile access through the web/PWA implementation defined by `architecture.md`.
 
@@ -105,7 +105,7 @@ In the MVP, with passport or foreign company documents reviewed manually in the 
 
 - **`participant`:** Submits and revises eligible offers, views permitted rankings and personal records, and completes applicable post-selection obligations.
 - **`organizer`:** Creates an opportunity, defines permitted initial terms, submits it for approval, and monitors its progress and authorized reports.
-- **`system`:** Executes scheduled transitions, permitted extensions, scoring, ranking, allocation, winner determination, and reserve processing.
+- **`system`:** Executes scheduled transitions, permitted extensions, scoring, ranking, allocation, winner determination, and reserve processing. (No competition-time extensions: D-025, D-242, D-243.)
 
 One actor cannot act as both organizer and participant in the same opportunity.
 
@@ -139,12 +139,12 @@ Where applicable, it also defines:
 
 - `Qcap`, base price, `Wp`, and `Wq`.
 - Permitted price and quantity increments.
-- Lump-sum or divisible allocation.
+- Lump-sum or divisible allocation. (D-245: no offer is partially allocated.)
 - Minimum quantity per allocation.
 - Minimum acceptable aggregate quantity.
 - Winner-count ceiling and any full-quantity condition.
 - Withdrawal window.
-- Extension mechanism and cap.
+- Extension mechanism and cap. (No competition-time extensions: D-025, D-242, D-243.)
 - Opportunity transaction currency (Decision D-016); platform fees settle in `IRR` via system-wide FX governance.
 
 Organizer-controlled values remain within the approved administrative policy ranges. Material terms must be visible before an offer is submitted.
@@ -230,9 +230,9 @@ Any earlier PRD-local equation text is withdrawn as an ownership claim and must 
 
 ### 8.1 End and extension
 
-Competition end follows the preannounced extension policy. An ad hoc extension after the end or allocation announcement is not established by this PRD.
+Competition end follows the preannounced extension policy. An ad hoc extension after the end or allocation announcement is not established by this PRD. (No competition-time extensions: D-025, D-242, D-243.)
 
-The system starts allocation processing after the actual end, including permitted extensions, and applies the valid-offer and allocation conditions.
+The system starts allocation processing after the actual end, including permitted extensions, and applies the valid-offer and allocation conditions. (No competition-time extensions: D-025, D-242, D-243.)
 
 The baseline's automatic-allocation wording does not make every closure a successful or final allocation.
 
@@ -241,13 +241,13 @@ The baseline's automatic-allocation wording does not make every closure a succes
 Allocation uses valid, eligible offers and the locked rules.
 
 - A lump-sum opportunity assigns the whole quantity to one qualifying winner.
-- A divisible opportunity applies ranking, minimum allocation quantities, aggregate minimum, winner cap, and any full-quantity condition.
+- A divisible opportunity applies ranking, minimum allocation quantities, aggregate minimum, winner cap, and any full-quantity condition. (D-245: no offer is partially allocated.)
 - Each winner transacts at that winner's accepted unit price.
 - Under Decisions D-008, D-009, and D-010, divisible allocation proceeds deterministically by rank without multi-combination reordering. If remaining quantity is not taken by subsequent eligible participants or reserves and Automatic Extension (`تمدید خودکار`) is enabled, the system publishes one new opportunity exclusively for that remaining quantity (same product terms, rules, and policies), at most once for that remainder chain, directly in `Published` without a separate human approval cycle.
 
 Participant quorum and minimum aggregate quantity are distinct conditions. No numerical quorum or equivalence between these conditions is inferred.
 
-If the required minimum cannot be met, the opportunity closes without a binding allocation or fee, with the applicable reason preserved. Partial allocation is permitted only where the locked conditions allow it; remaining quantity may be published as a new opportunity.
+If the required minimum cannot be met, the opportunity closes without a binding allocation or fee, with the applicable reason preserved. Partial allocation is permitted only where the locked conditions allow it; remaining quantity may be published as a new opportunity. (D-245: no offer is partially allocated.)
 
 ### 8.3 Conditional selection and reserves
 

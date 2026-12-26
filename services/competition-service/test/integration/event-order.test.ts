@@ -33,10 +33,10 @@ test("event repeats without the marker: an activation, a cancellation and a sign
 
   // opportunity.activated
   const activatedOpportunity = await publish();
-  const activation = event("opportunity.activated", activatedOpportunity.opportunityId, { rule_version: "rules-2" });
+  const activation = event("opportunity.activated", activatedOpportunity.opportunityId, { rule_version: "competition-v2" });
   await onOpportunityActivated(activation);
   const afterActivation = await readModel(activatedOpportunity.opportunityId);
-  assert.deepEqual([afterActivation.phase, afterActivation.rule_version], ["open", "rules-2"]);
+  assert.deepEqual([afterActivation.phase, afterActivation.rule_version], ["open", "competition-v2"]);
   await onOpportunityActivated(activation);
   assert.deepEqual(await readModel(activatedOpportunity.opportunityId), afterActivation);
 
@@ -54,7 +54,7 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
   assert.deepEqual(await query("SELECT closed_at, updated_at FROM competition_opportunity WHERE opportunity_id = $1", [cancelledOpportunity.opportunityId]), closedAt);
   // A late activation does not reopen a cancelled competition.
-  await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "rules-9" }));
+  await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "competition-v2" }));
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
 
   // commitment.signed
@@ -84,27 +84,25 @@ test("event order: an activation that arrives before its publication is refused 
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const opportunityId = randomUUID();
-  const activation = event("opportunity.activated", opportunityId, { rule_version: "rules-2" });
+  const activation = event("opportunity.activated", opportunityId, { rule_version: "competition-v2" });
   await assert.rejects(onOpportunityActivated(activation), /not known yet/);
   await publish({ opportunity_id: opportunityId });
   await onOpportunityActivated(activation);
-  assert.deepEqual([(await readModel(opportunityId)).phase, (await readModel(opportunityId)).rule_version], ["open", "rules-2"]);
+  assert.deepEqual([(await readModel(opportunityId)).phase, (await readModel(opportunityId)).rule_version], ["open", "competition-v2"]);
 });
 
 test("event order: opportunity.cancelled before opportunity.published", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const opportunityId = randomUUID();
-  // Either the early event is refused, so that the broker delivers it again after the publication,
-  // or it is kept. Acknowledging it and then opening the competition is the one outcome that is wrong.
+  // The early event is refused, so that the broker delivers it again. Acknowledging it would lose it,
+  // and the publication would then open the competition.
   const early = event("opportunity.cancelled", opportunityId);
-  const first = await onOpportunityCancelled(early).then(() => "acknowledged", () => "refused for redelivery");
+  await assert.rejects(onOpportunityCancelled(early), /not known yet/);
+  assert.equal(await readModel(opportunityId), undefined);
   await publish({ opportunity_id: opportunityId });
-  if (first === "acknowledged") {
-    assert.equal((await readModel(opportunityId)).phase, "cancelled", "the cancellation was acknowledged before the publication and then lost");
-  } else {
-    await onOpportunityCancelled(early);
-    assert.equal((await readModel(opportunityId)).phase, "cancelled");
-    assert.equal(await pendingJobs(opportunityId), 0);
-  }
+  assert.equal((await readModel(opportunityId)).phase, "open");
+  await onOpportunityCancelled(early);
+  assert.equal((await readModel(opportunityId)).phase, "cancelled");
+  assert.equal(await pendingJobs(opportunityId), 0);
 });
