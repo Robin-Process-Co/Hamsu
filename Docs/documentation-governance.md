@@ -3536,10 +3536,11 @@ This section records explicit product-owner decisions that amend documentation a
   5. Validation is enforced in both frontend and backend, including automatic remainder publication.
   6. Existing contracts and historical allocations are preserved without retroactive modification.
   7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
-- **Open:** a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
+- **Open:** see D-246.
 - **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
 - **Amendment (2026-12-26, OD-048 Part 2):** partial allocation of an offer is prohibited; final allocations equal offered quantities (D-245).
+- **Amendment (2026-12-26, OD-048 Part 3):** how incompatible existing opportunities proceed is decided by D-246.
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
 
 ### D-236 — Competition operating hours: confirmed requirements
@@ -3768,7 +3769,26 @@ This section records explicit product-owner decisions that amend documentation a
   6. The same full-offer rule applies to reserve allocation.
   7. Existing ranking, pricing, quantity-step and opportunity-level allocation requirements are preserved.
   8. Historical allocations and existing contracts are not modified.
-- **Open:** how published or running opportunities, and offers already made under partial-acceptance terms, are treated; which value applies where an organizer has set a different minimum offer quantity and minimum allocation; whether it is intended that whole offers without reordering leave quantity over more often, so that full completion or the minimum total is missed; whether an offer skipped in the first allocation is a reserve like the others, and whether the free quantity is the released part plus what was left over (the present code does both); which rule version the automatic remainder of an earlier-version competition takes. No rule is to be assumed.
+- **Open:** see D-246.
 - **Technical determination TD-027 (MasterAgent):** the full-offer rule is selected by the rule version bound to a competition (`competition.rule_version`), not by date or by whether offers exist; competitions bound to an earlier version keep their behaviour. The new version is not published while the existing-opportunity question is open, because an opportunity not yet Active takes the version in force at activation (D-069). The registry accepts only known versions and the services refuse an unknown one; the new version is published only after the services that know it are deployed and the accepted rule text describes the whole-offer rule.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `glossary.md`; `prd-mvp.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 3):** the points listed as open here are decided by D-246 and TD-028, except those D-246 keeps open.
 - **Effect:** Supersedes the partial-allocation parts of D-008, D-012, D-013, D-203, D-224, D-235 and D-244 as stated in their amendments. Nothing is implemented or activated.
+
+### D-246 — Existing opportunity compatibility
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 3)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 3: Existing Opportunity Compatibility")
+- **Decision:**
+  1. Organizers correct incompatible drafts and pending submissions before approval.
+  2. Approved but unpublished opportunities are revalidated, and approval is renewed where necessary.
+  3. Incompatible published and active opportunities are identified and reported; their rules are not changed automatically.
+  4. Completed competitions, historical offers, allocations and valid contracts are preserved.
+  5. Incompatible test data is corrected only with explicit authorization.
+  6. All active opportunity incompatibilities are resolved before production activation.
+  7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
+- **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
+- **Open:** which rule the automatic remainder of an opportunity published under the earlier rule takes (inherited parent rules, D-009, or the unified algorithm, item 7); how an active incompatibility is resolved before activation where it cannot simply run to completion. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Completes OD-048. Changes no data and activates nothing.

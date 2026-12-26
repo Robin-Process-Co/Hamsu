@@ -496,3 +496,16 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   3. The frontend and the backend both enforce the rule.
   4. Historical records and existing contracts are preserved.
 - **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed. The first of these no longer arises (D-245).
+
+#### D-246 — Existing opportunity compatibility
+
+- **Decision:**
+  1. Organizers correct incompatible drafts and pending submissions before approval.
+  2. Approved but unpublished opportunities are revalidated, and approval is renewed where necessary.
+  3. Incompatible published and active opportunities are identified and reported; their rules are not changed automatically.
+  4. Completed competitions, historical offers, allocations and valid contracts are preserved.
+  5. Incompatible test data is corrected only with explicit authorization.
+  6. All active opportunity incompatibilities are resolved before production activation.
+  7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
+- **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
+- **Open:** which rule the automatic remainder of an opportunity published under the earlier rule takes (inherited parent rules, D-009, or the unified algorithm, item 7); how an active incompatibility is resolved before activation where it cannot simply run to completion. No rule is to be assumed.
