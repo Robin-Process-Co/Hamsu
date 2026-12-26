@@ -1038,6 +1038,66 @@ Latest compliance answer of one participant for one opportunity, built from `opp
 
 An offer on an opportunity with `participant_compliance_required` is accepted only when this row says `complete`; a missing row refuses the offer with reason `COMPLIANCE_INCOMPLETE`. A refused offer is recorded in `offer_submission_rejection` and changes nothing else (§4.11).
 
+### 4.14 Settled-volume ledger for the Tiered tariff (D-166 to D-169)
+
+Migration `V9` of `competition-service` (`V8` is reserved for the operator-token contract). Rules: `Docs/proposals/FEE-tiered-settled-volume.md`. Every ledger table in this section is append-only: an `UPDATE` or `DELETE` of a row is refused by trigger, and a correction is a new row. `invoice_number_counter` is the exception: it is not append-only, its one row per year is increased in place under its own rules below. `TRUNCATE` is refused by trigger from `V11`, which also refuses the deletion of an invoice and any change of its party, amounts, rate, tariff and issuance time; the status and settlement times of an invoice are changed by the service and are not guarded in the database. Triggers bind every role that is not a superuser: a superuser can disable them, so these rules hold in operation only once the service connects with a restricted role.
+
+Added columns:
+
+- `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
+- `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
+- `invoice.number_year` INT NOT NULL, `invoice.number_seq` BIGINT NOT NULL, `invoice.invoice_number` TEXT generated from the two (`INV-<year>-<number, six digits minimum>`); UNIQUE (`number_year`, `number_seq`), UNIQUE (`invoice_number`); immutable after insert (Decision D-180, `V10`). The UUID `invoice_id` stays the technical identifier.
+
+`invoice_number_counter` (Decision D-180) — `solar_year` INT PK, `last_value` BIGINT NOT NULL (≥ 1). One row per Solar Hijri year, increased in the transaction that issues an invoice. It moves by exactly one, a year starts at 1, and each step must be carried by an invoice when its transaction commits; decrease, jump, reset, delete and truncate are refused by triggers. A PostgreSQL superuser can disable triggers; by the repository's development Compose file the service still connects as one, so the rule is enforced in operation only after the restricted runtime role exists (activation condition).
+
+`invoice_settlement` — one authorized payment confirmation of one invoice, as stated by `contract-service` (D-110). The system of record stays `PG-contract` (D-063); this is the consumer's copy of the fact.
+
+- `payment_confirmation_id` TEXT PK (opaque id of the confirmation)
+- `invoice_id` UUID NOT NULL FK → `invoice`
+- `confirmed_at` TIMESTAMPTZ NOT NULL — confirmation time of the owner of the fact
+- `source_event_id` UUID NULL; `source` TEXT (`event` | `import`); `recorded_at` TIMESTAMPTZ NOT NULL
+
+`party_volume_entry` — the ledger.
+
+- `entry_id` UUID PK; `entry_seq` BIGINT identity, UNIQUE
+- `trading_party_id` UUID NOT NULL — the party id supplied by `identity-service`; the same for every representative and for both roles (D-167)
+- `side` TEXT (`organizer` | `winning_participant`); `entry_type` TEXT (`credit` | `import` | `reversal`)
+- `allocation_id`, `invoice_id` (FKs), `opportunity_id`, `payment_confirmation_id` (FK → `invoice_settlement`)
+- `reverses_entry_id` UUID NULL FK → self; `correction_id` UUID NULL FK → `volume_correction`
+- `amount_irr`, `transaction_amount` NUMERIC NOT NULL — allocation amount (D-028); negative for a reversal
+- `transaction_currency` TEXT NOT NULL CHECK (`IRR`) — non-IRR volume is disabled
+- `closed_allocated_at`, `settled_at`, `qualified_at` TIMESTAMPTZ NOT NULL; CHECK `qualified_at` = the later of the two
+- `recorded_at` TIMESTAMPTZ NOT NULL — decides the first Tehran day on which the row counts (D-166)
+- `source` JSONB NOT NULL
+
+Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one credit per confirmation. Partial UNIQUE (`reverses_entry_id`): a credit is reversed at most once.
+
+`volume_correction` — what this service did with one `payment.confirmation_withdrawn` of `contract-service` (D-168, D-175, D-177). The authoritative withdrawal, with its reason and evidence reference, is `payment_confirmation_withdrawal` in `PG-contract` (§5.4.1). Append-only.
+
+- `correction_id` UUID PK; `withdrawal_id` TEXT UNIQUE (the producer's identifier; one withdrawal is applied once)
+- `payment_confirmation_id` TEXT UNIQUE, deliberately **without** a foreign key: a withdrawal may arrive before its confirmation and must still stop it from counting; `invoice_id` UUID FK
+- `actor_id` TEXT NOT NULL (the operator named by the event envelope); `withdrawn_at` TIMESTAMPTZ (the producer's clock); `created_at` TIMESTAMPTZ (this service's clock)
+- `confirmation_known` BOOLEAN (false when the confirmation had not arrived); `before_state` JSONB
+- `source_event_id` UUID NULL; `correlation_id`, `causation_id` TEXT NULL
+
+`invoice_status_transition` — history of the settlement status of an invoice (D-177). `invoice.status` and `invoice.settled_at` are a projection of the confirmations that still stand; every change is appended here. Append-only.
+
+- `transition_id` UUID PK; `transition_seq` BIGINT identity; `invoice_id` UUID FK
+- `previous_status`, `resulting_status` TEXT; `previous_settled_at`, `resulting_settled_at` TIMESTAMPTZ NULL
+- `cause` TEXT (`payment_confirmed` | `confirmation_withdrawn`); `payment_confirmation_id` TEXT; `correction_id` UUID NULL FK → `volume_correction`
+- `valid_confirmation_ids` JSONB (the confirmations that stood); `source_event_id` UUID NULL; `recorded_at` TIMESTAMPTZ
+
+`party_tier_determination` — the volume and tier of one party on one Tehran day under one bound configuration version; the calculation evidence of the invoices that name it (D-029).
+
+- `determination_id` UUID PK; UNIQUE (`trading_party_id`, `tehran_date`, `config_version_id`)
+- `window_days` INT; `window_start`, `window_end` TIMESTAMPTZ (start inclusive, end exclusive)
+- `volume_irr` NUMERIC ≥ 0; `tier_index` INT; `fee_rate_percent` NUMERIC; `schedule` JSONB (the bound schedule)
+- `counted_entry_ids` JSONB; `counted_entries_sha256` TEXT; `determined_at` TIMESTAMPTZ
+
+`volume_ledger_milestone` — the two prerequisites of a Tiered determination. `history_complete` is written only by the approved historical import (D-169), with the SHA-256 of the approved dry-run report and the approval reference. `trading_party_identity_confirmed` records that the identity owner's party id is confirmed as the stable trading-party identity (D-167); no code in the service writes it, and how it is recorded belongs to the identity contract (`Docs/proposals/FEE-settlement-integration.md` §A, PROPOSED). Without both, no Tiered fee is calculated and Fixed is not substituted.
+
+`invoice_settlement.paid_at` (nullable) is the payment time when the event states it: evidence only, never later than `confirmed_at` (CHECK), and never used for a window.
+
 ---
 
 ## 5. `PG-contract` (`contract-service`)
@@ -1098,6 +1158,29 @@ Partial UNIQUE: at most one row with (`invoice_id`) where `status` = `succeeded`
 Indexes: `(invoice_id)`.
 
 On success, emit `payment.confirmed` carrying at least `invoice_id` for eventual invoice status sync in `PG-competition`.
+
+**Decisions D-174 to D-176 (2026-12-24; implemented on PR #44, not merged):**
+
+- Further columns, so that `payment.confirmed` repeats persisted state (D-176): `paid_at` TIMESTAMPTZ (actual payment time; never later than `confirmed_at`, D-174), `amount` NUMERIC and `currency` TEXT (`IRR` only) as read from the invoice owner, `request_id` UUID UNIQUE (idempotency of the confirming command), `correlation_id` TEXT NULL, `created_at` TIMESTAMPTZ. A `succeeded` row has allocation, liable party, payment time, amount and currency.
+- `confirmed_at` is the service clock at the confirmation.
+- Rows are append-only (update and delete are refused).
+- "At most one successful confirmation per invoice" means one that is not withdrawn; it is enforced by a trigger that serializes the confirmations and withdrawals of one invoice.
+- `outbox_message` as in §0.
+
+#### 5.4.1 `payment_confirmation_withdrawal` (D-175)
+
+Append-only. One row per withdrawn confirmation.
+
+- `withdrawal_id` UUID PK
+- `payment_confirmation_id` UUID NOT NULL UNIQUE FK → `payment_confirmation`
+- `invoice_id` UUID NOT NULL
+- `reason` TEXT NOT NULL (not blank)
+- `evidence_reference` TEXT NULL (a reference, never the evidence)
+- `withdrawn_by_actor_id` TEXT NOT NULL
+- `withdrawn_at` TIMESTAMPTZ NOT NULL (service clock)
+- `request_id` UUID NOT NULL UNIQUE; `correlation_id` TEXT NULL; `created_at` TIMESTAMPTZ NOT NULL
+
+On insert, emit `payment.confirmation_withdrawn` with the identifiers, amount and time; never the reason or evidence. No route writes either table yet.
 
 ### 5.5 `payment_receipt`
 

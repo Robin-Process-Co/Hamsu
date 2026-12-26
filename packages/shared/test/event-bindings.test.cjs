@@ -15,7 +15,17 @@ const INDIRECT = {
   "envelope?.event_type": [],                  // a consumer reporting a failed delivery, not an emission
   "alert.event": ["config.sync_stale", "config.sync_blocked", "config.sync_recovered"],
   "CONFIG_PUBLISHED": ["config.published"],
+  "PAYMENT_CONFIRMED": ["payment.confirmed"],
+  "PAYMENT_CONFIRMATION_WITHDRAWN": ["payment.confirmation_withdrawn"],
+  "envelope.event_type": [],                   // a sender reporting an event it could not route, not an emission
 };
+/**
+ * Payment facts have no queue in definitions.json, on purpose. Their only queues are the inbox and the
+ * parking queue of competition-service, declared by that consumer, and contract-service refuses to mark
+ * one as sent unless a queue took it and its required queues exist. A catch-all binding here would make
+ * every payment event "routed" while its consumer is not bound, and so switch that refusal off.
+ */
+const BOUND_BY_CONSUMER = ["payment.confirmed", "payment.confirmation_withdrawn"];
 
 function sources(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -64,8 +74,13 @@ test("every emitted event type is bound to a queue", () => {
   const patterns = definitions.bindings
     .filter((binding) => binding.source === "hamsu.domain" && binding.destination_type === "queue" && queues.has(binding.destination))
     .map((binding) => binding.routing_key);
-  const unbound = [...emitted].filter(([type]) => !patterns.some((pattern) => matches(pattern, type))).map(([type, where]) => `${type} (${where})`);
+  const taken = (type) => patterns.some((pattern) => matches(pattern, type));
+  const unbound = [...emitted].filter(([type]) => !BOUND_BY_CONSUMER.includes(type) && !taken(type)).map(([type, where]) => `${type} (${where})`);
   assert.deepEqual(unbound, [], "no queue of definitions.json takes these events");
+  for (const type of BOUND_BY_CONSUMER) {
+    assert.ok(emitted.has(type), `${type} was not found by the scan`);
+    assert.equal(taken(type), false, `${type} must not be taken by a catch-all queue: its sender relies on being refused while its consumer is not bound`);
+  }
   // The scan found the events: an empty result must not pass for a clean one.
   for (const type of ["offer.submitted", "offer.revised", "reserve.invited", "allocation.created", "fee.invoice_issued", "opportunity.published", "config.published"]) {
     assert.ok(emitted.has(type), `${type} was not found by the scan`);

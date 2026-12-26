@@ -12,7 +12,7 @@ const CONNECT_TIMEOUT_MS = 10_000;
 export async function createPublisher(connectionName = "config-service sender"): Promise<{ publish: Publisher; close: () => Promise<void> }> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
-  // Loaded lazily so unit tests never need a broker.
+  // amqplib is loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
   const connection = await amqp.connect(url, { timeout: CONNECT_TIMEOUT_MS, clientProperties: { connection_name: connectionName } });
