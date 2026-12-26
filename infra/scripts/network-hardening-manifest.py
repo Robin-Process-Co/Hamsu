@@ -3,6 +3,7 @@
 
 Does not print passphrases, password hashes, or table rows.
 """
+import functools
 import hashlib
 import hmac
 import json
@@ -35,6 +36,7 @@ def passphrase_ok(path):
         die("Passphrase file is readable by group or others.")
 
 
+@functools.lru_cache(maxsize=None)
 def mac_key(path):
     passphrase_ok(path)
     raw = open(path, "rb").read().strip()
@@ -163,13 +165,17 @@ def query_meta(container, user, database):
     )
     for row in rows:
         schema, table, owner, acl = row.split("|", 3)
-        count = psql(
-            container,
-            user,
-            database,
-            f"SELECT count(*) FROM {quote_ident(schema)}.{quote_ident(table)}",
-        )[0]
-        tables.append({"schema": schema, "name": table, "owner": owner, "acl": acl, "rows": int(count)})
+        tables.append({"schema": schema, "name": table, "owner": owner, "acl": acl})
+    # One statement for all tables: one call per table took most of the time of a backup.
+    counts = " UNION ALL ".join(
+        f"SELECT {index} AS i, count(*) AS n FROM {quote_ident(item['schema'])}.{quote_ident(item['name'])}"
+        for index, item in enumerate(tables)
+    )
+    lines = psql(container, user, database, f"SELECT n FROM ({counts}) c ORDER BY i") if tables else []
+    if len(lines) != len(tables):
+        die(f"Row counts of {database} are incomplete")
+    for item, count in zip(tables, lines):
+        item["rows"] = int(count)
     return schemas, extensions, tables
 
 
