@@ -766,11 +766,11 @@ The evidence does not establish an unrestricted self-assignment or privilege-esc
 
 Existing accounts using conflicting legacy identifiers require reviewed mappings before migration. Renaming a role must not silently expand access.
 
-### 12.1 Roles configured in the Panel (Decisions D-189, D-190; approved, not implemented)
+### 12.1 Roles configured in the Panel (Decisions D-189, D-190; roles approved, not implemented)
 
-Until this is released, permissions are granted one by one, and the Super Admin holds only the rights marked as day-one defaults in §15.
+Implemented in code, in force with the release that contains it: the registry of keys and the inherent rights of the Super Admin. Roles are not built; until they are, permissions of other operators are granted one by one.
 
-**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. Passages in §15 that exclude `super_admin` from a key (D-149, D-154) end with the release; for everyone else they stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving its own work is open to it in every approved administrative configuration and content module (D-199, §12.2) and nowhere else.
+**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. The exclusion of `super_admin` in D-149 and D-154 is superseded by D-189; for everyone else those decisions stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving its own work is open to it in every approved administrative configuration and content module (D-199, §12.2) and nowhere else.
 
 **Roles.** A role is a name, a description and a set of approved permissions. Its identifier never changes. The code knows no role name. A role that was ever assigned is deactivated, never deleted.
 
@@ -876,12 +876,12 @@ The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring for
 
 Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
 
-**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog (`admin/src/lib/admin-rbac.ts`, `PERMISSION_CATALOG`). A document never authorizes anything at runtime, and neither does a key's presence in the database. This correction implements the existing decisions and amends none of them.
+**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog: the registry `admin/src/lib/permission-registry.ts`, one row per key, applied by `admin/src/lib/admin-rbac.ts`. A document never authorizes anything at runtime, and neither does a key's presence in the database. This correction implements the existing decisions and amends none of them.
 
 Five facts are kept apart for every key:
 
 1. **Approved permission:** the key is in this catalog.
-2. **Default role assignment:** the day-one defaults of the singleton `super_admin`.
+2. **Inherent rights:** the singleton `super_admin` holds every delegable and restricted key without a grant (D-189). Nobody else holds a key without a grant. "Day-one default" in the entries below says who held a key at first.
 3. **Eligibility for explicit delegation:** whether the key's decision allows an explicit, authorized and audited grant to other Admin roles.
 4. **Operational grant/revoke interface:** whether the Admin permissions page can grant the key today. A delegable key without an interface is not non-grantable; its grant workflow has simply not been built.
 5. **Effective active grant:** an unrevoked grant row for a delegable key.
@@ -890,11 +890,13 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | As a `super_admin` day-one default, or through an active explicit grant |
-| Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | As the singleton's day-one default only; never through a grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | For `super_admin`, or through an active explicit grant |
+| Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
+| Awaiting | Approved names whose function is not released: `opportunity:review`, `opportunity:approve`, `opportunity:reject` (D-191), `competition:monitor` (D-192), `system_monitoring:view` (D-206); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
+| Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
-| Not registered | Names settled by D-191 and D-192 that the code catalog does not hold yet, such as `opportunity:approve`, `competition:monitor` and `offer:invalidate` | Never |
+| Not registered | Names settled by a decision that the registry does not hold yet, such as `invoice:export` and `sms_provider:manage`. Each enters it with its function | Never |
 | Unknown | Anything else, including misspelled or malformed stored values | Never |
 
 - A permission check for a key that is not approved is refused before any lookup.
@@ -903,11 +905,11 @@ Every identifier falls into exactly one category:
 - Stored rows that grant nothing are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id and category only; the stored text is not copied into the audit trail.
 - The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
 - The grant service accepts a change only from the Admin Panel's own origin, and grants only to an account that the Admin identity provider confirms and reports as enabled. An account holds at most one active grant of a key; revoking it ends every active row of that key for the account. A refused change by an operator who has completed setup is recorded with status `denied` and its reason.
-- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. No marketplace key becomes effective implicitly.
+- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.
   - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
-- A test checks that every approved code key is named in this section. This is supplementary consistency evidence, not the authorization source.
+- A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### `audit:view`
 
@@ -1095,15 +1097,15 @@ Possession of a general support role, ticket access, or document view does **not
 | `config:approve` | Approve or reject a configuration draft written by someone else |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. Until D-189 and D-193 are released, no role holds them by default, `super_admin` included, and each operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
 
-Until D-189 and D-193 are released, the singleton Super Admin cannot grant to itself, so the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+Until D-193 is released, nobody approves a draft that they wrote or edited, the Super Admin included. The first publication therefore still needs a second operator: the Super Admin and one other, who holds `config:manage` or `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
 
 Whether the publisher must differ from the authors and approvers is part of the workflow that the Super Admin sets (D-193).
 
 ### Marketplace catalog and document permissions (Decisions D-124, D-146, D-148, D-149, D-150)
 
-The capability boundaries below exist in `opportunity-service` as internal Admin commands. No Permission Catalog key is created for them here, no role holds them by default, and `super_admin` gains nothing implicitly. Each command is refused for every caller until the owner records its key in this section.
+The capability boundaries below exist in `opportunity-service` as internal Admin commands. Each command is refused for every caller who does not hold its key.
 
 | Internal command | Capability boundary | Permission Catalog key (D-149) |
 |---|---|---|
@@ -1112,16 +1114,16 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 | `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
 | `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
 
-**Decision D-149:** the four keys above are catalogued and independent. Until D-189 is released, no role holds them by default, `super_admin` included, and each operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
+**Decision D-149:** the four keys above are catalogued and independent. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 
-Settled by D-191 and D-192, not registered yet and therefore refused for everyone:
+Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone:
 
 - `opportunity:review`, `opportunity:approve` and `opportunity:reject`; approval and rejection also wait until an operator account is linked to a real person (D-018).
 - `competition:monitor`: read only, without participant identities or confidential data.
 - `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
 - Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
 
-No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are registered and the function is released.
+No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when the function is released.
 
 ### Backup and recovery management (Decisions D-187, D-191; not registered)
 

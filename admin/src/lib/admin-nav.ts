@@ -178,7 +178,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     access: { type: "permission", key: "finnotech:manage" },
   },
   {
-    // D-154: shown only to an operator who holds config:view through an explicit grant.
+    // D-154: shown only to an operator who holds config:view.
     id: "config",
     href: "/system/configuration",
     label: "پیکربندی عملیاتی",

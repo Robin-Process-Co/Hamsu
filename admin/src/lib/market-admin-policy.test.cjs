@@ -63,14 +63,6 @@ for (const [command, key] of Object.entries(d149)) {
   assert.equal(marketPermissionKey(command), key);
 }
 assert.equal(new Set(Object.values(d149)).size, 4);
-// The keys can be granted one by one, and no role receives them without a grant.
-const rbac = fs.readFileSync(path.join(__dirname, "admin-rbac.ts"), "utf8");
-const block = (name) => rbac.slice(rbac.indexOf(name), rbac.indexOf("];", rbac.indexOf(name)));
-for (const constant of ["CATALOG_VIEW", "CATALOG_MANAGE", "CATALOG_PUBLISH", "OPPORTUNITY_DOCUMENT_REVIEW"]) {
-  assert.ok(block("GRANTABLE_PERMISSION_KEYS").includes(constant), `${constant} must be grantable`);
-  assert.ok(!block("SUPER_ADMIN_DAY_ONE_PERMISSIONS").includes(constant), `${constant} must not be a day-one default`);
-}
-for (const key of Object.values(d149)) assert.ok(rbac.includes(`"${key}"`), `${key} missing from the permission catalog`);
 // Resolver level, against the shared catalog on main (TASK 13F owns it; nothing is re-implemented here).
 const rbacModule = require("./admin-rbac.ts");
 const holds = (isSuperAdminSingleton, keys) => {
@@ -91,15 +83,16 @@ const rbacSource = fs.readFileSync(path.join(__dirname, "admin-rbac.ts"), "utf8"
 const resolver = rbacSource.slice(rbacSource.indexOf("export async function resolveAdminPermissions"), rbacSource.indexOf("export async function sessionHasPermission"));
 assert.ok(/FROM admin_permission_grant[\s\S]*revoked_at IS NULL/.test(resolver), "the resolver reads active grants only");
 assert.ok(resolver.includes("effectivePermissions("), "the resolver applies the catalog");
-// D-149: each key needs its own grant, the Super Admin included (D-149: no implicit access).
+// D-149: each key needs its own grant. D-189: the Super Admin holds them without one.
 for (const key of Object.values(d149)) {
-  assert.equal(holds(true, []).permissions.includes(key), false, `${key} is not a default`);
-  const one = holds(true, [key]).permissions;
+  assert.equal(holds(true, []).permissions.includes(key), true, `${key} is held by the Super Admin`);
+  assert.equal(holds(false, []).permissions.includes(key), false, `${key} is no default of anyone else`);
+  const one = holds(false, [key]).permissions;
   assert.ok(one.includes(key), `${key} by explicit grant`);
   for (const other of Object.values(d149).filter((k) => k !== key)) assert.equal(one.includes(other), false, `${key} does not imply ${other}`);
   assert.equal(rbacModule.hasGrantInterface(key), true, `${key} can be granted from the permissions page`);
 }
-// The five unresolved commands: no key in the marketplace, and their candidate names grant nothing when stored.
+// The five closed commands: no key in the marketplace, and their names grant nothing when stored.
 const unresolvedNames = ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"];
 const stored = holds(true, [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]);
 for (const key of [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]) {
@@ -107,7 +100,7 @@ for (const key of [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog
   assert.equal(rbacModule.explicitGrantAllowed(key), false, key);
 }
 assert.equal(stored.ineffective.length, 10);
-for (const key of unresolvedNames) assert.equal(rbacModule.classifyPermission(key), "unresolved", key);
+for (const key of unresolvedNames) assert.equal(rbacModule.isApprovedPermission(key), false, key);
 assert.equal(stored.permissions.includes("catalog:view"), false, "a misspelled key is not the key");
 
 assert.equal(isMarketUuid("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), true);
