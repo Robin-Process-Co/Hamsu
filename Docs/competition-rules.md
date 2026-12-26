@@ -1266,7 +1266,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** whether a reserve is invited after an approved release; how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
+- **Open:** how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1451,3 +1451,9 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   - A raised minimum changes no published competition and no approved remainder schedule.
   - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
 - **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.
+
+#### D-265 — Reserve after an approved winner release
+
+- **Decision:**
+  1. After a winner is released on an approved request, a reserve is invited under the previously approved reserve activation policy (D-039) and its existing limits (D-248, D-259, D-260).
+- **Technical reading:** where the organizer is still identity-restricted, reserve activation stays suspended until valid identity clearance and authorized continuation, as under D-260 item 2.
