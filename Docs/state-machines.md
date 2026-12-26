@@ -974,7 +974,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
 
 #### D-247 — Winner commitment during organizer identity review
 
@@ -1012,3 +1012,41 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
 - **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
+
+#### D-252 — Late organizer identity clearance
+
+- **Decision:**
+  1. An expired organizer signature deadline is not extended or reset after identity clearance.
+  2. The unsigned contract is referred to authorized review and is not cancelled automatically.
+  3. The organizer is not penalized solely for ordinary passport expiry; revocation-related consequences follow the cause and the authorized review outcome.
+  4. Affected winners are not penalized and existing valid contracts are preserved.
+  5. Affected parties are notified; decision, reason and outcome are audited.
+
+#### D-254 — Deadline closure after competition cancellation
+
+- **Decision:**
+  1. Paused deadlines directly associated with a cancelled competition that no longer have a valid purpose are closed and are not reactivated.
+  2. Affected participants are not penalized.
+  3. Existing valid contracts and independent financial obligations are preserved.
+  4. Deadline history is preserved, cancellation reasons are audited and affected users are notified.
+  5. Organizer consequences follow previously approved policies.
+
+#### D-255 — Competition resumption permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused for competition resumption; Super Admin authority is preserved.
+  2. Valid identity clearance is required, and resumption is permitted only before the original competition end time.
+  3. Existing approval-count and conflict-of-interest rules are enforced.
+  4. Approver, decision, reason and timestamp are audited.
+  5. Identity clearance never resumes a competition automatically.
+  6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+
+#### D-256 — Offer validity after competition resumption
+
+- **Decision:**
+  1. All valid offers submitted before the freeze are preserved and included in the ranking after authorized resumption.
+  2. New offers and offer improvements follow the existing competition rules.
+  3. The original competition end time is not extended.
+  4. If the competition is permanently cancelled, no winners are determined from preserved offers.
+  5. All offer and competition history is preserved, including for cancelled competitions.
+  6. Independent participant eligibility restrictions continue to apply.

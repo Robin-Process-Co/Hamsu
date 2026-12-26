@@ -486,7 +486,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
-- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Open:** none; the publication day is decided by D-253.
 
 #### D-244 — Quantity threshold alignment
 
@@ -509,3 +509,11 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
 - **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
 - **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
+
+#### D-253 — Publication quota restoration within the publication day
+
+- **Decision:**
+  1. Eligible publication quota is restored only within the original publication day, in Asia/Tehran.
+  2. If that day has ended, the quota is neither restored nor carried forward, and no additional allowance is granted on later days.
+  3. Approved restoration eligibility, penalty exemptions and audit requirements are preserved.
+  4. Duplicate restoration is prevented.

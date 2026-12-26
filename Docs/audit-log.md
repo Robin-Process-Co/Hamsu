@@ -8,6 +8,8 @@ Decision D-242 (approved, not yet implemented): during an identity freeze the co
 
 Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner share the signature deadline; under an organizer identity restriction the winner’s deadline pauses, the allocation is preserved, no reserve is activated and release is by approved request; notify and audit every transition.
 
+Decisions D-251 to D-256 (approved, not yet implemented): deadline transitions, review outcomes, quota restoration and resumption approvals are audited.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.
@@ -477,7 +479,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
+- **Open:** what a review may decide about the unsigned contract; how a remainder waiting for this review relates to its approved schedule (D-236).
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 
 #### D-241 — Publication quota and organizer consequences
@@ -490,7 +492,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
-- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Open:** none; the publication day is decided by D-253.
 
 #### D-242 — Deadline preservation during a competition freeze
 
@@ -506,7 +508,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Open:** none; no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251.
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-243 — Resumption and disposition of a frozen competition
@@ -520,4 +522,4 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.

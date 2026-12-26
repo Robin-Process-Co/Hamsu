@@ -2,6 +2,8 @@
 
 Decisions D-237, D-240 and D-242 (approved, not yet implemented) govern these deadlines under identity restrictions, including the pause and resume during a competition freeze.
 
+Decisions D-251, D-252 and D-254 (approved, not yet implemented): the winner’s fee deadline pauses under an organizer restriction; an expired organizer deadline is not extended after clearance and goes to review; deadlines of a cancelled competition are closed without penalty.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the commitment, payment, disclosure, conditional-selection, and independent-record provisions on pages 6 and 12.
