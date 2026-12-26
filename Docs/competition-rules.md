@@ -47,6 +47,8 @@ This document does not grant administrative permissions or independently redefin
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+
 ## 2. Opportunity Structure and Competition Direction
 
 ### 2.1 Auction

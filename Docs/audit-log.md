@@ -4,6 +4,8 @@ Decision D-236 item 30 (approved, not yet implemented): an opportunity approval 
 
 Decision D-241 item 6 (approved, not yet implemented): cancellation causes, review outcomes, penalties and quota restoration are recorded.
 
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.

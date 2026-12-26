@@ -1,5 +1,7 @@
 # Notifications and Communication Policy
 
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the notification provisions on page 7 and the notice-and-appeal provisions on page 6.
