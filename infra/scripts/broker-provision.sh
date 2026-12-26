@@ -73,8 +73,8 @@ ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does n
 # a file mounted singly can still be the one of the release before.
 [[ -r "$DEFINITIONS" ]] || fail "definitions.json cannot be read"
 # rabbitmqctl takes a file name only, so the content goes to a temporary file inside the container.
-imported=$(timeout 90 $COMPOSE exec -T rabbitmq sh -c 'f=$(mktemp) && cat >"$f" && chmod 644 "$f" && rabbitmqctl -q import_definitions "$f"; rc=$?; rm -f "$f"; exit $rc' <"$DEFINITIONS" 2>&1) \
-  || fail "the queues and bindings could not be declared: $(tail -n 1 <<<"$imported" | cut -c1-200)"
+timeout 90 $COMPOSE exec -T rabbitmq sh -c 'f=$(mktemp) && cat >"$f" && chmod 644 "$f" && rabbitmqctl -q import_definitions "$f"; rc=$?; rm -f "$f"; exit $rc' <"$DEFINITIONS" >/dev/null 2>&1 \
+  || fail "the queues and bindings could not be declared"
 bound=$(ctl list_bindings --no-table-headers source_name destination_name routing_key </dev/null) || fail "the bindings cannot be read"
 wanted=$(python3 -c 'import json, sys
 for b in json.load(open(sys.argv[1]))["bindings"]: print(b["source"], b["destination"], b["routing_key"], sep="\t")' "$DEFINITIONS") || fail "definitions.json cannot be parsed"

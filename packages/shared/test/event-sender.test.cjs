@@ -88,6 +88,7 @@ test("dependencyUnavailable: an unreachable Redis or database, not a handler's r
     new Error("redis timeout"), new Error("redis connect timeout"), new Error("redis connection closed"), new Error("redis not ready"),
     Object.assign(new Error("could not extend file"), { code: "53100" }),
     new Error("Connection terminated unexpectedly"), new Error("timeout exceeded when trying to connect"),
+    new Error("Client has encountered a connection error and is not queryable"),
   ]) assert.equal(dependencyUnavailable(err), true, err.message);
   for (const err of [
     new Error("Competition is not known yet"), new Error("redis command rejected"), new Error("REDIS_URL missing"),

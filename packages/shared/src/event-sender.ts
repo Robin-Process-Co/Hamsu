@@ -154,5 +154,6 @@ export function dependencyUnavailable(err: unknown): boolean {
   if (OUTAGE_CODES.has(code) || /^08[0-9A-Z]{3}$/.test(code)) return true;
   const message = typeof e?.message === "string" ? e.message : "";
   return /^redis (connect timeout|timeout|connection closed|not ready)$/.test(message)
-    || /Connection terminated|timeout exceeded when trying to connect/.test(message);
+    // The last text comes from a pg client that lost its connection between two queries of a handler.
+    || /Connection terminated|timeout exceeded when trying to connect|encountered a connection error and is not queryable/.test(message);
 }
