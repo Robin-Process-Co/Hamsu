@@ -288,6 +288,8 @@ Quantity grid validation is defined in Section 5.5A under Decision D-012 and is 
 
 ### 5.5A Quantity Step Validation — Absolute Grid from Minimum Offer Quantity
 
+**Decision D-235 (2026-12-26, approved, not yet implemented):** total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations, including partial and reserve allocations, must be exact multiples of `quantity_step`. Remaining quantities are calculated from actual allocations, nothing is rounded automatically, both frontend and backend validate (including automatic remainder publication), and existing contracts and historical allocations are not changed. Incompatible existing opportunities are reported for resolution.
+
 **Decision D-012 (2026-12-03):** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity.
 
 **Uniform step policy (Decision D-013):** This quantity grid is the quantity half of the same absolute step-grid policy that Section 5.5 applies to price. Both must be enforced together on every offer and permitted quantity or price amendment.
@@ -683,6 +685,8 @@ Allocation begins conditionally after competition ends, subject to valid offers 
 Closing the competition does not automatically finalize every selected offer.
 
 ### 13.2 Ranked Allocation and Unallocated Remainder
+
+Decision D-235 (approved, not yet implemented): partial and reserve allocations must be exact multiples of the quantity step (Section 5.5A).
 
 **Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants.
 

@@ -681,6 +681,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 4)
 - **Decision:** Divisible/sequential allocation does not use multi-combination ranking tie-breaks. The first-ranked participant always receives their permitted share first; remaining allocations proceed deterministically by descending rank. If quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity, the system checks whether the organizer enabled Automatic Extension (`تمدید خودکار`) when creating the opportunity. If enabled, the system automatically extends the opportunity for the remaining quantity. If not enabled, the remaining quantity closes under standard remainder rules.
+- **Amendment (2026-12-26, OD-043):** partial and reserve allocations must be exact multiples of the quantity step, and the remaining quantity comes from actual allocations (D-235).
 - **Affected documents:** `competition-rules.md` Sections 13.2–13.5; `opportunity-publishing.md` partial-allocation rules; `prd-mvp.md` Section 8; `glossary.md`; `state-machines.md` Section 4.11; `admin-panel.md` competition parameters; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Rejects combination-search reordering. Defines the Automatic Extension option and remainder trigger. Operational publication shape is completed by Decision D-009.
 
@@ -719,6 +720,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity. Valid quantities are `Qmin + n × quantity_step` for integers `n ≥ 0`, and must satisfy `0 < Q ≤ Qcap` and `Q ≥ Qmin`. `Qmin` itself is valid (`n = 0`).
+- **Amendment (2026-12-26, OD-043):** total quantity, minimum offer quantity, minimum allocation per winner and final allocations must also be exact multiples of the quantity step (D-235).
 - **Affected documents:** `competition-rules.md` Sections 4.3, 5.3, and 5.5A; `glossary.md` Quantity Step and Minimum Offer Quantity; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
 - **Effect:** Makes quantity-step offer validation executable. Does not invent numeric defaults for `Qmin` or `quantity_step`.
 - **Note:** An earlier approving message ended at the word “Initial.” Decision D-013 confirms the uniform step policy for both dimensions and closes that incomplete fragment without adding further initial-quantity rules beyond D-012.
@@ -729,6 +731,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Uniform Step Policy)
 - **Decision:** Price and quantity validations must follow consistent absolute step-grid rules. Price uses the absolute grid from the base price (Decision D-011). Quantity uses the absolute grid anchored at `Qmin` plus multiples of `quantity_step` (Decision D-012). Both dimensions must adhere to their grids for initial offers and permitted amendments.
+- **Amendment (2026-12-26, OD-043):** the quantity step applies across the whole opportunity lifecycle, not only to offers and amendments (D-235).
 - **Affected documents:** `competition-rules.md` Sections 5.3, 5.5, and 5.5A; `glossary.md` Price Step and Quantity Step; this Decision Log.
 - **Effect:** States the unified step-adherence policy explicitly. Does not change the D-011 or D-012 formulas.
 
@@ -2984,6 +2987,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
 - **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
 - **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
+- **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
@@ -3004,6 +3008,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
 - **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
 - **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236).
 - **Effect:** Approves Maintenance Mode. Invoice issuance control (OD-015 part 2) stays open. Activates no trading or financial operation.
 
 ### D-205 — Independent invoice issuance control
@@ -3274,6 +3279,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
   5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
 - **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
 - **Effect:** Approves policy. Implements and activates nothing.
 
@@ -3319,6 +3325,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged.
 - **Effect:** Approves policy. Implements and activates nothing.
 
 ### D-229 — Commercial activity during passport expiry or identity revocation
@@ -3397,3 +3404,33 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
 - **Affected documents:** `admin-panel.md`; `data-models.md`; API documentation; this Decision Log.
 - **Effect:** Approves policy. The current catalog allows duplicates until implemented.
+
+### D-235 — Unified quantity step policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-043)
+- **Approver:** Product owner (explicit instruction "OD-043 — Unified Quantity Step Policy")
+- **Decision:**
+  1. Total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations must be exact multiples of the quantity step.
+  2. Partial allocations and reserve-winner allocations comply with the same rule.
+  3. Remaining quantities are calculated from actual allocations.
+  4. Quantities are never rounded automatically.
+  5. Validation is enforced in both frontend and backend, including automatic remainder publication.
+  6. Existing contracts and historical allocations are preserved without retroactive modification.
+  7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
+- **Open:** whether the minimum total allocation and a participant's minimum acceptable quantity are subject to the same rule; a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
+- **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
+
+### D-236 — Competition operating hours: confirmed requirements
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed in part (OD-044); the remaining questions stay open
+- **Approver:** Product owner (explicit instruction "OD-044 — Competition Operating Hours and Maintenance")
+- **Decision:**
+  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
+  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
+  3. Planned Maintenance occurs outside the permitted competition operating hours.
+- **Open:** whether the whole competition or only its start must fall inside the hours; the hours themselves (no value is approved and none is to be assumed); the automatic remainder; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
+- **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
+- **Effect:** Approves requirements. Implements and activates nothing.

@@ -366,6 +366,8 @@ Related document: [competition-rules.md](competition-rules.md) Section 5.5.
 
 ### Quantity Step
 
+Decision D-235 extends the step to the total quantity, the minimum offer quantity, the minimum allocation per winner and every final allocation.
+
 The increment used for the absolute quantity grid under the competition rules.
 
 Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`.
