@@ -744,7 +744,7 @@ A representative-change request must not silently replace the actor attributed t
 
 ### 12.3 Later Verification or Restriction Changes
 
-Running activity under expiry or revocation is now decided by D-229, D-237 and D-238 (approved, not yet implemented).
+Running activity under expiry or revocation is now decided by D-229, D-237, D-238 and D-240 (approved, not yet implemented).
 
 The sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
 

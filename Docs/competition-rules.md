@@ -751,6 +751,8 @@ FX conversion and platform fee calculation remain owned by their respective docu
 
 ## 14. Provisional Selection, Reservations, and Reserves
 
+Signing under identity restrictions: D-237 and D-240 (approved, not yet implemented).
+
 ### 14.1 Conditional Selection
 
 Initial selection is provisional.

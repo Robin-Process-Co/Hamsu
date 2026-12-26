@@ -3662,6 +3662,6 @@ This section records explicit product-owner decisions that amend documentation a
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending. No rule is to be assumed.
+- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending; whether the ordinary missed-deadline rule applies to a winner who also has not signed; what applies when the restriction is lifted too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Reconciles D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
