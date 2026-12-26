@@ -248,7 +248,7 @@ test("ledger: duplicate, conflicting and premature payment events never write a 
   assert.equal((await settle(participantInvoice.invoice_id, when, when, `pc-${organizerInvoice.invoice_id}`)).outcome, "conflict");
   assert.equal(await count("invoice_settlement"), 2);
   assert.equal(await count("party_volume_entry"), 1);
-  assert.equal((await events("fee.settlement_conflict")).length, 1);
+  assert.equal((await events("fee.settlement_conflict")).filter((e) => e.reason === "confirmation_recorded_for_another_invoice").length, 1);
   assert.equal((await invoicesOf(opportunityId))[1].status, "issued");
 
   // An event that arrives before its invoice exists is retried, not dropped.
@@ -627,6 +627,7 @@ test("invoice D-177: the settlement status is recomputed from the confirmations 
   // I7: a voided invoice is never settled and never changed.
   await query("UPDATE invoice SET status = 'voided' WHERE invoice_id = $1", [labelled]);
   assert.equal((await settle(labelled, when + 13 * HOUR, when + 13 * HOUR, "pc-void")).outcome, "conflict");
+  assert.equal((await events("fee.settlement_conflict")).filter((e) => e.reason === "invoice_voided").length, 1);
   assert.deepEqual([await settledAt(labelled), (await transitionsOf(labelled)).length], [["voided", null], 0]);
 });
 
@@ -1591,6 +1592,72 @@ test("payment events switch, real broker: an event queued before a restart with 
     for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.sw], ["EVENT_DEDUP_TTL_SECONDS", saved.ttl]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
+  }
+});
+
+test("payment events parking queue, real broker: when the parking queue is gone a held event is not acknowledged; the consumer starts again, declares the queue and parks it", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const inbox = `competition-service.inbox.test-${randomUUID()}`;
+  const held = { ...heldPaymentEvents(inbox), apply: false };
+  const parking = held.queue;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createConfirmChannel();
+  // A lookup of a queue that does not exist closes the channel it was asked on: each look has its own; -1 is "no such queue".
+  const depth = async (queue: string): Promise<number> => {
+    const look = await connection.createChannel();
+    look.on("error", () => undefined);
+    try {
+      const count = (await look.checkQueue(queue)).messageCount as number;
+      await look.close().catch(() => undefined);
+      return count;
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return -1;
+      throw err;
+    }
+  };
+  const until = async (what: string, check: () => Promise<boolean> | boolean) => {
+    for (let i = 0; i < 300; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const failures: Array<{ eventId: string | null; error: string }> = [];
+  let starts = 0;
+  const stop = keepConsumer(
+    (onClosed, signal) => {
+      starts++;
+      return startConsumer({ queue: inbox, bindings: [], handlers: {}, held, maxDeliveries: 5, signal, onClosed, onFailure: (failure) => failures.push(failure) });
+    },
+    () => undefined,
+    100,
+  );
+  try {
+    await until("the consumer has started", () => starts === 1);
+    await until("the parking queue is declared", async () => (await depth(parking)) === 0);
+    // The parking queue disappears while the consumer runs, and a held event is still found in the inbox.
+    await admin.deleteQueue(parking);
+    const event = paymentEvent({ invoice_id: randomUUID() });
+    await new Promise<void>((resolve, reject) => {
+      admin.sendToQueue(inbox, Buffer.from(JSON.stringify(event)), { persistent: true, messageId: event.event_id }, (err: Error | null) => (err ? reject(err) : resolve()));
+    });
+    await until("the refused parking is reported", () => failures.length >= 1);
+    assert.equal(failures[0].eventId, event.event_id);
+    assert.match(failures[0].error, /EVENT_NOT_PARKED/);
+    // Not acknowledged: the broker has it again, the new consumer declares the queue and parks it there.
+    await until("the consumer has started again", () => starts >= 2);
+    await until("the event is in the parking queue", async () => (await depth(parking)) === 1);
+    const parked = await admin.get(parking, { noAck: true });
+    assert.equal(JSON.parse(parked.content.toString("utf8")).event_id, event.event_id);
+    assert.deepEqual([await depth(inbox), await depth(`${inbox}.dlq`)], [0, 0]);
+  } finally {
+    await stop().catch(() => undefined);
+    for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
   }
 });
 

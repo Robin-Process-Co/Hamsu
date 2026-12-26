@@ -942,3 +942,14 @@ Nothing in this table is operational. "Built" means code and CI tests on PR #44,
 | Events `allocation.hold_started`, `allocation.hold_stage_reached`, `allocation.hold_released` | Producer `competition-service`; consumer the communications platform | Part K | Not built |
 
 **Marketplace Admin commands (not financial; recorded here for TASK 17, 2026-12-25).** They have no command id and no stored outcome: NOT IMPLEMENTED, and no contract for it is assigned. A repeat with a new operator token is judged only by the state guard of each command. Tested: a second category or list entry with the same code is refused, a repeated product update is refused by its row version, a second rejection is refused, a repeated document review changes nothing. A repeated product creation makes a second product; whether that must be prevented is an open product rule.
+
+## O. Conditions of activation from the independent review of PR #44 (2026-12-26) — open, nothing built
+
+The review of the release candidate found the points below. None of them matters while every financial switch is off; each is a condition before a switch is turned on. They are recorded here, not decided.
+
+1. **Clock of the confirmation time.** `confirmed_at` is written by the clock of another process. A confirmation whose time lies a few seconds after this service's clock is refused as future-dated and acknowledged. A valid confirmation must be tried again instead of dropped. D-174 allows no clock tolerance, so the way to do this is to be settled with MasterAgent before it is built.
+2. **Role check before the historical import.** The import must check the role before it begins. Without a milestone row its credits are committed over the runtime connection, which the code comment says does not happen.
+3. **Invoices excluded from the import.** They still count as missing credits in the reconciliation. This needs a rule.
+4. **Admin correction command.** A fresh step-up is required, and an audit record when the authority lookup fails.
+5. **Release checks.** The contract outbox is not yet covered by `postdeploy-verify.sh` and `release-readiness.sh`; the readiness check must learn that `FINANCIAL_PAYMENT_REQUIRED_QUEUES` holds queue names and is not a switch.
+6. **Tests.** The invoice detail read over HTTP with its switch on; the Admin handler by its behaviour instead of by its source text.

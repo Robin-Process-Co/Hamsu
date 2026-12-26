@@ -6,6 +6,7 @@
  * in time, and a connection is closed exactly once, however many paths ask for it.
  */
 
+import { randomUUID } from "node:crypto";
 import { dependencyUnavailable } from "./event-sender";
 
 /** Rejects when `work` has not finished within `ms`. `work` itself goes on; the caller ends it by closing what it works on. */
@@ -57,7 +58,8 @@ export interface BrokerLimits {
   publishMs: number;
 }
 
-export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 5_000, publishMs: 15_000 };
+// closeMs: a service closes its consumer and then its sender (3 s), one after the other, inside the 10 s a container gets to stop.
+export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 3_000, publishMs: 15_000 };
 
 export interface BrokerAccess {
   /** amqplib's `connect`, loaded by the service (lazily, so unit tests need no broker). */
@@ -91,8 +93,12 @@ export async function openBrokerChannel(
   // Without a listener an "error" event of the connection or the channel ends the process.
   connection.on("error", () => undefined);
   let channel: Amqp = null;
+  const onAbort = () => void close();
   const close = closeOnce(
     async () => {
+      // The signal outlives this connection (one per consumer, many connections): its listener goes
+      // with the connection, or every reconnect would keep a closed connection in memory.
+      opts.signal?.removeEventListener("abort", onAbort);
       if (channel) await channel.close().catch(() => undefined);
       await connection.close().catch(() => undefined);
     },
@@ -100,7 +106,6 @@ export async function openBrokerChannel(
     // A broker that no longer answers never completes the close handshake: the socket is ended.
     () => connection.connection?.stream?.destroy(),
   );
-  const onAbort = () => void close();
   opts.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     if (opts.signal?.aborted) throw new Error("the connection was cancelled while it was opened");
@@ -336,15 +341,37 @@ export async function startEventConsumer<E extends PublishableEvent>(
   opts.onChannel?.(channel);
   const exchange = access.exchange;
   const held = opts.held;
-  /** Moves a held message to the parking queue; resolves only when the broker has confirmed it. */
-  const park = (message: { content: Buffer; properties?: { messageId?: string } }) =>
-    new Promise<void>((resolve, reject) => {
-      channel.sendToQueue(
-        held!.queue, message.content,
-        { persistent: true, contentType: "application/json", messageId: message.properties?.messageId },
-        (err: Error | null) => (err ? reject(err) : resolve()),
-      );
+  // A message the broker could not put into the parking queue is returned before it is confirmed.
+  const notParked = new Set<string>();
+  channel.on("return", (returned: { properties?: { correlationId?: string } }) => {
+    const tag = returned.properties?.correlationId;
+    if (tag) notParked.add(tag);
+  });
+  /**
+   * Moves a held message to the parking queue. It resolves only when the broker has confirmed it and
+   * the queue took it, within `publishMs`: sent as mandatory, a message for a queue that is gone comes
+   * back and is a failure (`EVENT_NOT_PARKED`), so the original is never acknowledged into nothing.
+   */
+  const park = (message: { content: Buffer; properties?: { messageId?: string } }) => {
+    const tag = randomUUID();
+    return withDeadline(
+      new Promise<void>((resolve, reject) => {
+        channel.sendToQueue(
+          held!.queue, message.content,
+          { persistent: true, contentType: "application/json", messageId: message.properties?.messageId, correlationId: tag, mandatory: true },
+          (err: Error | null) => {
+            if (err) reject(err);
+            else if (notParked.delete(tag)) reject(new Error(`EVENT_NOT_PARKED: the queue ${held!.queue} did not take a held event`));
+            else resolve();
+          },
+        );
+      }),
+      limits.publishMs,
+      "parking a held event",
+    ).catch((err) => {
+      throw Object.assign(err as Error, { heldEventNotParked: true });
     });
+  };
   // On a channel that has closed meanwhile, ack and nack throw. The broker redelivers what was not
   // acknowledged, so there is nothing to do; left uncaught, the rejection would end the process.
   const settle = (answer: () => void) => {
@@ -389,6 +416,13 @@ export async function startEventConsumer<E extends PublishableEvent>(
         error: String((err as Error)?.message ?? err).slice(0, 300),
         retriedInPlace,
       });
+      if ((err as { heldEventNotParked?: boolean })?.heldEventNotParked) {
+        // The parking queue is gone or does not answer. The connection is closed without an answer for the
+        // message: the broker keeps it, and the consumer that starts next declares the queue again.
+        await pause(outageDelayMs);
+        await close();
+        return;
+      }
       // Prefetch is 1, so the pause also holds the next message back: order is kept.
       await pause(retriedInPlace ? outageDelayMs : delayMs);
       // On a channel that is gone the broker has the message again already, and the retry ends.

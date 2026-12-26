@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { query, withTransaction } from "../../src/infra/db";
+import { getPool, query, withTransaction } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import { publishPending, type Envelope } from "../../src/infra/outbox";
 import {
@@ -465,5 +465,45 @@ test("publisher switch: off unless the environment says exactly \"true\"; while 
     for (const [name, value] of [["FINANCIAL_PAYMENT_PUBLISHER_ENABLED", saved.sw], ["RABBITMQ_URL", saved.url]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
+  }
+});
+
+test("database outage: connections ended by the server, idle or inside a transaction, do not end the process, and the pool works afterwards", async () => {
+  const rejections: unknown[] = [];
+  const uncaught: unknown[] = [];
+  const onRejection = (reason: unknown) => rejections.push(reason);
+  const onUncaught = (err: unknown) => uncaught.push(err);
+  process.on("unhandledRejection", onRejection);
+  process.on("uncaughtException", onUncaught);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const outside = new (require("pg").Client)({ connectionString: process.env.DATABASE_URL });
+  await outside.connect();
+  try {
+    const others = "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()";
+    // 1. Connections that wait in the pool.
+    await Promise.all([query("SELECT 1"), query("SELECT 1"), query("SELECT 1")]);
+    await outside.query(`SELECT pg_terminate_backend(pid) FROM (${others}) a`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await query<{ one: number }>("SELECT 1 AS one"))[0].one, 1);
+
+    // 2. A connection inside a transaction: the helper still holds the client and asks it to roll back.
+    let pid: number | null = null;
+    const work = withTransaction(async (db) => {
+      pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+      await db.query("SELECT pg_sleep(20)");
+    });
+    for (let i = 0; i < 100 && pid === null; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(pid, "the transaction is running");
+    await outside.query("SELECT pg_terminate_backend($1)", [pid]);
+    await assert.rejects(work);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The broken client did not go back to the pool: the next transaction works.
+    assert.equal(await withTransaction(async (db) => (await db.query("SELECT 2 AS two")).rows[0].two), 2);
+    assert.ok(getPool().totalCount >= 1);
+    assert.deepEqual([rejections, uncaught], [[], []]);
+  } finally {
+    process.off("unhandledRejection", onRejection);
+    process.off("uncaughtException", onUncaught);
+    await outside.end().catch(() => undefined);
   }
 });

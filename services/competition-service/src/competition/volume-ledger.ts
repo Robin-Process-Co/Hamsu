@@ -287,13 +287,14 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
       "SELECT invoice_id, status, allocation_id, liable_party_id, fee_amount_irr::text, currency FROM invoice WHERE invoice_id = $1 FOR UPDATE", [input.invoiceId], db,
     ))[0];
     if (!invoice) throw new Error("Invoice is not known yet");
-    if (invoice.status === "voided") return { outcome: "conflict" };
+    // A refused confirmation is always reported: acknowledged without a report, nobody would learn of it.
+    if (invoice.status === "voided") return refuse(db, input, "fee.settlement_conflict", "invoice_voided", "conflict");
 
     const same = (await query<{ invoice_id: string }>(
       "SELECT invoice_id FROM invoice_settlement WHERE payment_confirmation_id = $1", [input.paymentConfirmationId], db,
     ))[0];
     if (same) {
-      if (same.invoice_id !== input.invoiceId) return { outcome: "conflict" };
+      if (same.invoice_id !== input.invoiceId) return refuse(db, input, "fee.settlement_conflict", "confirmation_recorded_for_another_invoice", "conflict");
       // A repeated delivery. The credit may still be missing if the competition closed since.
       const late = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
       return { outcome: late.length ? "credited" : "duplicate" };
