@@ -553,6 +553,10 @@ jobs:
   first-start:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [development, stage]
     permissions:
       contents: read
       packages: read
@@ -565,7 +569,7 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ github.token }}
       - name: First start on a host without data
-        run: bash infra/scripts/linux-bootstrap.integration.sh
+        run: bash infra/scripts/linux-bootstrap.integration.sh ${{ matrix.target }}
 
   admin-operator-contract:
     runs-on: ubuntu-latest

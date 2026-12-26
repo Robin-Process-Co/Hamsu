@@ -51,11 +51,12 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 3. It starts no application service, no gateway and no edge. The release (§1.15) does that: its first steps check and back up the servers that now run.
 
 - **Do not open the edge before `runtime-secrets.py --verify` has passed.** Both Keycloak servers import realm files whose client secrets are published in this repository. `--clients` replaces that of identity-service and switches the unused bootstrap client off; `--finish`, in the release, replaces those of the Admin Panel. Until then the published ones are valid. If the script stops before `--clients`, they stay valid: keep the host closed.
-- The script uses the development and the Vault file on every host; leave `COMPOSE` unset. Files for stage or production come in with the first release, and they need the public addresses in `.env`: with an empty one Compose stops.
-- Public addresses in `.env`, certificates (§1.7) and mail settings are entered by the operator before the release.
+- Write `var/deploy-target` first on a stage or production host (§1.1a); leave `COMPOSE` unset. The script then starts the servers with the files of that environment.
+- On such a host the script makes the secrets, then applies `check-release-compose.py` before any server starts. If a public address is missing or is not HTTPS, it stops with nothing started: enter the addresses in `.env` and run it again. The secrets it made stay.
+- Certificates (§1.7) and mail settings are entered by the operator before the release.
 - In development the release creates the first Super Admin with the initial password of D-130, which has to be changed at the first sign-in. In production `admin-idp-bootstrap.sh` refuses, and no other way is decided.
 - If the script stops after a server has started, it refuses to run again, because the host then has data. The reason stands in its output or in `var/backups/runtime-secrets.txt`. Volumes are removed only after a look inside and with the owner's authorization.
-- CI tests the script and the secret steps of a release after it. A complete first release on such a host has not been tried.
+- CI tests the script with development and with stage files. The secret steps of a release after it are tested to the end with development files only: on stage they need the first Super Admin. A complete first release on such a host has not been tried.
 
 ### 1.2 Secrets and TLS
 

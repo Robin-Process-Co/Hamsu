@@ -6,7 +6,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export HAMSU_ROOT="$ROOT"
-export COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+# The files of the environment in var/deploy-target (1.1a). An unknown word stops here.
+COMPOSE="${COMPOSE:-$(bash infra/scripts/compose-files.sh)}"
+export COMPOSE
+# The files of stage and production need every secret, so the steps that make the secrets run without them.
+BASE="${COMPOSE%% -f "$ROOT"/docker-compose.stage.yml*}"
+# Those files also need a revision. No server started here carries it; the release writes the real one.
+export HAMSU_DEPLOYED_REVISION=first-start
 
 # Asked before anything is written, so that a host in use keeps every file. runtime-secrets.py asks again.
 PROJECT="${PROJECT:-$(sed -n 's/^name: //p' docker-compose.dev.yml)}"
@@ -24,10 +30,22 @@ bash infra/scripts/seed-dev-secrets.sh
 mkdir -p var/backups var/nginx/hamsu
 
 echo "==> Images of the database servers"
-python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized false -- $COMPOSE
+python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized false -- $BASE
 
 echo "==> Random secrets, before any server starts"
-python3 infra/scripts/runtime-secrets.py --new-host
+COMPOSE="$BASE" python3 infra/scripts/runtime-secrets.py --new-host
+
+if [[ "$COMPOSE" != "$BASE" ]]; then
+  echo "==> Settings of a stage or production host"
+  target=stage
+  [[ "$COMPOSE" != *docker-compose.prod.yml* ]] || target=prod
+  # Held in a variable and never printed: it contains the secrets.
+  if ! rendered=$($COMPOSE --profile '*' config --format json) ||
+    ! python3 infra/security/check-release-compose.py "$target" <<<"$rendered"; then
+    echo "FAIL: no server was started; complete .env and run this again" >&2
+    exit 1
+  fi
+fi
 
 echo "==> Private images (needs docker login ghcr.io)"
 images=$($COMPOSE config --format json | python3 -c '
