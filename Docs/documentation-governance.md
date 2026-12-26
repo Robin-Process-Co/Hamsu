@@ -4223,5 +4223,6 @@ This section records explicit product-owner decisions that amend documentation a
   3. It is used for identity verification acceptance and Iranian provider integration testing.
   4. Environment configuration, credentials and data are kept isolated.
   5. The approved integrated release may be deployed to it after readiness verification.
+- **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
 - **Affected documents:** `architecture.md`; `operations-runbooks.md`; this Decision Log.
 - **Effect:** Sets the role. No environment is built or deployed by this record; production rules are unchanged.
