@@ -1,6 +1,6 @@
 # Operations Runbooks (MVP)
 
-Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
 
 ## Source, scope, and ownership
 
@@ -902,3 +902,17 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
   6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
 - **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.

@@ -84,6 +84,8 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Initial selected-party response deadline
 
+**Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+
 - **Documented default:** **24 hours** from the moment of selection/invitation for the selected party to confirm their allocation.
 - **Fully configurable** by authorized administrators in the Admin Panel **globally or per category** prior to competition launch.
 - **Clock start:** The response clock starts **immediately upon issuing the selection notification**.
@@ -98,7 +100,7 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Expiration and reserve progression
 
-- If the provisional winner fails to **confirm** within the configured response deadline, or fails to **sign** within the configured signature-completion deadline after confirmation, the reservation **expires automatically**, the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait). Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
+- If the provisional winner fails to **confirm** within the configured response deadline, or fails to **sign** within the configured signature-completion deadline after confirmation, the reservation **expires automatically**, the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait). Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - Expiry, release, and invitation require an immutable audit trail (Section 7).
 
 Applicable timeframes must be announced before the competition. Mid-flight changes to an already-running participant deadline are not authorized by this decision unless a later rule defines them.
@@ -140,7 +142,7 @@ Any separate prepayment branch is **out of MVP** under Decision D-026 and must n
 
 A conditionally selected participant has reserved capacity while completing the applicable response and commitment steps under Decision D-038.
 
-Nonresponse, failure to confirm within the response deadline, failure to sign within the signature-completion deadline, withdrawal, and documented violation lead to release of reserved capacity. Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
+Nonresponse, failure to confirm within the response deadline, failure to sign within the signature-completion deadline, withdrawal, and documented violation lead to release of reserved capacity. Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 ### 7.1 Reserve invitation and escalation policy (Decision D-039)
 
@@ -244,3 +246,14 @@ Evidence used:
 - `Docs v2.0.zip/glossary.md`, lines 1–99: actor, allocation, winner, reserve, and fee terminology.
 
 This reproduction does not claim cover-to-cover primary-source verification, a new corroborating review of `Final v4.9.pdf`, or verification of unreadable embedded equations in `Appex1 v4.9.docx`. No deadline, provider behavior, permission, or lifecycle transition is derived from those unverified materials.
+
+#### D-259 — Organizer signature deadline expiry
+
+- **Decision:**
+  1. When an organizer with no identity restriction misses the signature deadline, the unsigned contract is referred to authorized administrative review.
+  2. The contract is not cancelled and the deadline is not extended automatically.
+  3. The winner is not penalized; organizer consequences follow the cause and the approved business rules.
+  4. No reserve is activated until the review is resolved.
+  5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
+  6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
+- **Open:** what the review may decide (as for D-240).

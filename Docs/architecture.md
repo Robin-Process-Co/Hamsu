@@ -828,3 +828,17 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. Each queue has a classification and retention policy; a new queue documents purpose, producer, consumer, event contract, criticality, retention, retry, recovery and monitoring.
   5. Queues are monitored under D-206 with abnormal-accumulation alerts; no paid platform. No financial or commercial processing is activated.
 - **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.
