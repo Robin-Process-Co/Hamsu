@@ -24,6 +24,22 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
    - `docker-compose.stage.yml`
    - `docker-compose.prod.yml`
 
+### 1.1a Compose files per environment
+
+| Environment | Files, in this order |
+|---|---|
+| Development | `docker-compose.dev.yml`, `docker-compose.vault.yml` |
+| Stage | the two above, then `docker-compose.stage.yml` |
+| Production | the three above, then `docker-compose.prod.yml` |
+
+- `docker-compose.stage.yml` sets the production mode of every service and of both Keycloak servers, switches the development sign-in of the Admin Panel off, and makes Compose stop while a secret or a public address is missing. `docker-compose.prod.yml` adds only the second copies.
+- Before the stack is started or changed, the rendered configuration must pass `infra/security/check-release-compose.py stage` or `prod` (usage in the file). It refuses a missing file, a development default, a public address without HTTPS, and any address of the Admin identity server other than the internal one: that server has no public route (D-055), and the services compare its issuer exactly. Pipe the rendering into it; never print it (§1.2 item 5).
+- Before the edge opens, the steps of `runtime-secrets.py` have run with these files in `COMPOSE`, and `--verify` has passed (§1.2). The check above sees placeholders; `--verify` also sees short, revoked and shared values and asks the servers.
+- `docker-compose.vault.yml` is the development form of Vault: one server with file storage, without TLS, running as root. A form for production is not built.
+- Two environments never share a host: all files use the project name `hamsu-dev`, so the second one would take over the containers and volumes of the first.
+- `deploy-vps` knows the development server only. No workflow deploys stage or production, and the scripts under `infra/scripts` use the development files unless `COMPOSE` is set.
+- Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin outside development (`admin-idp-bootstrap.sh` refuses it).
+
 ### 1.2 Secrets and TLS
 
 1. Inject secrets via the selected deployment mechanism (Docker secrets and/or approved external `.env` injection per `architecture.md`). Never commit secrets to GitHub.

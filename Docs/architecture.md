@@ -646,6 +646,8 @@ Use these environment stack files:
 - `docker-compose.stage.yml`
 - `docker-compose.prod.yml`
 
+The stage and production files are overlays on the development and Vault files; their order and the check before use are in [`operations-runbooks.md`](operations-runbooks.md) §1.1a.
+
 The baseline stack includes the main-plane application services (identity, opportunity, competition, contract, notification, audit, and **config** under Decision D-103), PostgreSQL per service boundary, shared Redis, RabbitMQ, **MinIO** (Decision D-086), Keycloak, and a Splunk Forwarder. Kong and the Next.js frontend are also part of the described deployment topology. The Admin Panel stack and Admin DB remain separate (D-054–D-060).
 
 ### 11.2 Networks
