@@ -154,9 +154,10 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
   );
   const suggestion = nextPrice(competition, current);
   const total = parsedPrice && parsedQuantity ? multiplyDecimal(parsedPrice, parsedQuantity) : null;
+  const partialTerms = competition.divisible && !competition.fullOfferOnly;
   const formInvalid =
-    !parsedPrice || !parsedQuantity || (minAcceptable !== "" && !parsedMin) ||
-    (parsedMin !== null && parsedQuantity !== null && compareDecimal(parsedMin, parsedQuantity) > 0);
+    !parsedPrice || !parsedQuantity || (partialTerms && minAcceptable !== "" && !parsedMin) ||
+    (partialTerms && parsedMin !== null && parsedQuantity !== null && compareDecimal(parsedMin, parsedQuantity) > 0);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -165,7 +166,7 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
       opportunityId: competition.opportunityId,
       unitPrice: parsedPrice,
       quantity: parsedQuantity,
-      ...(competition.divisible ? { allOrNothing, minAcceptableQuantity: allOrNothing ? null : parsedMin } : {}),
+      ...(competition.divisible && !competition.fullOfferOnly ? { allOrNothing, minAcceptableQuantity: allOrNothing ? null : parsedMin } : {}),
       acceptedRuleVersion: competition.ruleVersion,
     };
     const fingerprint = JSON.stringify(input);
@@ -242,7 +243,9 @@ function OfferForm({ competition, mine, onChanged, ack, onAck: setAck }: OfferFo
         </p>
       ) : null}
 
-      {competition.divisible ? (
+      {competition.fullOfferOnly ? (
+        <p className={styles.note}>{t("market:offer.wholeQuantityOnly")}</p>
+      ) : competition.divisible ? (
         <div className={styles.stack}>
           <Check id="offer-aon" label={t("market:offer.allOrNothing")} checked={allOrNothing} onChange={setAllOrNothing} />
           {!allOrNothing ? (

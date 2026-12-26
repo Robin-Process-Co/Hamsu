@@ -464,3 +464,32 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   assert.deepEqual(reserve.map((i) => [i.fee_amount_irr, i.fee_rate_percent, i.tariff_config_version_id]), [["1300", "1", BOUND_VERSION_ID], ["1300", "1", BOUND_VERSION_ID]]);
   assert.equal((await outcome(c.opportunityId)).outcome, "allocating");
 });
+
+test("full-offer allocation D-245: under competition-v2 an offer is allocated whole or passed over, and partial terms are refused", async () => {
+  const v2 = { acceptedRuleVersion: "competition-v2" };
+  const c = await competition({ rule_version: "competition-v2" }, [["1300", "60", v2], ["1200", "50", v2], ["1100", "40", v2]]);
+  // The stored versions carry the whole-quantity term although the request did not state it.
+  assert.deepEqual(
+    (await query<{ all_or_nothing: boolean; min_acceptable_quantity: string | null }>(
+      "SELECT all_or_nothing, min_acceptable_quantity::text FROM offer_version ORDER BY registration_number")).map((v) => [v.all_or_nothing, v.min_acceptable_quantity]),
+    [[true, null], [true, null], [true, null]],
+  );
+  // A request that still asks for a partial quantity is refused, and nothing is recorded as an accepted version.
+  for (const extra of [{ allOrNothing: false }, { minAcceptableQuantity: "20" }]) {
+    const refused = await submitOffer(actor(), offerBody(c.opportunityId, "1250", "30", { ...v2, ...extra }), at(MID + 10));
+    assert.equal((refused.body as { reason?: string }).reason, "PARTIAL_ACCEPTANCE_NOT_ALLOWED", JSON.stringify(refused.body));
+  }
+  await end(c.opportunityId);
+  // Rank 2 (50) does not fit in the 40 left after rank 1 and is passed over; rank 3 (40) fits exactly.
+  assert.deepEqual(
+    (await allocations(c.opportunityId)).map((r) => [r.rank_at_selection, r.accepted_quantity, r.status]),
+    [[1, "60", "provisional"], [3, "40", "provisional"]],
+  );
+});
+
+test("rule version: an event carrying a version this service does not know is refused, and nothing is stored", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  await assert.rejects(publish({ rule_version: "competition-v9" }), /not known to this service/);
+  assert.equal(await count("competition_opportunity"), 0);
+});

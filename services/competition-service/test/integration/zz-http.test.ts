@@ -77,7 +77,7 @@ async function openCompetition(): Promise<string> {
   });
   return opportunityId;
 }
-const offer = (opportunityId: string, unitPrice = "1100", quantity = "20") => ({ opportunityId, unitPrice, quantity, acceptedRuleVersion: "rules-1" });
+const offer = (opportunityId: string, unitPrice = "1100", quantity = "20") => ({ opportunityId, unitPrice, quantity, acceptedRuleVersion: "competition-v1" });
 
 test("http: every public route requires a session", async () => {
   await start();

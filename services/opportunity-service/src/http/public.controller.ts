@@ -75,6 +75,11 @@ export class OpportunitiesController {
   @ApiHeader({ name: "Idempotency-Key", required: true })
   @ApiBody({ type: OpportunityDraftDto })
   @ApiResponse({ status: 403, type: ErrorDto, description: "Organizer role not allowed (eligibility, Under Review, debt)" })
+  @ApiResponse({
+    status: 422, type: ErrorDto,
+    description: "QUANTITY_NOT_ON_STEP: a quantity is not an exact multiple of the quantity step (Decision D-235); "
+      + "`details.problems` lists each field, nothing is stored and nothing is rounded. Also CURRENCY_NOT_ALLOWED and CONSTRAINT_VIOLATED.",
+  })
   async create(@Headers() headers: HeaderBag, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const actor = await requireOrganizer(headers);
     const input = plainObject(body);
@@ -99,6 +104,11 @@ export class OpportunitiesController {
   @ApiHeader({ name: "If-Match", required: true, description: "The draft's rowVersion" })
   @ApiBody({ type: OpportunityDraftDto })
   @ApiResponse({ status: 409, type: ErrorDto, description: "VERSION_CONFLICT or NOT_EDITABLE" })
+  @ApiResponse({
+    status: 422, type: ErrorDto,
+    description: "QUANTITY_NOT_ON_STEP: a quantity is not an exact multiple of the quantity step (Decision D-235); "
+      + "`details.problems` lists each field, nothing is stored and nothing is rounded. Also CURRENCY_NOT_ALLOWED and CONSTRAINT_VIOLATED.",
+  })
   async update(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: unknown) {
     const actor = await requireOrganizer(headers);
     return updateDraft(actor, requireUuid(id, "id"), parseIfMatch(headers["if-match"]), plainObject(body));

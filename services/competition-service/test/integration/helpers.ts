@@ -111,14 +111,14 @@ export async function publish(overrides: Record<string, unknown> = {}): Promise<
       min_allocation_quantity: null, min_total_allocation: null, max_winner_count: null,
       full_completion_required: false, automatic_extension_enabled: false, is_remainder: false,
       start_time: new Date(START).toISOString(), end_time: new Date(END).toISOString(),
-      withdrawal_deadline: null, rule_version: "rules-1", fee_conditions: feeConditions(), ...overrides,
+      withdrawal_deadline: null, rule_version: "competition-v1", fee_conditions: feeConditions(), ...overrides,
     },
   });
   return { opportunityId, organizerPartyId };
 }
 
 export const offerBody = (opportunityId: string, unitPrice: string, quantity: string, extra: Record<string, unknown> = {}) => ({
-  opportunityId, unitPrice, quantity, acceptedRuleVersion: "rules-1", ...extra,
+  opportunityId, unitPrice, quantity, acceptedRuleVersion: "competition-v1", ...extra,
 });
 
 /** Claims one pending job for `workerId` regardless of its due time and returns it. */
