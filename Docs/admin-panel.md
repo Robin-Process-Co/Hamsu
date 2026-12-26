@@ -4,6 +4,10 @@ Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptiv
 
 Decisions D-258 and D-261 (approved, not yet implemented): release requests are decided with the opportunity approval permission and a reason; planned Maintenance is offered only outside competition operating windows without conflicts.
 
+Decision D-262 (approved, not yet implemented): default hours Saturday to Thursday 08:00 to 20:00, Friday closed, Asia/Tehran; changed by the Super Admin in the panel.
+
+Decision D-267 (approved, not yet implemented): the Super Admin sets any date open (with hours) or closed; one setting per date.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.
@@ -241,7 +245,7 @@ Provide configuration interfaces for the competition parameters supported by the
 - Applicable winner limits.
 - Permitted withdrawal deadlines.
 - **Reserve invitation (Decision D-039):** global platform policy of **automatic successive** next-ranked invitation after provisional reservation release/expiry. Not a per-opportunity creation setting. Do not expose per-opportunity blocked or human-approval invitation modes for MVP (D-007 superseded).
-- **Automatic Extension for remaining quantity (Decisions D-008 / D-009 / D-010 / `تمدید خودکار`):** organizer-enabled option when creating an opportunity. When enabled, remaining quantity not taken by subsequent eligible participants or reserves causes the system to publish one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies, at most once for that remainder chain. That remainder opportunity is created directly in `Published` without a separate human approval cycle (Decision D-010), because Automatic Extension was already approved on the parent publication. When disabled, that remainder closes under the standard remainder rules.
+- **Automatic Extension for remaining quantity (Decisions D-008 / D-009 / D-010 / `تمدید خودکار`):** organizer-enabled option when creating an opportunity. When enabled, remaining quantity not taken by subsequent eligible participants or reserves causes the system to publish one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies, at most once for that remainder chain. That remainder opportunity is created directly in `Published` without a separate human approval cycle (Decision D-010), because Automatic Extension was already approved on the parent publication. When disabled, that remainder closes under the standard remainder rules. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 
 The sources do not establish one universal value for these fields. Under Decisions D-023 / D-025, competition-time extensions are not utilized and must not be re-enabled through panel defaults (including any two-minute example). Reserve invitation follows Decision D-039 global automatic successive policy. No default Automatic Extension value is invented beyond the organizer's explicit enable/disable choice at creation.
 
@@ -595,3 +599,32 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
 - **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
+
+#### D-262 — Default competition operating hours
+
+- **Decision:**
+  1. Default operating schedule: Saturday through Thursday 08:00 to 20:00; Friday closed.
+  2. Time zone: Asia/Tehran.
+  3. The Super Admin can modify operating hours and open or closed weekdays through the Admin Panel, without code changes or deployment.
+  4. Previously approved holiday, date-specific schedule, authorized scheduling exception and automatic remainder competition rules are preserved (D-236).
+
+#### D-266 — Calendar change rules
+
+- **Decision:**
+  1. The existing operating-hours change rules (D-236 items 31 to 38) also apply to official holidays, custom closures, closed weekdays and date-specific calendar settings.
+  2. Updated calendar rules apply to drafts and pending submissions.
+  3. Approved but unpublished opportunities are revalidated and, where necessary, require authorized exception approval.
+  4. Published and active competition schedules, and previously approved automatic remainder schedules, are preserved.
+  5. Affected competitions and scheduling conflicts are shown to the Super Admin before calendar changes are saved.
+  6. No existing competition is automatically cancelled, rescheduled, shortened or extended.
+  7. Configuration history is preserved and all changes are audited.
+
+#### D-267 — Simplified calendar management
+
+- **Decision:**
+  1. The previously approved default weekly operating schedule applies (D-262).
+  2. The Super Admin may select any calendar date and define it explicitly as open or closed.
+  3. Operating hours may be configured for open dates.
+  4. Each date has one effective configuration; conflicting calendar settings do not arise.
+  5. Previously approved competition-specific scheduling exceptions and existing competition protections are preserved.
+  6. No unnecessary precedence rules, approval layers or business complexity are added; ordinary technical details are delegated decisions.

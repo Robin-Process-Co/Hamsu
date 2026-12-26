@@ -173,7 +173,7 @@ Invoices are issued automatically upon successful allocation, as specified in `p
 - When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
 - **Documented default:** **3 calendar days (72 hours)** after that signing event. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
-- The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement.
+- The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement. (Exception: D-268, a fee whose deadline is paused.)
 - The applicable deadline must be **announced** before the competition / visible to liable parties with the opportunity fee terms.
 - Prepayment deadlines remain out of MVP under Decision D-026.
 
@@ -186,7 +186,7 @@ Deadline revisions after an allocation already has a running clock are not autho
 MVP supports only the standard **post-signature** fee path:
 
 1. Fee invoice issuance under the owning calculation rules.
-2. Formal acceptance / posting of platform-fee **debt** where required (Decision D-017).
+2. Formal acceptance / posting of platform-fee **debt** where required (Decision D-017). (Exception: D-268, a fee whose deadline is paused.)
 3. Collection via the documented receipt → reconciliation → authorized confirmation workflow (Decision D-005).
 
 Historical source mentions of a separate prepayment path must not be implemented, configured as a live product feature, or completed by silently reusing the post-signature payment clock. Participation must not be conditioned on an invented deposit or advance prepayment in MVP.
@@ -385,5 +385,14 @@ Copied from the Decision Log, which stays canonical.
   6. Unrelated debts and financial obligations are unaffected.
   7. The winner is notified and every deadline transition is audited.
 - **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
-- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
+- **Open:** none; the debt bar during a paused fee deadline is decided by D-268.
 
+#### D-268 — Participation eligibility during a fee deadline pause
+
+- **Decision:**
+  1. A participation restriction arising solely from an unpaid winner fee whose payment deadline is paused because of the organizer’s identity restriction is temporarily suspended.
+  2. The financial obligation and its remaining payment time are preserved.
+  3. The applicable eligibility rules are reinstated when the payment deadline resumes.
+  4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
+  5. This is an approved exception to D-017.
+- **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.

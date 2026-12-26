@@ -253,7 +253,7 @@ If the required minimum cannot be met, the opportunity closes without a binding 
 
 Initial selection is conditional, with capacity reserved while the required response and signature steps are completed.
 
-The commitment owner governs response/signature expiry and release. The next eligible reserve is invited through the required review and approval process. Replacement does not alter competition conditions or the fixed opportunity FX rate.
+The commitment owner governs response/signature expiry and release. The next eligible reserve is invited automatically (D-039, with the limits of D-248, D-259, D-260 and D-270). Replacement does not alter competition conditions or the fixed opportunity FX rate.
 
 If reserves are exhausted, remaining independent allocations may continue only where the aggregate and other locked conditions still hold. Otherwise the affected amount closes without a winner.
 
@@ -293,7 +293,7 @@ The primary commercial contract is established outside the platform. Tracking or
 
 ### 9.4 Disclosure and nonpayment
 
-Under Decision D-017, identity remains hidden until both parties' valid commitment signatures exist and each party's platform fee is posted as outstanding debt. Final fee collection is not required for disclosure; unpaid debt bars new participation and organizer activity until settled.
+Under Decision D-017, identity remains hidden until both parties' valid commitment signatures exist and each party's platform fee is posted as outstanding debt. Final fee collection is not required for disclosure; unpaid debt bars new participation and organizer activity until settled. (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
 
 The workflow must distinguish invoice creation, signature, debt posting, payment confirmation, and disclosure; none is a substitute for the others.
 

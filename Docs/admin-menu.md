@@ -540,7 +540,7 @@ Convention for each row:
 | **Route** | `/marketplace/config/automatic-extension` |
 | **Description** | Document/configure platform rules for organizer-enabled Automatic Extension for remaining quantity (**D-008–D-010**). Organizer chooses enable/disable at creation. |
 | **Roles / permissions** | Config/ops visibility (**OPEN key**). |
-| **Key rules** | Remainder opportunity publishes directly to `Published` without a separate human approval cycle when parent option was approved (**D-010**). Not the forbidden competition-time extension. |
+| **Key rules** | Remainder opportunity publishes directly to `Published` without a separate human approval cycle when parent option was approved (**D-010**). Not the forbidden competition-time extension. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032). |
 | **Status** | **Proposed** |
 
 #### 3.3.10 Administrative cancel / suspend
