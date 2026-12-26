@@ -3533,6 +3533,7 @@ This section records explicit product-owner decisions that amend documentation a
   7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
 - **Open:** whether the minimum total allocation and a participant's minimum acceptable quantity are subject to the same rule; a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
 
 ### D-236 — Competition operating hours: confirmed requirements
@@ -3731,3 +3732,17 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `admin-panel.md`; `rbac.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Completes OD-047 as approved; reconciles D-025, D-238 and D-242. Approves policy. Nothing is implemented or activated.
+
+### D-244 — Quantity threshold alignment
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 1: Quantity Threshold Alignment")
+- **Decision:**
+  1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step.
+  2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
+  3. The frontend and the backend both enforce the rule.
+  4. Historical records and existing contracts are preserved.
+- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Completes D-235 for these two quantities. Nothing is implemented or activated.

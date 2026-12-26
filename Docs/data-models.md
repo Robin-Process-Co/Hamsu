@@ -651,7 +651,7 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 
 ### 3.1 `opportunity`
 
-Approved rule (D-235, not yet implemented): quantity total and minimum are exact multiples of the quantity step.
+Approved rule (D-235, not yet implemented): quantity total, minimum, minimum total allocation and participant minimum acceptable quantity are exact multiples of the quantity step (D-244).
 
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)

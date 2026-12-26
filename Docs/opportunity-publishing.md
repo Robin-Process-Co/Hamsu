@@ -485,3 +485,12 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
 - **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+
+#### D-244 — Quantity threshold alignment
+
+- **Decision:**
+  1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step.
+  2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
+  3. The frontend and the backend both enforce the rule.
+  4. Historical records and existing contracts are preserved.
+- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
