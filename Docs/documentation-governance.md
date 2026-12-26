@@ -681,6 +681,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 4)
 - **Decision:** Divisible/sequential allocation does not use multi-combination ranking tie-breaks. The first-ranked participant always receives their permitted share first; remaining allocations proceed deterministically by descending rank. If quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity, the system checks whether the organizer enabled Automatic Extension (`تمدید خودکار`) when creating the opportunity. If enabled, the system automatically extends the opportunity for the remaining quantity. If not enabled, the remaining quantity closes under standard remainder rules.
+- **Amendment (2026-12-26, OD-043):** partial and reserve allocations must be exact multiples of the quantity step, and the remaining quantity comes from actual allocations (D-235).
 - **Affected documents:** `competition-rules.md` Sections 13.2–13.5; `opportunity-publishing.md` partial-allocation rules; `prd-mvp.md` Section 8; `glossary.md`; `state-machines.md` Section 4.11; `admin-panel.md` competition parameters; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Rejects combination-search reordering. Defines the Automatic Extension option and remainder trigger. Operational publication shape is completed by Decision D-009.
 
@@ -719,6 +720,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity. Valid quantities are `Qmin + n × quantity_step` for integers `n ≥ 0`, and must satisfy `0 < Q ≤ Qcap` and `Q ≥ Qmin`. `Qmin` itself is valid (`n = 0`).
+- **Amendment (2026-12-26, OD-043):** total quantity, minimum offer quantity, minimum allocation per winner and final allocations must also be exact multiples of the quantity step (D-235).
 - **Affected documents:** `competition-rules.md` Sections 4.3, 5.3, and 5.5A; `glossary.md` Quantity Step and Minimum Offer Quantity; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
 - **Effect:** Makes quantity-step offer validation executable. Does not invent numeric defaults for `Qmin` or `quantity_step`.
 - **Note:** An earlier approving message ended at the word “Initial.” Decision D-013 confirms the uniform step policy for both dimensions and closes that incomplete fragment without adding further initial-quantity rules beyond D-012.
@@ -729,6 +731,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Uniform Step Policy)
 - **Decision:** Price and quantity validations must follow consistent absolute step-grid rules. Price uses the absolute grid from the base price (Decision D-011). Quantity uses the absolute grid anchored at `Qmin` plus multiples of `quantity_step` (Decision D-012). Both dimensions must adhere to their grids for initial offers and permitted amendments.
+- **Amendment (2026-12-26, OD-043):** the quantity step applies across the whole opportunity lifecycle, not only to offers and amendments (D-235).
 - **Affected documents:** `competition-rules.md` Sections 5.3, 5.5, and 5.5A; `glossary.md` Price Step and Quantity Step; this Decision Log.
 - **Effect:** States the unified step-adherence policy explicitly. Does not change the D-011 or D-012 formulas.
 
@@ -2984,6 +2987,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
 - **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
 - **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
+- **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
@@ -3274,6 +3278,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
   5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
 - **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
 - **Effect:** Approves policy. Implements and activates nothing.
 
@@ -3397,3 +3402,20 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
 - **Affected documents:** `admin-panel.md`; `data-models.md`; API documentation; this Decision Log.
 - **Effect:** Approves policy. The current catalog allows duplicates until implemented.
+
+### D-235 — Unified quantity step policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-043)
+- **Approver:** Product owner (explicit instruction "OD-043 — Unified Quantity Step Policy")
+- **Decision:**
+  1. Total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations must be exact multiples of the quantity step.
+  2. Partial allocations and reserve-winner allocations comply with the same rule.
+  3. Remaining quantities are calculated from actual allocations.
+  4. Quantities are never rounded automatically.
+  5. Validation is enforced in both frontend and backend, including automatic remainder publication.
+  6. Existing contracts and historical allocations are preserved without retroactive modification.
+  7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
+- **Open:** whether the minimum total allocation and a participant's minimum acceptable quantity are subject to the same rule; a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
+- **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
