@@ -1,6 +1,6 @@
 name: server-access
 
-# Read-only look at the new server, authorized by the owner. The host key is compared with the stored
+# Steps on the new test server, each authorized by the owner. The host key is compared with the stored
 # fingerprint before the password is used. This log is public: it gets a yes or no. The result is
 # encrypted for the operator.
 on:
@@ -15,12 +15,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  inventory:
+  step:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Read the state of the server
+      - name: Run the step
         env:
           HOST: ${{ secrets.IRAN_VPS_HOST }}
           PORT: ${{ secrets.IRAN_VPS_PORT }}
@@ -37,13 +37,13 @@ jobs:
           echo "host key: approved"
           printf '#!/bin/sh\nprintf "%%s\\n" "$PASSWORD"\n' >"$work/ask"; chmod 700 "$work/ask"
           rc=0
-          SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force timeout 240 ssh -p "$PORT" -l "$LOGIN" \
+          SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force timeout 1500 ssh -p "$PORT" -l "$LOGIN" \
             -o UserKnownHostsFile="$work/known" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256 \
-            -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=25 \
-            "$HOST" 'bash -s' <infra/server-access/inventory.sh >"$work/report" 2>"$work/err" || rc=$?
+            -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=25 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
+            "$HOST" 'bash -s' <infra/server-access/step.sh >"$work/report" 2>"$work/err" || rc=$?
           { cat "$work/report"; echo "== ssh"; echo "rc=$rc"; tail -5 "$work/err"; } >"$work/all"
           openssl cms -encrypt -aes256 -binary -outform DER -in "$work/all" -out report.enc infra/server-access/report-cert.pem
-          grep -q '^== end' "$work/report" && echo "signed in and read: yes" || echo "signed in and read: no"
+          grep -q '^== end' "$work/report" && echo "step ran to its end: yes" || echo "step ran to its end: no"
       - uses: actions/upload-artifact@v4
         with:
           name: report
