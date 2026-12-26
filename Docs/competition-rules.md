@@ -45,6 +45,8 @@ References to planned documents identify ownership, not completed approval.
 
 This document does not grant administrative permissions or independently redefine financial and contractual lifecycles.
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
 ## 2. Opportunity Structure and Competition Direction
 
 ### 2.1 Auction

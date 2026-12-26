@@ -1,5 +1,7 @@
 # State Machines
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
 ## 1. Purpose and Authority
 
 This document owns lifecycle boundaries, state-transition semantics, and cross-lifecycle guards for opportunities and their associated records.

@@ -3439,7 +3439,7 @@ This section records explicit product-owner decisions that amend documentation a
 ### D-237 — Signature deadline under identity restrictions
 
 - **Date:** 2026-12-26
-- **Status:** Confirmed (OD-045, Part 1); Part 2 stays open
+- **Status:** Confirmed (OD-045, Part 1)
 - **Approver:** Product owner (explicit instruction "OD-045 — Part 1: Signature Deadline Under Identity Restrictions")
 - **Decision:**
   1. Passport expiry: contract signing is blocked until the renewed passport is verified; the original signature deadline is preserved without extension; if it expires, the allocation is released and the existing reserve replacement process starts; no penalty or negative behavioral count applies for passport expiry.
@@ -3466,6 +3466,6 @@ This section records explicit product-owner decisions that amend documentation a
   8. Participants are not penalized for disruption caused by the organizer's identity restriction.
   9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
 - **Scope:** identity verification revocation, not ordinary passport expiry.
-- **Open:** the publication quota and any organizer consequence of a cancellation under item 2 are not stated. No rule is to be assumed.
+- **Open:** the publication quota and any organizer consequence of a cancellation under item 2; whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
 - **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.

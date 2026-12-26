@@ -1,5 +1,7 @@
 # KYC and Eligibility (MVP)
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
 ## Source and policy
 
 - **Source:** `Final v4.9.docx`
