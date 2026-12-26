@@ -3629,3 +3629,18 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** the publication quota and any organizer consequence of a cancellation under item 2; whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
 - **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
+
+### D-239 — Identity verification states: Verified, Expired, Revoked
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Identity Verification Validity — Owner Clarification")
+- **Decision:**
+  1. **Verified:** valid identity verification.
+  2. **Expired:** the verification becomes invalid automatically upon passport expiry. Validity is restored only after authorized verification of the renewed passport.
+  3. **Revoked:** the verification is invalidated by an authorized administrative decision based on documented invalid evidence, identity fraud or erroneous verification. Validity is restored only after authorized review and re-verification.
+  4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
+  5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
+- **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Names the states of the existing policies and adds erroneous verification as a stated ground of revocation. Nothing is implemented or activated.

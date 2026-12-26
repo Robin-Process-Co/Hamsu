@@ -2,6 +2,8 @@
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
+Decision D-239 (approved, not yet implemented): identity verification is Verified, Expired (automatic at passport expiry) or Revoked (authorized decision for invalid evidence, fraud or erroneous verification); the two invalid states keep distinct recovery and consequences.
+
 ## Source and policy
 
 - **Source:** `Final v4.9.docx`
