@@ -13,7 +13,8 @@ write_if_missing() {
     echo "keep existing $f"
   fi
 }
-# Local placeholders only — never use in production; never commit.
+# Placeholders only; never commit. On a new host runtime-secrets.py --new-host replaces those of the
+# databases before they start. An existing file is never changed here.
 write_if_missing postgres_password 'dev-postgres-change-me'
 write_if_missing postgres_admin_password 'dev-admin-postgres-change-me'
 write_if_missing redis_password 'dev-redis-change-me'
