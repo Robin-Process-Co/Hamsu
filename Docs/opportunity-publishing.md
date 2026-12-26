@@ -1,5 +1,7 @@
 # Opportunity Publishing and Approval (MVP)
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
 ## Source and scope
 
 - **Source:** `Final v4.9.docx`
@@ -265,7 +267,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 - **Currency:** only `IRR` is enabled in this phase (D-158).
 - **Platform day:** the daily publication limit (D-020) counts the `Asia/Tehran` calendar day (D-158). Timestamps are stored in UTC.
-- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published.
+- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented).
 - **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders.
 - **Outage:** after 900 seconds without a successful configuration synchronization, publication (a remainder included) and activation are refused until synchronization recovers (D-157). Active opportunities continue on their bound rules.
 - **Decision D-024:** Organizer **direct self-cancellation** remains available after publication (with or without valid offers); it is not blocked by an admin-only exception gate for organizer-initiated cancel. The reason must be recorded, participating actors notified immediately, and the organizer penalty / threshold rules applied.

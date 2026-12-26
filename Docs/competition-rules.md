@@ -45,6 +45,8 @@ References to planned documents identify ownership, not completed approval.
 
 This document does not grant administrative permissions or independently redefine financial and contractual lifecycles.
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
 ## 2. Opportunity Structure and Competition Direction
 
 ### 2.1 Auction
@@ -440,6 +442,8 @@ No non-overtaking fallback is authorized. Section 6.7 does not reopen the approv
 ## 7. Competition Timing and Extensions
 
 ### 7.1 Duration
+
+Decision D-236 (approved, not yet implemented): the whole competition fits within the daily operating window of one `Asia/Tehran` calendar day by default; an authorized approver may approve an explicit exception; the window also limits the maximum duration and applies to auctions, tenders and automatic remainder competitions.
 
 The organizer selects the opportunity duration within the approved ranges managed through the administrative configuration.
 
