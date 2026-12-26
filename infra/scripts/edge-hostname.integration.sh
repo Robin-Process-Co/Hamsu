@@ -45,9 +45,9 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location / { return 200 "MAIN-APP"; } }
-server { listen 3100; default_type text/plain; location / { return 200 "ADMIN-APP"; } }
-server { listen 3001; default_type text/plain; location / { return 200 "IDENTITY"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "ADMIN-APP"; } }
+server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
 server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location / { return 200 "IDP"; } }
 EOF
 
@@ -99,6 +99,13 @@ check "Main identity provider paths still answer" IDP "$(body reqs "https://$MAI
 for path in /realms/master /realms/master/protocol/openid-connect/token /realms/%6daster/x /realms//master/x \
   /realms/hamsu-main/../master/x /realms/hamsu-main/%2e%2e/master/x /realms/hamsu-services/x /realms/hamsu-main-other/x; do
   check "no other realm is public: $path" 404 "$(code reqs --path-as-is "https://$MAIN$path")"
+done
+
+echo "== client address"
+for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address" "https://$MAIN/api/v1/auth/seen-address"; do
+  true_address="$(body reqs "$url")"
+  check "the application is told an address: $url" 1 "$(grep -cE '^[0-9.]+(, [0-9.]+)?$' <<<"$true_address")"
+  check "a value that the request brings changes nothing: $url" "$true_address" "$(body reqs -H 'X-Forwarded-For: 203.0.113.7' "$url")"
 done
 
 echo "== every other name"
