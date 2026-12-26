@@ -29,7 +29,7 @@ cp .env.example .env   # fill secrets via approved secret delivery — not commi
 bash scripts/linux-bootstrap.sh
 ```
 
-Compose files: `docker-compose.dev.yml`, `docker-compose.stage.yml`, `docker-compose.prod.yml`.
+Compose files: `docker-compose.dev.yml` with `docker-compose.vault.yml`; `docker-compose.stage.yml` and `docker-compose.prod.yml` are overlays on them (`Docs/operations-runbooks.md` §1.1a).
 
 ## Services
 

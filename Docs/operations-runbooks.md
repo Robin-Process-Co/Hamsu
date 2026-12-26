@@ -24,6 +24,22 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
    - `docker-compose.stage.yml`
    - `docker-compose.prod.yml`
 
+### 1.1a Compose files per environment
+
+| Environment | Files, in this order |
+|---|---|
+| Development | `docker-compose.dev.yml`, `docker-compose.vault.yml` |
+| Stage | the two above, then `docker-compose.stage.yml` |
+| Production | the three above, then `docker-compose.prod.yml` |
+
+- `docker-compose.stage.yml` sets the production mode of every service and of both Keycloak servers, switches the development sign-in of the Admin Panel off, and makes Compose stop while a secret or a public address is missing. `docker-compose.prod.yml` adds only the second copies.
+- Before the stack is started or changed, the rendered configuration must pass `infra/security/check-release-compose.py stage` or `prod` (usage in the file). It refuses a missing file, a development default, a public address without HTTPS, and any address of the Admin identity server other than the internal one: that server has no public route (D-055), and the services compare its issuer exactly. Pipe the rendering into it; never print it (§1.2 item 5).
+- Before the edge opens, the steps of `runtime-secrets.py` have run with these files in `COMPOSE`, and `--verify` has passed (§1.2). The check above sees placeholders; `--verify` also sees short, revoked and shared values and asks the servers.
+- `docker-compose.vault.yml` is the development form of Vault: one server with file storage, without TLS, running as root. A form for production is not built.
+- Two environments never share a host: all files use the project name `hamsu-dev`, so the second one would take over the containers and volumes of the first.
+- `deploy-vps` knows the development server only. No workflow deploys stage or production, and the scripts under `infra/scripts` use the development files unless `COMPOSE` is set.
+- Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin outside development (`admin-idp-bootstrap.sh` refuses it).
+
 ### 1.2 Secrets and TLS
 
 1. Inject secrets via the selected deployment mechanism (Docker secrets and/or approved external `.env` injection per `architecture.md`). Never commit secrets to GitHub.
@@ -386,6 +402,16 @@ Before the first run on a server, take the encrypted backup and restore drill of
 - `competition.rule_version` stays `competition-v1`. `competition-v2` (full-offer allocation, D-245) is not published while the report shows an active incompatible opportunity or while the treatment of existing opportunities is open (OD-048, OD-050): an opportunity that is not yet Active takes the version published at its start (D-069).
 - The same file ends with a second list (TD-027): opportunities bound to an earlier rule version that have not started, and those whose competition can still publish an automatic remainder. A parent that is already `Closed, allocated` is listed too while it has no remainder child and no recorded reason for not publishing one, because the request arrives after the closing and may wait as a pending job; whether a remainder was requested for it is in the second list of `partial-terms-offers-report.sql` (competition database), and a closed parent with no requested remainder there is not a blocker. `competition-v2` is not published while a blocker remains in either report. Run the report again immediately before publication; an earlier run does not count. The check is not left to memory: config-service refuses a snapshot that selects `competition-v2` (`FULL_OFFER_RULES_NOT_AVAILABLE`) until `FULL_OFFER_RULES_PREREQUISITES_MET` is set by a reviewed change whose description carries the report result and its date. That refusal cannot see an opportunity created after the release that set the switch, so the last step stays with the operator: run the report immediately before publication, record its output and time, and do not publish if it lists anything, including a `competition-v1` opportunity created since that release.
 - Offers already made under partial-acceptance terms live in the `competition` database: `infra/scripts/partial-terms-offers-report.sql` lists the active ones the same read-only way, without party or account identifiers. It identifies them only; their treatment is open (OD-048), and no competition is switched to another rule version by a release.
+
+### 1.12b Read-only server report
+
+The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+
+- It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
+- Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
+- The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
+- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 

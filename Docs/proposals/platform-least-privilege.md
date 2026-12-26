@@ -19,7 +19,7 @@ These come from the Compose files, scripts and code at `1f7c11b`. They are not s
 | F7 | Passwords come from the environment, with development defaults, and not from Vault. There is no rotation procedure | `docker-compose.dev.yml` | Medium |
 | F8 | The Admin database server is attached to the network of the main services | `postgres-admin`, `backend-net` | Medium |
 | F9 | Object storage starts without identities. No consumer has a credential of its own | `minio` service | High before any file is stored |
-| F10 | The stage and production files include the development file and inherit all of this | `docker-compose.stage.yml`, `docker-compose.prod.yml` | High before promotion |
+| F10 | The stage and production files are overlays on the development file. They set production mode and refuse missing secrets (operations-runbooks.md §1.1a), but the shared database superuser stays | `docker-compose.stage.yml`, `docker-compose.prod.yml` | High before promotion |
 
 Already right: the Admin directory reads the identity database with its own read-only role (`identity-read-role.sql`), and no service connects to the database of another service.
 
