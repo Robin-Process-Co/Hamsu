@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, outboxSender, startConsumer } from "../../src/infra/amqp";
 import { getPool } from "../../src/infra/db";
-import { enqueueEvent, type Envelope } from "../../src/infra/outbox";
+import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
 test("event consumer, real broker: a channel closed from outside is replaced by one consumer and the next event is handled", async () => {
@@ -116,8 +116,9 @@ test("outbox sender, real broker: after its connection is closed from outside th
   const status = async (n: string) =>
     (await getPool().query("SELECT status FROM outbox_message WHERE event_type = $1 AND payload->>'n' = $2", [eventType, n])).rows[0]?.status;
   try {
+    // Rows other tests left pending are set aside: one of a kind no queue is bound for would hold back everything behind it.
+    await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
     await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "first" } });
-    // Rows other tests left pending go out first, a batch a pass.
     await until("the first event arrives", async () => {
       await tick();
       return handled.includes("first");
@@ -148,6 +149,86 @@ test("outbox sender, real broker: after its connection is closed from outside th
     const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
     const admin = await connection.createChannel();
     for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("outbox: one sender at a time; a second pass during a first sends nothing, so no newer event overtakes an older one", async () => {
+  await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+  const aggregateId = randomUUID();
+  const [first, second] = [`test.senders.first.${aggregateId}`, `test.senders.second.${aggregateId}`];
+  for (const eventType of [first, second]) await enqueueEvent(getPool(), { aggregateId, eventType, payload: {} });
+  const sent: string[] = [];
+  let entered = () => undefined as void;
+  let release = () => undefined as void;
+  const isIn = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  // The first sender is held while it sends the older event, as during a slow confirmation.
+  const running = publishPending(async (envelope) => {
+    if (envelope.event_type === first) {
+      entered();
+      await gate;
+    }
+    sent.push(`one:${envelope.event_type}`);
+  });
+  await isIn;
+  // A second instance, or an overlapping pass: it would skip the held row and send the newer event.
+  assert.equal(await publishPending(async (envelope) => { sent.push(`two:${envelope.event_type}`); }), 0);
+  assert.deepEqual(sent, []);
+  release();
+  assert.equal(await running, 2);
+  assert.deepEqual(sent, [`one:${first}`, `one:${second}`]);
+});
+
+test("outbox sender, real broker: an event no queue is bound for is not marked sent and holds back the event behind it; once a queue is bound both go out in their order", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const run = randomUUID();
+  const [lonely, bound] = [`test.unbound.${run}`, `test.bound.${run}`];
+  const inbox = `competition-service.inbox.test-${run}`;
+  const late = `test-late-${run}`;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const handled: string[] = [];
+  const stopConsumer = await startConsumer({
+    queue: inbox, bindings: [bound], maxDeliveries: 5,
+    handlers: { [bound]: async (envelope) => { handled.push(envelope.event_type); } },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const sender = outboxSender(`test sender ${run}`, { pollMs: 50 });
+  const failures: string[] = [];
+  const tick = () => sender.tick().catch((err: Error) => { failures.push(String(err.message)); });
+  const row = async (eventType: string) =>
+    (await getPool().query("SELECT status, last_error, published_at FROM outbox_message WHERE event_type = $1", [eventType])).rows[0];
+  try {
+    await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType: lonely, payload: {} });
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType: bound, payload: {} });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(failures.length >= 1 && failures.every((f) => /no queue is bound/.test(f)), `failures: ${failures.join(" | ")}`);
+    const [a, b] = [await row(lonely), await row(bound)];
+    // The broker confirmed the first event and kept it nowhere: it is not sent, and nothing overtakes it.
+    assert.deepEqual([a.status, /no queue is bound/.test(a.last_error), b.status, handled], ["pending", true, "pending", []]);
+
+    await admin.assertQueue(late, { durable: false });
+    await admin.bindQueue(late, "hamsu.domain", lonely);
+    for (let i = 0; i < 300 && handled.length === 0; i++) {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const [sentA, sentB] = [await row(lonely), await row(bound)];
+    assert.deepEqual([sentA.status, sentB.status, handled], ["published", "published", [bound]]);
+    assert.ok(sentA.published_at <= sentB.published_at, "the older event was sent first");
+    assert.equal((await admin.checkQueue(late)).messageCount, 1);
+  } finally {
+    await sender.close();
+    await stopConsumer().catch(() => undefined);
+    for (const queue of [late, inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
   }

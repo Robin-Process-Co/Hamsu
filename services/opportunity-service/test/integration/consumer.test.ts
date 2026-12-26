@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { keepConsumer } from "@hamsu/shared";
 import { createPublisher, outboxSender, redeliveryDelayMs, startConsumer } from "../../src/infra/amqp";
-import { getPool } from "../../src/infra/db";
+import { getPool, withTransaction } from "../../src/infra/db";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 
@@ -231,7 +231,8 @@ test("event consumer, real broker: a refused event is handed back after a pause,
     const immediate = await scenario(0);
     await until("the event is dead-lettered without a pause", async () => (await immediate.deadLetters()) === 1);
     assert.equal(immediate.applied(), 0);
-    assert.ok(immediate.attempts.length >= LIMIT, `deliveries: ${immediate.attempts.length}`);
+    // The limit counts hand-backs: the event is delivered once more than the limit before it is dead-lettered.
+    assert.equal(immediate.attempts.length, LIMIT + 1, `deliveries: ${immediate.attempts.length}`);
     assert.ok(immediate.attempts[immediate.attempts.length - 1] - immediate.attempts[0] < READY_AFTER_MS, "the limit was reached before the dependency could be met");
 
     // With a pause of 500 ms the same event is applied on a later delivery and nothing is dead-lettered.
@@ -339,8 +340,6 @@ test("outbox: when sending an event fails, no later event is sent before it; the
   assert.deepEqual([failed, sent], [true, []]);
   await publishPending(publish);
   assert.deepEqual(sent, [first, second]);
-  // One sender only. With two at once the second skips the rows the first holds and can send a newer
-  // event first; that is not covered here and nothing prevents it.
 });
 
 test("outbox sender, real broker: after its connection is closed from outside the next event still goes out, once, over a new connection", async () => {
@@ -378,8 +377,9 @@ test("outbox sender, real broker: after its connection is closed from outside th
   const status = async (n: string) =>
     (await getPool().query("SELECT status FROM outbox_message WHERE event_type = $1 AND payload->>'n' = $2", [eventType, n])).rows[0]?.status;
   try {
+    // Rows other tests left pending are set aside: one of a kind no queue is bound for would hold back everything behind it.
+    await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
     await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "first" } });
-    // Rows other tests left pending go out first, a batch a pass.
     await until("the first event arrives", async () => {
       await tick();
       return handled.includes("first");
@@ -409,6 +409,330 @@ test("outbox sender, real broker: after its connection is closed from outside th
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
     const admin = await connection.createChannel();
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("outbox: one sender at a time; a second pass during a first sends nothing, so no newer event overtakes an older one", async () => {
+  await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+  const aggregateId = randomUUID();
+  const [first, second] = [`test.senders.first.${aggregateId}`, `test.senders.second.${aggregateId}`];
+  for (const eventType of [first, second]) await enqueueEvent(getPool(), { aggregateId, eventType, payload: {} });
+  const sent: string[] = [];
+  let entered = () => undefined as void;
+  let release = () => undefined as void;
+  const isIn = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  // The first sender is held while it sends the older event, as during a slow confirmation.
+  const running = publishPending(async (envelope) => {
+    if (envelope.event_type === first) {
+      entered();
+      await gate;
+    }
+    sent.push(`one:${envelope.event_type}`);
+  });
+  await isIn;
+  // A second instance, or an overlapping pass: it would skip the held row and send the newer event.
+  assert.equal(await publishPending(async (envelope) => { sent.push(`two:${envelope.event_type}`); }), 0);
+  assert.deepEqual(sent, []);
+  release();
+  assert.equal(await running, 2);
+  assert.deepEqual(sent, [`one:${first}`, `one:${second}`]);
+});
+
+test("outbox sender, real broker: an event no queue is bound for is not marked sent and holds back the event behind it; once a queue is bound both go out in their order", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const run = randomUUID();
+  const [lonely, bound] = [`test.unbound.${run}`, `test.bound.${run}`];
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const late = `test-late-${run}`;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const handled: string[] = [];
+  const stopConsumer = await startConsumer({
+    queue: inbox, bindings: [bound], maxDeliveries: 5,
+    handlers: { [bound]: async (envelope) => { handled.push(envelope.event_type); } },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const sender = outboxSender(`test sender ${run}`, { pollMs: 50 });
+  const failures: string[] = [];
+  const tick = () => sender.tick().catch((err: Error) => { failures.push(String(err.message)); });
+  const row = async (eventType: string) =>
+    (await getPool().query("SELECT status, last_error, published_at FROM outbox_message WHERE event_type = $1", [eventType])).rows[0];
+  try {
+    await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType: lonely, payload: {} });
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType: bound, payload: {} });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(failures.length >= 1 && failures.every((f) => /no queue is bound/.test(f)), `failures: ${failures.join(" | ")}`);
+    const [a, b] = [await row(lonely), await row(bound)];
+    // The broker confirmed the first event and kept it nowhere: it is not sent, and nothing overtakes it.
+    assert.deepEqual([a.status, /no queue is bound/.test(a.last_error), b.status, handled], ["pending", true, "pending", []]);
+
+    await admin.assertQueue(late, { durable: false });
+    await admin.bindQueue(late, "hamsu.domain", lonely);
+    for (let i = 0; i < 300 && handled.length === 0; i++) {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const [sentA, sentB] = [await row(lonely), await row(bound)];
+    assert.deepEqual([sentA.status, sentB.status, handled], ["published", "published", [bound]]);
+    assert.ok(sentA.published_at <= sentB.published_at, "the older event was sent first");
+    assert.equal((await admin.checkQueue(late)).messageCount, 1);
+  } finally {
+    await sender.close();
+    await stopConsumer().catch(() => undefined);
+    for (const queue of [late, inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("outbox sender, real broker behind a proxy: a broker that stops answering fails the pass within its time limit and leaves no connection; a broker that is away is asked less and less often; afterwards each event arrives once", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const net = require("net") as typeof import("net");
+  const savedUrl = process.env.RABBITMQ_URL;
+  const broker = new URL(savedUrl);
+  // Between the sender and the broker. Frozen, it passes nothing on in either direction: to the sender
+  // that is a broker that has stopped reading and answering, as under a memory or disk alarm.
+  let frozen = false;
+  const clients = new Set<import("net").Socket>();
+  const server = net.createServer((client) => {
+    clients.add(client);
+    const upstream = net.connect(Number(broker.port || 5672), broker.hostname);
+    client.on("error", () => undefined);
+    upstream.on("error", () => undefined);
+    client.on("close", () => { clients.delete(client); upstream.destroy(); });
+    upstream.on("close", () => client.destroy());
+    client.on("data", (chunk) => { if (!frozen) upstream.write(chunk); });
+    upstream.on("data", (chunk) => { if (!frozen) client.write(chunk); });
+  });
+  const listen = (port: number) => new Promise<number>((resolve) => server.listen(port, "127.0.0.1", () => resolve((server.address() as import("net").AddressInfo).port)));
+  const port = await listen(0);
+  const run = randomUUID();
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const eventType = `test.proxy.${run}`;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const handled: string[] = [];
+  // The consumer talks to the broker directly; only the sender goes through the proxy.
+  const stopConsumer = await startConsumer({
+    queue: inbox, bindings: [eventType], maxDeliveries: 5,
+    handlers: { [eventType]: async (envelope) => { handled.push(String(envelope.payload.n)); } },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(savedUrl);
+  const admin = await connection.createChannel();
+  const proxied = new URL(savedUrl);
+  proxied.hostname = "127.0.0.1";
+  proxied.port = String(port);
+  process.env.RABBITMQ_URL = proxied.toString();
+  const sender = outboxSender(`test sender ${run}`, { pollMs: 100, confirmTimeoutMs: 1000 });
+  const failures: string[] = [];
+  const tick = () => sender.tick().catch((err: Error) => { failures.push(String(err.message)); });
+  const row = async (n: string) =>
+    (await getPool().query("SELECT status, last_error FROM outbox_message WHERE event_type = $1 AND payload->>'n' = $2", [eventType, n])).rows[0];
+  const until = async (what: string, check: () => Promise<boolean> | boolean, tries = 300) => {
+    for (let i = 0; i < tries; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  try {
+    await getPool().query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "first" } });
+    await until("the first event arrives through the proxy", async () => {
+      await tick();
+      return handled.includes("first");
+    });
+    assert.deepEqual([failures, clients.size], [[], 1]);
+
+    // 1. The broker stops answering. The pass ends with a failure instead of waiting with its transaction open.
+    frozen = true;
+    await enqueueEvent(getPool(), { aggregateId: randomUUID(), eventType, payload: { n: "second" } });
+    const before = Date.now();
+    await sender.tick().then(() => assert.fail("the pass should fail"), (err: Error) => failures.push(String(err.message)));
+    const took = Date.now() - before;
+    assert.match(failures[0], /did not confirm .* within 1000 ms/);
+    // The confirmation limit of this test, then the limit of a close that is never answered (3 s).
+    assert.ok(took < 7000, `the pass took ${took} ms`);
+    const held = await row("second");
+    assert.deepEqual([held.status, /did not confirm/.test(held.last_error)], ["pending", true]);
+    // The row is not left locked by the failed pass.
+    await getPool().query("SELECT 1 FROM outbox_message WHERE event_type = $1 FOR UPDATE NOWAIT", [eventType]);
+    await until("the sender's socket is ended", () => clients.size === 0, 30);
+
+    // 2. The broker is away: nothing listens. The worker loop keeps calling; the attempts thin out.
+    frozen = false;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const failedBefore = failures.length;
+    let calls = 0;
+    for (const end = Date.now() + 3000; Date.now() < end; calls++) {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const attempts = failures.length - failedBefore;
+    assert.ok(calls > 50 && attempts >= 2 && attempts <= 6, `${attempts} attempts in ${calls} calls`);
+    assert.equal((await row("second")).status, "pending");
+
+    // 3. The broker is back: the event goes out, once.
+    await listen(port);
+    await until("the second event arrives", async () => {
+      await tick();
+      return handled.includes("second");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual([handled, (await row("second")).status], [["first", "second"], "published"]);
+  } finally {
+    process.env.RABBITMQ_URL = savedUrl;
+    await sender.close();
+    await stopConsumer().catch(() => undefined);
+    for (const client of clients) client.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("event consumer, real broker: while Redis cannot be reached an event is tried again in place and not dead-lettered, past the delivery limit; it is applied once Redis is back", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  assert.ok(process.env.REDIS_URL, "REDIS_URL is required");
+  const savedRedis = process.env.REDIS_URL;
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  const run = randomUUID();
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const eventType = `test.outage.${run}`;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const publisher = await createPublisher();
+  const LIMIT = 2;
+  let applied = 0;
+  const failures: Array<{ error: string; retriedInPlace: boolean }> = [];
+  const stop = await startConsumer({
+    queue: inbox, bindings: [eventType], maxDeliveries: LIMIT, redeliveryDelayMs: 100,
+    handlers: { [eventType]: async () => { applied++; } },
+    onFailure: (failure) => failures.push(failure),
+  });
+  try {
+    // Nothing listens there: every command is refused, as while Redis is down.
+    process.env.REDIS_URL = "redis://127.0.0.1:1";
+    await publisher.publish({
+      event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+      actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    // More tries than the delivery limit allows hand-backs, and the event is still held by its consumer.
+    assert.ok(failures.length > LIMIT + 1 && failures.every((f) => f.retriedInPlace), JSON.stringify(failures));
+    assert.deepEqual([applied, (await admin.checkQueue(`${inbox}.dlq`)).messageCount], [0, 0]);
+    process.env.REDIS_URL = savedRedis;
+    for (let i = 0; i < 100 && applied === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual([applied, (await admin.checkQueue(`${inbox}.dlq`)).messageCount, (await admin.checkQueue(inbox)).messageCount], [1, 0, 0]);
+  } finally {
+    process.env.REDIS_URL = savedRedis;
+    await stop().catch(() => undefined);
+    await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("database outage: idle connections ended by the server do not end the process, and an event whose handler lost its connection is tried again in place", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Client } = require("pg") as typeof import("pg");
+  // The administrator's side: its own connection, outside the pool.
+  const outside = new Client({ connectionString: process.env.DATABASE_URL });
+  await outside.connect();
+  const pool = getPool();
+  // 1. Three connections wait in the pool when the server ends them, as at a restart of PostgreSQL.
+  await Promise.all([1, 2, 3].map(() => pool.query("SELECT pg_sleep(0.2)")));
+  assert.ok(pool.idleCount >= 3 && pool.listenerCount("error") >= 1, `idle=${pool.idleCount} listeners=${pool.listenerCount("error")}`);
+  const ended = await outside.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+  assert.ok(ended.rowCount! >= 3);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  // Still running, and the pool serves again.
+  assert.equal((await pool.query("SELECT 1 AS one")).rows[0].one, 1);
+
+  // 2. A handler loses its connection in the middle of its work.
+  const run = randomUUID();
+  const inbox = `opportunity-service.inbox.test-${run}`;
+  const eventType = `test.dboutage.${run}`;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const publisher = await createPublisher();
+  const failures: Array<{ error: string; retriedInPlace: boolean }> = [];
+  let attempts = 0;
+  let applied = 0;
+  let working: number | null = null;
+  const stop = await startConsumer({
+    // One hand-back would already dead-letter the event.
+    queue: inbox, bindings: [eventType], maxDeliveries: 1, redeliveryDelayMs: 100,
+    handlers: {
+      [eventType]: async () => {
+        attempts++;
+        // As a real handler works: inside a transaction. When its connection is ended, the helper still
+        // holds the client and asks it to roll back; that must not end the process.
+        await withTransaction(async (db) => {
+          working = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+          if (attempts === 1) await db.query("SELECT pg_sleep(20)");
+          applied++;
+        });
+      },
+    },
+    onFailure: (failure) => failures.push(failure),
+  });
+  try {
+    await publisher.publish({
+      event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+      actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+    });
+    for (let i = 0; i < 100 && working === null; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await outside.query("SELECT pg_terminate_backend($1)", [working]);
+    for (let i = 0; i < 100 && applied === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(failures.map((f) => f.retriedInPlace), [true], JSON.stringify(failures));
+    assert.deepEqual([attempts, applied, (await admin.checkQueue(`${inbox}.dlq`)).messageCount, (await admin.checkQueue(inbox)).messageCount], [2, 1, 0, 0]);
+
+    // 3. The outbox pass holds its client while it waits for the broker's confirmation.
+    await pool.query("UPDATE outbox_message SET status = 'published', published_at = clock_timestamp() WHERE status = 'pending'");
+    const heldType = `test.dboutage.sender.${run}`;
+    await enqueueEvent(pool, { aggregateId: randomUUID(), eventType: heldType, payload: {} });
+    let senderPid: number | null = null;
+    let confirm = () => undefined as void;
+    const pass = publishPending(async () => {
+      senderPid = (await outside.query("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction'")).rows[0]?.pid ?? null;
+      await new Promise<void>((resolve) => { confirm = resolve; });
+    });
+    for (let i = 0; i < 100 && senderPid === null; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(senderPid, "the pass holds its transaction open while it waits");
+    await outside.query("SELECT pg_terminate_backend($1)", [senderPid]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    confirm();
+    // The pass fails on its lost connection; the process lives and the event is still pending.
+    await assert.rejects(pass);
+    assert.equal((await pool.query("SELECT status FROM outbox_message WHERE event_type = $1", [heldType])).rows[0].status, "pending");
+  } finally {
+    await stop().catch(() => undefined);
+    await publisher.close();
+    await outside.end().catch(() => undefined);
     for (const queue of [inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
