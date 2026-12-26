@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+COMPOSE="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")"
 KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 # Not below var/vault/approle: other containers mount that directory whole.
