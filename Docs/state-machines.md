@@ -170,7 +170,7 @@ Notification terms such as review, paused, and completed do not establish additi
 
 **Guard:** The configured approval path has completed successfully; the owning organizer still has remaining daily publication quota under Decision D-020; and the scheduled start satisfies Decision D-022 (not in the past at approval, and not inside the prohibited minimum lead window from the draft-submission moment).
 
-**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota.
+**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 Approver count, assigned roles, sequential or parallel routing, automatic-approval criteria, the organizer daily publication limit, and the minimum start lead time `X` are configuration decisions. This state machine does not hard-code an approver count, a numeric daily limit, or the value of `X`.
 
@@ -190,11 +190,13 @@ The administrative baseline mentions a default of one or more designated approva
 
 Rejection is not cancellation or permanent deletion.
 
-**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not.
+**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 **Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 109–113.
 
 ### 4.5 Published to Active
+
+Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and suspended then cancelled under an organizer revocation (D-238).
 
 **Transition:** `Published` → `Active`.
 
@@ -226,6 +228,8 @@ Extension interaction conflicts with Automatic Extension do not apply because co
 
 ### 4.7 Competition End
 
+Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners and is not allocated (D-243 item 3).
+
 **Transition:** `Active` → `Ended`.
 
 **Initiator:** System.
@@ -248,7 +252,7 @@ This event supplies the actual competition-end reference required by the FX poli
 
 The primary source explicitly includes this transition. It is not authority for discretionary reopening, changing competition conditions, or extending after allocation announcement outside the approved rule.
 
-The continuation follows the applicable extension path. Any actual-end or FX consequence must follow `competition-rules.md` and `fx-rate-policy.md`; this document does not invent a rate-reset procedure.
+The continuation follows the applicable extension path. Any actual-end or FX consequence must follow `competition-rules.md` and `fx-rate-policy.md`; this document does not invent a rate-reset procedure. (No competition-time extensions: D-025, D-242, D-243.)
 
 **Evidence:** `Final v4.9.docx`, page 12.
 
@@ -304,7 +308,7 @@ Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approv
 
 **Initial state (Decision D-010):** The remainder opportunity is created directly in `Published`. Human publication approval (`Pending approval`) is skipped because the Automatic Extension option and parameters were already approved when the parent opportunity was published.
 
-**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced.
+**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. For an automatic remainder, D-236 items 27 and 28 keep the approved schedule; what applies when that schedule has passed is open, and no activation may be assumed.
 
 Thereafter the remainder opportunity is its own lifecycle record for later transitions (extension during competition, end, allocation, closure, cancellation), subject to Decision D-009’s prohibition on a further Automatic Extension publication from that remainder chain.
 
@@ -315,6 +319,8 @@ This event does not finalize or cancel selected parent allocations and does not 
 **Decision D-203:** the remainder record omits the parent's Minimum Total Allocation and Full Completion Required conditions, keeps its other conditions and bound undertaking versions, and is created at most once per chain, idempotently.
 
 ### 4.12 Cancellation
+
+System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without organizer penalty for the cancellation and without counting toward the self-cancel threshold.
 
 **Source-backed transitions (Decision D-024):**
 - `Draft` → `Cancelled` (organizer; zero penalty; does not count toward threshold `X`).
@@ -466,7 +472,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 **Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
 
-**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied.
+**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant under an identity restriction is held for legal review (D-237); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
 
 **Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
 
@@ -715,6 +721,8 @@ Conversely, fee non-payment after signature does not automatically cancel the go
 
 ## 12. Eligibility and Verification Dependencies
 
+The status `revoked` (D-239) does not permit submission either.
+
 Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
 
 Identity verification and representative authority are independent of opportunity state.
@@ -740,7 +748,7 @@ A published, active, or `Closed, allocated` opportunity status does not override
 
 A proposed representative does not acquire submission authority before verification approval.
 
-The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process.
+The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
 
 A representative-change request must not silently replace the actor attributed to earlier offers or signatures.
 
@@ -748,7 +756,7 @@ A representative-change request must not silently replace the actor attributed t
 
 Running activity under expiry or revocation is now decided by D-229, D-237, D-238 and D-240 (approved, not yet implemented).
 
-The sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
+For expiry and revocation D-229 and the later decisions above govern. Otherwise the sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
 
 Any such effect must follow an explicit rule in the eligibility and competition owners. It must not be inferred from a verification-state transition alone.
 
@@ -756,7 +764,7 @@ Any such effect must follow an explicit rule in the eligibility and competition 
 
 ## 13. FX Availability and Financial Finalization
 
-Rate fixing uses the actual competition end, including approved extensions, under `fx-rate-policy.md`.
+Rate fixing uses the actual competition end, including approved extensions, under `fx-rate-policy.md`. (No competition-time extensions: D-025, D-242, D-243.)
 
 An applicable rate remains consistent across the opportunity, including eligible reserve replacements within the governing rules.
 
@@ -941,7 +949,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
   4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
   5. Cancellation reasons and Super Admin actions are audited.
-- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232. (The premise "no scheduled end" is replaced by D-236 item 40 once implemented.)
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
 - **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
@@ -966,4 +974,4 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).

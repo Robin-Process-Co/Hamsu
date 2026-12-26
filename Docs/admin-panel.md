@@ -66,7 +66,7 @@ The panel presents capabilities according to explicit RBAC permissions. Unspecif
 
 The baseline assigns broad platform governance, global configuration, administrative account management, custom-role creation, and authorized emergency interventions to `super_admin`.
 
-This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions.
+This description must be implemented together with separation of duties and the restrictions of each business workflow. Broad module access does not remove independent approval requirements or authorize changes to locked competition conditions. For the Super Admin, D-199 replaces the need for a second approver.
 
 **Super Admin user stories:** Maintained in [`user-stories/super-admin.md`](user-stories/super-admin.md). **Decision D-130** documents **Initial Super Admin Bootstrap and Authentication**. **Decision D-131** documents **server-operated recovery** of the existing singleton account (not create/promote/delete-recreate). Other Admin / Super Admin operational scenarios remain **incomplete** and must not be invented here. Completing bootstrap/recovery docs does not mark this Admin Panel specification or its full capability catalog as implemented.
 
@@ -185,7 +185,7 @@ These interfaces configure the product model within approved policy. They do not
 
 **Decisions D-146, D-147, D-148 (2026-12-23):** the catalog is managed here as categories (hierarchical), products and grades, units, packaging types, delivery bases, and one versioned specification template per category (attributes and document requirements). A published template version is immutable; an edit is a new draft version that takes effect on publication. A template change never propagates to an opportunity that was already submitted or published: each keeps the version bound at its submission. Reviewers see the bound specification and review each attached document for identifying content before approving publication. Every catalog change is audited with before and after values.
 
-**Decisions D-149, D-150 (2026-12-23):** the catalog screens are gated by `catalog:view`, editing by `catalog:manage`, template publication by `catalog:publish`, and document review by `opportunity_document:review`. The keys are grant-only; no role holds them by default. An operator who created or edited a draft template version cannot publish it; the screen says so and the service refuses.
+**Decisions D-149, D-150 (2026-12-23):** the catalog screens are gated by `catalog:view`, editing by `catalog:manage`, template publication by `catalog:publish`, and document review by `opportunity_document:review`. The keys are grant-only; no role holds them by default. An operator who created or edited a draft template version cannot publish it; the screen says so and the service refuses. For the Super Admin, D-199 replaces the need for a second approver.
 
 Catalog screens call internal commands of `opportunity-service` (`catalog.read`, `catalog.manage`, `catalog.publish_template`, `document.review`), each checked against its D-149 key by the Admin API and again by the service. The Admin sidebar lists the catalog under "بازار و کاتالوگ" only for an operator who holds `catalog:view`. The opportunity review queue and competition monitoring have no sidebar entry while their keys are **OPEN** (D-124); they stay reachable only by address and refuse every caller until the owner records the keys.
 
@@ -197,7 +197,7 @@ Approver count, assigned roles, routing, and any automatic-approval conditions a
 
 The configurable one-approver default does not supply missing automatic-approval criteria.
 
-**Organizer daily publication limit (Decisions D-020 / D-051):** The panel exposes a versioned configuration for how many opportunities an individual organizer may publish per platform calendar day. There is no hard-coded per-opportunity resubmission cap after rejection; throughput is governed by this daily limit. **Documented default: 5 opportunities per platform calendar day** (Admin-overridable). System-created Automatic Extension remainder publications (Decision D-010) do not consume an organizer’s daily quota.
+**Organizer daily publication limit (Decisions D-020 / D-051):** The panel exposes a versioned configuration for how many opportunities an individual organizer may publish per platform calendar day. There is no hard-coded per-opportunity resubmission cap after rejection; throughput is governed by this daily limit. **Documented default: 5 opportunities per platform calendar day** (Admin-overridable). System-created Automatic Extension remainder publications (Decision D-010) do not consume an organizer’s daily quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 **Minimum start lead time (Decisions D-022 / D-052):** The panel exposes a versioned configuration for the minimum lead time `X` hours between draft submission (`Draft` → `Pending approval`) and the scheduled competition start. `X` may be set globally or per category. **Documented default: `X = 4` hours** (Admin-overridable). At publication approval, if the scheduled start is in the past or within the prohibited lead window relative to that submission anchor, the publish/approval transition is blocked until the organizer corrects the start. System-created Automatic Extension remainder opportunities remain under Decision D-010 and are not governed by this organizer lead-time rule.
 
@@ -508,7 +508,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
   4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
   5. Cancellation reasons and Super Admin actions are audited.
-- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232. (The premise "no scheduled end" is replaced by D-236 item 40 once implemented.)
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
 - **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
@@ -535,64 +535,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 
 #### D-236 — Competition operating hours: confirmed requirements
 
-- **Decision:**
-  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
-  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
-  3. Planned Maintenance occurs outside the permitted competition operating hours.
-- **Decision, operating window (OD-044 Part 1, 2026-12-26):**
-  4. The entire competition, from start to end, fits within the permitted operating window of a single `Asia/Tehran` calendar day.
-  5. Competitions do not extend into the following day.
-  6. The maximum competition duration respects both the existing duration limits and the configured daily operating window.
-  7. Start and end times are validated when the opportunity is created.
-  8. Clear validation errors are shown for an invalid schedule.
-  9. The same rules apply to auctions, tenders and automatic remainder competitions.
-  10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
-- **Decision, competition calendar (OD-044 Part 2, 2026-12-26):**
-  11. Competition operating hours are set independently for each day of the week.
-  12. Competitions can be disabled on individual weekdays.
-  13. Official holidays and custom closure dates are configurable using the Persian calendar.
-  14. Exceptional operating hours are configurable for specific dates.
-  15. Only the Super Admin has authority to configure them.
-  16. Configuration changes need no code change or redeployment.
-  17. All configuration changes are recorded in the Audit Log.
-  18. Competition closures do not disable unrelated platform activities.
-- **Revision, operating hours exception (OD-044, 2026-12-26):**
-  19. The configured competition operating hours are the default scheduling rule, not an absolute prohibition. Items 4 to 10 are read with this item.
-  20. An authorized Admin opportunity approver or the Super Admin may explicitly approve, through the Admin Panel, a competition outside the configured operating hours.
-  21. Before that approval the Admin Panel clearly displays the requested competition schedule and its deviation from the configured operating window.
-- **Decision, remainder scheduling approval (OD-044 Part 3, 2026-12-26):**
-  22. Approval of an opportunity accounts for both the original competition and its potential automatic remainder competition.
-  23. When Automatic Extension is enabled, the Admin Panel displays the projected start and end of the remainder competition, including any deviation from the configured operating hours.
-  24. The authorized approver's initial approval covers both schedules and their applicable operating-hour exceptions.
-  25. A remainder competition within the initially approved schedule and exception scope needs no additional administrative approval.
-  26. An approved remainder schedule is not moved into standard operating hours merely because it falls outside them. Maintenance, delivery schedule and other approved business constraints are preserved.
-- **Final approval of Part 3 (OD-044, 2026-12-26):**
-  27. The initial administrative approval covers both competition schedules, including explicitly approved operating-hour exceptions, and both projected schedules and their deviations are displayed (confirms items 22 to 25).
-  28. The approved schedules are preserved: no automatic rescheduling and no additional approval for the remainder competition.
-  29. Existing Maintenance, delivery schedule and other business constraints remain enforceable.
-  30. The approval and the exception scope are recorded in the Audit Log.
-- **Decision, changes of the operating hours (OD-044 Part 4, 2026-12-26):**
-  31. New operating hours apply to drafts, pending approvals and new opportunities.
-  32. Approved but unpublished opportunities are revalidated when their schedules conflict with the new configuration.
-  33. Published opportunities, active competitions and previously approved automatic remainder schedules are preserved.
-  34. Affected opportunities are shown to the Super Admin before a configuration change is saved.
-  35. A change of operating hours never automatically cancels, stops or reschedules a published opportunity.
-  36. Authorized scheduling exceptions are preserved; a changed schedule of an unpublished opportunity requires renewed approval.
-  37. Configuration versions and opportunity-specific exception records are retained.
-  38. Previous and new settings, effective dates and operator identity are audited.
-  39. Maintenance is planned around all previously approved competition schedules, including exceptions.
-- **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
-  41. The Super Admin specifies the expected Maintenance start and end times.
-  42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
-  43. Planned disruptive Maintenance is blocked when conflicts exist.
-  44. The earliest conflict-free Maintenance window is suggested.
-  45. Conflicts are revalidated immediately before activation.
-  46. Commercial deadlines are never shortened or extended automatically.
-  47. All checks, conflicts and actions are recorded in the Audit Log.
-  48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens when the approved remainder schedule can no longer be met because allocation closes too late (D-158) or an enforceable constraint forbids it; the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
-- **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
+The full text is in `competition-rules.md` and the Decision Log; it applies to this document where it concerns it.
 
 #### D-238 — Organizer identity verification revocation
 
@@ -647,4 +590,4 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).

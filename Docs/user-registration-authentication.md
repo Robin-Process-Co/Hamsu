@@ -337,7 +337,7 @@ For this purpose, the following facts shall remain distinguishable:
 - SMS delivery to that destination is supported by the operational provider integration.
 - The user can complete the SMS challenge required by the applicable recovery operation.
 
-Recording a number shall not establish verification. Manual verification of a non-Iranian number shall not, by itself, establish SMS delivery support or the ability to complete an SMS-based recovery challenge.
+Recording a number shall not establish verification. Manual verification of a non-Iranian number shall not, by itself, establish SMS delivery support or the ability to complete an SMS-based recovery challenge. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 
 A user who can access the current method may sign in, reauthenticate, and complete the applicable mobile-registration and verification process.
 
@@ -860,7 +860,7 @@ These are documentation and future verification criteria. They are not executed-
 | AC-25 | Passport is duplicated | Check issuing country plus passport number and direct to existing-account recovery |
 | AC-26 | Passport is renewed or replaced | Review continuity and update the same account with a stable internal identity |
 | AC-27 | Non-Iranian identity review | Authorized support decides within scope; no blanket video or video-call requirement |
-| AC-28 | Non-Iranian mobile review | Authorized support verifies it; no blanket Iranian-number requirement |
+| AC-28 | Non-Iranian mobile review | Authorized support verifies it; no blanket Iranian-number requirement Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP. |
 | AC-29 | General support user lacks the required decision permission | Deny the final decision or sensitive operation |
 | AC-30 | Code is expired, used, or bound to another purpose | Reject the code and do not complete the operation |
 | AC-31 | Settings-based method change succeeds | Verify the new method, notify by email, and revoke other sessions |
@@ -871,12 +871,12 @@ These are documentation and future verification criteria. They are not executed-
 | AC-36 | Session reaches 12 hours | Expire it regardless of activity |
 | AC-37 | Security reauthentication is reused outside its operation or after five minutes | Do not accept it |
 | AC-38 | User signs out or revokes a session | Invalidate the affected session server-side |
-| AC-39 | SMS provider does not support a non-Iranian destination | Do not activate SMS authentication; do not automatically reject the authorized manual KYC/mobile-review path |
+| AC-39 | SMS provider does not support a non-Iranian destination | Do not activate SMS authentication; do not automatically reject the authorized manual KYC/mobile-review path Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP. |
 | AC-40 | Five failed OTP attempts occur | Close the challenge and apply the 15-minute restriction without resetting counters on resend |
 | AC-41 | Method reset has no successfully confirmed email link, or the link is expired or already used | Do not complete the reset; mobile access alone shall not replace email confirmation |
 | AC-42 | An incoming SMS webhook notification is received | Do not treat receipt alone as outbound OTP delivery, successful mobile verification, authentication, or method-reset completion |
 | AC-43 | Company information inquiry succeeds | Treat the result as company-registration evidence only; do not infer CEO identity, CEO/company relationship, signing authority, or overall participation eligibility |
-| AC-44 | A manually verified non-Iranian mobile has no supported SMS delivery route | Preserve the distinction between manual verification and SMS usability; do not activate SMS or TOTP without satisfying the usable-recovery-mobile prerequisite |
+| AC-44 | A manually verified non-Iranian mobile has no supported SMS delivery route | Preserve the distinction between manual verification and SMS usability; do not activate SMS or TOTP without satisfying the usable-recovery-mobile prerequisite Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP. |
 | AC-45 | A passport associated with an existing account is discovered after creation of another restricted registration | Refer to authorized review and existing-account recovery; do not approve a second identity, automatically merge accounts, or transfer identifiers; use Section 10 only if every condition is satisfied |
 | AC-46 | Incomplete-registration deactivation is requested | Record the request association, supporting evidence references, eligibility review, authorized decision, and identifier-conflict checks; do not treat a ticket or an unverified registration mobile as sufficient authorization |
 | AC-47 | Visual-verification integration requirements are prepared | Enforce the documented 5 MB video-file limit for the D-118 direct-API Visual KYC journey; do not describe a Finnotech-hosted redirect unless separately evidenced; do not invent score thresholds |
@@ -1007,7 +1007,7 @@ Before implementation, the following shall be established using actual provider,
 - Mapping to authoritative permissions, state machines, notifications, audit events, and data models.
 - Main-app Keycloak realm/client **identifiers and secret values** (lifetimes are decided by D-126 / §14.1.1; secrets via approved delivery only—not invented here).
 
-Finnotech selection shall not replace the confirmed authorized-support review path for non-Iranian individuals or introduce a general video, video-call, or Iranian-mobile-number requirement for that group.
+Finnotech selection shall not replace the confirmed authorized-support review path for non-Iranian individuals or introduce a general video, video-call, or Iranian-mobile-number requirement for that group. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 
 Provider references shall not authorize unrestricted support decisions, automatic overall approval, or additional mandatory registration fields.
 
@@ -1105,7 +1105,7 @@ Refresh is not called. The refresh path conflict stays unresolved. OCR and ident
 
 **Provider-agnostic SMTP boundary:**
 
-- Hamsu owns message purpose, template selection (Persian MVP per `notifications.md` / D-097), challenge binding, and outcome recording.
+- Hamsu owns message purpose, template selection (Persian MVP per `notifications.md` / D-097), challenge binding, and outcome recording. Language by the user’s preference once D-230 item 3 is implemented.
 - The SMTP adapter sends authorized messages using configuration and secrets injected at runtime; delivery failure does not by itself establish verification success.
 - Secrets and connection endpoints are configuration/ops concerns under the approved secret-delivery mechanism—not Decision Log content and not git-tracked values.
 - **Decisions D-128 / D-129 (Admin Panel):** Authorized administrators shall be able to manage outbound SMTP connection settings and replace SMTP credentials through the separate Admin Panel, under the security constraints in `admin-panel.md` (Communications). **D-129** assigns day-one holding to `super_admin` and allows `super_admin` to grant the capability via Admin Panel permissions settings without assigning full `super_admin`. This does not change D-122 secret-delivery rules, does not authorize plaintext credentials in chat or git, and does not by itself implement Admin UI or schema. Current host entry path for values: `operations-runbooks.md` §1.2.1.
@@ -1124,7 +1124,7 @@ The following shall not remain listed as undecided product questions:
 - Authorized support may replace the email on the same account after identity re-verification, security review, and verification of the replacement email, while preserving the account and its history.
 - A legal entity receives a limited dashboard after email verification and password creation; CEO KYC, company KYB, and authority checks must be completed before participation.
 - Authorized support reviews and approves non-Iranian identity and mobile information within an explicitly permitted scope.
-- A recorded video, video call, or Iranian mobile number is not a generally approved requirement for non-Iranian individuals.
+- A recorded video, video call, or Iranian mobile number is not a generally approved requirement for non-Iranian individuals. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - Passport duplicate detection uses issuing country plus passport number; renewal or replacement preserves the person's stable internal identifier and existing account after review.
 - Authentication/recovery email uses SMTP with secrets via the approved secret-delivery path; provider selection is not left OPEN as a Docs blocker (Decision D-122). Credentials themselves remain out of the repository.
 - MVP legal-entity initial registration requires only the Section 2.4 minimum fields; detailed jurisdiction-specific corporate/CEO checklists remain OPEN until an approved source is provided (Decision D-123).

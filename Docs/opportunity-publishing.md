@@ -37,7 +37,7 @@ Responsibilities:
 
 The organizer does not configure system-wide FX sources, formulas, aggregation, fallback, or rounding used for platform-fee conversion to `IRR`. Those remain admin-governed under `fx-rate-policy.md`.
 
-**Decision D-020 / D-051 — Organizer daily publication limit:** There is no hard-coded limit on how many times the same opportunity may be corrected and resubmitted after publication rejection. Instead, the Admin Panel configures a daily limit on how many opportunities an individual organizer may publish per calendar day (platform timezone). Each successful transition of an organizer-attributed opportunity into `Published` counts once toward that organizer’s limit for that day. When the configured daily limit is reached, the system bars further transitions of that organizer’s opportunities into `Published` until the next calendar day. System-created Automatic Extension remainder opportunities (Decision D-010) do not consume the organizer’s daily publication quota. **Decision D-051 documented default: 5 opportunities per platform calendar day** (Admin-overridable).
+**Decision D-020 / D-051 — Organizer daily publication limit:** There is no hard-coded limit on how many times the same opportunity may be corrected and resubmitted after publication rejection. Instead, the Admin Panel configures a daily limit on how many opportunities an individual organizer may publish per calendar day (platform timezone). Each successful transition of an organizer-attributed opportunity into `Published` counts once toward that organizer’s limit for that day. When the configured daily limit is reached, the system bars further transitions of that organizer’s opportunities into `Published` until the next calendar day. System-created Automatic Extension remainder opportunities (Decision D-010) do not consume the organizer’s daily publication quota. **Decision D-051 documented default: 5 opportunities per platform calendar day** (Admin-overridable). Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 **Decision D-024 — Organizer cancellation rights, penalties, and account lockout:**
 - **Pre-approval (`Draft`):** The organizer may freely edit or cancel the opportunity while it remains in `Draft` prior to publication approval, with **zero** negative penalty and no count toward the post-publication cancellation threshold.
@@ -93,6 +93,8 @@ Responsibilities:
 
 ## 2. State transitions
 
+System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without organizer penalty for the cancellation and without counting toward the self-cancel threshold.
+
 The complete list of states and paths is also documented in `state-machines.md`.
 
 If this file and `state-machines.md` differ, verify the behavior against the source document before implementation.
@@ -132,6 +134,8 @@ If this file and `state-machines.md` differ, verify the behavior against the sou
 
 ### `Published` to `Active`
 
+Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and suspended then cancelled under an organizer revocation (D-238).
+
 - **From:** `Published` (`منتشر`)
 - **To:** `Active` (`فعال`)
 - **Actor:** System
@@ -145,6 +149,8 @@ If this file and `state-machines.md` differ, verify the behavior against the sou
 - **Decision D-025:** **Not utilized.** The platform does not execute competition-time extensions. This transition must not be implemented as an active product path. Historical `Extended` labels in source material do not authorize bidding-deadline extensions. Automatic Extension remainder publication (Decisions D-008–D-010) is a separate post-allocation workflow, not this transition.
 
 ### `Active` to `Ended`
+
+Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners and is not allocated (D-243 item 3).
 
 - **From:** `Active` (`فعال`)
 - **To:** `Ended` (`پایان`)
@@ -263,7 +269,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 ### Fee conditions bound at publication (Decision D-155)
 
-**Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. A configuration version published later applies only to opportunities published after it. A remainder opportunity is a new publication and binds the conditions in force when it is created. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
+**Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. Exception (D-225, approved): an automatic remainder inherits the original fee conditions. A configuration version published later applies only to opportunities published after it. A remainder opportunity is a new publication and binds the conditions in force when it is created. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
 
 **Record without bound fee conditions.** Publication is refused when the fee conditions cannot be read, so an opportunity published under D-155 always carries them. A record published before this binding existed could have none. No such record is expected to exist, and the release check refuses a release when one does. The service refuses it all the same: it is not moved to `Active` at its start (the refusal is recorded once in its state history as `activation_refused:fee_conditions_not_bound`), its competition accepts no offer and runs no automatic bid (`FEE_CONDITIONS_NOT_BOUND`), and it is not listed in the marketplace. A competition that holds no offer ends as any competition without offers does. One that already held offers is held at its end (hold reason `fee_conditions_not_bound`): no allocation and no invoice are created, and nothing retries, because the conditions cannot be bound later. No fee conditions are invented or applied afterwards, and no new state is introduced. A competition of such a record that received no offer would end without a winner while its opportunity is still Published; the opportunity service refuses that outcome, and the event ends in the dead-letter queue. How such a record would be resolved is not defined: it must not exist, and the release check (`infra/scripts/marketplace-flyway-dev.sh`, from V8 on) stops a release that finds one.
 
@@ -272,7 +278,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 - **Currency:** only `IRR` is enabled in this phase (D-158).
 - **Platform day:** the daily publication limit (D-020) counts the `Asia/Tehran` calendar day (D-158). Timestamps are stored in UTC.
 - **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented).
-- **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders.
+- **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders. Amended by D-236 items 27 and 28 (approved): the approved projected schedule is kept.
 - **Outage:** after 900 seconds without a successful configuration synchronization, publication (a remainder included) and activation are refused until synchronization recovers (D-157). Active opportunities continue on their bound rules.
 - **Decision D-024:** Organizer **direct self-cancellation** remains available after publication (with or without valid offers); it is not blocked by an admin-only exception gate for organizer-initiated cancel. The reason must be recorded, participating actors notified immediately, and the organizer penalty / threshold rules applied.
 - Administrative cancellation (non-organizer) follows Decision D-075 / RBAC `opportunity:cancel` (day-one `super_admin` default; others need explicit grant) with exception/audit controls.
@@ -294,7 +300,7 @@ This path applies only to the system-created remainder opportunity under Automat
 - **Decision D-010 (2026-12-03):** Human publication approval is skipped for that remainder opportunity.
 - **Reason:** The organizer/admin already approved the Automatic Extension option and applicable parameters when the parent opportunity was published.
 - **Initial state:** The system creates the remainder opportunity directly in `Published`.
-- **Activation:** If a future competition start time is configured, the ordinary `Published` → `Active` transition applies when that start is reached. If the configured start is immediate or already reached, the system moves it to `Active` under the same scheduled-start rule. No separate `Scheduled` state identifier is introduced; `Published` covers the pre-activation period as elsewhere in this document and `state-machines.md`.
+- **Activation:** If a future competition start time is configured, the ordinary `Published` → `Active` transition applies when that start is reached. If the configured start is immediate or already reached, the system moves it to `Active` under the same scheduled-start rule. No separate `Scheduled` state identifier is introduced; `Published` covers the pre-activation period as elsewhere in this document and `state-machines.md`. For an automatic remainder, D-236 items 27 and 28 keep the approved schedule; what applies when that schedule has passed is open, and no activation may be assumed.
 - **Not permitted by this path:** Using Automatic Extension to bypass approval for an unrelated new opportunity, or repeating Automatic Extension beyond the one-time remainder-chain limit in Decision D-009.
 - **Audit:** Record the parent opportunity reference, Automatic Extension trigger, skipped human-approval reason, and resulting remainder opportunity identifier.
 
@@ -447,64 +453,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 
 #### D-236 — Competition operating hours: confirmed requirements
 
-- **Decision:**
-  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
-  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
-  3. Planned Maintenance occurs outside the permitted competition operating hours.
-- **Decision, operating window (OD-044 Part 1, 2026-12-26):**
-  4. The entire competition, from start to end, fits within the permitted operating window of a single `Asia/Tehran` calendar day.
-  5. Competitions do not extend into the following day.
-  6. The maximum competition duration respects both the existing duration limits and the configured daily operating window.
-  7. Start and end times are validated when the opportunity is created.
-  8. Clear validation errors are shown for an invalid schedule.
-  9. The same rules apply to auctions, tenders and automatic remainder competitions.
-  10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
-- **Decision, competition calendar (OD-044 Part 2, 2026-12-26):**
-  11. Competition operating hours are set independently for each day of the week.
-  12. Competitions can be disabled on individual weekdays.
-  13. Official holidays and custom closure dates are configurable using the Persian calendar.
-  14. Exceptional operating hours are configurable for specific dates.
-  15. Only the Super Admin has authority to configure them.
-  16. Configuration changes need no code change or redeployment.
-  17. All configuration changes are recorded in the Audit Log.
-  18. Competition closures do not disable unrelated platform activities.
-- **Revision, operating hours exception (OD-044, 2026-12-26):**
-  19. The configured competition operating hours are the default scheduling rule, not an absolute prohibition. Items 4 to 10 are read with this item.
-  20. An authorized Admin opportunity approver or the Super Admin may explicitly approve, through the Admin Panel, a competition outside the configured operating hours.
-  21. Before that approval the Admin Panel clearly displays the requested competition schedule and its deviation from the configured operating window.
-- **Decision, remainder scheduling approval (OD-044 Part 3, 2026-12-26):**
-  22. Approval of an opportunity accounts for both the original competition and its potential automatic remainder competition.
-  23. When Automatic Extension is enabled, the Admin Panel displays the projected start and end of the remainder competition, including any deviation from the configured operating hours.
-  24. The authorized approver's initial approval covers both schedules and their applicable operating-hour exceptions.
-  25. A remainder competition within the initially approved schedule and exception scope needs no additional administrative approval.
-  26. An approved remainder schedule is not moved into standard operating hours merely because it falls outside them. Maintenance, delivery schedule and other approved business constraints are preserved.
-- **Final approval of Part 3 (OD-044, 2026-12-26):**
-  27. The initial administrative approval covers both competition schedules, including explicitly approved operating-hour exceptions, and both projected schedules and their deviations are displayed (confirms items 22 to 25).
-  28. The approved schedules are preserved: no automatic rescheduling and no additional approval for the remainder competition.
-  29. Existing Maintenance, delivery schedule and other business constraints remain enforceable.
-  30. The approval and the exception scope are recorded in the Audit Log.
-- **Decision, changes of the operating hours (OD-044 Part 4, 2026-12-26):**
-  31. New operating hours apply to drafts, pending approvals and new opportunities.
-  32. Approved but unpublished opportunities are revalidated when their schedules conflict with the new configuration.
-  33. Published opportunities, active competitions and previously approved automatic remainder schedules are preserved.
-  34. Affected opportunities are shown to the Super Admin before a configuration change is saved.
-  35. A change of operating hours never automatically cancels, stops or reschedules a published opportunity.
-  36. Authorized scheduling exceptions are preserved; a changed schedule of an unpublished opportunity requires renewed approval.
-  37. Configuration versions and opportunity-specific exception records are retained.
-  38. Previous and new settings, effective dates and operator identity are audited.
-  39. Maintenance is planned around all previously approved competition schedules, including exceptions.
-- **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
-  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
-  41. The Super Admin specifies the expected Maintenance start and end times.
-  42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
-  43. Planned disruptive Maintenance is blocked when conflicts exist.
-  44. The earliest conflict-free Maintenance window is suggested.
-  45. Conflicts are revalidated immediately before activation.
-  46. Commercial deadlines are never shortened or extended automatically.
-  47. All checks, conflicts and actions are recorded in the Audit Log.
-  48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens when the approved remainder schedule can no longer be met because allocation closes too late (D-158) or an enforceable constraint forbids it; the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
-- **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
+The full text is in `competition-rules.md` and the Decision Log; it applies to this document where it concerns it.
 
 #### D-238 — Organizer identity verification revocation
 

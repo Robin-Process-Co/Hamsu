@@ -230,6 +230,8 @@ UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national I
 
 ### 2.1B `passport_document`
 
+Approved addition (D-221 item 1, not yet implemented): the passport expiry date is recorded.
+
 Non-Iranian (and renewal) passport evidence; stable person remains `user_account_id`.
 
 - `passport_document_id` UUID PK
@@ -649,6 +651,8 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 
 ### 3.1 `opportunity`
 
+Approved rule (D-235, not yet implemented): quantity total and minimum are exact multiples of the quantity step.
+
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
 - `state` TEXT NOT NULL
@@ -689,6 +693,8 @@ Indexes: `(organizer_party_id, state)`; `(state, start_time)`; `(state, end_time
 Indexes: `(opportunity_id, decided_at)`.
 
 ### 3.3 `opportunity_cancellation`
+
+Approved (TD-019, TD-023, D-238, D-241; not yet implemented): the cancellation cause is recorded, including platform causes.
 
 - `cancellation_id` UUID PK
 - `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
@@ -748,7 +754,7 @@ Indexes: `(opportunity_id, occurred_at)`.
 
 ### 3.6 `organizer_publication_day` (D-145)
 
-Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010).
+Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010). Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 - `organizer_party_id` UUID NOT NULL
 - `platform_day` DATE NOT NULL (platform calendar day, `Asia/Tehran`)

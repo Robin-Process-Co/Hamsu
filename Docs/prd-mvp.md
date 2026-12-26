@@ -105,7 +105,7 @@ In the MVP, with passport or foreign company documents reviewed manually in the 
 
 - **`participant`:** Submits and revises eligible offers, views permitted rankings and personal records, and completes applicable post-selection obligations.
 - **`organizer`:** Creates an opportunity, defines permitted initial terms, submits it for approval, and monitors its progress and authorized reports.
-- **`system`:** Executes scheduled transitions, permitted extensions, scoring, ranking, allocation, winner determination, and reserve processing.
+- **`system`:** Executes scheduled transitions, permitted extensions, scoring, ranking, allocation, winner determination, and reserve processing. (No competition-time extensions: D-025, D-242, D-243.)
 
 One actor cannot act as both organizer and participant in the same opportunity.
 
@@ -144,7 +144,7 @@ Where applicable, it also defines:
 - Minimum acceptable aggregate quantity.
 - Winner-count ceiling and any full-quantity condition.
 - Withdrawal window.
-- Extension mechanism and cap.
+- Extension mechanism and cap. (No competition-time extensions: D-025, D-242, D-243.)
 - Opportunity transaction currency (Decision D-016); platform fees settle in `IRR` via system-wide FX governance.
 
 Organizer-controlled values remain within the approved administrative policy ranges. Material terms must be visible before an offer is submitted.
@@ -230,9 +230,9 @@ Any earlier PRD-local equation text is withdrawn as an ownership claim and must 
 
 ### 8.1 End and extension
 
-Competition end follows the preannounced extension policy. An ad hoc extension after the end or allocation announcement is not established by this PRD.
+Competition end follows the preannounced extension policy. An ad hoc extension after the end or allocation announcement is not established by this PRD. (No competition-time extensions: D-025, D-242, D-243.)
 
-The system starts allocation processing after the actual end, including permitted extensions, and applies the valid-offer and allocation conditions.
+The system starts allocation processing after the actual end, including permitted extensions, and applies the valid-offer and allocation conditions. (No competition-time extensions: D-025, D-242, D-243.)
 
 The baseline's automatic-allocation wording does not make every closure a successful or final allocation.
 

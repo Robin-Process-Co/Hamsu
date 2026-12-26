@@ -200,7 +200,7 @@ Related documents: [opportunity-publishing.md](opportunity-publishing.md) and [s
 
 ### Competition Deadline / Actual Competition End
 
-The time at which competition closes, taking account of any permitted extensions.
+The time at which competition closes, taking account of any permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 The actual end may differ from the originally announced deadline. It is distinct from completion of allocation, commitments, invoicing, fee collection, or contract tracking.
 
@@ -370,7 +370,7 @@ Decision D-235 extends the step to the total quantity, the minimum offer quantit
 
 The increment used for the absolute quantity grid under the competition rules.
 
-Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`.
+Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`. D-235 (approved) adds that `Qmin`, the total and allocations are multiples of the step.
 
 Under Decision D-013, quantity and price both follow a uniform absolute step-grid adherence policy.
 

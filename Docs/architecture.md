@@ -751,7 +751,7 @@ The source does not establish a unique-ID type or a PostgreSQL transaction-log o
 
 ### 14.2 FX boundary
 
-The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions.
+The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 Validity, aggregation, fallback, rounding, and correction rules remain owned by `fx-rate-policy.md`. An absent valid rate does not authorize silently substituting a later rate or bypassing the financial-finalization hold.
 

@@ -665,7 +665,7 @@ Carried out by the owner in the owner's own session. What it covers and where th
 
 1. Identify channel (email/SMS/in-app pipeline) and provider errors.
 2. Confirm retry policy: exponential backoff, max **5** attempts, **24h** TTL, then **failed** without changing business state (D-077 / D-094).
-3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097).
+3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097). Amended by D-206 item 3 and D-230 items 2 and 3 (approved, not yet implemented): those govern the SMS channel and the language.
 4. Inspect notification-service queues/DLQs (D-065); replay only via **admin-triggered idempotent** replay where applicable (D-062).
 5. Restore provider credentials/connectivity; flush poison messages via DLQ runbook.
 6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
@@ -855,6 +855,8 @@ A new queue records purpose, producer, consumer, event contract, class, retentio
 Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
 
 #### D-204 — Platform Maintenance Mode
+
+**Replaced in part:** the open start-time question is decided by D-227; the choice of window in item 6 is replaced, for disruptive Maintenance, by D-236 items 40 to 48.
 
 - **Decision:**
   1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
