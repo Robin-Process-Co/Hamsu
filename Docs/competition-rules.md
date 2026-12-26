@@ -79,6 +79,8 @@ The opportunity is not converted into a divisible opportunity merely because a p
 
 ### 2.4 Divisible Opportunity
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners, never a divided offer.
+
 A divisible opportunity may be allocated across multiple participants under the announced allocation constraints.
 
 Divisibility does not authorize arbitrary partial allocations, unrestricted winner counts, or allocation below the minimum acceptable total.
@@ -119,6 +121,8 @@ The following opportunity settings become locked after publication:
 Selecting an approved FX policy for an opportunity is distinct from modifying that policy's sources, calculation method, or governance.
 
 ### 3.3 Divisible-allocation condition locks (Decision D-069)
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The minimum allocation quantity is the minimum permitted offer quantity.
 
 For a divisible opportunity, the following announced allocation conditions are mutable published opportunity parameters and **lock when the opportunity enters `Active`** (competition start), under Decision D-069:
 
@@ -637,8 +641,8 @@ Accepted and rejected amendments affect these tie-breaking values as specified i
 The following conditions must remain separate:
 
 - Organizer-defined minimum quantity for an offer or allocation.
-- Participant-defined minimum acceptable partial allocation.
-- Participant all-or-nothing acceptance.
+- Participant-defined minimum acceptable partial allocation. (Obsolete: D-245.)
+- Participant all-or-nothing acceptance. (Mandatory for every offer: D-245.)
 - Minimum acceptable total allocation for the opportunity.
 - Maximum number of winners.
 - Full-quantity completion condition.
@@ -649,6 +653,8 @@ Where the source uses “minimum offer or allocation quantity,” the configured
 
 ### 12.2 Participant Acceptance
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
+
 In a divisible opportunity, the participant specifies either its minimum acceptable allocated quantity or an all-or-nothing condition for its proposed quantity.
 
 An allocation must respect that acceptance condition.
@@ -656,6 +662,8 @@ An allocation must respect that acceptance condition.
 Participant all-or-nothing acceptance is distinct from an indivisible opportunity.
 
 ### 12.3 Feasibility
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
 
 An allocation combination must respect the applicable:
 
@@ -691,6 +699,8 @@ Allocation begins conditionally after competition ends, subject to valid offers 
 Closing the competition does not automatically finalize every selected offer.
 
 ### 13.2 Ranked Allocation and Unallocated Remainder
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
 
 Decision D-235 (approved, not yet implemented): partial and reserve allocations must be exact multiples of the quantity step (Section 5.5A).
 
@@ -777,6 +787,8 @@ Default deadlines are set by D-038.
 
 ### 14.3 Reserve Replacement
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
+
 Reserve status does not guarantee allocation.
 
 Replacement must preserve the announced competition conditions, participant acceptance requirements, and applicable fixed-rate treatment.
@@ -786,6 +798,8 @@ A reserve invitation is distinct from reserve acceptance and finalized allocatio
 **Decision D-039:** Reserve invitation is a **global** automatic successive policy. After provisional reservation release/expiry, the system immediately invites the next eligible highest-ranked backup without manual intervention. Decision D-007’s per-opportunity mode selection and blocked-until-configured default are superseded for MVP.
 
 ### 14.4 Exhausted Reserves
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
 If reserves are rejected, invalid, or expired, independent eligible allocations may continue only where the applicable minimum total remains satisfied.
 
@@ -1205,9 +1219,24 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 
 #### D-244 — Quantity threshold alignment
 
+Amended by D-245: the participant minimum acceptable quantity is obsolete for new terms.
+
 - **Decision:**
   1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step.
   2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
   3. The frontend and the backend both enforce the rule.
   4. Historical records and existing contracts are preserved.
 - **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
+
+#### D-245 — Mandatory full-offer allocation
+
+- **Decision:**
+  1. Opportunity divisibility means allowing multiple winners, not dividing an individual participant's offered quantity.
+  2. Every winning offer is allocated its exact offered quantity. Partial allocation of an individual offer is prohibited.
+  3. When the remaining quantity cannot satisfy an offer in full, that offer is skipped and the next eligible offer is evaluated under the approved ranking rules.
+  4. Minimum allocation quantity means the minimum permitted offer quantity.
+  5. All-or-Nothing is mandatory for every offer. The separate participant Minimum Acceptable Quantity and the optional All-or-Nothing control are obsolete.
+  6. The same full-offer rule applies to reserve allocation.
+  7. Existing ranking, pricing, quantity-step and opportunity-level allocation requirements are preserved.
+  8. Historical allocations and existing contracts are not modified.
+- **Open:** how published or running opportunities, and offers already made under partial-acceptance terms, are treated. No rule is to be assumed.

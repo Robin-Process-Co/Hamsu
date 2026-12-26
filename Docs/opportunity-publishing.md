@@ -285,6 +285,8 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 ### Partial allocation and Automatic Extension
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** "Partial allocation" below means only that part of the opportunity quantity remains unallocated.
+
 - If the minimum total is met but the full quantity is unavailable, allocate accepted quantities by descending rank under `competition-rules.md` Sections 13.2–13.3 (Decision D-008). Do not use multi-combination reordering.
 - When creating the opportunity, the organizer may enable Automatic Extension (`تمدید خودکار`) for remaining quantity.
 - If remaining quantity is not taken by subsequent eligible participants or reserves and Automatic Extension is enabled, the system automatically publishes one new opportunity exclusively for that remaining quantity under Decisions D-008, D-009, and D-010 / `competition-rules.md` Section 13.5. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain.
@@ -489,8 +491,8 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
 #### D-244 — Quantity threshold alignment
 
 - **Decision:**
-  1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step.
+  1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step. (D-245 makes the participant quantity condition obsolete for new terms.)
   2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
   3. The frontend and the backend both enforce the rule.
   4. Historical records and existing contracts are preserved.
-- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
+- **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed. The first of these no longer arises (D-245).

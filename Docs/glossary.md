@@ -178,6 +178,8 @@ Related document: [competition-rules.md](competition-rules.md).
 
 ### Divisible Opportunity
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners.
+
 An opportunity whose quantity may be distributed across multiple allocations, subject to the announced ranking, quantity, and winner-count constraints.
 
 Divisibility does not mean that every partial allocation is acceptable or that the entire quantity must always be allocated.
@@ -390,6 +392,8 @@ Related document: [competition-rules.md](competition-rules.md) Section 5.5A.
 
 ### Participant's Minimum Acceptable Allocation
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
+
 The smallest partial quantity a participant is willing to accept, where that acceptance condition is supported by the approved opportunity model.
 
 This describes participant acceptance rather than an opportunity-wide success threshold. It must not automatically be merged with the organizer's minimum offer or allocation quantity.
@@ -397,6 +401,8 @@ This describes participant acceptance rather than an opportunity-wide success th
 The supported input, requiredness, and allocation effect must be established in [competition-rules.md](competition-rules.md).
 
 ### All-or-Nothing Acceptance
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 An offer-level condition under which the participant accepts the full offered quantity rather than a smaller partial allocation.
 

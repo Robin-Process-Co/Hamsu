@@ -683,6 +683,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Divisible/sequential allocation does not use multi-combination ranking tie-breaks. The first-ranked participant always receives their permitted share first; remaining allocations proceed deterministically by descending rank. If quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity, the system checks whether the organizer enabled Automatic Extension (`تمدید خودکار`) when creating the opportunity. If enabled, the system automatically extends the opportunity for the remaining quantity. If not enabled, the remaining quantity closes under standard remainder rules.
 - **Amendment (2026-12-26, OD-043):** partial and reserve allocations must be exact multiples of the quantity step, and the remaining quantity comes from actual allocations (D-235).
 - **Affected documents:** `competition-rules.md` Sections 13.2–13.5; `opportunity-publishing.md` partial-allocation rules; `prd-mvp.md` Section 8; `glossary.md`; `state-machines.md` Section 4.11; `admin-panel.md` competition parameters; `implementation-readiness.md` IR-04; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the first-ranked participant receives its full offered quantity or is skipped; no offer is divided. No multi-combination reordering stands (D-245).
 - **Effect:** Rejects combination-search reordering. Defines the Automatic Extension option and remainder trigger. Operational publication shape is completed by Decision D-009.
 
 ### D-009 — Automatic Extension publishes one new remainder opportunity
@@ -723,6 +724,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity. Valid quantities are `Qmin + n × quantity_step` for integers `n ≥ 0`, and must satisfy `0 < Q ≤ Qcap` and `Q ≥ Qmin`. `Qmin` itself is valid (`n = 0`).
 - **Amendment (2026-12-26, OD-043):** total quantity, minimum offer quantity, minimum allocation per winner and final allocations must also be exact multiples of the quantity step (D-235).
 - **Affected documents:** `competition-rules.md` Sections 4.3, 5.3, and 5.5A; `glossary.md` Quantity Step and Minimum Offer Quantity; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the quantity grid is unchanged; the minimum offer quantity is also the minimum allocation quantity (D-245).
 - **Effect:** Makes quantity-step offer validation executable. Does not invent numeric defaults for `Qmin` or `quantity_step`.
 - **Note:** An earlier approving message ended at the word “Initial.” Decision D-013 confirms the uniform step policy for both dimensions and closes that incomplete fragment without adding further initial-quantity rules beyond D-012.
 
@@ -734,6 +736,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Price and quantity validations must follow consistent absolute step-grid rules. Price uses the absolute grid from the base price (Decision D-011). Quantity uses the absolute grid anchored at `Qmin` plus multiples of `quantity_step` (Decision D-012). Both dimensions must adhere to their grids for initial offers and permitted amendments.
 - **Amendment (2026-12-26, OD-043):** the quantity step applies across the whole opportunity lifecycle, not only to offers and amendments (D-235).
 - **Affected documents:** `competition-rules.md` Sections 5.3, 5.5, and 5.5A; `glossary.md` Price Step and Quantity Step; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the grid policy is unchanged; allocations equal offered quantities (D-245).
 - **Effect:** States the unified step-adherence policy explicitly. Does not change the D-011 or D-012 formulas.
 
 ### D-014 — Exclusive competition closing boundary
@@ -3096,6 +3099,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-044 Part 3):** publication of the remainder stays automatic within the schedule and exception scope approved with the parent (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
 - **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); what happens to one that does not fit the approved scope is open.
+- **Amendment (2026-12-26, OD-048 Part 2):** reserve and remainder processing allocate whole offers only (D-245); the removed minimum-total and full-completion conditions of a remainder stand.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
 ### D-204 — Platform Maintenance Mode
@@ -3389,6 +3393,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
 - **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** minimum offer quantity and minimum allocation per winner are one value; a remainder that no whole offer fits is handled as before (D-245).
 - **Effect:** Approves policy. Implements and activates nothing.
 
 ### D-225 — Fee conditions of an automatic remainder
@@ -3534,6 +3539,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
+- **Amendment (2026-12-26, OD-048 Part 2):** partial allocation of an offer is prohibited; final allocations equal offered quantities (D-245).
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
 
 ### D-236 — Competition operating hours: confirmed requirements
@@ -3745,4 +3751,23 @@ This section records explicit product-owner decisions that amend documentation a
   4. Historical records and existing contracts are preserved.
 - **Open:** a partial allocation below the minimum offer quantity where no minimum per winner is set, and existing opportunities incompatible with the step (D-235). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the separate participant minimum acceptable quantity is obsolete for new terms; the rule for the minimum total allocation stands (D-245).
 - **Effect:** Completes D-235 for these two quantities. Nothing is implemented or activated.
+
+### D-245 — Mandatory full-offer allocation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 2, Option 2)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 2: Mandatory Full-Offer Allocation")
+- **Decision:**
+  1. Opportunity divisibility means allowing multiple winners, not dividing an individual participant's offered quantity.
+  2. Every winning offer is allocated its exact offered quantity. Partial allocation of an individual offer is prohibited.
+  3. When the remaining quantity cannot satisfy an offer in full, that offer is skipped and the next eligible offer is evaluated under the approved ranking rules.
+  4. Minimum allocation quantity means the minimum permitted offer quantity.
+  5. All-or-Nothing is mandatory for every offer. The separate participant Minimum Acceptable Quantity and the optional All-or-Nothing control are obsolete.
+  6. The same full-offer rule applies to reserve allocation.
+  7. Existing ranking, pricing, quantity-step and opportunity-level allocation requirements are preserved.
+  8. Historical allocations and existing contracts are not modified.
+- **Open:** how published or running opportunities, and offers already made under partial-acceptance terms, are treated. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `glossary.md`; `prd-mvp.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Supersedes the partial-allocation parts of D-008, D-012, D-013, D-203, D-224, D-235 and D-244 as stated in their amendments. Nothing is implemented or activated.

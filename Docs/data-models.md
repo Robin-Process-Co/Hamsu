@@ -971,7 +971,7 @@ Storage only, as in §3.4.
 
 **`offer_version` holds accepted versions only.** `accepted` stays and is always `TRUE`. A rejected submission is never an offer version: it takes no `version_no` and no `registration_number`, and cannot become the current version (`competition-rules.md` §5.6). Rejections are kept in `offer_submission_rejection` below.
 
-**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set.
+**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set. Obsolete for new terms under D-245 (approved, not yet implemented): every offer is all-or-nothing and no minimum acceptable quantity is collected; existing rows are preserved.
 
 **Added to `offer`:** `exit_reason` TEXT NULL, `exited_at` TIMESTAMPTZ NULL, `exited_by_actor_id` TEXT NULL — withdrawal or exceptional invalidation evidence (§15, §17).
 
