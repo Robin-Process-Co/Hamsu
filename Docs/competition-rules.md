@@ -79,7 +79,7 @@ The opportunity is not converted into a divisible opportunity merely because a p
 
 ### 2.4 Divisible Opportunity
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners, never a divided offer.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners, never a divided offer.
 
 A divisible opportunity may be allocated across multiple participants under the announced allocation constraints.
 
@@ -122,7 +122,7 @@ Selecting an approved FX policy for an opportunity is distinct from modifying th
 
 ### 3.3 Divisible-allocation condition locks (Decision D-069)
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The minimum allocation quantity is the minimum permitted offer quantity.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The minimum allocation quantity is the minimum permitted offer quantity.
 
 For a divisible opportunity, the following announced allocation conditions are mutable published opportunity parameters and **lock when the opportunity enters `Active`** (competition start), under Decision D-069:
 
@@ -296,7 +296,7 @@ Quantity grid validation is defined in Section 5.5A under Decision D-012 and is 
 
 ### 5.5A Quantity Step Validation — Absolute Grid from Minimum Offer Quantity
 
-**Decision D-235 (2026-12-26, approved, not yet implemented):** total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations, including partial and reserve allocations, must be exact multiples of `quantity_step`. Remaining quantities are calculated from actual allocations, nothing is rounded automatically, both frontend and backend validate (including automatic remainder publication), and existing contracts and historical allocations are not changed. Incompatible existing opportunities are reported for resolution.
+**Decision D-235 (2026-12-26, approved; implemented on main with PR #91, not deployed):** total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations, including partial and reserve allocations, must be exact multiples of `quantity_step`. Remaining quantities are calculated from actual allocations, nothing is rounded automatically, both frontend and backend validate (including automatic remainder publication), and existing contracts and historical allocations are not changed. Incompatible existing opportunities are reported for resolution.
 
 **Decision D-012 (2026-12-03):** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity.
 
@@ -310,7 +310,7 @@ A valid offered quantity `Q` must satisfy all of:
 - `Q ≥ Qmin`
 - `Q = Qmin + n × quantity_step` for an integer `n ≥ 0`
 
-**Amended by D-235 (approved, not yet implemented):** `Qmin` must itself be an exact multiple of `quantity_step`. Therefore `Qmin` itself is a valid grid point (`n = 0`), and larger valid quantities are exact positive multiples of `quantity_step` above `Qmin`, never exceeding `Qcap`.
+**Amended by D-235 (approved; implemented on main with PR #91, not deployed):** `Qmin` must itself be an exact multiple of `quantity_step`. Therefore `Qmin` itself is a valid grid point (`n = 0`), and larger valid quantities are exact positive multiples of `quantity_step` above `Qmin`, never exceeding `Qcap`.
 
 Quantities that are not on this grid, or that violate `0 < Q ≤ Qcap` or `Q ≥ Qmin`, are rejected before scoring. Automatic bidding must not change quantity; any quantity present on an automatically revised offer must remain the participant's unchanged valid quantity and therefore must already satisfy this grid.
 
@@ -653,7 +653,7 @@ Where the source uses “minimum offer or allocation quantity,” the configured
 
 ### 12.2 Participant Acceptance
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
 
 In a divisible opportunity, the participant specifies either its minimum acceptable allocated quantity or an all-or-nothing condition for its proposed quantity.
 
@@ -663,7 +663,7 @@ Participant all-or-nothing acceptance is distinct from an indivisible opportunit
 
 ### 12.3 Feasibility
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** The participant minimum acceptable quantity and the optional all-or-nothing choice below are obsolete; every offer is all-or-nothing.
 
 An allocation combination must respect the applicable:
 
@@ -700,9 +700,9 @@ Closing the competition does not automatically finalize every selected offer.
 
 ### 13.2 Ranked Allocation and Unallocated Remainder
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** An offer that does not fit the remaining quantity is skipped and the next ranked offer is evaluated; higher-ranked grants are never reordered.
 
-Decision D-235 (approved, not yet implemented): every allocation, including a reserve, must be an exact multiple of the quantity step (Section 5.5A).
+Decision D-235 (approved; implemented on main with PR #91, not deployed): every allocation, including a reserve, must be an exact multiple of the quantity step (Section 5.5A).
 
 **Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants. Under D-245 that share is the full offered quantity.
 
@@ -787,7 +787,7 @@ Default deadlines are set by D-038.
 
 ### 14.3 Reserve Replacement
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
 Reserve status does not guarantee allocation.
 
@@ -799,7 +799,7 @@ A reserve invitation is distinct from reserve acceptance and finalized allocatio
 
 ### 14.4 Exhausted Reserves
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** This applies to reserve allocation.
 
 If reserves are rejected, invalid, or expired, independent eligible allocations may continue only where the applicable minimum total remains satisfied.
 
@@ -1082,7 +1082,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
 
 #### D-229 — Commercial activity during passport expiry or identity revocation
 
@@ -1144,7 +1144,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
+- **Open:** what a review may decide about the unsigned contract; how a remainder waiting for this review relates to its approved schedule (D-236).
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 
 
@@ -1162,7 +1162,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Open:** no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251; the final fate of a signing deadline paused without a freeze depends on what the review may decide (D-240).
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-236 — Competition operating hours: confirmed requirements
@@ -1290,3 +1290,64 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
 - **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
+
+#### D-251 — Winner fee payment deadline
+
+- **Decision:**
+  1. The affected winner’s fee payment deadline is paused during the organizer’s identity restriction.
+  2. If the countdown has not started, it does not start until valid identity clearance and authorized continuation.
+  3. The exact remaining time is preserved and resumed without reset.
+  4. The winner is not penalized for delays caused by the organizer’s restriction.
+  5. Existing payments and valid financial records are preserved.
+  6. Unrelated debts and financial obligations are unaffected.
+  7. The winner is notified and every deadline transition is audited.
+- **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
+- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
+
+#### D-252 — Late organizer identity clearance
+
+- **Decision:**
+  1. An expired organizer signature deadline is not extended or reset after identity clearance.
+  2. The unsigned contract is referred to authorized review and is not cancelled automatically.
+  3. The organizer is not penalized solely for ordinary passport expiry; revocation-related consequences follow the cause and the authorized review outcome.
+  4. Affected winners are not penalized and existing valid contracts are preserved.
+  5. Affected parties are notified; decision, reason and outcome are audited.
+
+#### D-254 — Deadline closure after competition cancellation
+
+- **Decision:**
+  1. Paused deadlines directly associated with a cancelled competition that no longer have a valid purpose are closed and are not reactivated.
+  2. Affected participants are not penalized.
+  3. Existing valid contracts and independent financial obligations are preserved.
+  4. Deadline history is preserved, cancellation reasons are audited and affected users are notified.
+  5. Organizer consequences follow previously approved policies.
+
+#### D-255 — Competition resumption permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused for competition resumption; Super Admin authority is preserved.
+  2. Valid identity clearance is required, and resumption is permitted only before the original competition end time.
+  3. Existing approval-count and conflict-of-interest rules are enforced.
+  4. Approver, decision, reason and timestamp are audited.
+  5. Identity clearance never resumes a competition automatically.
+  6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
+
+#### D-256 — Offer validity after competition resumption
+
+- **Decision:**
+  1. All valid offers submitted before the freeze are preserved and included in the ranking after authorized resumption.
+  2. New offers and offer improvements follow the existing competition rules.
+  3. The original competition end time is not extended.
+  4. If the competition is permanently cancelled, no winners are determined from preserved offers.
+  5. All offer and competition history is preserved, including for cancelled competitions.
+  6. Independent participant eligibility restrictions continue to apply.
+
+#### D-257 — Immediate quantity-step validation
+
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.

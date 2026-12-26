@@ -4,7 +4,7 @@ Identity restrictions on signing, published opportunities and active competition
 
 Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
 
-Decision D-241 (approved, not yet implemented): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence.
+Decision D-241 (approved, not yet implemented): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 
 ## Source and scope
 
@@ -285,14 +285,14 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 ### Partial allocation and Automatic Extension
 
-**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** "Partial allocation" below means only that part of the opportunity quantity remains unallocated.
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** "Partial allocation" below means only that part of the opportunity quantity remains unallocated.
 
 - If the minimum total is met but the full quantity is unavailable, allocate accepted quantities by descending rank under `competition-rules.md` Sections 13.2–13.3 (Decision D-008). Do not use multi-combination reordering.
 - When creating the opportunity, the organizer may enable Automatic Extension (`تمدید خودکار`) for remaining quantity.
 - If remaining quantity is not taken by subsequent eligible participants or reserves and Automatic Extension is enabled, the system automatically publishes one new opportunity exclusively for that remaining quantity under Decisions D-008, D-009, and D-010 / `competition-rules.md` Section 13.5. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain.
 - Actor for that publication: System.
 - If Automatic Extension is not enabled, the remaining quantity closes under the standard remainder rules in that section.
-- A remainder opportunity inherits the parent's quantity rules, so it is published only when a valid offer on it is possible. When the remaining quantity is smaller than the inherited minimum offer quantity or minimum quantity for one allocation, or is not on the inherited quantity grid, no remainder opportunity is published: the remaining quantity closes as it does without Automatic Extension, and the reason is recorded in the parent's state history (`remainder_not_published:…`). As implemented; no inherited value is changed to make the remainder fit. Under Decision D-203 the remainder does not inherit the minimum total or full completion; until that is implemented the current code still withholds a remainder below the inherited minimum total. Decision D-235 (approved, not yet implemented) requires all quantities and allocations to be exact multiples of the step; incompatible existing opportunities are reported for resolution.
+- A remainder opportunity inherits the parent's quantity rules, so it is published only when a valid offer on it is possible. When the remaining quantity is smaller than the inherited minimum offer quantity or minimum quantity for one allocation, or is not on the inherited quantity grid, no remainder opportunity is published: the remaining quantity closes as it does without Automatic Extension, and the reason is recorded in the parent's state history (`remainder_not_published:…`). As implemented; no inherited value is changed to make the remainder fit. Under Decision D-203 the remainder does not inherit the minimum total or full completion; until that is implemented the current code still withholds a remainder below the inherited minimum total. Decision D-235 (approved; implemented on main with PR #91, not deployed) requires all quantities and allocations to be exact multiples of the step; incompatible existing opportunities are reported for resolution.
 - Publication of the remainder opportunity does not rewrite locked selected allocations on the parent opportunity.
 
 ### Automatic Extension remainder publication path (Decision D-010)
@@ -486,7 +486,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
-- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Open:** none; the publication day is decided by D-253.
 
 #### D-244 — Quantity threshold alignment
 
@@ -509,3 +509,20 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
 - **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
 - **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
+
+#### D-253 — Publication quota restoration within the publication day
+
+- **Decision:**
+  1. Eligible publication quota is restored only within the original publication day, in Asia/Tehran.
+  2. If that day has ended, the quota is neither restored nor carried forward, and no additional allowance is granted on later days.
+  3. Approved restoration eligibility, penalty exemptions and audit requirements are preserved.
+  4. Duplicate restoration is prevented.
+
+#### D-257 — Immediate quantity-step validation
+
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.
