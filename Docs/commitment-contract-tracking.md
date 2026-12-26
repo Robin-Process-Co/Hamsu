@@ -257,3 +257,23 @@ This reproduction does not claim cover-to-cover primary-source verification, a n
   5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
   6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
 - **Open:** what the review may decide (as for D-240).
+
+#### D-269 — Both parties miss the signature deadline
+
+- **Decision:**
+  1. Organizer and winner responsibility is assessed independently.
+  2. Existing approved consequences apply to each party only for its own established fault.
+  3. Neither party is exempt solely because the other also failed to sign.
+  4. Both responsibilities are resolved in the same authorized administrative review.
+  5. No reserve is activated until the review is resolved.
+  6. Protections against penalties caused by identity restrictions or platform failures are preserved.
+  7. Affected parties are notified and the outcome is audited.
+
+#### D-270 — Response deadlines during an organizer identity restriction
+
+- **Decision:**
+  1. The response deadlines of affected winners and already-invited reserves are paused during an organizer identity restriction.
+  2. Winners and already-invited reserves may voluntarily confirm or decline their proposed allocations during the pause.
+  3. A confirmation bypasses no organizer identity restriction and restarts no paused commercial deadline.
+  4. No new reserve is invited while the organizer remains restricted.
+  5. Exact remaining deadline durations, existing participant protections and audit history are preserved.

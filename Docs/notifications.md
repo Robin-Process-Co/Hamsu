@@ -10,6 +10,8 @@ Decisions D-258 to D-260 (approved, not yet implemented): release outcomes, orga
 
 Decision D-264 (approved, not yet implemented): the organizer is notified when a remainder is not published because its schedule is no longer feasible.
 
+Decisions D-269 and D-270 (approved, not yet implemented): review outcomes and response deadline pauses are notified.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the notification provisions on page 7 and the notice-and-appeal provisions on page 6.

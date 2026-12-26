@@ -253,7 +253,7 @@ If the required minimum cannot be met, the opportunity closes without a binding 
 
 Initial selection is conditional, with capacity reserved while the required response and signature steps are completed.
 
-The commitment owner governs response/signature expiry and release. The next eligible reserve is invited through the required review and approval process. Replacement does not alter competition conditions or the fixed opportunity FX rate.
+The commitment owner governs response/signature expiry and release. The next eligible reserve is invited automatically (D-039, with the limits of D-248, D-259, D-260 and D-270). Replacement does not alter competition conditions or the fixed opportunity FX rate.
 
 If reserves are exhausted, remaining independent allocations may continue only where the aggregate and other locked conditions still hold. Otherwise the affected amount closes without a winner.
 

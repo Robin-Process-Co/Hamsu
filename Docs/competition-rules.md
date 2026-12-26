@@ -1218,7 +1218,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** how item 15 relates to the independent approval of governed configuration; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 
 #### D-244 — Quantity threshold alignment
@@ -1284,7 +1284,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The countdown resumes only after valid identity clearance and authorized continuation.
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
-- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (if confirming is allowed during the pause, which TD-031 keeps open). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (confirming during the pause is allowed, D-270). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 
 #### D-250 — Organizer signature deadline
 
@@ -1411,7 +1411,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   - Where winner and organizer both miss the same signature deadline, no reserve is invited until the review is resolved (D-259 item 4).
   - Notices to a winner under D-259 and D-260 name neither the organizer nor the identity problem.
   - A contract is new for D-259 item 6 when the winner confirms after the organizer deadline is activated.
-- **Open:** what happens to a winner who also missed the signature deadline; whether D-260 pauses an already invited reserve’s response deadline; whether a winner may confirm or decline during the pause; how a remainder waiting for a D-259 review relates to its schedule. No rule is to be assumed.
+- **Open:** how a remainder waiting for a D-259 review relates to its schedule; the winner who also missed is decided by D-269, the invited reserve and confirming or declining by D-270. No rule is to be assumed.
 
 #### D-262 — Default competition operating hours
 
@@ -1445,7 +1445,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
 #### TD-032 (with D-262 to D-264)
 
 - **Technical determination TD-032 (MasterAgent):**
-  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it; a request held back for missing configuration is checked again before each retry.
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it (a later change of hours or calendar is not such a constraint); a request held back for missing configuration is checked again before each retry.
   - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
   - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
   - A raised minimum changes no published competition and no approved remainder schedule.
@@ -1468,3 +1468,50 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   5. Affected competitions and scheduling conflicts are shown to the Super Admin before calendar changes are saved.
   6. No existing competition is automatically cancelled, rescheduled, shortened or extended.
   7. Configuration history is preserved and all changes are audited.
+
+#### D-267 — Simplified calendar management
+
+- **Decision:**
+  1. The previously approved default weekly operating schedule applies (D-262).
+  2. The Super Admin may select any calendar date and define it explicitly as open or closed.
+  3. Operating hours may be configured for open dates.
+  4. Each date has one effective configuration; conflicting calendar settings do not arise.
+  5. Previously approved competition-specific scheduling exceptions and existing competition protections are preserved.
+  6. No unnecessary precedence rules, approval layers or business complexity are added; ordinary technical details are delegated decisions.
+
+#### D-268 — Participation eligibility during a fee deadline pause
+
+- **Decision:**
+  1. A participation restriction arising solely from an unpaid winner fee whose payment deadline is paused because of the organizer’s identity restriction is temporarily suspended.
+  2. The financial obligation and its remaining payment time are preserved.
+  3. The applicable eligibility rules are reinstated when the payment deadline resumes.
+  4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
+  5. This is an approved exception to D-017.
+
+#### D-269 — Both parties miss the signature deadline
+
+- **Decision:**
+  1. Organizer and winner responsibility is assessed independently.
+  2. Existing approved consequences apply to each party only for its own established fault.
+  3. Neither party is exempt solely because the other also failed to sign.
+  4. Both responsibilities are resolved in the same authorized administrative review.
+  5. No reserve is activated until the review is resolved.
+  6. Protections against penalties caused by identity restrictions or platform failures are preserved.
+  7. Affected parties are notified and the outcome is audited.
+
+#### D-270 — Response deadlines during an organizer identity restriction
+
+- **Decision:**
+  1. The response deadlines of affected winners and already-invited reserves are paused during an organizer identity restriction.
+  2. Winners and already-invited reserves may voluntarily confirm or decline their proposed allocations during the pause.
+  3. A confirmation bypasses no organizer identity restriction and restarts no paused commercial deadline.
+  4. No new reserve is invited while the organizer remains restricted.
+  5. Exact remaining deadline durations, existing participant protections and audit history are preserved.
+
+#### TD-033 (with D-267)
+
+- **Technical determination TD-033 (MasterAgent):**
+  - A setting for a date replaces the weekly default for that date; an official holiday or custom closure is a date set to closed or to its own hours.
+  - The Super Admin saves calendar settings alone, with history and audit; no second approver.
+  - A competition-specific exception uses the existing opportunity approval (D-236 items 19 to 24), may cover a closed date and stays within one Asia/Tehran day; a later calendar change does not cancel an approved schedule or remainder (D-266 item 4).
+  - An organizer may submit a schedule outside the hours with the deviation shown; it is approved only with the explicit exception.

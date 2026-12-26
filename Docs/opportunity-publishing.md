@@ -559,7 +559,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
 #### TD-032 (with D-262 to D-264)
 
 - **Technical determination TD-032 (MasterAgent):**
-  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it; a request held back for missing configuration is checked again before each retry.
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it (a later change of hours or calendar is not such a constraint); a request held back for missing configuration is checked again before each retry.
   - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
   - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
   - A raised minimum changes no published competition and no approved remainder schedule.

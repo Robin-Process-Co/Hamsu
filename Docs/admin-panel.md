@@ -6,6 +6,8 @@ Decisions D-258 and D-261 (approved, not yet implemented): release requests are 
 
 Decision D-262 (approved, not yet implemented): default hours Saturday to Thursday 08:00 to 20:00, Friday closed, Asia/Tehran; changed by the Super Admin in the panel.
 
+Decision D-267 (approved, not yet implemented): the Super Admin sets any date open (with hours) or closed; one setting per date.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.
@@ -616,3 +618,13 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Affected competitions and scheduling conflicts are shown to the Super Admin before calendar changes are saved.
   6. No existing competition is automatically cancelled, rescheduled, shortened or extended.
   7. Configuration history is preserved and all changes are audited.
+
+#### D-267 — Simplified calendar management
+
+- **Decision:**
+  1. The previously approved default weekly operating schedule applies (D-262).
+  2. The Super Admin may select any calendar date and define it explicitly as open or closed.
+  3. Operating hours may be configured for open dates.
+  4. Each date has one effective configuration; conflicting calendar settings do not arise.
+  5. Previously approved competition-specific scheduling exceptions and existing competition protections are preserved.
+  6. No unnecessary precedence rules, approval layers or business complexity are added; ordinary technical details are delegated decisions.
