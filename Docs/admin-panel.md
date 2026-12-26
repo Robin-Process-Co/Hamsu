@@ -628,3 +628,11 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   4. Each date has one effective configuration; conflicting calendar settings do not arise.
   5. Previously approved competition-specific scheduling exceptions and existing competition protections are preserved.
   6. No unnecessary precedence rules, approval layers or business complexity are added; ordinary technical details are delegated decisions.
+
+#### D-274 — Scope of the operating hours
+
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.

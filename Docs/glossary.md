@@ -764,7 +764,7 @@ Related documents: [kyc-eligibility.md](kyc-eligibility.md), [rbac.md](rbac.md),
 
 The authorized release of previously masked identity information.
 
-Under Decision D-017, disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268, a fee whose payment deadline is paused.)
+Under Decision D-017, disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Ranking, provisional selection, and invoice issuance must not be used as synonyms for disclosure authorization.
 
