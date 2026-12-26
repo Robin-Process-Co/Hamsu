@@ -107,7 +107,8 @@ look() {
 }
 configuration_off() { $COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py"; }
 
-sql() { $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
+# A call that hangs counts as a failed read.
+sql() { timeout 60 $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
 # Arguments: database, table, condition. "no_table" is not zero rows.
 rows() {
   local present; present=$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL") || return 1
@@ -115,8 +116,8 @@ rows() {
 }
 # Listing takes no message from a queue. "payment" counts bindings that would route a payment event.
 read_broker() {
-  queues=$($RABBIT -q list_queues --no-table-headers name messages </dev/null 2>/dev/null) &&
-    bindings=$($RABBIT -q list_bindings --no-table-headers source_name destination_name routing_key </dev/null 2>/dev/null)
+  queues=$(timeout 60 $RABBIT -q list_queues --no-table-headers name messages </dev/null 2>/dev/null) &&
+    bindings=$(timeout 60 $RABBIT -q list_bindings --no-table-headers source_name destination_name routing_key </dev/null 2>/dev/null)
 }
 payment_routes() { echo "payment_queues=$(grep -c 'payment' <<<"$queues" || true) payment_bindings=$(awk -F'\t' '$1 != "" && $3 ~ /^(payment\.|#|\*)/' <<<"$bindings" | wc -l)"; }
 # What the new release left. For the reader only: the release is complete whatever it says.
