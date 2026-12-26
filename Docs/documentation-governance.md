@@ -4266,7 +4266,7 @@ This section records explicit product-owner decisions that amend documentation a
 
 - **Date:** 2026-12-26
 - **Status:** Confirmed (OD-044)
-- **Approver:** Product owner (explicit instruction "Owner Decision Register — Reconciliation and Execution Priority")
+- **Approver:** Product owner (explicit instructions "OD-044 — Operating Hours Scope" and "Owner Decision Register — Reconciliation and Execution Priority")
 - **Decision:**
   1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
   2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
