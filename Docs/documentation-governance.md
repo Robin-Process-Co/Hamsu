@@ -693,7 +693,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
 - **Amendment (2026-12-25, D-203):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions; other applicable conditions are inherited.
 - **Amendment (2026-12-26, owner approvals of OD-033):** when an automatic remainder is not published and which conditions it inherits: D-224 to D-226.
-- **Amendment (2026-12-26, OD-044 Part 3):** the approval of the parent covers the projected remainder schedule and its operating-hour exceptions (D-236 items 22 to 26).
+- **Amendment (2026-12-26, OD-044 Part 3):** the approval of the parent covers the projected remainder schedule and its operating-hour exceptions (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
 
@@ -3091,7 +3091,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
 - **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
 - **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
-- **Amendment (2026-12-26, OD-044 Part 3):** publication of the remainder stays automatic within the schedule and exception scope approved with the parent (D-236 items 22 to 26).
+- **Amendment (2026-12-26, OD-044 Part 3):** publication of the remainder stays automatic within the schedule and exception scope approved with the parent (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
 - **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); what happens to one that does not fit the approved scope is open.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.

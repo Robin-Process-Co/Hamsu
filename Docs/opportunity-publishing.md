@@ -2,7 +2,7 @@
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
-Decision D-236 items 22 to 26 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
+Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
 
 ## Source and scope
 
