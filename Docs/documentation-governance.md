@@ -3451,7 +3451,7 @@ This section records explicit product-owner decisions that amend documentation a
   16. Configuration changes need no code change or redeployment.
   17. All configuration changes are recorded in the Audit Log.
   18. Competition closures do not disable unrelated platform activities.
-- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens to an automatic remainder that does not fit; the effect of a change of hours, holidays or closures on published opportunities; how item 15 relates to the independent approval of governed configuration; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
+- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens to an automatic remainder that does not fit; the effect of a change of hours, holidays or closures on published opportunities; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Effect:** Approves requirements. Implements and activates nothing.
 
