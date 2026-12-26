@@ -112,11 +112,15 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     }
     // Written out on purpose: releasing a key must change this list too.
     assert.deepStrictEqual([...r.permissions].sort(), [
-      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "config:approve", "config:manage",
+      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "communications:channels_manage",
+      "communications:delivery_retry", "communications:delivery_view", "communications:recipients_manage",
+      "communications:templates_manage", "communications:templates_publish", "communications:view",
+      "config:approve", "config:manage",
       "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
       "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
-      "registration_email_delivery:view", "smtp:manage",
+      "registration_email_delivery:view", "smtp:manage", "support:assign", "support:handle", "support:manage",
+      "support:reports_view", "support:view",
     ], "exactly the active registered keys");
     // Everybody else starts with nothing, whatever the registry holds.
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
