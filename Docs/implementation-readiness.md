@@ -171,7 +171,7 @@ A historical reference to `03-state-machines-scoring.md` is not an authoritative
 
 **Relevant owners:** `competition-rules.md` and `state-machines.md`, with `opportunity-publishing.md`, commitment, and financial references.
 
-Lump-sum and divisible allocation, configured minimums, winner caps, conditional selection, and reserves are established. Decision D-008 requires deterministic rank-order allocation without multi-combination reordering. Decision D-009 defines Automatic Extension (`تمدید خودکار`) as publishing one new opportunity for remaining quantity, inheriting the same product terms, rules, and policies, at most once for that remainder chain. Participant-count quorum is not adopted.
+Lump-sum and divisible allocation, configured minimums, winner caps, conditional selection, and reserves are established. Decision D-008 requires deterministic rank-order allocation without multi-combination reordering. Decision D-009 defines Automatic Extension (`تمدید خودکار`) as publishing one new opportunity for remaining quantity, inheriting the same product terms, rules, and policies, at most once for that remainder chain. Participant-count quorum is not adopted. D-245: every offer is allocated in full or skipped.
 
 **Required resolution:** Complete any remaining allocation-state identifiers still unmarked in `state-machines.md`, and any unresolved interaction between competition-time extensions and Automatic Extension remainder publication. Keep Decision D-006 opportunity-closure independence.
 

@@ -178,6 +178,8 @@ Related document: [competition-rules.md](competition-rules.md).
 
 ### Divisible Opportunity
 
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners.
+
 An opportunity whose quantity may be distributed across multiple allocations, subject to the announced ranking, quantity, and winner-count constraints.
 
 Divisibility does not mean that every partial allocation is acceptable or that the entire quantity must always be allocated.
@@ -200,7 +202,7 @@ Related documents: [opportunity-publishing.md](opportunity-publishing.md) and [s
 
 ### Competition Deadline / Actual Competition End
 
-The time at which competition closes, taking account of any permitted extensions.
+The time at which competition closes, taking account of any permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 The actual end may differ from the originally announced deadline. It is distinct from completion of allocation, commitments, invoicing, fee collection, or contract tracking.
 
@@ -370,7 +372,7 @@ Decision D-235 extends the step to the total quantity, the minimum offer quantit
 
 The increment used for the absolute quantity grid under the competition rules.
 
-Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`.
+Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`. D-235 (approved) adds that `Qmin`, the total and allocations are multiples of the step.
 
 Under Decision D-013, quantity and price both follow a uniform absolute step-grid adherence policy.
 
@@ -384,11 +386,13 @@ A lower quantity bound applied to an offer or an individual allocation, accordin
 
 Under Decision D-012, the configured minimum offer quantity `Qmin` is the anchor of the absolute quantity grid for offer validation.
 
-The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity.
+The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity. **Replaced by D-245 item 4:** the two are one value.
 
 Related document: [competition-rules.md](competition-rules.md) Section 5.5A.
 
 ### Participant's Minimum Acceptable Allocation
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 The smallest partial quantity a participant is willing to accept, where that acceptance condition is supported by the approved opportunity model.
 
@@ -397,6 +401,8 @@ This describes participant acceptance rather than an opportunity-wide success th
 The supported input, requiredness, and allocation effect must be established in [competition-rules.md](competition-rules.md).
 
 ### All-or-Nothing Acceptance
+
+**Amended by D-245 (approved, not yet implemented): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 An offer-level condition under which the participant accepts the full offered quantity rather than a smaller partial allocation.
 
