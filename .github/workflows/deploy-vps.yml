@@ -250,7 +250,7 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
-            # An image is built from exactly the source files of this revision: others leave the host first.
+            # The src directories hold exactly the files of this revision before an image is built from them.
             python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.

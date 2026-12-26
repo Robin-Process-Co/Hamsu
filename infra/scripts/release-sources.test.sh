@@ -8,8 +8,8 @@ SHA=$(printf 'a%.0s' {1..40}); passed=0
 ok() { passed=$((passed + 1)); echo "ok - $1"; }
 bad() { echo "not ok - $1" >&2; cat "$T/out" >&2 || true; exit 1; }
 run() { HAMSU_ROOT="$T/host" python3 "$HERE/release-sources.py" "${1:-$SHA}" >"$T/out" 2>&1; }
-refused() { local before after; before=$(state); if run "${2:-$SHA}"; then bad "$1"; fi; after=$(state); [[ "$before" == "$after" ]] || bad "$1: something changed"; ok "$1"; }
-state() { (cd "$T/host" && find . \( -type f -o -type l \) | sort | sha256sum); }
+refused() { local before after; before=$(state); if run "${3:-$SHA}"; then bad "$1"; fi; after=$(state); grep -qxF "release_sources: FAIL - $2" "$T/out" || bad "$1: another reason"; [[ "$before" == "$after" ]] || bad "$1: something changed"; ok "$1"; }
+state() { (cd "$T/host" && find . -type l -printf '%p %l\n' | sort && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
 
 # The command that writes the list is taken from the workflow, so that both cannot drift apart.
 python3 - "$WORKFLOW" >"$T/list.sh" <<'PY'
@@ -48,12 +48,13 @@ grep -q 'amqp\|removed.ts' "$T/out" && bad "the log names files"; ok "the log ha
 run || bad "second run"; grep -q 'removed=0' "$T/out" || bad "second run"; ok "a second run changes nothing"
 
 fresh; old_list() { rm -rf "$T/folder"; old; }
-old_list; echo changed >"$T/host/frontend/src/a.ts"; refused "a source file with another content stops the release"
-fresh; old_list; rm "$T/host/frontend/src/a.ts"; refused "a missing source file stops the release"
-fresh; old_list; refused "the list of another revision is refused" "$(printf 'b%.0s' {1..40})"
-fresh; old_list; rm "$T/host/infra/release-sources.txt"; refused "a missing list is refused"
-fresh; old_list; sed -i '/admin/d' "$T/host/infra/release-sources.txt"; refused "an incomplete list is refused"
-fresh; old_list; echo "$(printf '0%.0s' {1..64})  services/identity-service/src/../flyway/sql/V1__a.sql" >>"$T/host/infra/release-sources.txt"; refused "a path that leaves its directory is refused"
-fresh; old_list; mv "$T/host/frontend/src" "$T/host/frontend/real"; ln -s real "$T/host/frontend/src"; refused "a source directory that is a link is refused"
-fresh; old_list; mkdir -p "$T/host/var"; echo x >"$T/host/var/backups"; refused "without an archive nothing is removed"
+old_list; echo changed >"$T/host/frontend/src/a.ts"; refused "a source file with another content stops the release" "a source file on the host is not the one of this revision"
+fresh; old_list; rm "$T/host/frontend/src/a.ts"; refused "a missing source file stops the release" "a source file on the host is not the one of this revision"
+fresh; old_list; refused "the list of another revision is refused" "the list of source files belongs to another revision" "$(printf 'b%.0s' {1..40})"
+fresh; old_list; rm "$T/host/infra/release-sources.txt"; refused "a missing list is refused" "the list of source files is missing or empty"
+fresh; old_list; sed -i '/admin/d' "$T/host/infra/release-sources.txt"; refused "an incomplete list is refused" "the list of source files is not complete"
+fresh; old_list; echo "$(sha256sum <"$T/host/services/identity-service/flyway/sql/V1__a.sql" | cut -c1-64)  services/identity-service/src/../flyway/sql/V1__a.sql" >>"$T/host/infra/release-sources.txt"; refused "a path that leaves its directory is refused" "the list of source files has a line that is not understood"
+fresh; old_list; mv "$T/host/frontend/src" "$T/host/frontend/real"; ln -s real "$T/host/frontend/src"; refused "a source directory that is a link is refused" "frontend/src is missing or a link"
+fresh; old_list; mv "$T/host/admin/src/pages" "$T/host/admin/real"; ln -s ../real "$T/host/admin/src/pages"; refused "a linked folder with the right files is refused" "a source file on the host is reached through a link"
+fresh; old_list; mkdir -p "$T/host/var"; echo x >"$T/host/var/backups"; refused "without an archive nothing is removed" "FileExistsError; see the host"
 echo "release-sources: $passed checks passed"

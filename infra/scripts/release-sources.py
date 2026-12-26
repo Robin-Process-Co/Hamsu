@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the source directories on the host equal to the revision that is released.
+"""Makes the src directories on the host equal to the revision that is released.
 
 The file sync of a deployment only adds and overwrites. A source file that a revision no longer has
 would stay on the host and be built into its image. The workflow sends the list of the revision's
@@ -104,7 +104,11 @@ def main():
         path = os.path.join(ROOT, name)
         if os.path.islink(path) or not os.path.isfile(path) or digest(path) != expected:
             fail("a source file on the host is not the one of this revision")
-    stale = sorted(name for directory in directories for name in present(directory) if name not in files)
+    found = [name for directory in directories for name in present(directory)]
+    # The check above also reads through a folder that is a link; this one does not.
+    if not files.keys() <= set(found):
+        fail("a source file on the host is reached through a link")
+    stale = sorted(name for name in found if name not in files)
     kept = "none"
     if stale:
         kept = archive(stale)
@@ -116,5 +120,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, tarfile.TarError) as error:
+    except Exception as error:  # the log is public: no traceback
         fail(f"{type(error).__name__}; see the host")
