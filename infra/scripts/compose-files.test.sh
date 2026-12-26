@@ -26,11 +26,22 @@ stops() { if HAMSU_ROOT="$DIR" "$@" >/dev/null 2>"$DIR/err"; then echo ran; elif
 is "a shell script stops with it" stopped "$(stops env -u COMPOSE bash "$ROOT/infra/scripts/access-inventory.sh")"
 is "runtime-secrets.py stops with it" stopped "$(stops env -u COMPOSE python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify)"
 
-# The scripts of the release, those they call, and the jobs of cron and of the report. The rollback of the
-# development mail setup is left out: it names the base file alone on purpose.
+# The scripts of the release, those they call, and the renewal job of cron. Left out: the rollback of the
+# development mail setup, which names the base file alone on purpose, and server-report.sh, which is sent to
+# the host as text, has no file beside it and starts nothing.
 cd "$ROOT"
 used=$({ grep -oE 'infra/scripts/[a-z-]+\.(sh|py)' .github/workflows/deploy-vps.yml
   ls infra/scripts/*-provision.sh infra/scripts/vault-smtp-dev-*.sh | grep -vE '\.test\.sh|-rollback\.sh'
-  echo infra/scripts/certbot-renewal.sh; echo infra/scripts/server-report.sh; } | sort -u)
+  echo infra/scripts/certbot-renewal.sh; } | sort -u)
 is "no script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
+
+# deploy-vps knows development hosts only. Its check runs here as it stands in the workflow.
+rmdir "$MARK"
+guard=$(sed -n '/# host:begin/,/# host:end/p' .github/workflows/deploy-vps.yml | sed "s|/opt/hamsu|$DIR|g")
+deploy() { bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
+is "the workflow has the check once" 1 "$(grep -c '# host:begin' .github/workflows/deploy-vps.yml)"
+is "a release to a host without the file" passes "$(deploy)"
+echo development >"$MARK"; is "a release to a development host" passes "$(deploy)"
+for word in stage production ""; do echo "$word" >"$MARK"; is "a release to a host named [$word]" refused "$(deploy)"; done
+rm "$MARK"; ln -s "$DIR/none" "$MARK"; is "a release to a host with a broken file" refused "$(deploy)"
 exit "$FAIL"

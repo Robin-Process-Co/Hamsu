@@ -164,6 +164,24 @@ jobs:
           } > infra/release-sources.txt
           # sources:end
 
+      # Before anything is copied: this workflow deploys development hosts only (runbook 1.1a).
+      - name: Require a development host
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            # host:begin
+            mark=/opt/hamsu/var/deploy-target
+            if [[ -e "$mark" || -L "$mark" ]] && [[ "$(cat "$mark" 2>/dev/null)" != development ]]; then
+              echo "FAIL: this host is not a development host; nothing was copied"; exit 1
+            fi
+            # host:end
+
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
