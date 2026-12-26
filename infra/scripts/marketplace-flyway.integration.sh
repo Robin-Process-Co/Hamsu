@@ -113,6 +113,8 @@ check "after V8 the same rows do not stop a release" "pass $latest" "$(migrate) 
 
 # The versions a server of the release before runs: 8/8/3 and an empty contract database, with a
 # competition that has an allocation and no invoice. Nothing may stop, and the records stay.
+# The rows are synthetic, placed with triggers and foreign keys off, and only their counts are compared
+# afterwards: this shows that V9 to V11 run over such rows, not that a server's rows look like these.
 for entry in opportunity:8 competition:8 config:3; do
   d=${entry%:*}
   db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d"
