@@ -115,6 +115,9 @@ up; passes "the financial services have started" "started=PASS services=8 revisi
 is "the release is not complete yet" yes "$([[ -e "$MARK" ]] && echo yes)"
 passes "a run that was cut off, although one revision runs everywhere" "release_state=incomplete"; stopped "after that"
 up; passes "the recovered release" "after=PASS services=8 revision=$B" --after "$B"
+passes "the last check prints what the release left" "after_counts opportunity_unsent_events=no_table competition_unsent_events=1 invoices=1 payment_queues=1 payment_bindings=1" --after "$B"
+RABBIT=false passes "a broker that cannot be read is not zero" "after_counts=unreadable" --after "$B"
+MAIN_PG=false passes "a database that cannot be read is not zero" "after_counts=unreadable" --after "$B"
 passes "a complete release" "release_state=consistent"
 is "a complete release is left alone" 8 "$(real ps -q --status running | wc -l)"
 ARGS=(--before "$B"); define config-service "$B" true; up config-service
