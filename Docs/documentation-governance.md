@@ -2361,6 +2361,7 @@ This section records explicit product-owner decisions that amend documentation a
   7. **Quantity tolerance (R7).** None. There is no automatic positive or negative quantity adjustment, settlement difference or allocation rounding tolerance, and no setting for one.
 - **Explicitly unresolved (not settled here):** FX provider identities, credentials and quotation units for any non-IRR pair (the FX rules themselves are already decided: D-016, D-034–D-037, D-078, D-093, D-099).
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §6; `data-models.md` §6.5; `proposals/CFG-operational-configuration.md` §5; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** the maximum duration is also limited by the daily operating window (D-236 items 4 to 6).
 - **Effect:** Closes register items R1–R7. With D-159 no registry setting remains open.
 
 ### D-159 — Tiered tariff is configurable through the Admin Panel
@@ -2989,6 +2990,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
 - **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); what happens to one that does not fit is open.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
 ### D-204 — Platform Maintenance Mode
@@ -3432,7 +3434,15 @@ This section records explicit product-owner decisions that amend documentation a
   1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
   2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
   3. Planned Maintenance occurs outside the permitted competition operating hours.
-- **Open:** whether the whole competition or only its start must fall inside the hours; the hours themselves (no value is approved and none is to be assumed); the automatic remainder; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
+- **Decision, operating window (OD-044 Part 1, 2026-12-26):**
+  4. The entire competition, from start to end, fits within the permitted operating window of a single `Asia/Tehran` calendar day.
+  5. Competitions do not extend into the following day.
+  6. The maximum competition duration respects both the existing duration limits and the configured daily operating window.
+  7. Start and end times are validated when the opportunity is created.
+  8. Clear validation errors are shown for an invalid schedule.
+  9. The same rules apply to auctions, tenders and automatic remainder competitions.
+  10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
+- **Open:** the default operating hours (none is approved) and what applies while none is configured; what happens to an automatic remainder that does not fit; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Effect:** Approves requirements. Implements and activates nothing.
 
