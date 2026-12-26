@@ -3623,6 +3623,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
+- **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
 - **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
 
 ### D-238 — Organizer identity verification revocation

@@ -445,6 +445,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
 - **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
+- **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
 
 #### D-238 — Organizer identity verification revocation
 
