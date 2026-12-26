@@ -377,6 +377,16 @@ The same step applies the migrations of `config` and `contract` (`marketplace-fl
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
+### 1.12a Quantity step compatibility report (D-235, D-246)
+
+`infra/scripts/quantity-step-report.sql` lists the opportunities whose total quantity, minimum offer quantity, minimum per winner or minimum total allocation is not an exact multiple of the quantity step, and those whose minimum per winner differs from the minimum offer quantity (TD-028). It runs in a read-only transaction against the `opportunity` database and changes nothing; it never proposes a corrected quantity.
+
+- The operator with database access runs it; the output holds opportunity identifiers, states and quantities only.
+- A Draft or Pending approval row is corrected by its organizer before approval. A Published or Active row is reported and keeps its rules. Closed and cancelled rows stay as they are.
+- `competition.rule_version` stays `competition-v1`. `competition-v2` (full-offer allocation, D-245) is not published while the report shows an active incompatible opportunity or while the treatment of existing opportunities is open (OD-048, OD-050): an opportunity that is not yet Active takes the version published at its start (D-069).
+- The same file ends with a second list (TD-027): opportunities bound to an earlier rule version that have not started, and those whose competition can still publish an automatic remainder. A parent that is already `Closed, allocated` is listed too while it has no remainder child and no recorded reason for not publishing one, because the request arrives after the closing and may wait as a pending job; whether a remainder was requested for it is in the second list of `partial-terms-offers-report.sql` (competition database), and a closed parent with no requested remainder there is not a blocker. `competition-v2` is not published while a blocker remains in either report. Run the report again immediately before publication; an earlier run does not count. The check is not left to memory: config-service refuses a snapshot that selects `competition-v2` (`FULL_OFFER_RULES_NOT_AVAILABLE`) until `FULL_OFFER_RULES_PREREQUISITES_MET` is set by a reviewed change whose description carries the report result and its date. That refusal cannot see an opportunity created after the release that set the switch, so the last step stays with the operator: run the report immediately before publication, record its output and time, and do not publish if it lists anything, including a `competition-v1` opportunity created since that release.
+- Offers already made under partial-acceptance terms live in the `competition` database: `infra/scripts/partial-terms-offers-report.sql` lists the active ones the same read-only way, without party or account identifiers. It identifies them only; their treatment is open (OD-048), and no competition is switched to another rule version by a release.
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 **Status 2026-12-24.**

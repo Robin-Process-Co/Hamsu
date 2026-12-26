@@ -2,6 +2,7 @@ import { Frac, fromNumeric, mustNumeric } from "../domain/decimal";
 import { evaluate, type Evaluation, type ScoringOffer, type ScoringParams } from "../domain/scoring";
 import type { CompetitionParams } from "../domain/validation";
 import type { AllocationConditions, RankedOffer } from "../domain/allocation";
+import { fullOfferAllocation } from "@hamsu/shared";
 import { query, type Db } from "../infra/db";
 
 export type Competition = {
@@ -154,6 +155,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
       qcap,
       qmin: num("qmin"),
       quantityStep: num("quantity_step"),
+      fullOfferOnly: fullOfferAllocation(r.rule_version as string),
     },
     scoring: { mode, qcap, priceWeight: num("price_weight"), quantityWeight: num("quantity_weight") },
     conditions: {
@@ -163,6 +165,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
       minTotalAllocation: optional("min_total_allocation"),
       maxWinnerCount: (r.max_winner_count as number | null) ?? null,
       fullCompletionRequired: r.full_completion_required as boolean,
+      fullOfferOnly: fullOfferAllocation(r.rule_version as string),
     },
     automaticExtensionEnabled: r.automatic_extension_enabled as boolean,
     isRemainder: r.is_remainder as boolean,

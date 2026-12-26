@@ -169,15 +169,15 @@ Invoices are issued automatically upon successful allocation, as specified in `p
 
 **Decision D-033 — Post-signature fee payment deadline:**
 
-- The payment-deadline clock for a party starts upon that party’s **valid commitment signing**.
+- The payment-deadline clock for a party starts upon that party’s **valid commitment signing**. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
-- **Documented default:** **3 calendar days (72 hours)** after that signing event.
+- **Documented default:** **3 calendar days (72 hours)** after that signing event. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
 - The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement.
 - The applicable deadline must be **announced** before the competition / visible to liable parties with the opportunity fee terms.
 - Prepayment deadlines remain out of MVP under Decision D-026.
 
-Deadline revisions after an allocation already has a running clock are not authorized by this decision unless a later rule defines them; do not invent mid-flight resets.
+Deadline revisions after an allocation already has a running clock are not authorized by this decision unless a later rule defines them; do not invent mid-flight resets. D-251 is such a later rule.
 
 ## 5. Prepayment path (out of MVP — Decision D-026)
 
@@ -373,4 +373,17 @@ Copied from the Decision Log, which stays canonical.
   5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
   6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
 - **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-251 — Winner fee payment deadline
+
+- **Decision:**
+  1. The affected winner’s fee payment deadline is paused during the organizer’s identity restriction.
+  2. If the countdown has not started, it does not start until valid identity clearance and authorized continuation.
+  3. The exact remaining time is preserved and resumed without reset.
+  4. The winner is not penalized for delays caused by the organizer’s restriction.
+  5. Existing payments and valid financial records are preserved.
+  6. Unrelated debts and financial obligations are unaffected.
+  7. The winner is notified and every deadline transition is audited.
+- **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
+- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused.
 

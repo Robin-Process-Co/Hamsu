@@ -247,7 +247,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name.
+- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 - `Active` → `Extended` → `Active` for bidding extension: **not utilized** (D-025).
 - Admin supervision reads may use Admin→main read path (D-058); writes go through admin command APIs (D-059).
 
@@ -269,7 +269,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Price/quantity step validation: absolute grids (D-011 / D-012); all quantities and final allocations on the step (D-235, not yet implemented).
+- Price/quantity step validation: absolute grids (D-011 / D-012); all quantities and final allocations on the step (D-235; implemented on main with PR #91, not deployed).
 - Automatic bidding enable/interval/re-enable: D-004 schedules—must not bypass eligibility or Active guard.
 - Opportunity not Active / lock contention: reject without writing `PG-opportunity`.
 

@@ -921,6 +921,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2 with 3 calendar days / 72 hours)
 - **Decision:** The platform-fee payment deadline clock starts upon each party’s valid commitment signing (independent per party). Documented default is 3 calendar days (72 hours), fully configurable in the Admin Panel globally or per category, and must be confirmed/configured before go-live. The deadline drives reminders, overdue status display, and operational follow-ups; it does not waive debt or restore eligibility by elapsed time alone.
 - **Affected documents:** `fees-invoices-payment.md` Section 4; `admin-panel.md`; `notifications.md`; `state-machines.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** the payment deadline is paused, or does not start, for a winner while the organizer is identity-restricted (D-251).
 - **Effect:** Supplies the missing numeric payment-deadline default while preserving Admin override. Does not invent reminder cadence schedules beyond using this deadline.
 
 ### D-034 — FX corrections not retroactive on existing fees/invoices
@@ -3507,6 +3508,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Rules for organizer-caused cancellations are unchanged.
 - **Affected documents:** `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 2):** confirmed platform or administrative verification errors are added as a ground for restoring the publication quota; the once-only rule and no carryover stand (D-241).
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** a restoration is possible only within the original publication day, Asia/Tehran (D-253).
 - **Effect:** Approves policy. Implements nothing.
 
 ### D-234 — Unique catalog products
@@ -3542,6 +3544,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
 - **Amendment (2026-12-26, OD-048 Part 2):** partial allocation of an offer is prohibited; final allocations equal offered quantities (D-245).
 - **Amendment (2026-12-26, OD-048 Part 3):** how incompatible existing opportunities proceed is decided by D-246.
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
 
 ### D-236 — Competition operating hours: confirmed requirements
@@ -3680,10 +3683,11 @@ This section records explicit product-owner decisions that amend documentation a
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
+- **Open:** what a review may decide about the unsigned contract; how a remainder waiting for this review relates to its approved schedule (D-236).
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 - **Amendment (2026-12-26, OD-049):** the organizer deadline it refers to is the one of D-250; the winner’s commitment, deadline and pause are decided by D-247 to D-249.
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** late clearance is decided by D-252.
 - **Effect:** Reconciles D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
 
 ### D-241 — Publication quota and organizer consequences
@@ -3699,8 +3703,9 @@ This section records explicit product-owner decisions that amend documentation a
   5. Quota restoration does not remove identity restrictions.
   6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
   7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
-- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Open:** none; the publication day is decided by D-253.
 - **Affected documents:** `opportunity-publishing.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** the day question is decided by D-253: restored only within the original publication day, never carried forward.
 - **Effect:** Reconciles D-232, D-238 and D-240. Approves policy. Nothing is implemented or activated.
 
 ### D-242 — Deadline preservation during a competition freeze
@@ -3720,10 +3725,11 @@ This section records explicit product-owner decisions that amend documentation a
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Open:** no clearance is decided by D-243 and D-254, signing by D-249 and D-250, the fee deadline by D-251; the final fate of a signing deadline paused without a freeze depends on what the review may decide (D-240).
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 - **Amendment (2026-12-26, OD-049):** winner signature deadlines are also paused when the organizer is restricted during signing with no competition frozen (D-249).
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** the fee payment deadline is paused too (D-251); paused deadlines of a cancelled competition are closed (D-254).
 - **Effect:** Reconciles D-025, D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
 
 ### D-243 — Resumption and disposition of a frozen competition
@@ -3740,8 +3746,9 @@ This section records explicit product-owner decisions that amend documentation a
   6. Affected participants are not penalized.
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
-- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `admin-panel.md`; `rbac.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-049 Parts 5 to 10):** item 4 applies to permanently cancelled competitions only; a validly resumed competition ranks the preserved offers (D-256). The resumption permission is decided by D-255.
 - **Effect:** Completes OD-047 as approved; reconciles D-025, D-238 and D-242. Approves policy. Nothing is implemented or activated.
 
 ### D-244 — Quantity threshold alignment
@@ -3757,6 +3764,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** none; the partial allocation is decided by D-245 and existing opportunities by D-246.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 2):** the separate participant minimum acceptable quantity is obsolete for new terms; the rule for the minimum total allocation stands (D-245).
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
 - **Effect:** Completes D-235 for these two quantities. Nothing is implemented or activated.
 
 ### D-245 — Mandatory full-offer allocation
@@ -3777,6 +3785,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-027 (MasterAgent):** the full-offer rule is selected by the rule version bound to a competition (`competition.rule_version`), not by date or by whether offers exist; competitions bound to an earlier version keep their behaviour. The new version is not published while an opportunity published under an earlier version has not started, or a competition of an earlier version can still produce an automatic remainder, because both would take the new version (D-069; D-246 item 3); the compatibility assessment lists them and the check is repeated immediately before publication. The registry accepts only known versions and the services refuse an unknown one; the new version is published only after the services that know it are deployed and the accepted rule text describes the whole-offer rule.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `glossary.md`; `prd-mvp.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 3):** the points listed as open here are decided by D-246 and TD-028, except those D-246 keeps open.
+- **Implementation status (2026-12-26):** approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force (merge 9a0baec).
 - **Effect:** Supersedes the partial-allocation parts of D-008, D-012, D-013, D-203, D-224, D-235 and D-244 as stated in their amendments. Nothing is implemented or activated.
 
 ### D-246 — Existing opportunity compatibility
@@ -3853,3 +3862,108 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-251 — Winner fee payment deadline
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 5)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 5")
+- **Decision:**
+  1. The affected winner’s fee payment deadline is paused during the organizer’s identity restriction.
+  2. If the countdown has not started, it does not start until valid identity clearance and authorized continuation.
+  3. The exact remaining time is preserved and resumed without reset.
+  4. The winner is not penalized for delays caused by the organizer’s restriction.
+  5. Existing payments and valid financial records are preserved.
+  6. Unrelated debts and financial obligations are unaffected.
+  7. The winner is notified and every deadline transition is audited.
+- **Technical reading:** the pause applies to the winner’s fee deadline whenever the organizer is restricted, also after both parties have signed.
+- **Open:** whether the debt bar of D-017 rests while the payment deadline is paused. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-252 — Late organizer identity clearance
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 6)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 6")
+- **Decision:**
+  1. An expired organizer signature deadline is not extended or reset after identity clearance.
+  2. The unsigned contract is referred to authorized review and is not cancelled automatically.
+  3. The organizer is not penalized solely for ordinary passport expiry; revocation-related consequences follow the cause and the authorized review outcome.
+  4. Affected winners are not penalized and existing valid contracts are preserved.
+  5. Affected parties are notified; decision, reason and outcome are audited.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-253 — Publication quota restoration within the publication day
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 7)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 7")
+- **Decision:**
+  1. Eligible publication quota is restored only within the original publication day, in Asia/Tehran.
+  2. If that day has ended, the quota is neither restored nor carried forward, and no additional allowance is granted on later days.
+  3. Approved restoration eligibility, penalty exemptions and audit requirements are preserved.
+  4. Duplicate restoration is prevented.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-254 — Deadline closure after competition cancellation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 8)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 8")
+- **Decision:**
+  1. Paused deadlines directly associated with a cancelled competition that no longer have a valid purpose are closed and are not reactivated.
+  2. Affected participants are not penalized.
+  3. Existing valid contracts and independent financial obligations are preserved.
+  4. Deadline history is preserved, cancellation reasons are audited and affected users are notified.
+  5. Organizer consequences follow previously approved policies.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-255 — Competition resumption permission
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 9)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 9")
+- **Decision:**
+  1. The existing opportunity approval permission is reused for competition resumption; Super Admin authority is preserved.
+  2. Valid identity clearance is required, and resumption is permitted only before the original competition end time.
+  3. Existing approval-count and conflict-of-interest rules are enforced.
+  4. Approver, decision, reason and timestamp are audited.
+  5. Identity clearance never resumes a competition automatically.
+  6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-256 — Offer validity after competition resumption
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 10)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 10")
+- **Decision:**
+  1. All valid offers submitted before the freeze are preserved and included in the ranking after authorized resumption.
+  2. New offers and offer improvements follow the existing competition rules.
+  3. The original competition end time is not extended.
+  4. If the competition is permanently cancelled, no winners are determined from preserved offers.
+  5. All offer and competition history is preserved, including for cancelled competitions.
+  6. Independent participant eligibility restrictions continue to apply.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `fees-invoices-payment.md`; `rbac.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-257 — Immediate quantity-step validation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction with "OD-051 — Merge Authorization")
+- **Decision:**
+  1. Quantity-step validation is immediate while an opportunity is created and edited.
+  2. Errors are clear and shown on the field concerned.
+  3. Incompatible quantities are rejected by both the frontend and the backend.
+  4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
+  5. Quantities are never rounded automatically.
+- **Affected documents:** `opportunity-publishing.md`; `competition-rules.md`; this Decision Log.
+- **Implementation status (2026-12-26):** approved; implemented on main with PR #91, not deployed (merge 9a0baec).
+- **Effect:** Extends D-235 and D-244 to the moment of entry. Implementation is tracked with REQ-20261225-246.
