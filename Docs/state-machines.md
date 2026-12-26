@@ -1004,7 +1004,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The countdown resumes only after valid identity clearance and authorized continuation.
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
-- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (if confirming is allowed during the pause, which TD-031 keeps open). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 
 #### D-250 — Organizer signature deadline
 
@@ -1085,3 +1085,14 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. The countdown resumes only after valid identity clearance and authorized continuation.
   5. If the allocation process is permanently cancelled, affected deadlines are closed without penalty.
   6. Affected users are notified and all transitions are audited.
+
+#### D-264 — Automatic remainder whose schedule is no longer feasible
+
+- **Decision:**
+  1. A remainder competition is not published automatically if its approved schedule is no longer feasible.
+  2. It is not rescheduled or shortened automatically, and delivery dates are not changed.
+  3. Existing valid contracts and allocations are preserved.
+  4. The automatic extension counts as consumed.
+  5. The organizer is not penalized solely for the non-publication.
+  6. The organizer is notified and the reason is audited.
+  7. An independent new opportunity for the remaining quantity is allowed.

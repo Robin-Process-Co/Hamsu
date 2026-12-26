@@ -1253,3 +1253,6 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   5. Winner and organizer are notified of the outcome.
   6. This permission cancels no valid signed contract.
   7. All administrative actions are audited.
+
+- **Technical determination TD-031 (MasterAgent):** approval uses the opportunity approval permission and refusal its rejection counterpart; never automatic; nobody decides a case in which their own organization is the organizer or the winner.
+

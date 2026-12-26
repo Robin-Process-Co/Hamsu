@@ -4,6 +4,8 @@ Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptiv
 
 Decisions D-258 and D-261 (approved, not yet implemented): release requests are decided with the opportunity approval permission and a reason; planned Maintenance is offered only outside competition operating windows without conflicts.
 
+Decision D-262 (approved, not yet implemented): default hours Saturday to Thursday 08:00 to 20:00, Friday closed, Asia/Tehran; changed by the Super Admin in the panel.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the retrieved administrative and configuration provisions on pages 5, 7, 12, and 13.
@@ -595,3 +597,11 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   7. Organizer consequences and quota restoration follow D-241.
   8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
 - **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
+
+#### D-262 — Default competition operating hours
+
+- **Decision:**
+  1. Default operating schedule: Saturday through Thursday 08:00 to 20:00; Friday closed.
+  2. Time zone: Asia/Tehran.
+  3. The Super Admin can modify operating hours and open or closed weekdays through the Admin Panel, without code changes or deployment.
+  4. Previously approved holiday, date-specific schedule, authorized scheduling exception and automatic remainder competition rules are preserved (D-236).

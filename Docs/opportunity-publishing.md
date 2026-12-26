@@ -277,7 +277,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 - **Currency:** only `IRR` is enabled in this phase (D-158).
 - **Platform day:** the daily publication limit (D-020) counts the `Asia/Tehran` calendar day (D-158). Timestamps are stored in UTC.
-- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented).
+- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented). The configured minimum is validated at once on the field, in frontend and backend, and binds authorized exceptions too (D-263).
 - **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders. Amended by D-236 items 27 and 28 (approved): the approved projected schedule is kept.
 - **Outage:** after 900 seconds without a successful configuration synchronization, publication (a remainder included) and activation are refused until synchronization recovers (D-157). Active opportunities continue on their bound rules.
 - **Decision D-024:** Organizer **direct self-cancellation** remains available after publication (with or without valid offers); it is not blocked by an admin-only exception gate for organizer-initiated cancel. The reason must be recorded, participating actors notified immediately, and the organizer penalty / threshold rules applied.
@@ -526,3 +526,32 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   3. Incompatible quantities are rejected by both the frontend and the backend.
   4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
   5. Quantities are never rounded automatically.
+
+#### D-262 — Default competition operating hours
+
+- **Decision:**
+  1. Default operating schedule: Saturday through Thursday 08:00 to 20:00; Friday closed.
+  2. Time zone: Asia/Tehran.
+  3. The Super Admin can modify operating hours and open or closed weekdays through the Admin Panel, without code changes or deployment.
+  4. Previously approved holiday, date-specific schedule, authorized scheduling exception and automatic remainder competition rules are preserved (D-236).
+
+#### D-263 — Minimum competition duration and operating-window boundary
+
+- **Decision:**
+  1. A competition may end exactly at the configured closing time of the operating window.
+  2. A schedule shorter than the configured minimum competition duration is rejected.
+  3. The error is shown immediately on the field concerned and the organizer corrects it before submission.
+  4. The rule is enforced in both frontend and backend.
+  5. An authorized scheduling exception may override operating hours, never the minimum competition duration.
+  6. The configured minimum duration is used; the current default of 240 minutes (D-158) is not hardcoded.
+
+#### D-264 — Automatic remainder whose schedule is no longer feasible
+
+- **Decision:**
+  1. A remainder competition is not published automatically if its approved schedule is no longer feasible.
+  2. It is not rescheduled or shortened automatically, and delivery dates are not changed.
+  3. Existing valid contracts and allocations are preserved.
+  4. The automatic extension counts as consumed.
+  5. The organizer is not penalized solely for the non-publication.
+  6. The organizer is notified and the reason is audited.
+  7. An independent new opportunity for the remaining quantity is allowed.

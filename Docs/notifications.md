@@ -8,6 +8,8 @@ Decisions D-251, D-252 and D-254 (approved, not yet implemented): fee deadline p
 
 Decisions D-258 to D-260 (approved, not yet implemented): release outcomes, organizer deadline referrals and confirmation deadline pauses are notified. Notices to a winner name neither the organizer nor the identity problem (TD-031).
 
+Decision D-264 (approved, not yet implemented): the organizer is notified when a remainder is not published because its schedule is no longer feasible.
+
 ## Source, scope, and ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the notification provisions on page 7 and the notice-and-appeal provisions on page 6.
