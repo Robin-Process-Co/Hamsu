@@ -137,7 +137,13 @@ export async function approveOpportunity(id: string, operatorId: string, correla
     // before these rules, or under another rule version, is not published against them.
     const quantityProblems = quantityStepProblems(row, rules.value);
     if (quantityProblems.length > 0) {
-      throw conflict("QUANTITIES_NOT_PUBLISHABLE", "The quantities do not meet the quantity step rules", { problems: quantityProblems });
+      // The code names the rule, so the approver's screen can say which one failed without reading details.
+      const offStep = quantityProblems.some((p) => p.code === "NOT_A_MULTIPLE_OF_QUANTITY_STEP");
+      throw conflict(
+        offStep ? "QUANTITIES_NOT_MULTIPLES_OF_STEP" : "MINIMUM_PER_WINNER_NOT_MINIMUM_OFFER",
+        offStep ? "A quantity is not an exact multiple of the quantity step" : "The minimum per winner must equal the minimum offer quantity",
+        { problems: quantityProblems },
+      );
     }
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),

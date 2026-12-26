@@ -262,9 +262,10 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
       .some((value) => fromNumeric(value)?.gt(remaining));
     if (!parent.divisible || tooSmall) return skip("remainder_not_published:inherited_minimum_exceeds_remaining_quantity");
-    // D-235: the published quantity is a multiple of the step, and it is never rounded to become one.
-    if (!remaining.div(fromNumeric(parent.quantity_step)!).isInteger()
-      || !remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
+    // D-235: a remainder off the parent's quantity grid is not published and never rounded onto it. For a
+    // parent whose quantities are multiples of the step this makes the remainder one too. The check is the
+    // one a parent was published under: an existing parent's rules do not change (D-246).
+    if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
       return skip("remainder_not_published:remaining_quantity_off_grid");
     }
     const now = await dbNow(db);

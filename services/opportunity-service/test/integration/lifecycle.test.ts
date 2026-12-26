@@ -560,3 +560,39 @@ test("marketplace: only published and active opportunities; filters, sort and cu
   assert.equal((await listMine(organizer.partyId, {})).items.length, 9);
   assert.equal((await listMine(viewer, {})).items.length, 0);
 });
+
+test("approval D-235, D-246: a pending opportunity whose quantities are off the step is refused, nothing is recorded and no quota is used", async () => {
+  await fresh({ "publishing.daily_limit": 3 });
+  const organizer = actor();
+  // A draft submitted before the step rules existed: its total quantity is not a multiple of the step (5).
+  const id = await pendingOpportunity(organizer);
+  await query("UPDATE opportunity SET qcap = 102 WHERE opportunity_id = $1", [id]);
+  const refusal = await approveOpportunity(id, "approver-1", null).catch((e: DomainError) => e);
+  assert.equal((refusal as DomainError).code, "QUANTITIES_NOT_MULTIPLES_OF_STEP");
+  assert.equal((refusal as DomainError).getStatus(), 409);
+  assert.deepEqual((refusal as DomainError).details!.problems, [{ field: "quantityCap", code: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" }]);
+  assert.equal(await state(id), "Pending approval");
+  assert.equal(await count("opportunity_approval"), 0);
+  assert.equal((await events("opportunity.published")).length, 0);
+  assert.equal(await count("organizer_publication_day WHERE organizer_party_id = $1 AND published_count > 0", [organizer.partyId]), 0);
+  // The quantity is reported, never changed.
+  assert.equal((await query<{ qcap: string }>("SELECT qcap::text FROM opportunity WHERE opportunity_id = $1", [id]))[0].qcap, "102");
+  // Once the quantity is a multiple again the same approval goes through.
+  await query("UPDATE opportunity SET qcap = 100 WHERE opportunity_id = $1", [id]);
+  assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ok");
+  assert.equal(await state(id), "Published");
+});
+
+test("remainder D-235: a quantity off the parent's grid is not published and never rounded; on the grid it is a multiple of the step", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60 });
+  // Parent: minimum 10, step 5. 42 is off the grid; 40 is on it.
+  const off = await active(actor(), { automaticExtensionEnabled: true });
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: off, remaining_quantity: "42" }));
+  assert.equal(await count("opportunity WHERE is_remainder"), 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_not_published:remaining_quantity_off_grid'", [off]), 1);
+  const on = await active(actor(), { automaticExtensionEnabled: true });
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: on, remaining_quantity: "40" }));
+  const child = await query<{ qcap: string; qmin: string; quantity_step: string }>(
+    "SELECT qcap::text, qmin::text, quantity_step::text FROM opportunity WHERE parent_opportunity_id = $1", [on]);
+  assert.deepEqual(child.map((c) => [c.qcap, c.qmin, c.quantity_step]), [["40", "10", "5"]]);
+});

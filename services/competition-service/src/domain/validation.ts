@@ -87,11 +87,11 @@ export function validateOffer(
   if (!fromBase.isPositive()) return reject("PRICE_WRONG_DIRECTION");
   if (!isOnPriceGrid(params, next.price)) return reject("PRICE_OFF_GRID");
 
+  // Participant acceptance (§12.2) exists only for divisible opportunities under the earlier rules. Under
+  // D-245 it does not exist: the whole offered quantity or nothing, and no smaller acceptable quantity.
   if (params.fullOfferOnly) {
-    // D-245: the whole offered quantity or nothing, for every offer; a smaller acceptable quantity cannot be stated.
     if (!next.allOrNothing || next.minAcceptableQuantity) return reject("PARTIAL_ACCEPTANCE_NOT_ALLOWED");
   } else if (next.allOrNothing && next.minAcceptableQuantity) {
-    // Participant acceptance (§12.2) exists only for divisible opportunities.
     return reject("ACCEPTANCE_CONDITION_INVALID");
   } else if (!params.divisible && (next.allOrNothing || next.minAcceptableQuantity)) {
     return reject("ACCEPTANCE_CONDITION_INVALID");

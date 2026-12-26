@@ -26,4 +26,24 @@ SELECT c.opportunity_id,
    AND (NOT v.all_or_nothing OR v.min_acceptable_quantity IS NOT NULL)
  ORDER BY c.phase, c.opportunity_id, v.registration_number;
 
+-- Competitions under an earlier rule version that can still lead to an automatic remainder, or
+-- that have requested one (TD-027). A remainder is requested at the moment the outcome becomes
+-- `closed_allocated`, with the quantity recorded here. Read it together with the second list of
+-- `quantity-step-report.sql`: a requested remainder whose parent has no child there is still on
+-- its way, and `competition-v2` is not published while one is.
+SELECT opportunity_id,
+       phase,
+       outcome,
+       rule_version,
+       remainder_requested_quantity::text AS remainder_requested_quantity,
+       CASE WHEN remainder_requested_quantity IS NOT NULL THEN 'remainder_requested'
+            ELSE 'can_still_request_a_remainder' END AS finding
+  FROM competition_opportunity
+ WHERE rule_version IS DISTINCT FROM 'competition-v2'
+   AND divisible AND automatic_extension_enabled AND NOT is_remainder
+   AND (remainder_requested_quantity IS NOT NULL
+     OR phase = 'open'
+     OR (phase = 'closed' AND (outcome IS NULL OR outcome = 'allocating')))
+ ORDER BY phase, opportunity_id;
+
 ROLLBACK;
