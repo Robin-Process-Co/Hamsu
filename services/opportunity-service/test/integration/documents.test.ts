@@ -316,7 +316,9 @@ test("participant evidence: only its uploader and Admin read it; compliance gate
   assert.equal(await code(readDownload(rival, evidence.documentId, own.expires, own.signature)), "DOWNLOAD_LINK_INVALID");
   assert.equal((await readDownload(buyer, evidence.documentId, own.expires, own.signature)).filename, "Buyer Co licence.pdf");
   assert.equal(await code(reviewDocument("reviewer-1", evidence.documentId, "approved", null)), "NOT_FOUND");
-  assert.ok((await adminListDocuments(draft.opportunityId)).items.some((d) => d.documentId === evidence.documentId && d.ownerPartyId === buyer.partyId));
+  // Participant evidence stays outside document review: not listed, not opened (D-191, D-192).
+  assert.ok(!(await adminListDocuments(draft.opportunityId)).items.some((d) => d.documentId === evidence.documentId));
+  assert.equal(await code(adminContent("reviewer-1", evidence.documentId, "corr-evidence")), "NOT_FOUND");
   assert.equal((await getCompliance(draft.opportunityId, rival.partyId)).complete, false);
 
   // Withdrawing a declaration or the document makes the participant incomplete again.

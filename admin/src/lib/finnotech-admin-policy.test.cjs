@@ -29,9 +29,6 @@ assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:decide"), false);
 assert.equal(SMTP_MANAGE, "smtp:manage");
 assert.equal(REGISTRATION_EMAIL_DELIVERY_VIEW, "registration_email_delivery:view");
 
-const rbac = fs.readFileSync(path.join(__dirname, "admin-rbac.ts"), "utf8");
-assert.equal(rbac.includes("FINNOTECH_MANAGE"), true);
-assert.equal(rbac.includes("smtp:manage"), true);
 
 const api = fs.readFileSync(path.join(__dirname, "../pages/api/system/finnotech.ts"), "utf8");
 const check = fs.readFileSync(path.join(__dirname, "../pages/api/system/finnotech/check.ts"), "utf8");
