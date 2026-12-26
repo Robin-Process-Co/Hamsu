@@ -686,6 +686,8 @@ Closing the competition does not automatically finalize every selected offer.
 
 ### 13.2 Ranked Allocation and Unallocated Remainder
 
+Decision D-235 (approved, not yet implemented): partial and reserve allocations must be exact multiples of the quantity step (Section 5.5A).
+
 **Decision D-008 (2026-12-03):** For a divisible opportunity, allocation proceeds deterministically by rank. The first-ranked eligible participant always receives their permitted share first, subject to that offer's acceptance conditions and the announced allocation constraints. Remaining quantity is then considered in descending rank order for subsequent eligible participants.
 
 If a remainder cannot be allocated under a given offer's acceptance conditions, that remainder does not prevent the higher-ranked participant from keeping the quantity already allocated to them.
