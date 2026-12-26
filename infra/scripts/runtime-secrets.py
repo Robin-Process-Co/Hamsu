@@ -38,8 +38,9 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.environ.get("HAMSU_ROOT", "/opt/hamsu")
-COMPOSE = shlex.split(os.environ.get(
-    "COMPOSE", f"docker compose -f {ROOT}/docker-compose.dev.yml -f {ROOT}/docker-compose.vault.yml"))
+COMPOSE = shlex.split(os.environ.get("COMPOSE") or subprocess.run(
+    ["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "compose-files.sh")],
+    env={**os.environ, "HAMSU_ROOT": ROOT}, stdout=subprocess.PIPE, text=True, check=True).stdout)
 ENV_FILE = f"{ROOT}/.env"
 SECRETS_DIR = f"{ROOT}/infra/secrets"
 BACKUPS = f"{ROOT}/var/backups"

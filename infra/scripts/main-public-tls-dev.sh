@@ -50,7 +50,9 @@ tls_init() {
   # Shared by the main and Admin profiles and by scheduled renewal.
   CERTBOT_IMAGE="${CERTBOT_IMAGE:-hamsu/certbot:5.12.1}"
   CERTBOT_CONTEXT="$ROOT/infra/docker/certbot"
-  COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
+  local compose_files
+  compose_files="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")" || return 2
+  read -ra COMPOSE <<<"$compose_files"
   CERT_LIVE="$ROOT/var/certbot/conf/live/${MAIN_HOST}"
   HTTPS_CONF="$ROOT/var/nginx/hamsu/${plane}-https.conf"
   HTTP_CONF="$ROOT/var/nginx/hamsu/${plane}-http.conf"

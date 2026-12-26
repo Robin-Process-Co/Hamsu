@@ -35,7 +35,7 @@ set -euo pipefail
 shopt -s inherit_errexit # a failed read inside $(...) must not become an empty answer
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 PROJECT="${PROJECT:-hamsu-dev}"
 DOCKER="${DOCKER:-docker}"
 MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"

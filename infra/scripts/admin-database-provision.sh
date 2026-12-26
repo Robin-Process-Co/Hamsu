@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
-COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+COMPOSE="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")"
 ADMIN_PG_EXEC="${ADMIN_PG_EXEC:-$COMPOSE exec -T postgres-admin}"
 ADMIN_PG_USER="${ADMIN_PG_USER:-hamsu_admin}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
