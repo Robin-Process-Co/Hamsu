@@ -695,7 +695,7 @@ Carried out by the owner in the owner's own session. What it covers and where th
 4. Do **not** bypass method-reset or recovery controls via support ticket alone; follow approved email-replace / §10 deactivation gates only when eligible.
 5. Alert ops; restore credentials/connectivity; re-test with non-production challenges where permitted.
 
-- **Logs hold no identity value.** identity-service logs an unexpected error as `request_failed` with its name, code, constraint, table and source positions; message and other fields are left out on purpose. The PostgreSQL servers run with `log_error_verbosity=terse`, so their log names the constraint of a refused row and not the value. To find the row, ask the database; do not raise the verbosity on a server with real data. `log-privacy.test.ts` and `release-compose.test.sh` check both.
+- **Logs hold no identity value.** identity-service logs an unexpected error as `request_failed` with its name, code, constraint, table and source positions; message and other fields are left out on purpose. The PostgreSQL servers run with `log_error_verbosity=terse`, so their log names the constraint of a refused row and not the value. The main message stays, and for a value of the wrong type it repeats that value: services check the form of an identity value before they send it to the database. To find the row, ask the database; do not raise the verbosity on a server with real data. `log-privacy.test.ts` and `release-compose.test.sh` check both.
 
 ### 3.3 Notification provider outage (Decisions D-077 / D-094 / D-095)
 

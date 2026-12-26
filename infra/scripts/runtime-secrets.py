@@ -216,6 +216,12 @@ def database_accepts(service, role, password):
                      password + "\n", ok=False, args=[role])[0] == 0
 
 
+def database_answers(service, role):
+    """Without a password. A release may just have started the server, and one that is not up yet looks
+    to database_accepts like one with another password."""
+    return container(service, 'pg_isready -q -h "$(hostname -i | cut -d" " -f1)" -U "$1"', ok=False, args=[role])[0] == 0
+
+
 def set_database_password(service, role, password):
     quoted = password.replace("'", "''")
     # Otherwise a refused statement would stand in the log of the server, password included.
@@ -388,6 +394,8 @@ def prepare():
     names = [n for n in unfit(values) if n not in PANEL]
     names += [n for n in KEYCLOAKS if n not in names and stored(n + NEXT)]
     edge_header(values["EDGE_CHANNEL_SECRET"])  # Refuses before the first change.
+    for service, role, _ in DATABASES.values():
+        wait_for("a database did not start", lambda: database_answers(service, role), 120)
     if names:
         keep_present_settings()
     for name in names:
