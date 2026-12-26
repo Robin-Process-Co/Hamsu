@@ -3346,7 +3346,7 @@ This section records explicit product-owner decisions that amend documentation a
 
   Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
 - **Amendment (2026-12-26, OD-045 Part 1):** the signature deadline under expiry or revocation is decided by D-237.
-- **Open:** what happens to a held opportunity when its start time arrives or its competition is already running. No rule is to be assumed.
+- **Amendment (2026-12-26, OD-045 Part 2):** a published opportunity and an active competition of an organizer whose identity verification is revoked are decided by D-238.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
@@ -3445,6 +3445,27 @@ This section records explicit product-owner decisions that amend documentation a
   1. Passport expiry: contract signing is blocked until the renewed passport is verified; the original signature deadline is preserved without extension; if it expires, the allocation is released and the existing reserve replacement process starts; no penalty or negative behavioral count applies for passport expiry.
   2. Identity verification revocation: contract signing is blocked and authorized review and re-verification are required; the original deadline is not automatically extended; the allocation is held until legal review determines its disposition; reserve replacement and any penalties apply only according to the authorized review outcome and existing approved policies.
   3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** OD-045 Part 2, a held published opportunity whose start time arrives or whose competition is already running (D-229). A missed deadline where the restricted signer is the organizer, who holds no allocation to release, is not stated. No rule is to be assumed.
+- **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
+- **Open:** a missed signature deadline where the restricted signer is the organizer, who holds no allocation to release. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
+
+### D-238 — Organizer identity verification revocation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-045, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-045 — Part 2: Organizer Identity Verification Revocation")
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** the publication quota and any organizer consequence of a cancellation under item 2 are not stated. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
