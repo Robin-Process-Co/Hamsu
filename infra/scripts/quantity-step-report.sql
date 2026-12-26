@@ -37,4 +37,24 @@ SELECT opportunity_id,
      OR (min_allocation_quantity IS NOT NULL AND min_allocation_quantity <> qmin))
  ORDER BY state, created_at;
 
+-- Opportunities that stand in the way of publishing a rule version with full-offer allocation
+-- (TD-027): one bound to an earlier version that has not started yet would take the new version at
+-- its start (D-069), and one whose competition can still end with a remaining quantity would
+-- publish an automatic remainder under the version published at that moment. Both lists must be
+-- empty immediately before `competition-v2` is published.
+SELECT opportunity_id,
+       state,
+       rule_version,
+       start_time,
+       end_time,
+       CASE WHEN state = 'Published' THEN 'not_started_under_an_earlier_version'
+            ELSE 'can_still_publish_an_automatic_remainder' END AS finding
+  FROM opportunity o
+ WHERE rule_version IS DISTINCT FROM 'competition-v2'
+   AND (state = 'Published'
+     OR (state IN ('Active', 'Ended', 'Allocating')
+         AND divisible AND automatic_extension_enabled AND NOT is_remainder
+         AND NOT EXISTS (SELECT 1 FROM opportunity child WHERE child.parent_opportunity_id = o.opportunity_id)))
+ ORDER BY state, start_time;
+
 ROLLBACK;

@@ -382,6 +382,7 @@ Before the first run on a server, take the encrypted backup and restore drill of
 - The operator with database access runs it; the output holds opportunity identifiers, states and quantities only.
 - A Draft or Pending approval row is corrected by its organizer before approval. A Published or Active row is reported and keeps its rules. Closed and cancelled rows stay as they are.
 - `competition.rule_version` stays `competition-v1`. `competition-v2` (full-offer allocation, D-245) is not published while the report shows an active incompatible opportunity or while the treatment of existing opportunities is open (OD-048, OD-050): an opportunity that is not yet Active takes the version published at its start (D-069).
+- The same file ends with a second list (TD-027): opportunities bound to an earlier rule version that have not started, and those whose competition can still publish an automatic remainder. `competition-v2` is not published while either list has a row. Run the report again immediately before publication; an earlier run does not count.
 - Offers already made under partial-acceptance terms live in the `competition` database: `infra/scripts/partial-terms-offers-report.sql` lists the active ones the same read-only way, without party or account identifiers. It identifies them only; their treatment is open (OD-048), and no competition is switched to another rule version by a release.
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
