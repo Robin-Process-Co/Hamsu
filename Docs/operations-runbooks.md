@@ -387,6 +387,16 @@ Before the first run on a server, take the encrypted backup and restore drill of
 - The same file ends with a second list (TD-027): opportunities bound to an earlier rule version that have not started, and those whose competition can still publish an automatic remainder. A parent that is already `Closed, allocated` is listed too while it has no remainder child and no recorded reason for not publishing one, because the request arrives after the closing and may wait as a pending job; whether a remainder was requested for it is in the second list of `partial-terms-offers-report.sql` (competition database), and a closed parent with no requested remainder there is not a blocker. `competition-v2` is not published while a blocker remains in either report. Run the report again immediately before publication; an earlier run does not count. The check is not left to memory: config-service refuses a snapshot that selects `competition-v2` (`FULL_OFFER_RULES_NOT_AVAILABLE`) until `FULL_OFFER_RULES_PREREQUISITES_MET` is set by a reviewed change whose description carries the report result and its date. That refusal cannot see an opportunity created after the release that set the switch, so the last step stays with the operator: run the report immediately before publication, record its output and time, and do not publish if it lists anything, including a `competition-v1` opportunity created since that release.
 - Offers already made under partial-acceptance terms live in the `competition` database: `infra/scripts/partial-terms-offers-report.sql` lists the active ones the same read-only way, without party or account identifiers. It identifies them only; their treatment is open (OD-048), and no competition is switched to another rule version by a release.
 
+### 1.12b Read-only server report
+
+The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+
+- It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
+- Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
+- The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
+- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 **Status 2026-12-24.**
