@@ -27,6 +27,10 @@ const INDIRECT = {
  */
 const BOUND_BY_CONSUMER = ["payment.confirmed", "payment.confirmation_withdrawn"];
 
+/** Services that only take events. Their `eventType` names a notice or an alert route, not an emission. */
+const CONSUMERS_ONLY = ["notification-service"];
+const SENDS = /outbox|\.publish\(|sendToQueue/i;
+
 function sources(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -50,6 +54,11 @@ test("every emitted event type is bound to a queue", () => {
   const unknown = [];
   const services = fs.readdirSync(path.join(ROOT, "services")).filter((name) => fs.existsSync(path.join(ROOT, "services", name, "src")));
   for (const service of services) {
+    if (CONSUMERS_ONLY.includes(service)) {
+      const sending = sources(path.join(ROOT, "services", service, "src")).filter((file) => SENDS.test(fs.readFileSync(file, "utf8")));
+      assert.deepEqual(sending, [], `${service} sends events now: take it out of CONSUMERS_ONLY`);
+      continue;
+    }
     for (const file of sources(path.join(ROOT, "services", service, "src"))) {
       fs.readFileSync(file, "utf8").split(/\r?\n/).forEach((line, index) => {
         // A value handed to the outbox: `eventType: <expression>` or a positional `event.eventType`.
