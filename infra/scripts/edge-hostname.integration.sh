@@ -45,10 +45,10 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "MAIN-APP"; } }
-server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "ADMIN-APP"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "ADMIN-APP"; } }
 server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
-server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location / { return 200 "IDP"; } }
+server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location = /realms/hamsu-main/seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "IDP"; } }
 EOF
 
 docker build -q -t "$P-image" "$ROOT_DIR/infra/docker/nginx-edge" >/dev/null
@@ -106,6 +106,12 @@ for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address" "https://$
   true_address="$(body reqs "$url")"
   check "the application is told an address: $url" 1 "$(grep -cE '^[0-9.]+(, [0-9.]+)?$' <<<"$true_address")"
   check "a value that the request brings changes nothing: $url" "$true_address" "$(body reqs -H 'X-Forwarded-For: 203.0.113.7' "$url")"
+done
+
+for url in "https://$MAIN/seen-target" "https://$MAIN/realms/hamsu-main/seen-target" "https://$ADMIN/seen-target"; do
+  name="${url#https://}"; name="${name%%/*}"
+  check "host, port and scheme are those of the edge: $url" "$name 443 https" \
+    "$(body reqs -H 'X-Forwarded-Host: probe.invalid' -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Proto: http' "$url")"
 done
 
 echo "== every other name"
