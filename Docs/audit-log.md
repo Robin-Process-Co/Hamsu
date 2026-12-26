@@ -6,6 +6,8 @@ Decision D-241 item 6 (approved, not yet implemented): cancellation causes, revi
 
 Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
 
+Decisions D-247 to D-250 (approved, not yet implemented): organizer and winner share the signature deadline; under an organizer identity restriction the winner’s deadline pauses, the allocation is preserved, no reserve is activated and release is by approved request; notify and audit every transition.
+
 ## Source, scope, and rule ownership
 
 - **Primary business source:** `Final v4.9.docx`, particularly the audit requirements on pages 7 and 14.
@@ -443,6 +445,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
 - **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
+- **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
 
 #### D-238 — Organizer identity verification revocation
 
@@ -474,7 +477,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending; whether the ordinary missed-deadline rule applies to a winner who also has not signed; what applies when the restriction is lifted too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). No rule is to be assumed.
+- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 
 #### D-241 — Publication quota and organizer consequences
@@ -503,7 +506,7 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240); whether the organizer has a signature deadline of its own, how long and from when (none is defined today, D-038, while D-240 acts on its expiry); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-243 — Resumption and disposition of a frozen competition

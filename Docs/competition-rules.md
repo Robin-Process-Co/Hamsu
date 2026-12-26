@@ -781,7 +781,7 @@ If the provisionally selected participant does not provide the required confirma
 - The reserved quantity is released.
 - The next valid reserve, if available, is invited automatically under Decision D-039 / `commitment-contract-tracking.md` Section 7.1 and `state-machines.md` Section 6.5.
 
-Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
+Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 
 Default deadlines are set by D-038.
 
@@ -1111,7 +1111,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 - **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
-
+- **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
 
 #### D-238 — Organizer identity verification revocation
 
@@ -1144,7 +1144,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending; whether the ordinary missed-deadline rule applies to a winner who also has not signed; what applies when the restriction is lifted too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). No rule is to be assumed.
+- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 
 
@@ -1162,7 +1162,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   9. Affected users are notified; freeze, clearance and deadline calculations are audited.
 - **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
 - **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
-- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether items 3 to 5 also apply to an organizer restriction that arises during signing, when no competition is frozen (D-240); whether the organizer has a signature deadline of its own, how long and from when (none is defined today, D-038, while D-240 acts on its expiry); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
 - **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
 
 #### D-236 — Competition operating hours: confirmed requirements
@@ -1253,3 +1253,40 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
 - **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
 - **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
+
+#### D-247 — Winner commitment during organizer identity review
+
+- **Decision:**
+  1. The winner remains bound while the unsigned contract is under administrative or legal review because of the organizer’s identity restriction.
+  2. The allocation is preserved during the review.
+  3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
+  4. The request, decision, reason and outcome are recorded in the audit history.
+  5. Existing valid signed contracts are preserved.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
+
+#### D-248 — Winner signature deadline during organizer identity review
+
+- **Decision:**
+  1. The winner’s allocation is preserved if their signature deadline expires during the organizer’s identity review.
+  2. The allocation is not released automatically and reserve participants are not activated.
+  3. The winner is not penalized.
+  4. The subsequent action follows the authorized review outcome and approved business rules.
+
+#### D-249 — Pausing winner signature deadlines
+
+- **Decision:**
+  1. Affected winner signature deadlines are paused when the organizer becomes identity-restricted during the signing stage, even when no competition is frozen.
+  2. The exact remaining time is preserved; a deadline is never reset to its original duration.
+  3. The countdown resumes only after valid identity clearance and authorized continuation.
+  4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
+  5. Unrelated contracts and opportunities are unaffected.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+
+#### D-250 — Organizer signature deadline
+
+- **Decision:**
+  1. The organizer and the winner have identical initial contract signature deadlines.
+  2. Both deadlines start simultaneously for the same contract.
+  3. The existing configurable signature duration is used.
+  4. Previously approved identity restriction and deadline pause rules apply where applicable.
+- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
