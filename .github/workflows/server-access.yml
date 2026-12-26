@@ -47,7 +47,11 @@ jobs:
           printf '%s\n' "$KEY" >"$work/key"
           bykey() { ssh "${common[@]}" -i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes "$HOST" "$@"; }
           if [[ "$rc" == 0 ]]; then
-            sleep 45
+            { echo "== from outside"
+              for p in "$PORT" 22 80 443 18080; do
+                e=$(timeout 8 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$HOST" "$p" 2>&1) && w=open || { [[ "$e" == *refused* ]] && w="allowed, nothing listens" || w="blocked"; }
+                [[ "$p" == "$PORT" ]] && p=ssh; echo "port $p: $w"
+              done; } >>"$work/report"
             for _ in $(seq 1 20); do bykey true 2>/dev/null && break; sleep 12; done
             { echo "== after, signed in with the key"; bykey 'bash -s' <infra/server-access/after.sh || echo "key: NO"
               echo "== after, with the password"
